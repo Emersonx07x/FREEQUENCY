@@ -1,0 +1,872 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20" />
+  <requires lib="libadwaita" version="1.9" />
+  <object class="AdwNavigationView" id="navigation">
+    <child>
+      <object class="AdwNavigationPage">
+        <property name="title" translatable="yes">Integrations</property>
+        <property name="child">
+          <object class="GtkBox" id="split">
+            <child>
+              <object class="GtkScrolledWindow" id="list_scroller">
+                <property name="hscrollbar-policy">never</property>
+                <property name="vexpand">true</property>
+                <property name="child">
+                  <object class="AdwClamp">
+                    <property name="maximum-size">600</property>
+                    <property name="tightening-threshold">400</property>
+                    <property name="child">
+                      <object class="GtkBox" id="sections">
+                        <property name="orientation">vertical</property>
+                        <style>
+                          <class name="integration-sections" />
+                        </style>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Scrobbling</property>
+                                <property name="xalign">0</property>
+                                <style>
+                                  <class name="heading" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBox" id="scrobbling_list">
+                                <style>
+                                  <class name="boxed-list" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Lookups</property>
+                                <property name="xalign">0</property>
+                                <style>
+                                  <class name="heading" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBox" id="lookups_list">
+                                <style>
+                                  <class name="boxed-list" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Presence and links</property>
+                                <property name="xalign">0</property>
+                                <style>
+                                  <class name="heading" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBox" id="presence_list">
+                                <style>
+                                  <class name="boxed-list" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Remote folders</property>
+                                <property name="xalign">0</property>
+                                <style>
+                                  <class name="heading" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBox" id="folders_list">
+                                <style>
+                                  <class name="boxed-list" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">vertical</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Connection settings</property>
+                                <property name="xalign">0</property>
+                                <style>
+                                  <class name="heading" />
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkListBox" id="network_list">
+                                <style>
+                                  <class name="boxed-list" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkSeparator" id="split_separator">
+                <property name="orientation">vertical</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkStack" id="details">
+                <property name="hexpand">true</property>
+                <property name="vexpand">true</property>
+                <property name="hhomogeneous">false</property>
+                <property name="vhomogeneous">false</property>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">lastfm</property>
+                    <property name="title">Last.fm</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title">Last.fm</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwActionRow" id="lastfm_account">
+                                <property name="title" translatable="yes">Account</property>
+                                <property name="use-markup">false</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="lastfm_connect">
+                                    <property name="label" translatable="yes">Connect</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="suggested-action" />
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Scrobbling</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="lastfm_enabled">
+                                <property name="title" translatable="yes">Scrobble plays</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="lastfm_now_playing">
+                                <property name="title" translatable="yes">Now playing updates</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Your API key</property>
+                            <property name="description" translatable="yes">Required. Last.fm answers only keys whose owner has a Last.fm Pro subscription.</property>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="lastfm_api_key">
+                                <property name="title" translatable="yes">API key</property>
+                                <property name="show-apply-button">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="lastfm_api_secret">
+                                <property name="title" translatable="yes">Shared secret</property>
+                                <property name="show-apply-button">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="lastfm_api_link">
+                                <property name="title" translatable="yes">Create API keys</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="lastfm_disconnect_group">
+                            <child>
+                              <object class="AdwButtonRow" id="lastfm_disconnect">
+                                <property name="title" translatable="yes">Disconnect</property>
+                                <style>
+                                  <class name="destructive-action" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">listenbrainz</property>
+                    <property name="title">ListenBrainz</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title">ListenBrainz</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwActionRow" id="listenbrainz_account">
+                                <property name="title" translatable="yes">Account</property>
+                                <property name="use-markup">false</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="listenbrainz_connect">
+                                    <property name="label" translatable="yes">Connect</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="suggested-action" />
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="listenbrainz_token">
+                                <property name="title" translatable="yes">User token</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="listenbrainz_token_link">
+                                <property name="title" translatable="yes">Find your token</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Scrobbling</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="listenbrainz_enabled">
+                                <property name="title" translatable="yes">Scrobble plays</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="listenbrainz_now_playing">
+                                <property name="title" translatable="yes">Now playing updates</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="listenbrainz_disconnect_group">
+                            <child>
+                              <object class="AdwButtonRow" id="listenbrainz_disconnect">
+                                <property name="title" translatable="yes">Disconnect</property>
+                                <style>
+                                  <class name="destructive-action" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">librefm</property>
+                    <property name="title">Libre.fm</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title">Libre.fm</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwActionRow" id="librefm_account">
+                                <property name="title" translatable="yes">Account</property>
+                                <property name="use-markup">false</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="librefm_connect">
+                                    <property name="label" translatable="yes">Connect</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="suggested-action" />
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Scrobbling</property>
+                            <property name="description" translatable="yes">If the page doesn't load, then Libre.fm blocks your IP range/VPN</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="librefm_enabled">
+                                <property name="title" translatable="yes">Scrobble plays</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="librefm_now_playing">
+                                <property name="title" translatable="yes">Now playing updates</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="librefm_disconnect_group">
+                            <child>
+                              <object class="AdwButtonRow" id="librefm_disconnect">
+                                <property name="title" translatable="yes">Disconnect</property>
+                                <style>
+                                  <class name="destructive-action" />
+                                </style>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">add_server</property>
+                    <property name="title" translatable="yes">Add server</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Add server</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="add_protocol_group">
+                            <child>
+                              <object class="AdwToggleGroup" id="add_protocol">
+                                <property name="homogeneous">true</property>
+                                <property name="margin-bottom">8</property>
+                                <child><object class="AdwToggle"><property name="name">listenbrainz</property><property name="label" translatable="yes">ListenBrainz API</property></object></child>
+                                <child><object class="AdwToggle"><property name="name">audioscrobbler</property><property name="label" translatable="yes">Audioscrobbler API</property></object></child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <child>
+                              <object class="AdwEntryRow" id="add_name">
+                                <property name="title" translatable="yes">Name</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="add_url">
+                                <property name="title" translatable="yes">Server URL</property>
+                                <property name="input-purpose">url</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="add_token">
+                                <property name="title" translatable="yes">User token</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="add_username">
+                                <property name="title" translatable="yes">Username</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="add_password">
+                                <property name="title" translatable="yes">Password</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkBox">
+                                <property name="spacing">12</property>
+                                <property name="margin-top">12</property>
+                                <child>
+                                  <object class="GtkLabel" id="add_status">
+                                    <property name="hexpand">true</property>
+                                    <property name="xalign">0</property>
+                                    <property name="wrap">true</property>
+                                    <style>
+                                      <class name="dim-label" />
+                                    </style>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkButton" id="add_connect">
+                                    <property name="label" translatable="yes">Connect</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="suggested-action" />
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">metadata</property>
+                    <property name="title" translatable="yes">Metadata</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Metadata</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">Covers and artist images your library doesn't have</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="external_metadata_row">
+                                <property name="title" translatable="yes">External metadata lookup</property>
+                                <property name="subtitle" translatable="yes">Also album types and tag suggestions</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="cover_providers">
+                            <property name="title" translatable="yes">Album covers</property>
+                            <property name="header-suffix">
+                              <object class="GtkButton" id="cover_providers_reset">
+                                <property name="label" translatable="yes">Reset</property>
+                                <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+                                <property name="valign">end</property>
+                                <style><class name="destructive-action"/></style>
+                              </object>
+                            </property>
+                            <property name="description" translatable="yes">Asked in this order.</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="artist_image_providers">
+                            <property name="title" translatable="yes">Artist images</property>
+                            <property name="header-suffix">
+                              <object class="GtkButton" id="artist_image_providers_reset">
+                                <property name="label" translatable="yes">Reset</property>
+                                <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+                                <property name="valign">end</property>
+                                <style><class name="destructive-action"/></style>
+                              </object>
+                            </property>
+                            <property name="description" translatable="yes">Asked in this order.</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">fanart.tv key</property>
+                            <property name="description" translatable="yes">Optional. New images show up sooner with your own key.</property>
+                            <child>
+                              <object class="AdwPasswordEntryRow" id="fanart_key">
+                                <property name="title" translatable="yes">Personal API key</property>
+                                <property name="show-apply-button">true</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="fanart_link">
+                                <property name="title" translatable="yes">Get a personal key</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">lyrics</property>
+                    <property name="title" translatable="yes">Lyrics</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Lyrics</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">Lyrics your library doesn't have</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="external_lyrics_row">
+                                <property name="title" translatable="yes">External lyrics lookup</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="prefer_server_row">
+                                <property name="title" translatable="yes">Prefer server lyrics</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="lyrics_providers">
+                            <property name="title" translatable="yes">Providers</property>
+                            <property name="header-suffix">
+                              <object class="GtkButton" id="lyrics_providers_reset">
+                                <property name="label" translatable="yes">Reset</property>
+                                <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+                                <property name="valign">end</property>
+                                <style><class name="destructive-action"/></style>
+                              </object>
+                            </property>
+                            <property name="description" translatable="yes">The closest match wins; on a tie, the higher one.</property>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">discord</property>
+                    <property name="title">Discord</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title">Discord</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">Shows what you play on your Discord profile</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="presence_row">
+                                <property name="title" translatable="yes">Discord Rich Presence</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="freequency_discord_id">
+                                <property name="title">Client ID do Discord (opcional)</property>
+                                <property name="show-apply-button">true</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Status</property>
+                            <child>
+                              <object class="AdwComboRow" id="display_row">
+                                <property name="title" translatable="yes">Status display</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="discord_links_row">
+                                <property name="title" translatable="yes">Song and artist links</property>
+                                <property name="subtitle" translatable="yes">MusicBrainz or Last.fm</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="paused_row">
+                                <property name="title" translatable="yes">Show paused status</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="listening_row">
+                                <property name="title" translatable="yes">Use listening activity</property>
+                                <property name="subtitle" translatable="yes">Set the Discord activity type to Listening</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">links</property>
+                    <property name="title" translatable="yes">Page links</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Page links</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">Service icons on album and artist pages</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="external_links_row">
+                                <property name="title" translatable="yes">Show external site links</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Services</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="lastfm_links_row">
+                                <property name="title" translatable="yes">Last.fm</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="musicbrainz_links_row">
+                                <property name="title" translatable="yes">MusicBrainz</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="server_links_row">
+                                <property name="title" translatable="yes">Server</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">now_playing_files</property>
+                    <property name="title" translatable="yes">Now playing files</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Now playing files</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">Writes what plays into files that streaming software such as OBS can show</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="now_playing_files_row">
+                                <property name="title" translatable="yes">Write now playing files</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Folder</property>
+                            <child>
+                              <object class="AdwActionRow" id="now_playing_folder_row">
+                                <property name="title" translatable="yes">Folder</property>
+                                <property name="activatable-widget">now_playing_folder_button</property>
+                                <child type="suffix">
+                                  <object class="GtkButton" id="now_playing_folder_button">
+                                    <property name="icon-name">rufin-folder-symbolic</property>
+                                    <property name="tooltip-text" translatable="yes">Choose Folder</property>
+                                    <property name="valign">center</property>
+                                    <style>
+                                      <class name="flat" />
+                                    </style>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="now_playing_texts">
+                            <property name="title" translatable="yes">Text files</property>
+                            <property name="description" translatable="yes">Each file is written again when the track changes</property>
+                            <child>
+                              <object class="AdwActionRow" id="now_playing_add_text">
+                                <property name="title" translatable="yes">Add text file</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-list-add-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Cover</property>
+                            <child>
+                              <object class="AdwSwitchRow" id="now_playing_cover_row">
+                                <property name="title" translatable="yes">Write cover image</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="now_playing_cover_name_row">
+                                <property name="title" translatable="yes">File name</property>
+                                <property name="show-apply-button">true</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">iroh_relay</property>
+                    <property name="title" translatable="yes">Iroh relay</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">Iroh relay</property>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="description" translatable="yes">A relay helps your devices and rooms reach each other when they cannot connect directly.</property>
+                            <child>
+                              <object class="AdwComboRow" id="relay_mode">
+                                <property name="title" translatable="yes">Relay</property>
+                                <property name="tooltip-text" translatable="yes">Music never passes through a public relay. A relay of your own may carry it.</property>
+                                <property name="model">
+                                  <object class="GtkStringList">
+                                    <items>
+                                      <item translatable="yes">Off</item>
+                                      <item translatable="yes">Public relays</item>
+                                      <item translatable="yes">Custom URL</item>
+                                    </items>
+                                  </object>
+                                </property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwEntryRow" id="relay_address">
+                                <property name="title" translatable="yes">Relay address</property>
+                                <property name="show-apply-button">true</property>
+                                <property name="visible">false</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Public relays</property>
+                            <child>
+                              <object class="AdwActionRow" id="relay_public_link">
+                                <property name="title" translatable="yes">About the public relays</property>
+                                <property name="subtitle" translatable="yes">Run by the Iroh project. They see who connects to whom, never what is sent.</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="relay_privacy_link">
+                                <property name="title" translatable="yes">Privacy policy</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="AdwPreferencesGroup">
+                            <property name="title" translatable="yes">Your own relay</property>
+                            <child>
+                              <object class="AdwActionRow" id="relay_host_link">
+                                <property name="title" translatable="yes">Self-host an Iroh Relay</property>
+                                <property name="subtitle" translatable="yes">A relay locked with a token takes it at the end of its address: ?token=...</property>
+                                <property name="activatable">true</property>
+                                <child type="suffix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-external-link-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">webdav</property>
+                    <property name="title" translatable="yes">WebDAV / Nextcloud</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">WebDAV / Nextcloud</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="webdav_group">
+                            <property name="description" translatable="yes">Remote folders over WebDAV</property>
+                            <child>
+                              <object class="AdwActionRow" id="add_webdav">
+                                <property name="title" translatable="yes">Add WebDAV folder</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-list-add-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkStackPage">
+                    <property name="name">smb</property>
+                    <property name="title" translatable="yes">SMB / Samba</property>
+                    <property name="child">
+                      <object class="AdwPreferencesPage">
+                        <property name="title" translatable="yes">SMB / Samba</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="smb_group">
+                            <property name="description" translatable="yes">Remote folders on a Windows share or NAS</property>
+                            <child>
+                              <object class="AdwActionRow" id="add_smb">
+                                <property name="title" translatable="yes">Add SMB folder</property>
+                                <property name="activatable">true</property>
+                                <child type="prefix">
+                                  <object class="GtkImage">
+                                    <property name="icon-name">rufin-list-add-symbolic</property>
+                                  </object>
+                                </child>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+  </object>
+  <object class="AdwNavigationPage" id="detail_page">
+    <property name="title" translatable="yes">Integrations</property>
+  </object>
+</interface>

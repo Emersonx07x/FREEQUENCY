@@ -1,0 +1,235 @@
+name: RPM
+
+on:
+  workflow_call:
+    inputs:
+      release_tag:
+        description: Release tag to build in COPR
+        required: true
+        type: string
+    secrets:
+      COPR_CONFIG:
+        required: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  srpm:
+    name: Generate source RPM
+    uses: ./.github/workflows/rpm-source.yml
+    with:
+      ref: ${{ inputs.release_tag }}
+      release_tag: ${{ inputs.release_tag }}
+      verify_release_tag: true
+      upload_artifact: true
+
+  copr:
+    name: Build RPMs in COPR
+    needs: srpm
+    runs-on: ubuntu-24.04
+    container:
+      image: registry.fedoraproject.org/fedora-minimal:44
+    permissions:
+      contents: read
+    outputs:
+      build_id: ${{ steps.build.outputs.build_id }}
+
+    steps:
+      - name: Install COPR client
+        run: dnf -y --setopt=install_weak_deps=False install bash copr-cli curl findutils grep jq
+
+      - name: Download source RPM
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: rpm-srpm
+          path: dist
+
+      - name: Configure COPR
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          set -euo pipefail
+          test -n "$COPR_CONFIG"
+          install -d -m 700 "$HOME/.config"
+          printf '%s\n' "$COPR_CONFIG" > "$HOME/.config/copr"
+          chmod 600 "$HOME/.config/copr"
+
+      - name: Build and monitor in COPR
+        id: build
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          srpm="$(find dist -maxdepth 1 -name 'rufin-*.src.rpm' -print -quit)"
+          test -n "$srpm"
+          output="$(copr-cli build \
+            --nowait \
+            --chroot fedora-44-x86_64 \
+            --chroot fedora-44-aarch64 \
+            --chroot fedora-45-x86_64 \
+            --chroot fedora-45-aarch64 \
+            screwyy/rufin \
+            "$srpm")"
+          printf '%s\n' "$output"
+          build_line="$(printf '%s\n' "$output" | grep -E '^Created builds: [0-9]+$')"
+          build_id="${build_line#Created builds: }"
+          [[ "$build_id" =~ ^[0-9]+$ ]]
+          echo "build_id=$build_id" >> "$GITHUB_OUTPUT"
+
+          expected_version="${RELEASE_TAG#v}-1"
+          api_errors=0
+          while true; do
+            if response="$(curl \
+              --fail \
+              --silent \
+              --show-error \
+              --retry 3 \
+              --retry-all-errors \
+              "https://copr.fedorainfracloud.org/api_3/build/$build_id")" \
+              && state="$(jq -er '.state | strings' <<<"$response")"; then
+              api_errors=0
+            else
+              api_errors=$((api_errors + 1))
+              if ((api_errors >= 10)); then
+                echo "COPR API remained unavailable while monitoring build $build_id." >&2
+                exit 1
+              fi
+              sleep 30
+              continue
+            fi
+
+            echo "COPR build $build_id: $state"
+            case "$state" in
+              succeeded|failed)
+                if [[ "$state" == failed ]]; then
+                  echo "COPR reported failure; checking whether it produced valid signed RPMs before failing."
+                  echo "COPR build logs: https://copr.fedorainfracloud.org/coprs/screwyy/rufin/build/$build_id/"
+                fi
+                break
+                ;;
+              canceled|skipped)
+                exit 1
+                ;;
+              pending|starting|running|importing|waiting|forked)
+                sleep 30
+                ;;
+              *)
+                echo "Unexpected COPR build state: $state" >&2
+                exit 1
+                ;;
+            esac
+          done
+
+          if ! jq -e \
+            --arg version "$expected_version" \
+            '.ownername == "screwyy"
+              and .projectname == "rufin"
+              and .source_package.name == "rufin"
+              and .source_package.version == $version' \
+            <<<"$response" >/dev/null; then
+            echo "COPR build $build_id does not match screwyy/rufin package rufin $expected_version:" >&2
+            jq '{ownername, projectname, source_package: (.source_package | {name, version})}' \
+              <<<"$response" >&2
+            exit 1
+          fi
+
+  packages:
+    name: Collect Fedora ${{ matrix.fedora }} RPMs
+    needs: copr
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        fedora: [44, 45]
+    container:
+      image: registry.fedoraproject.org/fedora-minimal:${{ matrix.fedora }}
+    permissions:
+      contents: read
+
+    steps:
+      - name: Install COPR client
+        run: dnf -y --setopt=install_weak_deps=False install bash cargo cpio copr-cli curl findutils gawk git gnupg2 grep rpm rpmlint wavpack
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.release_tag }}
+          persist-credentials: false
+
+      - name: Trust checked-out repository
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Configure COPR
+        env:
+          COPR_CONFIG: ${{ secrets.COPR_CONFIG }}
+        run: |
+          set -euo pipefail
+          test -n "$COPR_CONFIG"
+          install -d -m 700 "$HOME/.config"
+          printf '%s\n' "$COPR_CONFIG" > "$HOME/.config/copr"
+          chmod 600 "$HOME/.config/copr"
+
+      - name: Trust COPR package key
+        run: |
+          set -euo pipefail
+          key_path="$(mktemp)"
+          curl -fsSL \
+            https://download.copr.fedorainfracloud.org/results/screwyy/rufin/pubkey.gpg \
+            -o "$key_path"
+          fingerprint="$(
+            gpg --show-keys --with-colons "$key_path" \
+              | awk -F: '$1 == "fpr" { print $10; exit }'
+          )"
+          test "$fingerprint" = 3C724C8F016C6D63890CFDBFD57ADF06B547821C
+          rpm --import "$key_path"
+
+      - name: Collect packages
+        env:
+          COPR_BUILD_ID: ${{ needs.copr.outputs.build_id }}
+          FEDORA: ${{ matrix.fedora }}
+        run: |
+          set -euo pipefail
+          copr-cli download-build \
+            --rpms \
+            --dest dist/copr \
+            --chroot "fedora-${FEDORA}-x86_64" \
+            --chroot "fedora-${FEDORA}-aarch64" \
+            "$COPR_BUILD_ID"
+          mkdir -p dist/release
+          x86_rpm_path=
+          for arch in x86_64 aarch64; do
+            mapfile -t rpm_paths < <(
+              find "dist/copr/fedora-${FEDORA}-${arch}" \
+                -type f \
+                -name "rufin-[0-9]*.${arch}.rpm" \
+                -print
+            )
+            test "${#rpm_paths[@]}" -eq 1
+            rpm_path="${rpm_paths[0]}"
+            rpm --define '_pkgverify_level all' -K "$rpm_path"
+            install_root="$(mktemp -d)"
+            rpm2cpio "$rpm_path" | cpio -idm --quiet -D "$install_root"
+            cargo run --locked -p xtask -- verify package-layout "$install_root" /usr
+            rpmlint "$rpm_path"
+            cp "$rpm_path" dist/release/
+            if [[ "$arch" == x86_64 ]]; then
+              x86_rpm_path="$rpm_path"
+            fi
+          done
+          test -n "$x86_rpm_path"
+          dnf -y --setopt=install_weak_deps=False install "$x86_rpm_path"
+          gst-inspect-1.0 --exists playbin3
+          gst-inspect-1.0 --exists audiobuffersplit
+          gst-inspect-1.0 --exists audiomixer
+
+      - name: Upload RPM artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: rpm-release-fedora-${{ matrix.fedora }}
+          path: dist/release/*.rpm
+          if-no-files-found: error
+          retention-days: 7

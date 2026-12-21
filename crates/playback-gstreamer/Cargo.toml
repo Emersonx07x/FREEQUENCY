@@ -1,0 +1,54 @@
+[package]
+name = "playback-gstreamer"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[dependencies]
+tokio = { workspace = true, features = ["rt", "sync"] }
+audio-processing.workspace = true
+gstreamer = { workspace = true, features = ["v1_26"] }
+gstreamer-app = { workspace = true, features = ["v1_26"] }
+gstreamer-audio = { workspace = true, features = ["v1_26"] }
+gstreamer-controller = { workspace = true, features = ["v1_26"] }
+playback.workspace = true
+library.workspace = true
+gst-plugin-isobmff.workspace = true
+process-memory.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+alsa.workspace = true
+alsa-sys.workspace = true
+gio.workspace = true
+glib-unix.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-audio = { workspace = true, features = ["objc2-core-audio-types"] }
+objc2-core-audio-types.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Media_Audio_Endpoints",
+    "Win32_Media_KernelStreaming",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+
+[dev-dependencies]
+library.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

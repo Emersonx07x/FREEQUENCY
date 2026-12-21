@@ -1,0 +1,598 @@
+<dialog id="preferences-dialog" aria-labelledby="preferences-title">
+  <div class="preferences">
+    <nav class="pref-pages" role="tablist" aria-labelledby="preferences-title">
+      <h2 id="preferences-title">{{ localization::tr("Preferences") }}</h2>
+      {% call m::pref_page("general", localization::tr("General"), "rufin-preferences-system-symbolic") %}{% endcall %}
+      {% call m::pref_page("customization", localization::tr("Customization"), "rufin-sliders-2-symbolic") %}{% endcall %}
+      {% call m::pref_page("theme", localization::tr("Theme"), "rufin-preferences-desktop-appearance-symbolic") %}{% endcall %}
+      {% call m::pref_page("integrations", localization::tr("Integrations"), "rufin-application-x-addon-symbolic") %}{% endcall %}
+      {% call m::pref_page("plugins", localization::tr("Plugins"), "rufin-insert-object-symbolic") %}{% endcall %}
+      {% call m::pref_page("playback", localization::tr("Playback"), "rufin-music-queue-symbolic") %}{% endcall %}
+      <button type="button" class="pref-tab" id="open-equalizer">{% call m::icon("rufin-sliders-vertical-symbolic") %}{% endcall %}<span>{{ localization::tr("Equalizer") }}</span></button>
+      {% call m::pref_page("library", localization::tr("Library"), "rufin-library-symbolic") %}{% endcall %}
+      {% call m::pref_page("downloads", localization::tr("Downloads"), "rufin-download-symbolic") %}{% endcall %}
+      <button type="button" class="pref-tab" data-open="open-connect">{% call m::icon("rufin-network-hotspot-symbolic") %}{% endcall %}<span>{{ localization::tr("Connect") }}</span></button>
+      {% call m::pref_page("controller", localization::tr("Controller"), "rufin-phonelink-symbolic") %}{% endcall %}
+      {% call m::pref_page("storage", localization::tr("Storage"), "rufin-drive-harddisk-symbolic") %}{% endcall %}
+      {% call m::pref_page("privacy", localization::tr("Privacy & Security"), "rufin-system-lock-screen-symbolic") %}{% endcall %}
+      {% call m::pref_page("keyboard", localization::tr("Controls"), "rufin-input-keyboard-symbolic") %}{% endcall %}
+      {% call m::pref_page("advanced", localization::tr("Advanced"), "rufin-preferences-other-symbolic") %}{% endcall %}
+    </nav>
+    <div class="pref-content">
+      <header class="pref-header">
+        <button type="button" class="icon-button" id="preferences-back" aria-label="{{ localization::tr("Back") }}">{% call m::icon("rufin-go-previous-symbolic") %}{% endcall %}</button>
+        <h3 id="preferences-page-title"></h3>
+        <button type="button" class="icon-button" data-close="preferences-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+      </header>
+      <section id="pref-general" role="tabpanel" hidden>
+        <h4>{{ localization::tr("Accessibility") }}</h4>
+        <div class="pref-group">
+          {% call m::switch("/reduce_motion", localization::tr("Reduce motion"), "") %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Content size") }}</span><small id="page-size-note"></small></span><select id="page-size" name="page-size"><option value="" hidden></option>{% for (value, title) in [("Compact", "Compact"), ("Default", "Default"), ("Comfortable", "Comfortable"), ("ExtraLarge", "Large")] %}<option value='"{{ value }}"'>{{ localization::tr(title) }}</option>{% endfor %}</select></label>
+        </div>
+        <h4>{{ localization::tr("App settings") }}</h4>
+        <div class="pref-group">
+          {% call m::update_interval("") %}{% endcall %}
+        </div>
+        <h4>{{ localization::tr("Offline") }}</h4>
+        <div class="pref-group">
+          {% call m::switch("/offline", localization::tr("Offline"), localization::tr("Show only downloads and send nothing")) %}{% endcall %}
+          {% call m::switch("/offline_when_unreachable", localization::tr("When the server doesn’t answer"), localization::tr("Show only downloads until it answers")) %}{% endcall %}
+        </div>
+        <div class="pref-group-header"><h4>{{ localization::tr("Behavior") }}</h4>{% call m::reset_section("behavior") %}{% endcall %}</div>
+        <div class="pref-group">
+          {% call m::switch("/fit_covers", localization::tr("Show whole covers"), localization::tr("Fit wide and tall covers inside their frames instead of cropping them")) %}{% endcall %}
+          {% call m::switch("/prefer_distinct_track_covers", localization::tr("Prefer distinct track covers"), localization::tr("Use each track's own cover when available")) %}{% endcall %}
+        </div>
+      </section>
+      <section id="pref-customization" role="tabpanel" hidden>
+        <div class="segmented pref-tabs" role="radiogroup" aria-label="{{ localization::tr("Customization") }}">
+          {% for (tab, label) in [("layout", "Layout"), ("home", "Home"), ("player", "Player"), ("menus", "Menus")] %}<label><input type="radio" name="customization-tab" value="{{ tab }}"{% if loop.first %} checked{% endif %} />{{ localization::tr(label) }}</label>{% endfor %}
+        </div>
+        <div data-tabs="customization-tab" data-tab="layout">
+          <h4>{{ localization::tr("Window") }}</h4>
+          <div class="pref-group">
+            {% call m::sidebar_mode("/layout/default_profile/left_sidebar", localization::tr("Left sidebar"), true) %}{% endcall %}
+            {% call m::sidebar_mode("/layout/default_profile/right_sidebar", localization::tr("Right sidebar"), false) %}{% endcall %}
+          </div>
+          <h4>{{ localization::tr("Narrow window") }}</h4>
+          <div class="pref-group">
+            {% call m::switch("/layout/narrow_enabled", localization::tr("Use different layout below a threshold width"), "") %}{% endcall %}
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Narrow layout threshold") }}</span></span><span class="pref-unit"><input type="number" min="600" max="3000" step="10" data-setting="/layout/narrow_threshold" /><small>px</small></span></label>
+            {% call m::sidebar_mode("/layout/narrow_profile/left_sidebar", localization::tr("Left sidebar"), true) %}{% endcall %}
+            {% call m::sidebar_mode("/layout/narrow_profile/right_sidebar", localization::tr("Right sidebar"), false) %}{% endcall %}
+          </div>
+          <h4>{{ localization::tr("Grids") }}</h4>
+          <div class="pref-group">
+            {% call m::switch("/grid_favorite_badges", localization::tr("Show a badge for favorited items"), "") %}{% endcall %}
+            {% call m::switch("/grid_star_ratings", localization::tr("Show star ratings"), "") %}{% endcall %}
+          </div>
+          <div class="pref-group-header"><h4>{{ localization::tr("Sidebar items") }}</h4>{% call m::reset_section("sidebar_items") %}{% endcall %}</div>
+          <div class="pref-group">
+            {% call m::switch("/sidebar/pins_visible", localization::tr("Saved"), localization::tr("Fixed position")) %}{% endcall %}
+            <div class="pref-rows" id="pref-routes"></div>
+          </div>
+        </div>
+        <div data-tabs="customization-tab" data-tab="home" hidden>
+          <h4>{{ localization::tr("Display") }}</h4>
+          <div class="pref-group">
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Size") }}</span></span><select data-setting="/home/size">{% for (value, title) in [("Compact", "Compact"), ("Default", "Default"), ("Comfortable", "Comfortable"), ("ExtraLarge", "Large")] %}<option value='"{{ value }}"'>{{ localization::tr(title) }}</option>{% endfor %}</select></label>
+            <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Spacing") }}</span></span><div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Spacing") }}">{% for (value, title) in [("Compact", "Small"), ("Default", "Default"), ("Large", "Wide")] %}<label><input type="radio" name="/home/spacing" value='"{{ value }}"' data-setting="/home/spacing" />{{ localization::tr(title) }}</label>{% endfor %}</div></div>
+          </div>
+          <div class="pref-group-header"><h4>{{ localization::tr("Blocks") }}</h4>{% call m::reset_section("home_blocks") %}{% endcall %}</div>
+          <div class="pref-group" id="pref-home-blocks-list"></div>
+          <h4>{{ localization::tr("Mixes") }}</h4>
+          <p class="pref-note">{{ localization::tr("Home shows the first six that have tracks") }}</p>
+          <div class="pref-group quick-mix-editor" id="pref-quick-mix"></div>
+        </div>
+        <div data-tabs="customization-tab" data-tab="player" hidden>
+          <h4>{{ localization::tr("Bottom bar") }}</h4>
+          <div class="pref-group">
+            {% call m::switch("/show_bottom_bar_rating", localization::tr("Show ratings in the bottom bar"), "") %}{% endcall %}
+            {% call m::switch("/seekbar_waveform_enabled", localization::tr("Waveform seekbar"), "") %}{% endcall %}
+          </div>
+          <h4>{{ localization::tr("Right sidebar") }}</h4>
+          <div class="pref-group">
+            {% call m::switch("/lyrics_panel_visible", localization::tr("Show lyrics"), "") %}{% endcall %}
+            {% call m::switch("/visualizer_panel_visible", localization::tr("Show visualizer"), "") %}{% endcall %}
+            {% call m::switch("/right_panel/combined", localization::tr("Combine lyrics and visualizer"), "") %}{% endcall %}
+          </div>
+          <div class="pref-group-header"><h4>{{ localization::tr("Fullscreen player") }}</h4>{% call m::reset_section("fullscreen_layout") %}{% endcall %}</div>
+          <div class="pref-group">
+            {% call m::switch("/fullscreen_lyrics_visible", localization::tr("Show lyrics"), "") %}{% endcall %}
+            {% call m::switch("/fullscreen_hide_lyrics_controls", localization::tr("Hide lyrics controls"), localization::tr("Hovering the lyrics shows only the scrollbar")) %}{% endcall %}
+            <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Lyrics") }}</span></span><div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Lyrics") }}"><label><input type="radio" name="/fullscreen_lyrics_under_cover" value="false" data-setting="/fullscreen_lyrics_under_cover" />{{ localization::tr("Beside the cover") }}</label><label><input type="radio" name="/fullscreen_lyrics_under_cover" value="true" data-setting="/fullscreen_lyrics_under_cover" />{{ localization::tr("Under the cover") }}</label></div></div>
+            {% call m::switch("/fullscreen_visualizer_visible", localization::tr("Show visualizer"), "") %}{% endcall %}
+            {% call m::switch("/fullscreen_dynamic_background", localization::tr("Dynamic background"), "") %}{% endcall %}
+            {% call m::switch("/fullscreen_background_image", localization::tr("Enable background image"), "") %}{% endcall %}
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Background blur") }}</span></span><span class="pref-range"><input type="range" min="0" max="20" step="1" data-factor="100" data-unit="%" data-setting="/fullscreen_background_blur" /><output></output></span></label>
+            {% call m::switch("/fullscreen_pane_boxes", localization::tr("Boxes around views"), "") %}{% endcall %}
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Box opacity") }}</span></span><span class="pref-range"><input type="range" min="0" max="100" step="1" data-factor="100" data-unit="%" data-setting="/fullscreen_pane_box_opacity" /><output></output></span></label>
+            {% call m::switch("/fullscreen_auto_hide", localization::tr("Hide controls when idle"), "") %}{% endcall %}
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Hide after") }}</span></span><span class="pref-range"><input type="range" min="1" max="30" step="1" data-unit=" s" data-setting="/fullscreen_auto_hide_seconds" /><output></output></span></label>
+            {% call m::switch("/video_click_toggles_playback", localization::tr("Click to play or pause"), "") %}{% endcall %}
+          </div>
+        </div>
+        <div data-tabs="customization-tab" data-tab="menus" hidden>
+          <div class="pref-group-header"><h4>{{ localization::tr("Item menus") }}</h4>{% call m::reset_section("item_menus") %}{% endcall %}</div>
+          <p class="pref-note">{{ localization::tr("Select an entry to show or hide it.") }}</p>
+          <div class="pref-group menu-preview">
+            {% for (item, label, submenu, separator) in [("Play", "Play", false, false), ("PlayRadio", "Play radio", true, false), ("AddToPlaylist", "Add to Playlist", true, true), ("Favorites", "Favorites", false, false), ("EditMetadata", "Edit metadata", false, true), ("GoTo", "Go to", true, false), ("Share", "Share", false, false), ("Download", "Download", false, true), ("Pins", "Saved", false, true)] %}
+            {% if separator %}<hr />{% endif %}<button type="button" class="menu-preview-entry" data-menu-item="{{ item }}" aria-pressed="true">{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}<span>{{ localization::tr(label) }}</span>{% if submenu %}{% call m::icon("rufin-go-next-symbolic") %}{% endcall %}{% endif %}</button>
+            {% endfor %}
+            <hr /><button type="button" class="menu-preview-entry" data-menu-rating aria-pressed="true">{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}<span class="menu-preview-stars">{% for star in ["rufin-starred-symbolic", "rufin-starred-symbolic", "rufin-starred-symbolic", "rufin-star-outline-symbolic", "rufin-star-outline-symbolic"] %}{% call m::icon(star) %}{% endcall %}{% endfor %}</span><small>{{ localization::tr("Rating") }}</small></button>
+          </div>
+        </div>
+      </section>
+      <section id="pref-theme" role="tabpanel" hidden>
+        {% call m::theme_picker() %}{% endcall %}
+        <div id="theme-accent-menu" class="media-menu" popover="auto" role="menu" aria-label="{{ localization::tr("Accent color") }}"></div>
+        <div id="theme-panes-menu" class="media-menu" popover="auto" role="menu" aria-label="{{ localization::tr("Raised panes") }}"></div>
+        <div id="pref-start-menu" class="media-menu" popover="auto" role="menu" aria-label="{{ localization::tr("Queue source") }}"></div>
+      </section>
+      <section id="pref-integrations" role="tabpanel" hidden>
+        <div class="integrations">
+          <nav class="integration-list" aria-label="{{ localization::tr("Integrations") }}">
+            <h5>{{ localization::tr("Scrobbling") }}</h5>
+            <div class="integration-group" id="integrations-scrobbling">
+              {% call m::integration_row("lastfm", "Last.fm", "integration-row") %}{% endcall %}
+              {% call m::integration_row("listenbrainz", "ListenBrainz", "integration-row") %}{% endcall %}
+              {% call m::integration_row("librefm", "Libre.fm", "integration-row") %}{% endcall %}
+              {% call m::integration_row("add_server", localization::tr("Add server"), "integration-row") %}{% endcall %}
+            </div>
+            <h5>{{ localization::tr("Lookups") }}</h5>
+            <div class="integration-group">
+              {% call m::integration_row("metadata", localization::tr("Metadata"), "integration-row") %}{% endcall %}
+              {% call m::integration_row("lyrics", localization::tr("Lyrics"), "integration-row") %}{% endcall %}
+            </div>
+            <h5>{{ localization::tr("Presence and links") }}</h5>
+            <div class="integration-group">
+              {% call m::integration_row("discord", "Discord", "integration-row") %}{% endcall %}
+              {% call m::integration_row("links", localization::tr("Page links"), "integration-row") %}{% endcall %}
+              {% call m::integration_row("now_playing_files", localization::tr("Now playing files"), "integration-row") %}{% endcall %}
+            </div>
+            <h5>{{ localization::tr("Remote folders") }}</h5>
+            <div class="integration-group">
+              {% call m::integration_row("webdav", localization::tr("WebDAV / Nextcloud"), "integration-row") %}{% endcall %}
+              {% call m::integration_row("smb", localization::tr("SMB / Samba"), "integration-row") %}{% endcall %}
+            </div>
+            <h5>{{ localization::tr("Connection settings") }}</h5>
+            <div class="integration-group">
+              {% call m::integration_row("iroh_relay", localization::tr("Iroh relay"), "integration-row") %}{% endcall %}
+            </div>
+          </nav>
+          <div class="integration-detail">
+            <div class="integration-page" data-integration-page="lastfm" data-account="lastfm">
+              {% call m::integration_hero("Last.fm", localization::tr("Not connected"), localization::tr("Connect")) %}{% endcall %}
+              <h4>{{ localization::tr("Scrobbling") }}</h4>
+              <div class="pref-group">{% call m::scrobbling_switches() %}{% endcall %}</div>
+              <h4>{{ localization::tr("Your API key") }}</h4>
+              <p class="pref-note">{{ localization::tr("Required. Last.fm answers only keys whose owner has a Last.fm Pro subscription.") }}</p>
+              <div class="pref-group">
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("API key") }}</span></span><input type="password" autocomplete="off" id="lastfm-api-key" /></label>
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Shared secret") }}</span></span><input type="password" autocomplete="off" id="lastfm-api-secret" /></label>
+                {% call m::link_row("https://www.last.fm/api/account/create", localization::tr("Create API keys"), "") %}{% endcall %}
+              </div>
+              <div class="pref-group" data-disconnect hidden><button type="button" class="pref-row pref-action destructive">{{ localization::tr("Disconnect") }}</button></div>
+            </div>
+            <div class="integration-page" data-integration-page="listenbrainz" data-account="listenbrainz" hidden>
+              {% call m::integration_hero("ListenBrainz", localization::tr("Not connected"), localization::tr("Connect")) %}{% endcall %}
+              <h4>{{ localization::tr("Account") }}</h4>
+              <div class="pref-group">
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("User token") }}</span></span><input type="password" autocomplete="off" id="listenbrainz-token" /></label>
+                {% call m::link_row("https://listenbrainz.org/settings/", localization::tr("Find your token"), "") %}{% endcall %}
+              </div>
+              <h4>{{ localization::tr("Scrobbling") }}</h4>
+              <div class="pref-group">{% call m::scrobbling_switches() %}{% endcall %}</div>
+              <div class="pref-group" data-disconnect hidden><button type="button" class="pref-row pref-action destructive">{{ localization::tr("Disconnect") }}</button></div>
+            </div>
+            <div class="integration-page" data-integration-page="librefm" data-account="librefm" hidden>
+              {% call m::integration_hero("Libre.fm", localization::tr("Not connected"), localization::tr("Connect")) %}{% endcall %}
+              <h4>{{ localization::tr("Scrobbling") }}</h4>
+              <p class="pref-note">{{ localization::tr("If the page doesn't load, then Libre.fm blocks your IP range/VPN") }}</p>
+              <div class="pref-group">{% call m::scrobbling_switches() %}{% endcall %}</div>
+              <div class="pref-group" data-disconnect hidden><button type="button" class="pref-row pref-action destructive">{{ localization::tr("Disconnect") }}</button></div>
+            </div>
+            <div class="integration-page" data-integration-page="server" hidden>
+              {% call m::integration_hero("", "", localization::tr("Connect")) %}{% endcall %}
+              <h4>{{ localization::tr("Server") }}</h4>
+              <div class="pref-group">
+                <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Protocol") }}</span></span><span class="pref-value" id="server-protocol"></span></div>
+                <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Server URL") }}</span><small id="scrobbling-server-url"></small></span></div>
+                <label class="pref-row" id="server-token-row"><span class="pref-label"><span>{{ localization::tr("User token") }}</span></span><input type="password" autocomplete="off" id="server-token" /></label>
+                <label class="pref-row" data-sign-in><span class="pref-label"><span>{{ localization::tr("Username") }}</span></span><input autocomplete="off" id="server-username" /></label>
+                <label class="pref-row" data-sign-in><span class="pref-label"><span>{{ localization::tr("Password") }}</span></span><input type="password" autocomplete="off" id="server-password" /></label>
+              </div>
+              <h4>{{ localization::tr("Scrobbling") }}</h4>
+              <div class="pref-group">{% call m::scrobbling_switches() %}{% endcall %}</div>
+              <div class="pref-group"><button type="button" class="pref-row pref-action destructive" id="server-remove">{{ localization::tr("Remove server") }}</button></div>
+            </div>
+            <div class="integration-page" data-integration-page="add_server" hidden>
+              {% call m::integration_hero(localization::tr("Add server"), localization::tr("Self-hosted scrobbling"), "") %}{% endcall %}
+              <div class="segmented pref-tabs" role="radiogroup" aria-label="{{ localization::tr("Protocol") }}">
+                <label><input type="radio" name="add-server-protocol" value="listenbrainz" checked />{{ localization::tr("ListenBrainz API") }}</label>
+                <label><input type="radio" name="add-server-protocol" value="audioscrobbler" />{{ localization::tr("Audioscrobbler API") }}</label>
+              </div>
+              <p class="pref-note" data-protocol="listenbrainz">{{ localization::tr("Koito, Maloja and other ListenBrainz servers.") }}</p>
+              <p class="pref-note" data-protocol="audioscrobbler" hidden>{{ localization::tr("GNU FM, Maloja and other Last.fm-style servers. On Maloja, the password is an API key.") }}</p>
+              <div class="pref-group">
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Name") }}</span></span><input autocomplete="off" id="add-server-name" /></label>
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Server URL") }}</span></span><input type="url" autocomplete="off" id="add-server-url" /></label>
+                <label class="pref-row" data-protocol="listenbrainz"><span class="pref-label"><span>{{ localization::tr("User token") }}</span></span><input type="password" autocomplete="off" id="add-server-token" /></label>
+                <label class="pref-row" data-protocol="audioscrobbler" hidden><span class="pref-label"><span>{{ localization::tr("Username") }}</span></span><input autocomplete="off" id="add-server-username" /></label>
+                <label class="pref-row" data-protocol="audioscrobbler" hidden><span class="pref-label"><span>{{ localization::tr("Password") }}</span></span><input type="password" autocomplete="off" id="add-server-password" /></label>
+              </div>
+              <div class="pref-actions"><button type="button" class="primary" id="add-server-connect">{{ localization::tr("Connect") }}</button></div>
+            </div>
+            <div class="integration-page" data-integration-page="metadata" hidden>
+              {% call m::integration_hero(localization::tr("Metadata"), localization::tr("Covers and artist images your library doesn't have"), "") %}{% endcall %}
+              <div class="pref-group">{% call m::switch("/external_metadata_enabled", localization::tr("External metadata lookup"), localization::tr("Also album types and tag suggestions")) %}{% endcall %}</div>
+              <div class="pref-group-header"><h4>{{ localization::tr("Album covers") }}</h4>{% call m::reset_section("cover_providers") %}{% endcall %}</div>
+              <p class="pref-note">{{ localization::tr("Asked in this order.") }}</p>
+              <div class="pref-group" data-providers="/cover_providers" data-enabled-by="/external_metadata_enabled"></div>
+              <div class="pref-group-header"><h4>{{ localization::tr("Artist images") }}</h4>{% call m::reset_section("artist_image_providers") %}{% endcall %}</div>
+              <p class="pref-note">{{ localization::tr("Asked in this order.") }}</p>
+              <div class="pref-group" data-providers="/artist_image_providers" data-enabled-by="/external_metadata_enabled"></div>
+              <h4>{{ localization::tr("fanart.tv key") }}</h4>
+              <p class="pref-note">{{ localization::tr("Optional. New images show up sooner with your own key.") }}</p>
+              <div class="pref-group">
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Personal API key") }}</span></span><input type="password" autocomplete="off" data-setting="/fanart_api_key" /></label>
+                {% call m::link_row("https://fanart.tv/get-an-api-key/", localization::tr("Get a personal key"), "") %}{% endcall %}
+              </div>
+            </div>
+            <div class="integration-page" data-integration-page="lyrics" hidden>
+              {% call m::integration_hero(localization::tr("Lyrics"), localization::tr("Lyrics your library doesn't have"), "") %}{% endcall %}
+              <div class="pref-group">
+                {% call m::switch("/external_lyrics_enabled", localization::tr("External lyrics lookup"), "") %}{% endcall %}
+                {% call m::switch("/prefer_server_lyrics", localization::tr("Prefer server lyrics"), "") %}{% endcall %}
+              </div>
+              <div class="pref-group-header"><h4>{{ localization::tr("Providers") }}</h4>{% call m::reset_section("lyrics_providers") %}{% endcall %}</div>
+              <p class="pref-note">{{ localization::tr("The closest match wins; on a tie, the higher one.") }}</p>
+              <div class="pref-group" data-providers="/external_lyrics_providers" data-enabled-by="/external_lyrics_enabled"></div>
+            </div>
+            <div class="integration-page" data-integration-page="discord" hidden>
+              {% call m::integration_hero("Discord", localization::tr("Shows what you play on your Discord profile"), "") %}{% endcall %}
+              <div class="pref-group">{% call m::switch("/discord_presence_enabled", localization::tr("Discord Rich Presence"), "") %}{% endcall %}</div>
+              <h4>{{ localization::tr("Status") }}</h4>
+              <div class="pref-group">
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Status display") }}</span></span><select data-setting="/discord_display_type"><option value='"application"'>{{ localization::tr("Application name") }}</option><option value='"song"'>{{ localization::tr("Song title") }}</option><option value='"artist"'>{{ localization::tr("Artist name") }}</option></select></label>
+                {% call m::switch("/discord_links", localization::tr("Song and artist links"), localization::tr("MusicBrainz or Last.fm")) %}{% endcall %}
+                {% call m::switch("/discord_show_paused", localization::tr("Show paused status"), "") %}{% endcall %}
+                {% call m::switch("/discord_show_as_listening", localization::tr("Use listening activity"), localization::tr("Set the Discord activity type to Listening")) %}{% endcall %}
+              </div>
+            </div>
+            <div class="integration-page" data-integration-page="links" hidden>
+              {% call m::integration_hero(localization::tr("Page links"), localization::tr("Service icons on album and artist pages"), "") %}{% endcall %}
+              <div class="pref-group">{% call m::switch("/external_site_links/enabled", localization::tr("Show external site links"), "") %}{% endcall %}</div>
+              <h4>{{ localization::tr("Services") }}</h4>
+              <div class="pref-group">
+                {% for (path, name) in [("/external_site_links/lastfm", "Last.fm"), ("/external_site_links/musicbrainz", "MusicBrainz")] %}
+                <label class="pref-row"><span class="pref-label"><span>{{ name }}</span></span><input type="checkbox" role="switch" data-setting="{{ path }}" /></label>
+                {% endfor %}
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Server") }}</span></span><input type="checkbox" role="switch" data-setting="/external_site_links/server" /></label>
+              </div>
+            </div>
+            <div class="integration-page" data-integration-page="now_playing_files" hidden>
+              {% call m::integration_hero(localization::tr("Now playing files"), localization::tr("Writes what plays into files that streaming software such as OBS can show"), "") %}{% endcall %}
+              <div class="pref-group">{% call m::switch("/now_playing_files/enabled", localization::tr("Write now playing files"), "") %}{% endcall %}</div>
+              <h4>{{ localization::tr("Folder") }}</h4>
+              <div class="pref-group">
+                <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Folder") }}</span><small id="now-playing-folder"></small></span><button type="button" class="icon-button" id="now-playing-folder-choose" title="{{ localization::tr("Choose Folder") }}" aria-label="{{ localization::tr("Choose Folder") }}">{% call m::icon("rufin-folder-symbolic") %}{% endcall %}</button></div>
+              </div>
+              <h4>{{ localization::tr("Text files") }}</h4>
+              <p class="pref-note">{{ localization::tr("Each file is written again when the track changes") }}</p>
+              <div class="pref-group">
+                <div id="now-playing-texts"></div>
+                <button type="button" class="pref-row pref-action" id="now-playing-add-text">{% call m::icon("rufin-list-add-symbolic") %}{% endcall %}<span class="pref-label"><span>{{ localization::tr("Add text file") }}</span></span></button>
+              </div>
+              <h4>{{ localization::tr("Cover") }}</h4>
+              <div class="pref-group">
+                {% call m::switch("/now_playing_files/cover", localization::tr("Write cover image"), "") %}{% endcall %}
+                <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("File name") }}</span></span><input id="now-playing-cover-name" autocomplete="off" /></label>
+              </div>
+            </div>
+            <div class="integration-page" data-integration-page="iroh_relay" hidden>
+              <p class="pref-note">{{ localization::tr("A relay helps your devices and rooms reach each other when they cannot connect directly.") }}</p>
+              <div class="pref-group">
+                <label class="pref-row" title="{{ localization::tr("Music never passes through a public relay. A relay of your own may carry it.") }}"><span class="pref-label">{{ localization::tr("Relay") }}</span>
+                  <select id="integration-relay-mode">
+                    <option value="off">{{ localization::tr("Off") }}</option>
+                    <option value="public">{{ localization::tr("Public relays") }}</option>
+                    <option value="custom">{{ localization::tr("Custom URL") }}</option>
+                  </select>
+                </label>
+                <label class="pref-row" id="integration-relay-address-row" hidden><span class="pref-label">{{ localization::tr("Relay address") }}</span><input id="integration-relay-address" type="url" autocomplete="off" /><button type="button" id="integration-relay-save">{{ localization::tr("Save") }}</button></label>
+              </div>
+              <h4>{{ localization::tr("Public relays") }}</h4>
+              <div class="pref-group">
+                {% call m::link_row("https://docs.iroh.computer/iroh-services/relays/public", localization::tr("About the public relays"), localization::tr("Run by the Iroh project. They see who connects to whom, never what is sent.")) %}{% endcall %}
+                {% call m::link_row("https://iroh.computer/legal", localization::tr("Privacy policy"), "") %}{% endcall %}
+              </div>
+              <h4>{{ localization::tr("Your own relay") }}</h4>
+              <div class="pref-group">
+                {% call m::link_row("https://docs.iroh.computer/iroh-services/relays/self-hosted", localization::tr("Self-host an Iroh Relay"), localization::tr("A relay locked with a token takes it at the end of its address: ?token=...")) %}{% endcall %}
+              </div>
+            </div>
+            {% for (kind, name, status, add) in [("webdav", "WebDAV / Nextcloud", "Remote folders over WebDAV", "Add WebDAV folder"), ("smb", "SMB / Samba", "Remote folders on a Windows share or NAS", "Add SMB folder")] %}
+            <div class="integration-page" data-integration-page="{{ kind }}" hidden>
+              {% call m::integration_hero(localization::tr(name), localization::tr(status), "") %}{% endcall %}
+              <div class="pref-group">
+                <div data-folders="{{ kind }}"></div>
+                <button type="button" class="pref-row pref-link" data-file-connection="{{ kind }}">{% call m::icon("rufin-list-add-symbolic") %}{% endcall %}<span class="pref-label"><span>{{ localization::tr(add) }}</span></span></button>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+      </section>
+      <section id="pref-plugins" role="tabpanel" hidden>
+        <div>
+          <div class="pref-summary plugins-notice" id="plugins-waiting" hidden>
+            <span class="plugins-notice-title">{{ localization::tr("Plugins are off on this device") }}</span>
+            <small>{{ localization::tr("No plugin is downloaded or run here until you allow plugins.") }}</small>
+            <button type="button" class="primary" id="plugins-allow">{{ localization::tr("Allow Plugins...") }}</button>
+          </div>
+          <div class="pref-group-header"><h4>{{ localization::tr("Sources") }}</h4><span><span class="plugins-checking" id="plugins-checking" hidden></span><button type="button" class="icon-button" id="plugins-check" title="{{ localization::tr("Check for updates") }}" aria-label="{{ localization::tr("Check for updates") }}">{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}</button><button type="button" id="plugins-add-source">{{ localization::tr("Add Source") }}</button></span></div>
+          <div class="pref-group">
+            <div class="pref-rows" id="plugins-source-rows"></div>
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Update automatically") }}</span><small>{{ localization::tr("Keeps installed plugins current from the sources that are on") }}</small></span><input type="checkbox" role="switch" id="plugins-auto-update" /></label>
+          </div>
+          <div class="pref-group-header"><h4>{{ localization::tr("Plugins") }}</h4></div>
+          <input type="search" class="plugins-search" id="plugins-search" placeholder="{{ localization::tr("Search plugins") }}" aria-label="{{ localization::tr("Search plugins") }}" autocomplete="off" />
+          <div class="plugin-tag-chips" id="plugins-tags" role="group" aria-label="{{ localization::tr("Tags") }}" hidden></div>
+          <div class="pref-group" id="plugins-rows"></div>
+          <div class="plugins-empty" id="plugins-none" hidden></div>
+        </div>
+        <dialog id="plugin-dialog" class="pref-dialog plugins-dialog plugin-dialog" aria-labelledby="plugin-name">
+          <div class="plugin-header">
+            <span class="pref-label"><strong id="plugin-name"></strong><span class="plugin-meta"><span class="plugin-tag" id="plugin-tag"></span><small id="plugin-version"></small></span><small id="plugin-from"></small><small id="plugin-summary"></small><span class="plugin-tag-chips" id="plugin-tags" hidden></span></span>
+            <input type="checkbox" role="switch" id="plugin-on" aria-labelledby="plugin-name" />
+          </div>
+          <p class="plugins-offer-description" id="plugin-description" hidden></p>
+          <div class="pref-summary plugins-notice" id="plugin-notice" hidden>
+            <span class="plugins-notice-title" id="plugin-notice-text"></span>
+            <small id="plugin-notice-lines"></small>
+            <button type="button" class="primary" id="plugin-notice-action"></button>
+          </div>
+          <div id="plugin-settings"></div>
+          <div id="plugin-adds"><h4>{{ localization::tr("What it adds") }}</h4><div class="pref-group" id="plugin-adds-rows"></div></div>
+          <h4>{{ localization::tr("What it may reach") }}</h4>
+          <div class="pref-group" id="plugin-access-rows"></div>
+          <div class="pref-group">
+            <a class="pref-row pref-link" id="plugin-homepage" target="_blank" rel="noopener noreferrer"><span class="pref-label"><span>{{ localization::tr("Web page") }}</span><small id="plugin-homepage-address"></small></span>{% call m::icon("rufin-external-link-symbolic") %}{% endcall %}</a>
+            <a class="pref-row pref-link" id="plugin-repository" target="_blank" rel="noopener noreferrer"><span class="pref-label"><span>{{ localization::tr("Source code") }}</span><small id="plugin-repository-address"></small></span>{% call m::icon("rufin-external-link-symbolic") %}{% endcall %}</a>
+            <button type="button" class="pref-row pref-link" id="plugin-submit" hidden><span class="pref-label"><span>{{ localization::tr("Submit") }}</span><small>{{ localization::tr("List it in Rufin's plugin repository") }}</small></span></button>
+            <button type="button" class="pref-row pref-action destructive" id="plugin-remove">{{ localization::tr("Remove") }}</button>
+          </div>
+          <div class="dialog-actions"><button type="button" data-close="plugin-dialog">{{ localization::tr("Close") }}</button></div>
+        </dialog>
+      </section>
+      <section id="pref-playback" role="tabpanel" hidden>
+        <div class="segmented pref-tabs" role="radiogroup" aria-label="{{ localization::tr("Playback") }}">
+          {% for (tab, label) in [("queue", "Queue"), ("auto-dj", "Auto DJ"), ("audio", "Audio"), ("video", "Video")] %}<label><input type="radio" name="playback-tab" value="{{ tab }}"{% if loop.first %} checked{% endif %} />{{ localization::tr(label) }}</label>{% endfor %}
+        </div>
+        <div class="pref-group" data-tabs="playback-tab" data-tab="queue">
+          <div class="pref-row">{% call m::transition_mode("pref-transition") %}{% endcall %}</div>
+          <label class="pref-row" data-playback-row="crossfade"><span class="pref-label">{% call m::crossfade_seconds_title() %}{% endcall %}</span><span class="pref-range"><input type="range" step="1" data-setting="/playback/crossfade_seconds" /><output></output></span></label>
+          <label class="pref-row" data-playback-row="crossfade"><span class="pref-label"><span>{{ localization::tr("Skip same-album crossfade") }}</span></span><input type="checkbox" role="switch" data-setting="/playback/skip_same_album_crossfade" /></label>
+          {% call m::skip_silence("pref-row") %}{% endcall %}
+          {% call m::switch("/playback/skip_unplayable_tracks", localization::tr("Skip unplayable tracks"), "") %}{% endcall %}
+          {% call m::switch("/clear_queue_includes_current", localization::tr("Clearing queue also clears the current song"), "") %}{% endcall %}
+        </div>
+        <div data-tabs="playback-tab" data-tab="queue">
+          <h4 id="pref-start-title"></h4>
+          <div class="pref-group" id="pref-start"></div>
+        </div>
+        <div data-tabs="playback-tab" data-tab="queue">
+          <h4>{{ localization::tr("Stream quality") }}</h4>
+          <div class="pref-group">
+            <div class="pref-row pref-quality" id="pref-stream-quality">{% include "audio_quality.html" %}</div>
+          </div>
+        </div>
+        <div data-tabs="playback-tab" data-tab="queue">
+          <h4>{{ localization::tr("Stream cache") }}</h4>
+          <div class="pref-group">
+            {% call m::switch("/playback/stream_cache_enabled", localization::tr("Cache streamed tracks"), localization::tr("Fetches the next tracks before they play and keeps played ones")) %}{% endcall %}
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Size in gigabytes") }}</span></span><input type="number" min="1" step="1" data-setting="/playback/stream_cache_gigabytes" /></label>
+            {% call m::switch("/playback/stream_cache_skips_local", localization::tr("Skip on the local network"), localization::tr("A server or share on the local network is not cached")) %}{% endcall %}
+          </div>
+        </div>
+        <div data-tabs="playback-tab" data-tab="auto-dj" hidden>
+        <div class="pref-group-header"><p class="pref-note">{{ localization::tr("What Auto DJ and radio pick") }}</p>{% call m::reset_section("auto_dj") %}{% endcall %}</div>
+        <div class="pref-group">
+          <label class="pref-row" id="pref-server-recommendations"><span class="pref-label"><span>{{ localization::tr("Server recommendations") }}</span><small>{{ localization::tr("Share of the picks that come from the server; Rufin picks the rest") }}</small></span><span class="pref-range"><input type="range" step="{{ rufin_core::settings::app::SERVER_RECOMMENDATION_SHARE_STEP }}" data-unit="%" data-setting="/server_recommendation_share" /><output></output></span></label>
+          {% call m::switch("/auto_dj_similar_artists", localization::tr("Similar artists from ListenBrainz"), localization::tr("Look up the artists that listeners play alongside the current one")) %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Auto DJ refill threshold") }}</span><small>{{ localization::tr("Add tracks when fewer than this many remain") }}</small></span><input type="number" min="1" max="10" step="1" data-setting="/auto_dj_refill_threshold" /></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Tracks per refill") }}</span></span><input type="number" min="1" max="20" step="1" data-setting="/auto_dj_refill_count" /></label>
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Same artist") }}</span></span>
+            <div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Same artist") }}">
+              {% for (value, title) in [("Few", "Few"), ("Some", "Some"), ("Many", "Many")] %}<label><input type="radio" name="pref-same-artist" value='"{{ value }}"' data-setting="/auto_dj_same_artist" />{{ localization::tr(title) }}</label>{% endfor %}
+            </div>
+          </div>
+          {% call m::switch("/auto_dj_skip_low_rated", localization::tr("Skip low-rated tracks"), localization::tr("Leave out tracks rated two stars or lower")) %}{% endcall %}
+          {% call m::switch("/auto_dj_steady_tempo", localization::tr("Keep a steady tempo"), localization::tr("Prefer tracks near the tempo of the one before; tracks without a tempo are unaffected")) %}{% endcall %}
+        </div>
+        </div>
+        <div data-tabs="playback-tab" data-tab="audio" hidden><p class="pref-note" data-processing-off hidden></p></div>
+        <div class="pref-group" data-tabs="playback-tab" data-tab="audio" hidden>
+          {% call m::loudness_normalization() %}{% endcall %}
+          <label class="pref-row" data-playback-row="normalization_scope"><span class="pref-label"><span>{{ localization::tr("Normalization scope") }}</span><small>{{ localization::tr("Track evens out every song, while Album preserves the intended differences within each album") }}</small></span><select data-setting="/playback/loudness_normalization_scope"><option value='"Track"'>{{ localization::tr("Track") }}</option><option value='"Album"'>{{ localization::tr("Album") }}</option></select></label>
+          <label class="pref-row" data-playback-row="target_loudness"><span class="pref-label"><span>{{ localization::tr("Target loudness") }}</span><small>{{ localization::tr("EBU R128 reference level") }}</small></span><span class="pref-range"><input type="range" step="1" data-setting="/playback/ebu_r128_target_lufs" /><output></output></span></label>
+          <label class="pref-row"><span class="pref-label"><span data-analysis-text="title"></span><small data-analysis-text="subtitle"></small></span><select data-setting="/analysis_form"><option value='"Off"' data-analysis-text="off"></option><option value='"AsYouPlay"' data-analysis-text="as_you_play"></option><option value='"WholeLibrary"' data-analysis-text="whole_library"></option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Volume scale") }}</span><small>{{ localization::tr("Perceptual for a finer control at low volume; Linear for a direct scale") }}</small></span><select data-setting="/playback/volume_scale"><option value='"Perceptual"'>{{ localization::tr("Perceptual") }}</option><option value='"Linear"'>{{ localization::tr("Linear") }}</option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Volume step") }}</span><small>{{ localization::tr("Percent the volume changes per scroll or volume shortcut") }}</small></span><input type="number" min="1" max="20" step="1" data-setting="/volume_step" /></label>
+          {% call m::switch("/playback/audio_fade_on_status_change", localization::tr("Audio fade on play/pause"), localization::tr("Fade audio when playback is paused or resumed")) %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Audio output") }}</span></span><select class="audio-output" aria-label="{{ localization::tr("Audio output") }}"></select></label>
+        </div>
+        <div data-tabs="playback-tab" data-tab="audio" hidden><div id="pref-bit-perfect">
+          <h4>{{ localization::tr("Bit-perfect playback") }}</h4>
+          <p class="pref-note" id="pref-bit-perfect-holding">{{ rufin_core::settings::presentation::output_holding_text() }}</p>
+          <p class="pref-note" id="pref-bit-perfect-none" hidden>{{ rufin_core::settings::presentation::no_holdable_output_text() }}</p>
+          <div class="pref-group" id="pref-bit-perfect-outputs"></div>
+          <div class="pref-group">{% call m::link_row(rufin_core::settings::presentation::BIT_PERFECT_DOCS_URL, localization::tr("How bit-perfect playback works"), "") %}{% endcall %}</div>
+          {# An output Rufin can hold, as GTK's expander row: its switch, then its check and how it plays held. #}
+          <template id="bit-perfect-output"><details class="bit-perfect-output">
+            <summary class="pref-row"><span class="pref-label"><span data-field="name"></span><small data-field="status"></small></span><input type="checkbox" role="switch" data-field="on" />{% call m::icon("rufin-pan-down-symbolic") %}{% endcall %}</summary>
+            <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Test tone") }}</span><small data-field="result" data-idle="{{ localization::tr("Plays a quiet tone through it, pausing what plays") }}"></small></span><span class="loading" data-field="checking" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" pathLength="100"/><circle cx="8" cy="8" pathLength="100"/></svg></span><button type="button" data-field="check" data-check="{{ localization::tr("Check") }}" data-again="{{ localization::tr("Play again") }}"></button></div>
+            <label class="pref-row" data-field="full-mode-row" hidden><span class="pref-label"><span>{{ localization::tr("Full mode") }}</span><small>{{ localization::tr("More rates, such as 44.1 kHz. Some phones then need the device replugged.") }}</small></span><input type="checkbox" role="switch" data-field="full-mode" /></label>
+            <div class="pref-row" data-field="rates-row" hidden><span class="pref-label"><span>{{ localization::tr("Rates") }}</span><small>{{ localization::tr("Tap a rate to leave it out; tracks at it are converted") }}</small><span class="rate-toggles" data-field="rates" role="group" aria-label="{{ localization::tr("Rates") }}"></span></span></div>
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Lock delay (ms)") }}</span><small>{{ localization::tr("Silence before playback, for receivers slow to lock") }}</small></span><input type="number" min="0" max="5000" step="50" data-field="delay" /></label>
+            <label class="pref-row" data-field="receiver" data-codec="Ac3" hidden><span class="pref-label"><span>{{ localization::tr("Dolby Digital") }}</span><small>{{ localization::tr("Your receiver decodes") }}</small></span><input type="checkbox" role="switch" /></label>
+            <label class="pref-row" data-field="receiver" data-codec="Dts" hidden><span class="pref-label"><span>{{ localization::tr("DTS") }}</span><small>{{ localization::tr("Your receiver decodes") }}</small></span><input type="checkbox" role="switch" /></label>
+            <label class="pref-row" data-field="dop-row" hidden><span class="pref-label"><span>{{ localization::tr("DSD over PCM (DoP)") }}</span><small>{{ localization::tr("Your DAC decodes") }}</small></span><input type="checkbox" role="switch" data-field="dop" /></label>
+            <div class="pref-row" data-field="decodes-row" hidden><span class="pref-label"><small>{{ localization::tr("Your receiver decodes") }}</small><span data-field="decodes" data-ac3="{{ localization::tr("Dolby Digital") }}" data-eac3="{{ localization::tr("Dolby Digital Plus") }}" data-dts="{{ localization::tr("DTS") }}"></span></span></div>
+            <div class="pref-row" data-field="volume-row" hidden><span class="pref-label"><small>{{ localization::tr("Volume") }}</small><span data-field="volume"></span></span></div>
+          </details></template>
+        </div></div>
+        <div data-tabs="playback-tab" data-tab="audio" hidden>
+          <h4>{{ localization::tr("Speed") }}</h4>
+          <p class="pref-note" data-processing-off hidden></p>
+          <div class="pref-group">
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Playback speed") }}</span></span><span class="pref-range"><input type="range" step="0.05" data-setting="/playback/playback_rate" /><output></output></span></label>
+            {% call m::switch("/playback/preserve_pitch", localization::tr("Preserve pitch"), "") %}{% endcall %}
+          </div>
+        </div>
+        <div class="pref-group" data-tabs="playback-tab" data-tab="video" hidden>
+          {% call m::switch("/playback/show_video", localization::tr("Show video"), localization::tr("Off plays videos as audio and hides the pairing entries")) %}{% endcall %}
+          {% call m::switch("/playback/video_in_sidebar", localization::tr("Show in right sidebar"), localization::tr("Replaces the visualizer")) %}{% endcall %}
+          {% call m::switch("/playback/lyrics_on_video", localization::tr("Lyrics on the picture"), localization::tr("A track's synced lyrics show as the subtitle on its video")) %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Preferred subtitle language") }}</span><small>{{ localization::tr("A video plays its subtitles in this language, as its file names it: en, eng, ja") }}</small></span><input type="text" autocomplete="off" size="6" data-setting="/playback/subtitle_language" /></label>
+        </div>
+      </section>
+      <section id="pref-library" role="tabpanel" hidden>
+        <div class="pref-group-header"><h4>{{ localization::tr("Sources") }}</h4><button type="button" id="pref-add-source">{% call m::icon("rufin-list-add-symbolic") %}{% endcall %}{{ localization::tr("Add Source") }}</button></div>
+        <div class="pref-group" id="pref-sources"></div>
+        <h4>{{ localization::tr("Search") }}</h4>
+        <div class="pref-group">
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Search") }}</span><small id="pref-search-scope-subtitle"></small></span><div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Search") }}" id="pref-search-scope"></div></div>
+          <div class="pref-rows" id="pref-search-sections"></div>
+        </div>
+        <h4>{{ localization::tr("Export Activity") }}</h4>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Export format") }}</span></span><select id="pref-activity-format"><option value="lastfm">Last.fm</option><option value="listenbrainz">ListenBrainz</option><option value="jsonl">JSONL</option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Source") }}</span></span><select id="pref-activity-source"></select></label>
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Export your listening history in Rufin") }}</span></span><button type="button" id="pref-activity-export">{{ localization::tr("Export") }}</button></div>
+        </div>
+        <h4>{{ localization::tr("Import Activity") }}</h4>
+        <div class="pref-group">
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Listens from Rufin, ListenBrainz or Last.fm, or play counts from other players") }}</span></span><button type="button" id="pref-activity-import">{{ localization::tr("Import") }}</button><input type="file" id="pref-activity-file" hidden></div>
+        </div>
+      </section>
+      <section id="pref-source" role="tabpanel" hidden>
+        <h4>{{ localization::tr("Server Actions") }}</h4>
+        <div class="pref-group" id="pref-source-actions"></div>
+      </section>
+      <section id="pref-downloads" role="tabpanel" hidden>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Source") }}</span></span><select id="pref-download-source"></select></label>
+        </div>
+        <h4>{{ localization::tr("Downloads") }}</h4>
+        <div class="pref-group">
+          <div class="pref-row pref-quality" id="pref-download-quality">{% include "audio_quality.html" %}</div>
+          {% call m::switch("/show_downloaded_badges", localization::tr("Show downloaded badge"), "") %}{% endcall %}
+          {% call m::switch("/copy_lyrics_to_downloads", localization::tr("Copy lyrics to download folders"), localization::tr("Rufin stores lyrics in its data folder. This will duplicate the lyrics.")) %}{% endcall %}
+        </div>
+      </section>
+      <section id="pref-controller" role="tabpanel" hidden>
+        <h4>{{ localization::tr("Signed-in devices") }}</h4>
+        <div class="pref-group">
+          <form class="pref-row" id="quick-connect-approve">
+            <label class="pref-label" for="quick-connect-entry"><span>{{ localization::tr("Quick Connect code") }}</span></label>
+            <input id="quick-connect-entry" inputmode="numeric" autocomplete="off" maxlength="7" required />
+            <button type="submit" class="primary">{{ localization::tr("Approve") }}</button>
+          </form>
+          <div class="pref-rows" id="controller-sessions"></div>
+        </div>
+      </section>
+      <section id="pref-storage" role="tabpanel" hidden>
+        <div class="pref-summary"><span>{{ localization::tr("Cached data") }}</span><strong id="pref-storage-total"></strong><small>{{ localization::tr("Database sizes show stored data, excluding database overhead.") }}</small></div>
+        <h4>{{ localization::tr("Cache") }}</h4>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Artwork") }}</span></span><select data-setting="/download_artwork_automatically"><option value="false">{{ localization::tr("Download Lazily") }}</option><option value="true">{{ localization::tr("Download Automatically") }}</option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Lyrics") }}</span></span><select data-setting="/download_lyrics_automatically"><option value="false">{{ localization::tr("Download Lazily") }}</option><option value="true">{{ localization::tr("Download Automatically") }}</option></select></label>
+        </div>
+        <div class="pref-group" id="pref-caches">
+          {% for (kind, label, clear) in [("loudness", "EBU R128 analysis", "Clear EBU R128 cache"), ("fingerprints", "Audio fingerprints", "Clear fingerprint cache"), ("metadata_lookups", "Metadata lookups", "Clear lookup cache"), ("artwork", "Artwork", "Clear artwork cache"), ("lyrics", "Lyrics", "Clear lyrics cache"), ("japanese_dictionary", "Japanese dictionary", "Clear Japanese dictionary"), ("stream_cache", "Stream cache", "Clear stream cache"), ("video_previews", "Video previews", "Clear video previews")] %}
+          <div class="pref-row" data-cache="{{ kind }}"><span class="pref-label"><span>{{ localization::tr(label) }}</span><small></small></span><button type="button" class="icon-button" title="{{ localization::tr(clear) }}" aria-label="{{ localization::tr(clear) }}">{% call m::icon("rufin-user-trash-symbolic") %}{% endcall %}</button></div>
+          {% endfor %}
+        </div>
+      </section>
+      <section id="pref-privacy" role="tabpanel" hidden>
+        <div class="pref-group">
+          {% call m::switch("/private_mode", localization::tr("Private mode"), "") %}{% endcall %}
+          {% call m::switch("/cast_proxy_enabled", localization::tr("Proxy casting through Rufin"), localization::tr("Route server media through this device instead of sharing provider URLs with the renderer")) %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Casting network") }}</span><small>{{ localization::tr("Network used to send local and proxied media to casting devices") }}</small></span><select id="pref-cast-network" data-setting="/cast_network_interface"></select></label>
+        </div>
+        <div class="pref-group-header"><h4 id="pref-renderers-title"></h4></div>
+        <p class="pref-note" id="pref-renderers-description"></p>
+        <div class="pref-group" id="pref-renderers"></div>
+      </section>
+      <section id="pref-keyboard" role="tabpanel" hidden>
+        <h4>{{ localization::tr("Clicks") }}</h4>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Double-click a track") }}</span></span><select data-setting="/input/track_activation"><option value='"play"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::Play.title()) }}</option><option value='"play_next"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::PlayNext.title()) }}</option><option value='"play_later"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::PlayLater.title()) }}</option><option value='"nothing"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::Nothing.title()) }}</option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Middle-click an item") }}</span></span><select data-setting="/input/track_middle_click"><option value='"play"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::Play.title()) }}</option><option value='"play_next"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::PlayNext.title()) }}</option><option value='"play_later"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::PlayLater.title()) }}</option><option value='"nothing"'>{{ localization::tr(rufin_core::settings::shortcuts::TrackClick::Nothing.title()) }}</option></select></label>
+        </div>
+        <h4>{{ localization::tr("Typing") }}</h4>
+        <div class="pref-group">
+          {% call m::switch("/type_to_search_enabled", localization::tr("Type to search"), "") %}{% endcall %}
+        </div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::Playback.title()) }}</h4>{% call m::reset_section("shortcuts_playback") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="playback"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::QueueAndSelection.title()) }}</h4>{% call m::reset_section("shortcuts_queue_and_selection") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="queue_and_selection"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::Navigation.title()) }}</h4>{% call m::reset_section("shortcuts_navigation") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="navigation"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::Playlists.title()) }}</h4>{% call m::reset_section("shortcuts_playlists") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="playlists"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::View.title()) }}</h4>{% call m::reset_section("shortcuts_view") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="view"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr(rufin_core::settings::shortcuts::ShortcutGroup::App.title()) }}</h4>{% call m::reset_section("shortcuts_app") %}{% endcall %}</div>
+        <div class="pref-group" data-shortcut-group="app"></div>
+      </section>
+      <section id="pref-advanced" role="tabpanel" hidden>
+        <div class="pref-group-header"><h4>{{ localization::tr("Library") }}</h4>{% call m::reset_section("library_reading") %}{% endcall %}</div>
+        <div class="pref-group">
+          {% call m::switch("/use_sort_tags", localization::tr("Use sort tags"), localization::tr("Sort artists and albums by their sort tags instead of their names")) %}{% endcall %}
+          {% call m::switch("/folder_albums", localization::tr("Group albums by folder"), localization::tr("Files without an album artist tag form one album per folder instead of one per artist")) %}{% endcall %}
+          {% call m::switch("/split_featured_artists", localization::tr("Split featured artists"), localization::tr("Credit the artists a tag names after feat. or ft. as artists of their own")) %}{% endcall %}
+        </div>
+        <h4>{{ localization::tr("Ratings") }}</h4>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Enable partial star ratings") }}</span><small>{{ localization::tr("Sources that keep only whole stars get the rating rounded up") }}</small></span><input type="checkbox" role="switch" id="pref-half-stars" /></label>
+        </div>
+        <h4>{{ localization::tr("Files") }}</h4>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span id="pref-tag-writes-title"></span><small id="pref-tag-writes-subtitle"></small></span><button type="button" class="icon-button" id="pref-tag-writes-tip-button" data-tip="pref-tag-writes-tip" popovertarget="pref-tag-writes-tip">{% call m::icon("rufin-dialog-information-symbolic") %}{% endcall %}</button><input type="checkbox" role="switch" id="pref-tag-writes" /></label>
+          <div id="pref-tag-writes-tip" class="menu-tip" popover="auto"></div>
+          <div class="pref-row"><span class="pref-label"><span id="pref-stored-tags-title"></span><small id="pref-stored-tags-subtitle"></small></span><button type="button" id="pref-stored-tags">{{ localization::tr("Write") }}</button></div>
+          {% call m::switch("/allow_permanent_delete", localization::tr("Allow permanently deleting tracks"), "") %}{% endcall %}
+        </div>
+      </section>
+    </div>
+  </div>
+</dialog>
+<dialog id="stored-tags-dialog" aria-labelledby="stored-tags-heading" aria-describedby="stored-tags-body">
+  <form method="dialog">
+    <h2 id="stored-tags-heading"></h2>
+    <p id="stored-tags-body"></p>
+    <div class="dialog-actions">
+      <button value="cancel">{{ localization::tr("Cancel") }}</button>
+      <button value="confirm" class="primary" id="stored-tags-confirm"></button>
+    </div>
+  </form>
+</dialog>
+<dialog id="analysis-form-dialog" aria-labelledby="analysis-form-heading" aria-describedby="analysis-form-body">
+  <form method="dialog">
+    <h2 id="analysis-form-heading"></h2>
+    <p id="analysis-form-body"></p>
+    <div class="pref-group" role="radiogroup" aria-labelledby="analysis-form-heading">
+      <label class="pref-row"><input type="radio" name="analysis-form" value="AsYouPlay" checked /><span class="pref-label"><span data-analysis-text="as_you_play"></span><small data-analysis-text="as_you_play_subtitle"></small></span></label>
+      <label class="pref-row"><input type="radio" name="analysis-form" value="WholeLibrary" /><span class="pref-label"><span data-analysis-text="whole_library"></span><small data-analysis-text="whole_library_subtitle"></small></span></label>
+    </div>
+    <div class="dialog-actions">
+      <button value="cancel">{{ localization::tr("Cancel") }}</button>
+      <button value="confirm" class="primary" data-analysis-text="confirm"></button>
+    </div>
+  </form>
+</dialog>

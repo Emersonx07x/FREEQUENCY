@@ -1,0 +1,71 @@
+[package]
+name = "sources"
+autotests = false
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:uniffi", "library/bindings"]
+
+[dependencies]
+audio-processing.workspace = true
+uniffi = { workspace = true, optional = true }
+lyrics.workspace = true
+async-channel.workspace = true
+base64.workspace = true
+blake3.workspace = true
+bytes.workspace = true
+time.workspace = true
+digest_auth.workspace = true
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+futures-util.workspace = true
+getrandom.workspace = true
+gstreamer-pbutils = { workspace = true, features = ["v1_26"] }
+if-addrs.workspace = true
+image.workspace = true
+jxl-image-rs-integration.workspace = true
+library.workspace = true
+localization.workspace = true
+lofty.workspace = true
+md5_digest.workspace = true
+notify.workspace = true
+playback.workspace = true
+percent-encoding.workspace = true
+quick-xml.workspace = true
+reqwest = { workspace = true, features = ["json", "stream", "form", "query", "multipart"] }
+sha2.workspace = true
+smb.workspace = true
+smb-fscc.workspace = true
+smb-msg.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-websockets.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url = { workspace = true, features = ["serde"] }
+parking_lot.workspace = true
+
+[dev-dependencies]
+sqlx.workspace = true
+tokio-rustls.workspace = true
+wiremock.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+winsafe.workspace = true
+
+[lints]
+workspace = true

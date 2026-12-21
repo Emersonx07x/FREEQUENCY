@@ -1,0 +1,16 @@
+@import url("/styles/base.css");
+@import url("/styles/layout.css");
+@import url("/styles/library.css");
+@import url("/styles/player.css");
+@import url("/styles/sources.css");
+@import url("/styles/menus.css");
+@import url("/styles/mix.css");
+@import url("/styles/filters.css");
+@import url("/styles/equalizer.css");
+@import url("/styles/logs.css");
+@import url("/styles/preferences.css");
+@import url("/styles/metadata.css");
+@import url("/styles/smart-playlists.css");
+@import url("/styles/radio.css");
+@import url("/styles/command.css");
+@import url("/styles/lyrics-edit.css");

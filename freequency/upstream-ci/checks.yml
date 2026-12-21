@@ -1,0 +1,683 @@
+name: Checks
+
+on:
+  pull_request:
+  merge_group:
+  push:
+    branches:
+      - master
+    paths:
+      - .cargo/**
+      - Cargo.lock
+      - Cargo.toml
+      - CMakeLists.txt
+      - CMakePresets.json
+      - cmake/**
+      - crates/**
+      - justfile
+      - packaging/devcontainer/**
+      - scripts/container
+      - scripts/rust-cache-command
+      - sgconfig.yml
+      - '!**/*.md'
+      - '!**/*.css'
+      - '!**/*.ui'
+      - '!**/resources/**'
+      - xtask/**
+      - android/**
+      - '!android/app/fastlane/**'
+      - .github/workflows/android-build.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
+    outputs:
+      build_container_image: ${{ steps.select.outputs.build_container_image }}
+      check_workflows: ${{ steps.select.outputs.check_workflows }}
+      jobs: ${{ steps.select.outputs.jobs }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed paths
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HEAD_BRANCH: ${{ github.head_ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          set -euo pipefail
+          package_jobs=(aur_bin flatpak macos nix rpm windows)
+          workspace_jobs=(workspace workspace_macos workspace_windows)
+          declare -A selected_jobs=()
+
+          add_jobs() {
+            local job
+            for job in "$@"; do
+              selected_jobs["$job"]=1
+            done
+          }
+
+          select_android() {
+            case "$1" in
+              *.md|*.css|*.ui|locales/*|resources/*|*/resources/*|android/app/fastlane/*)
+                ;;
+              android/*|*.kt|*.kts|Cargo.toml|Cargo.lock|justfile|.cargo/*|xtask/src/android.rs|xtask/src/main.rs|xtask/src/process.rs|xtask/Cargo.toml|.github/workflows/checks.yml|.github/workflows/android-build.yml)
+                add_jobs android
+                ;;
+              crates/ui/*|crates/rufin/*|crates/rufin-controller/*|crates/desktop-integration/*|crates/windows-updater/*|xtask/*)
+                ;;
+              crates/*/Cargo.toml|crates/*/build.rs|crates/*/src/*.rs)
+                add_jobs android
+                ;;
+            esac
+          }
+
+          # A merge queue group of release preparation pull requests only: each one's merge commit
+          # has the head of a release/v* branch as its second parent.
+          release_group() {
+            local merge merges=0
+            [[ "$GITHUB_EVENT_NAME" == "merge_group" ]] || return 1
+            while IFS= read -r merge; do
+              merges=$((merges + 1))
+              git for-each-ref --points-at "$(git rev-parse "$merge^2")" --format='%(refname)' \
+                'refs/remotes/origin/release/v*' | grep -q . || return 1
+            done < <(git rev-list --first-parent --merges "$BASE_SHA..$HEAD_SHA")
+            ((merges > 0))
+          }
+
+          # A merge queue commit whose tree is its PR head's, because that head already holds the base
+          # and the PRs ahead, merges exactly what the head's own run checked (every job here checks
+          # out the head).
+          tested_head() {
+            local head
+            [[ "$GITHUB_EVENT_NAME" == "merge_group" ]] || return 1
+            head="$(git rev-parse "$HEAD_SHA^2")"
+            [[ "$(git rev-parse "$HEAD_SHA^{tree}")" == "$(git rev-parse "$head^{tree}")" ]] || return 1
+            (($(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" -X GET -f check_name=Required \
+              --jq '[.check_runs[] | select(.conclusion == "success")] | length') > 0))
+          }
+
+          build_container_image=false
+          check_workflows=false
+
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            add_jobs "${package_jobs[@]}" aur_git
+            add_jobs source_checks "${workspace_jobs[@]}" cargo-deny
+            add_jobs android
+            build_container_image=true
+            check_workflows=true
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            git cat-file -e "${BASE_SHA}^{commit}"
+            git cat-file -e "${HEAD_SHA}^{commit}"
+            while IFS= read -r -d '' path; do
+              select_android "$path"
+              case "$path" in
+                android/*|*.kt|*.kts|crates/rufin-android/*|.github/workflows/android-build.yml)
+                  ;;
+                crates/ui/*|crates/rufin/*|xtask/*|justfile|scripts/container)
+                  add_jobs source_checks workspace
+                  ;;
+                packaging/devcontainer/*)
+                  add_jobs source_checks workspace
+                  build_container_image=true
+                  ;;
+                Dockerfile|.dockerignore)
+                  ;;
+                *)
+                  add_jobs source_checks "${workspace_jobs[@]}"
+                  ;;
+              esac
+            done < <(git diff --name-only --no-renames -z "$BASE_SHA" "$HEAD_SHA")
+          elif tested_head; then
+            echo "The queue merges the tree its PR head passed Required on."
+          elif [[ "$HEAD_REPOSITORY" == "$GITHUB_REPOSITORY" && "$HEAD_BRANCH" == release/v* ]] || release_group; then
+            # The release helper builds and verifies every package in the draft.
+            echo "Release preparation defers checks to the draft release builds."
+          else
+            git cat-file -e "${BASE_SHA}^{commit}"
+            git cat-file -e "${HEAD_SHA}^{commit}"
+            merge_base="$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+            mapfile -d '' -t changed_paths < <(
+              git diff --name-only --no-renames -z "$merge_base" "$HEAD_SHA"
+            )
+
+            printf 'Changed paths:\n'
+            printf '  %q\n' "${changed_paths[@]}"
+
+            for path in "${changed_paths[@]}"; do
+              select_android "$path"
+              case "$path" in
+                *.rs|*.ui|web/*.html|web/*.js|locales/*.pot|ast-grep/*|sgconfig.yml|Cargo.toml|*/Cargo.toml|Cargo.lock|clippy.toml|.cargo/*|.github/workflows/checks.yml)
+                  add_jobs source_checks
+                  ;;
+              esac
+
+              case "$path" in
+                LICENSE|resources|resources/*|*/resources/*|web|web/*|locales/*|*.md|*.css|*.ui|*.xml|.github/FUNDING.yml|.github/ISSUE_TEMPLATE/*)
+                  continue
+                  ;;
+              esac
+
+              case "$path" in
+                .github/workflows/*.yml|.github/workflows/*.yaml)
+                  check_workflows=true
+                  ;;
+              esac
+
+              case "$path" in
+                # The flake's android shell takes these versions from nixpkgs.
+                android/sdk.toml)
+                  add_jobs nix
+                  ;;
+                android/*|*.kt|*.kts|crates/rufin-android/*)
+                  ;;
+                packaging/linux/*)
+                  add_jobs source_checks
+                  ;;
+                Cargo.lock|Cargo.toml|*/Cargo.toml)
+                  add_jobs "${workspace_jobs[@]}" cargo-deny
+                  ;;
+                clippy.toml)
+                  add_jobs "${workspace_jobs[@]}"
+                  ;;
+                crates/rufin/*|crates/ui/*.rs)
+                  add_jobs workspace
+                  ;;
+                crates/ui/*)
+                  ;;
+                CMakeLists.txt|CMakePresets.json|cmake/*)
+                  # Package builds otherwise run manually or for a draft release.
+                  add_jobs "${workspace_jobs[@]}" "${package_jobs[@]}"
+                  ;;
+                .github/workflows/container-image.yml|scripts/container|justfile)
+                  add_jobs source_checks workspace
+                  ;;
+                .github/workflows/checks.yml)
+                  add_jobs "${workspace_jobs[@]}"
+                  ;;
+                .cargo/*|crates/*)
+                  add_jobs "${workspace_jobs[@]}"
+                  ;;
+                ast-grep/*|sgconfig.yml)
+                  ;;
+                flake.lock|flake.nix)
+                  add_jobs nix
+                  ;;
+                scripts/rust-cache-command)
+                  add_jobs workspace workspace_windows
+                  ;;
+                deny.toml)
+                  add_jobs cargo-deny
+                  ;;
+                packaging/devcontainer/*)
+                  add_jobs source_checks workspace
+                  build_container_image=true
+                  ;;
+                Dockerfile|.dockerignore|packaging/*|scripts/*|.github/workflows/*.yml|.github/workflows/*.yaml)
+                  ;;
+                *.avif|*.gif|*.ico|*.icns|*.jpeg|*.jpg|*.png|*.po|*.pot|*.svg|*.webp)
+                  ;;
+                *)
+                  add_jobs workspace
+                  ;;
+              esac
+            done
+          fi
+
+          for job in "${package_jobs[@]}" aur_git android "${workspace_jobs[@]}"; do
+            if [[ -n "${selected_jobs[$job]+selected}" ]]; then
+              add_jobs cargo-deny
+              break
+            fi
+          done
+
+          if ((${#selected_jobs[@]})); then
+            jobs="$(
+              printf '%s\n' "${!selected_jobs[@]}" |
+                jq -Rsc 'split("\n") | map(select(length > 0)) | sort'
+            )"
+          else
+            jobs='[]'
+          fi
+
+          {
+            echo "build_container_image=$build_container_image"
+            echo "check_workflows=$check_workflows"
+            echo "jobs=$jobs"
+          } >> "$GITHUB_OUTPUT"
+          echo "Selected build jobs: $jobs"
+
+      - name: Check workflows
+        if: steps.select.outputs.check_workflows == 'true'
+        env:
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          ACTIONLINT_VERSION: 1.7.12
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint"
+
+  aur_bin:
+    name: AUR rufin-bin
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'aur_bin')
+    uses: ./.github/workflows/aur-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      package: rufin-bin
+      publish: false
+
+  android:
+    name: Android
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'android')
+    uses: ./.github/workflows/android-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  aur_git:
+    name: AUR rufin-git
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'aur_git')
+    uses: ./.github/workflows/aur-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      package: rufin-git
+      publish: false
+
+  rpm:
+    name: RPM
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'rpm')
+    uses: ./.github/workflows/rpm-source.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      upload_artifact: false
+
+  nix:
+    name: Nix
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'nix')
+    uses: ./.github/workflows/nix.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      upload_cache: ${{ github.event.pull_request.head.repo.full_name == github.repository && contains(fromJSON('["OWNER", "MEMBER"]'), github.event.pull_request.author_association) }}
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  flatpak:
+    name: Flatpak
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'flatpak')
+    uses: ./.github/workflows/flatpak-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  macos:
+    name: Build macOS
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'macos')
+    uses: ./.github/workflows/macos-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  windows:
+    name: Build Windows
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'windows')
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+  source_checks:
+    name: Source checks
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'source_checks')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up development container
+        env:
+          BUILD_CONTAINER_IMAGE: ${{ needs.changes.outputs.build_container_image }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/rufin-app/rufin-dev:latest
+          if [[ "$BUILD_CONTAINER_IMAGE" == "true" ]]; then
+            image=localhost/rufin-dev:ci
+            docker build --file packaging/devcontainer/Containerfile --tag "$image" packaging/devcontainer
+          fi
+          RUFIN_CONTAINER_IMAGE="$image" RUFIN_CONTAINER_RUNTIME=docker scripts/container setup
+
+      - name: Check Rust formatting
+        run: scripts/container run none cargo fmt --all -- --check
+
+      - name: Check translation template
+        run: scripts/container run none cargo run --locked -p xtask -- generate i18n-template --check
+
+      - name: Check Linux Cargo sources
+        run: scripts/container run none cargo run --locked -p xtask -- generate flatpak-sources --check
+
+      - name: Check RefCell borrows
+        run: scripts/container run none just _ast-grep
+
+  workspace:
+    name: Workspace
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'workspace')
+    runs-on: ubuntu-latest
+    env:
+      # The container's Cargo home, so the build cache keeps the registry it uses.
+      CARGO_HOME: ${{ github.workspace }}/.local/container/home/.cargo
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up development container
+        env:
+          BUILD_CONTAINER_IMAGE: ${{ needs.changes.outputs.build_container_image }}
+        run: |
+          set -euo pipefail
+          image=ghcr.io/rufin-app/rufin-dev:latest
+          if [[ "$BUILD_CONTAINER_IMAGE" == "true" ]]; then
+            image=localhost/rufin-dev:ci
+            docker build --file packaging/devcontainer/Containerfile --tag "$image" packaging/devcontainer
+          fi
+          RUFIN_CONTAINER_IMAGE="$image" RUFIN_CONTAINER_RUNTIME=docker scripts/container setup
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: "false"
+          prefix-key: v2-rust
+          workspaces: ". -> .local/container/target"
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+          cmd-format: bash scripts/container run none {0}
+
+      # clippy-driver compiles the workspace's crates for the tests and lints them in the same pass.
+      - name: Lint and test Rust or warm the build cache
+        run: |
+          args=(--workspace --all-targets --locked --features app-identity/development)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--no-run)
+          else
+            args+=(--no-fail-fast)
+          fi
+          scripts/container run none env RUSTC_WORKSPACE_WRAPPER=clippy-driver cargo test "${args[@]}"
+
+  workspace_macos:
+    name: Workspace (macOS)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'workspace_macos')
+    runs-on: macos-15
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.local/target
+      HOMEBREW_NO_ANALYTICS: 1
+      HOMEBREW_NO_AUTO_UPDATE: 1
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Install test dependencies
+        id: packages
+        run: |
+          brew install adwaita-icon-theme cmake gettext game-music-emu gstreamer \
+            gtk4 libadwaita libbs2b libnice-gstreamer libopenmpt libsoup librsvg meson ninja openssl@3 \
+            pkgconf shared-mime-info wavpack
+          gettext_prefix="$(brew --prefix gettext)"
+          echo "GETTEXT_DIR=$gettext_prefix" >> "$GITHUB_ENV"
+          echo "$gettext_prefix/bin" >> "$GITHUB_PATH"
+          # Cached build outputs hold these packages' versioned install paths.
+          echo "versions=$(brew list --versions | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      - name: Select Xcode 26
+        run: |
+          set -euo pipefail
+          xcode_app="$(
+            find /Applications -maxdepth 1 -type d -name 'Xcode_26.*.app' -print |
+              sort -V |
+              tail -n 1
+          )"
+          test -n "$xcode_app"
+          developer_dir="$xcode_app/Contents/Developer"
+          test -d "$developer_dir"
+          echo "DEVELOPER_DIR=$developer_dir" >> "$GITHUB_ENV"
+          sdk_version="$(DEVELOPER_DIR="$developer_dir" xcrun --sdk macosx --show-sdk-version)"
+          [[ "$sdk_version" == 26.* ]]
+          echo "Using $xcode_app with macOS SDK $sdk_version."
+
+      - name: Prepare playback runtime
+        run: |
+          cmake --preset development
+          cmake --build --preset development --target rufin-runtime-check
+          echo "GST_PLUGIN_PATH=$GITHUB_WORKSPACE/.local/build/cmake/development/gst-plugins" >> "$GITHUB_ENV"
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: "false"
+          prefix-key: v1-rust
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+          shared-key: macos-arm64-${{ steps.packages.outputs.versions }}
+          workspaces: ". -> .local/target"
+
+      # clippy-driver compiles the workspace's crates for the tests and lints them in the same pass,
+      # which covers code built only on this platform.
+      - name: Lint and test Rust or warm the build cache
+        env:
+          RUSTC_WORKSPACE_WRAPPER: clippy-driver
+        run: |
+          args=(--workspace --all-targets --locked --features app-identity/development)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--no-run)
+          else
+            args+=(--no-fail-fast)
+          fi
+          cargo test "${args[@]}"
+
+  workspace_windows:
+    name: Workspace (Windows)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'workspace_windows')
+    runs-on: windows-latest
+    env:
+      CHERE_INVOKING: 1
+      MSYSTEM: UCRT64
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: UCRT64
+          update: true
+          # No package cache: downloading the packages is as fast as restoring them, and each
+          # copy takes 530 MB of the repository's cache.
+          cache: false
+          install: >-
+            base-devel
+            git
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-adwaita-icon-theme
+            mingw-w64-ucrt-x86_64-gdk-pixbuf2
+            mingw-w64-ucrt-x86_64-gettext-runtime
+            mingw-w64-ucrt-x86_64-gettext-tools
+            mingw-w64-ucrt-x86_64-gst-libav
+            mingw-w64-ucrt-x86_64-gst-plugins-bad
+            mingw-w64-ucrt-x86_64-gst-plugins-base
+            mingw-w64-ucrt-x86_64-gst-plugins-good
+            mingw-w64-ucrt-x86_64-gst-plugins-ugly
+            mingw-w64-ucrt-x86_64-gstreamer
+            mingw-w64-ucrt-x86_64-gtk4
+            mingw-w64-ucrt-x86_64-hicolor-icon-theme
+            mingw-w64-ucrt-x86_64-libadwaita
+            mingw-w64-ucrt-x86_64-libgfortran
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-perl
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-rust
+            mingw-w64-ucrt-x86_64-shared-mime-info
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-wavpack
+
+      - name: Configure Rust paths
+        shell: msys2 {0}
+        run: |
+          # Outside the checkout: rust-cache keeps only dependencies outside the workspace root.
+          echo "CARGO_HOME=$(cygpath -m "$RUNNER_TEMP/cargo")" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$(cygpath -m "$GITHUB_WORKSPACE/.local/target")" >> "$GITHUB_ENV"
+
+      - name: Prepare playback runtime
+        shell: msys2 {0}
+        run: |
+          cmake --preset development
+          cmake --build --preset development --target rufin-runtime-check
+
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: "false"
+          cmd-format: msys2 -c "bash scripts/rust-cache-command {0}"
+          prefix-key: v1-rust
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+          shared-key: windows-ucrt64
+          workspaces: ". -> .local/target"
+
+      # clippy-driver compiles the workspace's crates for the tests and lints them in the same pass,
+      # which covers code built only on this platform.
+      - name: Lint and test Rust or warm the build cache
+        shell: msys2 {0}
+        env:
+          RUSTC_WORKSPACE_WRAPPER: clippy-driver
+        run: |
+          args=(--workspace --all-targets --locked --features app-identity/development)
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            args+=(--no-run)
+          else
+            args+=(--no-fail-fast)
+          fi
+          cargo test "${args[@]}"
+
+  cargo-deny:
+    name: cargo-deny
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.jobs), 'cargo-deny')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Check Rust dependency policy
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --locked
+          command: check
+
+  required:
+    name: Required
+    needs:
+      - changes
+      - android
+      - aur_bin
+      - aur_git
+      - rpm
+      - nix
+      - flatpak
+      - macos
+      - windows
+      - source_checks
+      - workspace
+      - workspace_macos
+      - workspace_windows
+      - cargo-deny
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+
+    steps:
+      - name: Enforce selected jobs
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          RESULTS: ${{ toJSON(needs) }}
+          SELECTED_JOBS: ${{ needs.changes.outputs.jobs || '[]' }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANGES_RESULT" != "success" ]]; then
+            echo "Change classification failed: $CHANGES_RESULT" >&2
+            exit 1
+          fi
+          while IFS= read -r job; do
+            result="$(jq -r --arg job "$job" '.[$job].result // "missing"' <<< "$RESULTS")"
+            if [[ "$result" != "success" ]]; then
+              echo "$job did not pass: $result" >&2
+              exit 1
+            fi
+          done < <(jq -r '.[]' <<< "$SELECTED_JOBS")
+
+      # A job cancelled before its first step never got a runner. The queue would drop the PR for
+      # it, so it goes back in at the end instead; Retry reruns such jobs of other events' runs.
+      - name: Requeue a run that got no runner
+        if: failure() && github.event_name == 'merge_group'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+        run: |
+          set -euo pipefail
+          unstarted="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .name')"
+          [[ -n "$unstarted" ]] || exit 0
+          echo "No runner for: $unstarted"
+          number="${GITHUB_REF_NAME##*/pr-}"
+          number="${number%%-*}"
+          export GH_TOKEN="$QUEUE_TOKEN"
+          id="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .node_id)"
+          gh api graphql --silent -f query="mutation { dequeuePullRequest(input: { id: \"$id\" }) { clientMutationId } }"
+          gh pr merge --auto --repo "$GITHUB_REPOSITORY" "$number"

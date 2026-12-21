@@ -1,0 +1,370 @@
+//! Constructs Rufin's product owners and connects their concrete event lanes.
+
+use crate::string_error;
+use std::sync::Arc;
+
+use crate::runtime::{DiagnosticsHandle, ProductHandles, ProductReceivers, RuntimeInputs};
+use crate::scrobbling::Scrobbler;
+use async_channel::unbounded;
+use playback::PlaybackBackend;
+use secrets::SwitchableSecretStore;
+use tracing::warn;
+
+use crate::paths::Paths;
+use crate::playback::PlaybackOwner;
+use crate::release_update::ReleaseUpdateOwner;
+use crate::scrobbling::ScrobblingOwner;
+use crate::settings::{ApplicationPreferences, SettingsFile, SettingsOwner, platform_secret_store};
+use crate::source::{SourceOutputs, SourceOwner};
+use crate::waveform::WaveformOwner;
+
+/// Runs an application host with Rufin's worker runtime available on its calling thread.
+/// The host shuts down playback before returning; workers are stopped afterwards.
+pub fn with_runtime<T>(host: impl FnOnce(&tokio::runtime::Runtime) -> T) -> std::io::Result<T> {
+    let runtime = worker_runtime()?;
+    let result = {
+        let _guard = runtime.enter();
+        host(&runtime)
+    };
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    Ok(result)
+}
+
+pub fn worker_runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("rufin-async")
+        .build()
+}
+
+pub async fn runtime_inputs<StartBackend>(
+    diagnostics: DiagnosticsHandle,
+    take_previous_update_result: bool,
+    settings: SettingsFile,
+    paths: Paths,
+    start_backend: StartBackend,
+    audio_outputs: fn() -> Vec<playback::AudioOutput>,
+) -> Result<RuntimeInputs, String>
+where
+    StartBackend: Fn(
+            tokio::sync::watch::Receiver<playback::ProcessingRequest>,
+        ) -> Result<Box<dyn PlaybackBackend>, String>
+        + Send
+        + Sync
+        + 'static,
+{
+    // Only the process that runs the profile gets here, so the log file is its to write.
+    diagnostics.own_profile();
+    let runtime = tokio::runtime::Handle::current();
+    let secret_storage_fallbacks = settings.secret_storage_fallbacks.1.clone();
+    // A first run goes online only once its setup ends: `SourceOwner::finish_setup`.
+    if settings.load().sources.configured.is_empty() {
+        let _ = settings.edit(|stored| {
+            stored.ui.setup_pending = true;
+            Ok(())
+        });
+    }
+    let stored = settings.load();
+    let secrets = Arc::new(SwitchableSecretStore::new(platform_secret_store(&settings)));
+    // Credentials saved before they were sealed, or sealed to an X25519 key, are sealed once; the
+    // keyring may wait.
+    let (legacy_settings, legacy_secrets) = (settings.clone(), Arc::clone(&secrets));
+    runtime.spawn_blocking(move || {
+        if let Err(error) =
+            crate::settings::migrate_credentials(&legacy_settings, legacy_secrets.as_ref())
+        {
+            warn!(%error, "could not migrate saved credentials");
+        }
+    });
+    let store_path = paths.store_file();
+    let (catalog, temporary_store) = match library::Catalog::open_installation(
+        &store_path,
+        &paths.released_store_file(),
+        &paths.catalog_file(),
+    )
+    .await
+    {
+        Ok(catalog) => (catalog, false),
+        Err(error) if error.is_store_unavailable() => {
+            warn!(%error, path=%store_path.display(), "could not access the durable Store; startup will continue with temporary storage");
+            let directory = tempfile::Builder::new()
+                .prefix("rufin-store-")
+                .tempdir()
+                .map_err(string_error)?
+                .keep();
+            (
+                library::Catalog::open(directory.join("store.sqlite"))
+                    .await
+                    .map_err(string_error)?,
+                true,
+            )
+        }
+        Err(error) => return Err(string_error(error)),
+    };
+    let library = Arc::new(catalog);
+    // The Catalog shows rows by these switches; it cannot read the settings itself.
+    let display = |library: &library::Catalog, application: &ApplicationPreferences| {
+        library.set_distinct_track_covers(application.prefer_distinct_track_covers);
+        library.set_cover_lookup(application.external_metadata_enabled);
+        library.set_use_sort_tags(application.use_sort_tags);
+    };
+    display(&library, &stored.ui.application);
+    crate::settings::follow(
+        &runtime,
+        &settings,
+        Arc::downgrade(&library),
+        move |library, previous, current| {
+            if previous.ui.application != current.ui.application {
+                display(&library, &current.ui.application);
+            }
+            std::future::ready(())
+        },
+    );
+    let scrobbler = Arc::new(Scrobbler::new(
+        library.as_ref().clone(),
+        runtime.clone(),
+        settings.clone(),
+    ));
+
+    let (source_events, source_receiver) = unbounded();
+    let (download_events, download_receiver) = unbounded();
+    let (waveform_events, waveform_receiver) = unbounded();
+    let (lyrics_events, lyrics_receiver) = unbounded();
+    let (release_update_events, release_update_receiver) = unbounded();
+    // One clock for what runs on a schedule: backups, release checks and what plugins time.
+    let scheduler = Arc::new(crate::schedule::Scheduler::default());
+    let release_updates = ReleaseUpdateOwner::new(
+        settings.clone(),
+        runtime.clone(),
+        Arc::clone(&scheduler),
+        release_update_events,
+        paths.release_history_file(),
+        diagnostics.build().version,
+        &diagnostics.build().package,
+        take_previous_update_result,
+    );
+    let release_history = release_updates.initial_history();
+
+    let source = SourceOwner::open_dormant(
+        paths.artwork_dir(),
+        library.clone(),
+        paths.downloads_dir(),
+        settings.clone(),
+        Arc::clone(&secrets),
+        runtime.clone(),
+        SourceOutputs {
+            events: source_events.clone(),
+            downloads: download_events,
+        },
+    )?;
+    source.shared.plugins.start(&runtime);
+    source.shared.plugins.schedule(&scheduler);
+    let artwork = source.artwork().clone();
+    // Recent search results show the pictures their rows have once the Catalog is loaded.
+    if !stored.ui.recent_search_results.is_empty() {
+        let (library, settings) = (Arc::clone(&library), settings.clone());
+        runtime.spawn(async move {
+            library.loaded().await;
+            let uris = settings
+                .load()
+                .ui
+                .recent_search_results
+                .iter()
+                .map(|row| row.media_uri.clone())
+                .collect::<Vec<_>>();
+            match library
+                .artwork_bindings(&uris, &library::ReadCancellation::new())
+                .await
+            {
+                Ok(bindings) => {
+                    if let Err(error) = settings.update(|stored| {
+                        for (recent, binding) in
+                            stored.ui.recent_search_results.iter_mut().zip(bindings)
+                        {
+                            if binding.is_some() {
+                                recent.artwork_binding = binding;
+                            }
+                        }
+                        Ok(())
+                    }) {
+                        warn!(%error, "could not update recent search artwork");
+                    }
+                }
+                Err(error) => warn!(%error, "could not read recent search artwork"),
+            }
+        });
+    }
+    let waveform = WaveformOwner::new(
+        runtime.clone(),
+        waveform_events,
+        &paths.playback_dir(),
+        &settings,
+    );
+    let waveform_watch = waveform.subscribe();
+    let lyrics = crate::lyrics::LyricsService::new(
+        library.as_ref().clone(),
+        Arc::clone(&source),
+        Arc::clone(&waveform),
+        runtime.clone(),
+        &settings,
+        lyrics_events,
+        paths.data_dir().join("japanese-readings"),
+    );
+    let playback = PlaybackOwner::new(
+        library.clone(),
+        settings.clone(),
+        runtime.clone(),
+        Arc::clone(&waveform),
+        crate::video_previews::VideoPreviewOwner::new(runtime.clone(), &paths.playback_dir()),
+        Arc::clone(&lyrics),
+        audio_outputs,
+        Arc::clone(&scrobbler),
+        Arc::clone(&source),
+        start_backend,
+    );
+    playback.start();
+    crate::presence::follow(&runtime, &settings, &playback, &artwork);
+    let scrobbling = ScrobblingOwner::new(
+        settings.clone(),
+        Arc::clone(&secrets),
+        runtime.clone(),
+        Arc::clone(&scrobbler),
+    );
+    scrobbling.start();
+    // The scrobblers plugins add are accounts of the scrobbler, taken again whenever the
+    // plugins change.
+    source.plugins().follow(&scrobbler);
+    source.plugins().plays(&playback);
+    source.plugins().listen(&source);
+    let (plugins, taking) = (Arc::clone(source.plugins()), Arc::downgrade(&scrobbler));
+    runtime.spawn(async move {
+        let mut changes = plugins.changes();
+        loop {
+            let Some(scrobbler) = taking.upgrade() else {
+                break;
+            };
+            if let Err(error) = scrobbler.set_added(plugins.scrobblers()).await {
+                tracing::warn!(%error, "the scrobblers plugins add were not taken");
+            }
+            drop(scrobbler);
+            if changes.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    // Scrobbles deferred while offline go out once the device joins a network.
+    let (mut joined, heard) = (source.network_joined(), Arc::downgrade(&scrobbler));
+    runtime.spawn(async move {
+        while joined.changed().await.is_ok() {
+            let Some(scrobbler) = heard.upgrade() else {
+                break;
+            };
+            scrobbler.network_joined();
+        }
+    });
+
+    crate::features::run(&runtime, &settings, &library, source.features());
+
+    let settings_handle = SettingsOwner::new(settings.clone(), Arc::clone(&secrets));
+    let backup = crate::backup::BackupOwner::new(
+        Arc::clone(&library),
+        settings_handle.as_ref().clone(),
+        Arc::clone(&source),
+        Arc::clone(&playback),
+        runtime.clone(),
+        paths.data_dir().join("backups"),
+    );
+    scheduler.add(Arc::clone(&backup) as _);
+    scheduler.start(&runtime);
+
+    // Source rows follow the settings once the Catalog is loaded; the first screen does not
+    // wait for it.
+    let reconciled = Arc::clone(&library);
+    let configured = stored.sources.configured.clone();
+    runtime.spawn(async move {
+        for configured in &configured {
+            if let Err(error) = reconciled
+                .reconcile_source(
+                    &configured.configuration.source_id,
+                    &configured.configuration.kind,
+                    &configured.configuration.name,
+                )
+                .await
+            {
+                warn!(%error, source_id=%configured.configuration.source_id, "could not reconcile configured source mapping");
+            }
+        }
+    });
+    let connect = crate::connect::ConnectOwner::new(
+        paths.connect_dir(),
+        Arc::clone(&library),
+        settings_handle.as_ref().clone(),
+        Arc::clone(&source),
+        Arc::clone(&playback),
+        lyrics.handle(),
+        runtime.clone(),
+    );
+    source.install_connect(&connect);
+    connect.start();
+    let room = crate::room::RoomOwner::new(
+        settings_handle.as_ref().clone(),
+        Arc::clone(&playback),
+        runtime.clone(),
+    );
+
+    let changes = source.changes();
+    source.start()?;
+    let source_handle: crate::runtime::SourceHandle = source.clone();
+
+    let products = ProductHandles {
+        diagnostics,
+        settings: Arc::clone(&settings_handle),
+        appearance: tokio::sync::watch::channel(crate::themes::controller_colors(
+            &stored.ui,
+            &paths.config_dir().join("themes"),
+        ))
+        .0,
+        backup,
+        connect,
+        room,
+        library,
+        runtime,
+        downloads: source.downloads().clone(),
+        source: source_handle,
+        playback,
+        plugins: Arc::clone(&source.shared.plugins),
+        artwork,
+        lyrics: lyrics.handle(),
+        waveform: waveform_watch,
+        release_updates,
+        scrobbling,
+    };
+    products
+        .runtime
+        .spawn(crate::queue_history::start(products.clone()));
+    crate::queue_history::follow_server_saves(&products);
+    Ok(RuntimeInputs {
+        temporary_store,
+        secret_storage_fallbacks,
+        products,
+        receivers: ProductReceivers {
+            source: source_receiver,
+            changes,
+            downloads: download_receiver,
+            waveform: waveform_receiver,
+            lyrics: lyrics_receiver,
+            release_updates: release_update_receiver,
+        },
+        release_history,
+    })
+}
+
+pub fn startup_settings(paths: &Paths) -> SettingsFile {
+    if let Err(error) = paths.prepare() {
+        warn!(%error, "could not prepare every Rufin data directory");
+    }
+    SettingsFile::open(paths.settings_file()).unwrap_or_else(|error| {
+        warn!(%error, "could not use saved settings; startup will continue with defaults");
+        SettingsFile::memory_at(paths.config_dir())
+    })
+}

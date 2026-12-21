@@ -1,0 +1,2013 @@
+/* The queue and the lyrics are panes of their own, 8px apart, as GTK's sidebar has them. */
+#right-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+#right-panel > :is(#queue-panel, #lyrics-panel, #visualizer-panel) {
+  background: var(--pane);
+  border-radius: var(--radius);
+}
+
+/* The queue panel, the same wherever it shows: its tabs, then one page under them that owns
+   everything below: Up next's count row and rows, Queues or Chat, all in the same place. */
+#queue-panel {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  flex: var(--queue-share, 1) 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.queue-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--pane-header-top) 8px 4px;
+}
+.queue-tabs > [role="tab"] {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.queue-tabs > [role="tab"]:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.queue-tabs > [aria-selected="true"] {
+  color: var(--window-fg-color, var(--text));
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.queue-tabs > [role="tab"][hidden] {
+  display: none;
+}
+.queue-tabs[data-compact] > [aria-selected="false"] > .tab-name {
+  display: none;
+}
+.queue-tabs .icon {
+  width: 16px;
+  height: 16px;
+}
+#queue-panel > :not(.queue-tabs) {
+  grid-area: 2 / 1;
+}
+#queue-page,
+#queue-history,
+#room-chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+:is(#queue-page, #queue-history, #room-chat)[hidden]:not([data-leaving]) {
+  display: none;
+}
+/* The page a switch leaves fades out where it stands, under the one it shows. */
+#queue-panel > [data-leaving] {
+  pointer-events: none;
+}
+/* Up next's row and Select mode's row are one height, so the list never moves on the swap. */
+.queue-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 8px 0 14px;
+}
+.queue-head[hidden] {
+  display: none;
+}
+/* Where the row is too narrow for the count, the tools and the limit's word, the word gives way. */
+#queue-head {
+  container-type: inline-size;
+}
+@container (max-width: 360px) {
+  .queue-limit > span {
+    display: none;
+  }
+}
+.queue-lead {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+.queue-lead > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-lead > [hidden] {
+  display: none;
+}
+#queue-count {
+  font-variant-numeric: tabular-nums;
+}
+#queue-room-songs {
+  font-size: 12px;
+  color: var(--muted);
+}
+.queue-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+.queue-tool {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 8px;
+}
+.queue-tool[aria-pressed="true"] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+/* While searching, the field takes the row up to Search, which stays pressed at the tools' end;
+   the other tools give way. */
+.queue-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-right: 4px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.queue-search[hidden],
+.queue-head[data-searching] :is(.queue-lead, .queue-tool:not(#queue-search-open)) {
+  display: none;
+}
+.queue-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+}
+.queue-search .icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  opacity: 0.7;
+}
+#queue-selected {
+  flex: 1;
+  min-width: 0;
+  padding-left: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.queue-text-button {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: 600;
+}
+#queue {
+  list-style: none;
+  margin: 0;
+  padding: 0 9px 8px;
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 35%, transparent) transparent;
+}
+#queue-history-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 9px 8px;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 35%, transparent) transparent;
+}
+/* Select mode's round mark, in front of the row's number. */
+.queue-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, currentColor 45%, transparent);
+  background: transparent;
+}
+.queue-mark[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.queue-mark[aria-pressed="true"]::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--accent-foreground, white);
+  mask: url("/icons/rufin-object-select-symbolic.svg") center / 12px no-repeat;
+}
+.queue-row.marked {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+/* Select mode's bar, with the playlist edit bar's parts, over the list's end, which keeps its
+   height. */
+#queue-page {
+  position: relative;
+}
+.queue-select-bar {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 52px;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--pane);
+  box-shadow: inset 0 1px var(--border-color, var(--line));
+}
+.queue-select-bar[hidden] {
+  display: none;
+}
+.queue-select-gap {
+  flex: 1;
+}
+.queue-select-bar > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+.queue-select-bar .icon {
+  width: 16px;
+  height: 16px;
+}
+.queue-select-bar .edit-moves button {
+  height: 34px;
+}
+#queue-remove {
+  color: var(--destructive-color);
+}
+
+.queue-total {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.queue-total > span {
+  grid-area: 1 / 1;
+}
+
+/* Follows AdwSpinner: a faint track and a round arc that extends and contracts while
+   the whole turns once per 1.2s. Like AdwSpinner, it keeps turning with reduced motion,
+   since a still spinner says nothing. */
+.loading {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+}
+.loading svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: loading-turn 1.2s linear infinite;
+}
+.loading circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5px;
+  r: 6.75px;
+}
+.loading circle:first-child {
+  opacity: 0.15;
+}
+.loading circle:last-child {
+  stroke-linecap: round;
+  animation: loading-arc 1.59s linear infinite;
+}
+@keyframes loading-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes loading-arc {
+  0%, 100% { stroke-dasharray: 0.75 100; stroke-dashoffset: -17.5; }
+  5% { stroke-dasharray: 2.32 100; stroke-dashoffset: -15.25; }
+  10% { stroke-dasharray: 6.79 100; stroke-dashoffset: -13; }
+  15% { stroke-dasharray: 13.54 100; stroke-dashoffset: -10.75; }
+  20% { stroke-dasharray: 20.61 100; stroke-dashoffset: -9.5; }
+  25% { stroke-dasharray: 25.86 100; stroke-dashoffset: -10.25; }
+  30% { stroke-dasharray: 28.42 100; stroke-dashoffset: -12.71; }
+  35% { stroke-dasharray: 27.69 100; stroke-dashoffset: -16.43; }
+  40% { stroke-dasharray: 23.5 100; stroke-dashoffset: -20.85; }
+  45% { stroke-dasharray: 16.9 100; stroke-dashoffset: -25.35; }
+  50% { stroke-dasharray: 10.72 100; stroke-dashoffset: -29.28; }
+  55% { stroke-dasharray: 5.68 100; stroke-dashoffset: -32.07; }
+  60% { stroke-dasharray: 2.27 100; stroke-dashoffset: -33.23; }
+  65% { stroke-dasharray: 0.8 100; stroke-dashoffset: -32.45; }
+  70% { stroke-dasharray: 0.75 100; stroke-dashoffset: -30.25; }
+  80% { stroke-dasharray: 0.75 100; stroke-dashoffset: -25.75; }
+  90% { stroke-dasharray: 0.75 100; stroke-dashoffset: -21.25; }
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 7px;
+  padding: 6px;
+  min-height: calc(51px * var(--display-scale, 1));
+}
+
+.queue-row:hover {
+  background: color-mix(in srgb, currentColor 2%, transparent);
+}
+
+.queue-row.current {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+}
+
+.queue-row.current .queue-track {
+  color: var(--accent);
+}
+
+.queue-track {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  background: none;
+  padding: 3px;
+  overflow: hidden;
+}
+
+.queue-track strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: calc(12px * var(--display-text, 1));
+  white-space: nowrap;
+}
+
+.queue-select,
+.queue-artist {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.queue-artist {
+  color: var(--muted);
+  font-size: calc(11px * var(--display-text, 1));
+  margin-top: 5px;
+}
+.queue-select:hover,
+.queue-artist:hover {
+  background: transparent;
+}
+
+.queue-row .number {
+  font-size: 10px;
+  color: var(--muted);
+  width: 17px;
+  text-align: center;
+}
+
+.queue-row .icon-button {
+  width: 25px;
+  height: 28px;
+  padding: 5px;
+  color: var(--muted);
+}
+
+.queue-duration {
+  flex: none;
+  color: var(--muted);
+  font-size: calc(11px * var(--display-text, 1));
+  font-variant-numeric: tabular-nums;
+}
+#right-panel .queue-duration {
+  display: none;
+}
+/* The fullscreen queue's rows end with the duration at the count row's tool edge; the row's menu
+   takes no width until the pointer or the keys reach the row, and then shows over its end. */
+#fullscreen-queue #queue {
+  padding-right: 2px;
+}
+#fullscreen-queue .queue-row {
+  position: relative;
+}
+#fullscreen-queue .queue-row > .icon-button {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  translate: 0 -50%;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 6px;
+  background: var(--card-bg-color, var(--surface));
+}
+#fullscreen-queue .queue-row:is(:hover, :focus-within) > .icon-button {
+  opacity: 1;
+  pointer-events: auto;
+}
+.queue-row.drag-over {
+  box-shadow: inset 0 2px var(--accent);
+}
+
+/* The queue's history: each section's rows in one filled group under its caption. */
+.history-caption {
+  margin: 12px 6px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+.history-caption:first-child {
+  margin-top: 0;
+}
+/* The Queues tab's rows sit on the panel as Up next's do, without a card around them. */
+.history-group {
+  display: flex;
+  flex-direction: column;
+}
+.history-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 12px 9px 14px;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+button.history-row:hover {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+button.history-row:active {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+/* A past queue is a small pile behind the cover of the song it stopped at. */
+.history-pile {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: 4px 6px 0 0;
+  border-radius: 6px;
+  box-shadow:
+    3px -3px 0 -1px color-mix(in srgb, var(--text) 26%, transparent),
+    6px -6px 0 -2px color-mix(in srgb, var(--text) 13%, transparent);
+}
+.history-pile > .cover {
+  width: 100%;
+  border-radius: inherit;
+}
+.history-server {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-right: 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.history-server > .source-icon {
+  width: 24px;
+  height: 24px;
+}
+.history-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.history-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Its names read as Up next's: the title at its size, the line under it as the artist's. */
+.history-text strong {
+  font-size: calc(12px * var(--display-text, 1));
+}
+.history-text small {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: calc(11px * var(--display-text, 1));
+}
+.history-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+.history-when {
+  flex: none;
+}
+.history-row.server {
+  padding-right: 6px;
+}
+.history-row.server .icon-button + .icon-button {
+  margin-left: -8px;
+}
+#queue-history-list > .empty {
+  min-height: 100%;
+}
+#queue-history-list > .empty .icon {
+  width: 42px;
+  height: 42px;
+}
+
+#lyrics-panel {
+  flex: var(--lyrics-share, 1) 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#queue-lyrics-divider {
+  flex: 0 0 8px;
+  cursor: row-resize;
+  touch-action: none;
+}
+#lyrics {
+  padding: 0 max(8px, 2%);
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--text) 35%, transparent) transparent;
+}
+
+/* The lines as the lyrics settings say: the current one whole, the others fainter and smaller
+   from the side the lines are aligned to, in the sidebar's font or the fullscreen player's. */
+.lyrics-view {
+  --lyrics-size: var(--lyrics-sidebar-size);
+  --lyrics-family: var(--lyrics-sidebar-family, Inter, Cantarell, system-ui, sans-serif);
+  --lyrics-origin: center;
+  text-align: center;
+}
+#fullscreen-player .lyrics-view,
+.lyrics-view[data-scope="fullscreen"] {
+  --lyrics-size: var(--lyrics-fullscreen-size);
+  --lyrics-family: var(--lyrics-fullscreen-family, Inter, Cantarell, system-ui, sans-serif);
+}
+.lyrics-view[data-alignment="start"] {
+  --lyrics-origin: left;
+  text-align: left;
+}
+.lyrics-view[data-alignment="end"] {
+  --lyrics-origin: right;
+  text-align: right;
+}
+.lyric-row {
+  display: block;
+  width: 100%;
+  padding: var(--lyrics-spacing) 8px;
+  border-radius: 8px;
+  background: transparent;
+  text-align: inherit;
+  white-space: normal;
+}
+/* After the last line, as a caption that lines up with the lines' text. */
+.lyric-credit {
+  margin: 22px 0 0;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+button.lyric-row:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.lyric-line {
+  --lyric-base: var(--text);
+  display: block;
+  font-family: var(--lyrics-family);
+  font-size: var(--lyrics-size);
+  font-weight: 650;
+  /* The lines keep apart at any size. */
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  opacity: var(--lyrics-inactive-opacity);
+  transform: scale(var(--lyrics-inactive-scale));
+  transform-origin: var(--lyrics-origin) center;
+  transition:
+    color 180ms ease,
+    opacity 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lyric-row.active .lyric-line {
+  font-weight: 800;
+  opacity: 1;
+  transform: none;
+}
+/* Romaji and translations keep their share of the line's size: GTK's 11.25pt under 14.25pt. */
+.lyric-romanization,
+.lyric-translation {
+  margin-top: 2px;
+  font-size: calc(var(--lyrics-size) * 11.25 / 14.25);
+}
+.lyric-translation {
+  font-weight: 600;
+}
+.lyric-cue-part {
+  display: block;
+}
+.lyric-agent-name {
+  display: block;
+  font-size: 0.85em;
+  color: var(--muted);
+}
+.lyric-agent-background,
+.lyric-agent-group {
+  opacity: 0.82;
+}
+/* A word stands over its reading, and the line wraps between words, as GTK's. */
+.lyric-ruby {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+}
+.lyric-reading-surface {
+  white-space: pre-wrap;
+}
+.lyric-furigana {
+  --lyric-base: var(--muted);
+  font-size: 0.68em;
+  line-height: 1.2;
+  color: var(--muted);
+}
+/* What is sung takes the highlight color, across the lines a word wraps over. */
+.lyric-karaoke {
+  --sung: 0%;
+  color: transparent;
+  background: linear-gradient(to right, var(--lyrics-highlight, var(--accent)) var(--sung), var(--lyric-base) var(--sung));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+#right-panel {
+  grid-area: right;
+}
+#app[data-right="hidden"] #right-panel {
+  display: none;
+}
+/* Without room for it, the queue opens over the page from the bar. */
+#app[data-right="hidden"] #right-panel.open {
+  display: flex;
+  position: absolute;
+  z-index: 6;
+  top: 46px;
+  bottom: var(--player-height, 90px);
+  right: 8px;
+  width: min(340px, calc(100% - 16px));
+  background: var(--pane);
+  box-shadow: 0 8px 40px #0005;
+}
+
+.queue-row.selected {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.queue-limit {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+}
+
+.queue-limit select {
+  font-size: 11px;
+  padding: 4px 5px;
+  width: 58px;
+}
+
+.player {
+  grid-area: player;
+  margin: 0 -8px;
+  height: 90px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 0;
+  padding: 0 8px;
+  color: var(--window-fg-color, var(--text));
+  background: var(--shell-frame-bg-color);
+  z-index: 3;
+}
+
+.player-track {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding-left: 4px;
+  height: 64px;
+}
+
+/* A wide video widens the cover to its shape at the cover's height (--cover-ratio, ui.js). */
+.player-track > .cover {
+  width: calc(64px * var(--cover-ratio, 1));
+  height: 64px;
+  flex: 0 0 auto;
+}
+
+.player-track > div:last-child {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  grid-template-rows: 20px 18px 18px;
+  gap: 1px;
+}
+
+.transport {
+  min-width: 308px;
+  display: grid;
+  justify-items: center;
+}
+
+/* GTK's 36px side buttons and 44px play button, 8px apart. */
+.transport-buttons {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  height: 58px;
+  padding-top: 3px;
+}
+
+.transport-buttons .icon-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+/* The bar's buttons are round, as GTK's. */
+:is(.transport-buttons, .player-actions, .seek-row) .icon-button {
+  border-radius: 50%;
+}
+
+.transport-buttons .icon,
+.player-actions .icon {
+  width: 16px;
+  height: 16px;
+}
+
+.play-button {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  position: relative;
+  overflow: visible;
+  border-radius: 50%;
+  background: var(--blue);
+  color: white;
+}
+
+.play-button .icon {
+  width: 16px;
+  height: 16px;
+}
+
+/* A thin ring just outside the button, in its fill: a 2px line with a 2px gap, as GTK draws
+   it. It is positioned out of the flow, so showing it moves nothing. */
+.play-button .loading {
+  position: absolute;
+  inset: -4px;
+  width: auto;
+  height: auto;
+  color: var(--blue);
+}
+
+.play-button .loading circle {
+  stroke-width: 0.615px;
+  r: 7.69px;
+}
+
+.play-button:hover {
+  background: color-mix(in srgb, var(--blue) 90%, white);
+}
+
+.seek-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  width: calc(var(--progress-width, 320px) + 72px);
+  height: 24px;
+}
+
+.seek-row time {
+  font-size: 12px;
+  min-width: 30px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.seek-row input {
+  flex: 1;
+  min-width: 0;
+  height: 13px;
+}
+
+.player-actions {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding-right: 4px;
+}
+
+.player-actions .icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.volume input {
+  width: 90px;
+  min-width: 34px;
+}
+/* A fixed level leaves the slider insensitive, as GTK's. */
+#volume:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+#app[data-bar="desktop"][data-actions="volume"] :is(#current-favorite, #toggle-right),
+#app[data-bar="desktop"][data-actions="favorite"] #toggle-right {
+  display: none;
+}
+
+/* The cover opens the fullscreen player. */
+#mini-cover {
+  padding: 0;
+}
+#mini-cover:hover {
+  background: #77767b;
+}
+#app[data-mini] #mini-cover {
+  pointer-events: none;
+}
+
+/* Outside the desktop row the bar keeps only playback, in GTK's narrow layouts; ui.js moves
+   volume, favorite and the extras to where each keeps them. The compact layout shows what plays
+   beside volume, previous, play, next and favorite, under a thin seek bar along the top edge. The
+   controls layout, under the fullscreen player and in the tall mini player, puts the transport
+   over the seek bar. The strip, in the short mini player, puts the seek bar over volume,
+   previous, play, next and repeat. */
+#app:not([data-bar="desktop"]) .player-actions {
+  display: none;
+}
+#app:not([data-bar="desktop"]) .transport {
+  min-width: 0;
+}
+#app[data-bar="compact"] .player {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#app[data-bar="compact"] :is(#auto-dj, #shuffle, #repeat, #mix-buttons, .seek-row time, .seek-row .live-mark) {
+  display: none;
+}
+#app[data-bar="compact"] .transport-buttons {
+  padding-top: 0;
+}
+#app[data-bar="compact"] .seek-row {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 9px;
+}
+#app[data-bar="compact"] #seek {
+  height: 9px;
+  margin: 0;
+}
+#app[data-bar="compact"] #seek::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 0;
+}
+#app[data-bar="compact"] #seek::-moz-range-track {
+  height: 3px;
+  border-radius: 0;
+}
+#app[data-bar="compact"] #seek::-webkit-slider-thumb {
+  margin-top: -4px;
+}
+#app[data-bar="compact"] #seek:not(:hover, :active, :focus-visible)::-webkit-slider-thumb {
+  opacity: 0;
+}
+#app[data-bar="compact"] #seek:not(:hover, :active, :focus-visible)::-moz-range-thumb {
+  opacity: 0;
+}
+#app:is([data-bar="controls"], [data-bar="strip"]) .player {
+  height: auto;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: end;
+}
+#app:is([data-bar="controls"], [data-bar="strip"]) .transport-buttons {
+  height: 44px;
+  padding-top: 0;
+}
+#app:is([data-bar="controls"], [data-bar="strip"]) .seek-row {
+  width: 100%;
+}
+#app[data-bar="controls"] .player {
+  padding: 6px 8px 8px;
+}
+#app[data-bar="controls"] .player-track {
+  display: none;
+}
+#app[data-bar="controls"] .transport-buttons {
+  gap: var(--controls-gap, 8px);
+}
+#app[data-bar="controls"] .seek-row {
+  margin-top: 4px;
+}
+#app[data-seek-hidden] .seek-row {
+  justify-content: center;
+}
+#app[data-seek-hidden] .seek-row :is(time, #seek, .live-mark) {
+  display: none;
+}
+/* The extras at the ends of the controls layout's seek bar, small enough to keep its height. */
+.seek-row .icon-button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+#app[data-bar="strip"] :is(.player-track, #auto-dj, #shuffle, #mix-buttons) {
+  display: none;
+}
+#app[data-bar="strip"] .seek-row {
+  order: -1;
+}
+#app[data-mini] .player {
+  grid-row: 2 / -1;
+  padding: 8px 8px 10px;
+}
+#app[data-mini="short"] .player {
+  padding: 0 8px 4px;
+}
+#app[data-mini="tall"] .player {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+#app[data-mini="tall"] .player-track {
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+}
+#app[data-mini="tall"] .player-track > div:last-child {
+  display: none;
+}
+#app[data-mini="tall"] .player-track > .cover {
+  height: min(100%, calc(100vw - 16px));
+  width: auto;
+  flex: 0 1 auto;
+  aspect-ratio: var(--cover-ratio, 1);
+}
+
+/* The fullscreen player, as GTK's: the page's header and bar stay over it, and the stage between
+   them holds the cover block, the lyrics and the queue panel. With the dynamic background, the
+   cover tints all of it, under the header and the bar too. */
+#fullscreen-player {
+  grid-row: 1 / -1;
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 -8px;
+  padding: 46px 0 calc(var(--player-height, 98px) - 8px);
+  box-sizing: border-box;
+  overflow: hidden;
+  background: var(--bg);
+}
+#fullscreen-player[hidden],
+#app[data-mini] #fullscreen-player {
+  display: none;
+}
+#fullscreen-backdrop {
+  position: absolute;
+  inset: 0;
+  display: none;
+  overflow: hidden;
+  pointer-events: none;
+  container-type: size;
+}
+#fullscreen-player:is([data-background="color"], [data-background="image"]) #fullscreen-backdrop {
+  display: block;
+}
+#fullscreen-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.2);
+}
+#fullscreen-backdrop img:first-child {
+  filter: blur(120px) saturate(1.3);
+  opacity: 0.22;
+}
+/* The setting's blur is a share of the cover's drawn size, which spans the player's longer side. */
+#fullscreen-backdrop img + img {
+  display: none;
+  filter: blur(calc(var(--background-blur) * max(100cqw, 100cqh)));
+  opacity: 0.25;
+}
+#fullscreen-player[data-background="image"] #fullscreen-backdrop img + img {
+  display: block;
+}
+/* Paled under the light style's dark text, keeping as much of the cover's color as GTK's. */
+:root[data-theme="light"] #fullscreen-backdrop img:first-child {
+  opacity: 0.45;
+}
+/* The header and the bar stay over the player. The header's leading buttons change: Search and
+   Customize display in place of the sidebar, Back and Forward; Select Source leaves too, as on
+   GTK, and the rest follow. */
+#app[data-fullscreen]:not([data-mini]) #topbar {
+  position: relative;
+  z-index: 5;
+}
+#app[data-fullscreen]:not([data-mini]) .player {
+  z-index: 5;
+  background: transparent;
+}
+/* Search stands in for the central search field, which keeps its room so nothing shifts. */
+#app[data-fullscreen]:not([data-mini]) #topbar-search {
+  visibility: hidden;
+}
+#app:is(:not([data-fullscreen]), [data-mini]) .fullscreen-lead,
+#app[data-fullscreen]:not([data-mini]) :is(#sidebar-toggle, #back, #forward, #source-menu-button) {
+  display: none;
+}
+/* Close, Lyrics, More and Video take the bar's now-playing seat. */
+#app[data-fullscreen]:not([data-mini]) .player-track > :not(#close-fullscreen, #fullscreen-lyrics-toggle, #fullscreen-more, #fullscreen-video) {
+  display: none;
+}
+#close-fullscreen {
+  margin-inline-end: 6px;
+}
+:is(#fullscreen-lyrics-toggle, #fullscreen-video, #player-video)[hidden] {
+  display: none;
+}
+/* The toggles show their on state with the active-toggle fill, never the accent. */
+#app[data-fullscreen]:not([data-mini]) :is(#fullscreen-lyrics-toggle, #fullscreen-queue-toggle, #fullscreen-video, #toggle-right)[aria-pressed="true"] {
+  color: var(--window-fg-color, var(--text));
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+/* A tight end folds the volume slider away, so Favorite and Queue stay. */
+#app[data-volume-folded] #volume {
+  display: none;
+}
+/* With the dynamic background, the bar's accent is the cover's colour. */
+#app[data-fullscreen][data-bar-accent]:not([data-mini]) :is(.player, #fullscreen-row) {
+  --accent: var(--bar-accent);
+  --blue: var(--bar-accent);
+}
+#app[data-fullscreen][data-bar-accent]:not([data-mini]) .player .play-button {
+  color: var(--bar-accent-fg);
+}
+/* Under the bar's narrow width, Close and the toggles take a row of their own above the bar. */
+#fullscreen-row {
+  position: relative;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  height: 44px;
+  padding: 0 8px;
+}
+#fullscreen-player[data-form="narrow"] #fullscreen-row {
+  display: flex;
+}
+#fullscreen-row #close-fullscreen {
+  margin-inline-end: auto;
+}
+/* The stage: the rest, then the queue pane at its end, 8 px from the window's edge. */
+#fullscreen-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+#fullscreen-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 40px;
+  padding: 0 48px;
+}
+#fullscreen-queue {
+  display: none;
+  flex: none;
+  flex-direction: column;
+  width: calc(var(--queue-width) + 16px);
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 8px 8px 0;
+}
+#fullscreen-player[data-queue] #fullscreen-queue {
+  display: flex;
+}
+#fullscreen-queue > #queue-panel {
+  flex: 1;
+}
+#fullscreen-queue #close-right {
+  display: none;
+}
+/* The cover block: the cover, with the Video switch on it, then the names and the chips, centred
+   in the stage's height; the cover takes what the names leave, up to the block's width. */
+#fullscreen-block {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: var(--block-width);
+  min-width: 0;
+}
+#fullscreen-player[data-form="narrow"] #fullscreen-block {
+  width: min(440px, 100%);
+}
+#fullscreen-cover-box {
+  position: relative;
+  flex: none;
+}
+#fullscreen-cover {
+  position: relative;
+  z-index: 1;
+  width: var(--cover-width, var(--cover-size, 96px));
+  height: var(--cover-height, var(--cover-size, 96px));
+  box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
+}
+.fullscreen-details {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  text-align: center;
+}
+.fullscreen-details > * {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#fullscreen-title {
+  color: var(--window-fg-color, var(--text));
+  font-size: 26px;
+  font-weight: 800;
+}
+#fullscreen-player[data-form="narrow"] #fullscreen-title {
+  font-size: 22px;
+}
+#fullscreen-artist {
+  font-size: 15px;
+}
+#fullscreen-album {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* Each fact is a bubble of its own: the year, how the track is encoded, where it plays from. */
+#fullscreen-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+#fullscreen-meta:empty {
+  display: none;
+}
+#fullscreen-meta span {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+/* Customize display's "Under the cover": a short block of lyrics under the names. */
+#fullscreen-under {
+  display: none;
+  flex-direction: column;
+  align-self: stretch;
+  height: var(--under-height, 132px);
+}
+#fullscreen-player[data-under] #fullscreen-under {
+  display: flex;
+}
+/* The lyrics: one text block beside the cover block, or under the strip; the lyrics alignment
+   lines them up inside it. */
+#fullscreen-lyrics {
+  display: none;
+  flex: none;
+  flex-direction: column;
+  align-self: stretch;
+  width: var(--lyrics-width);
+  min-height: 0;
+}
+#fullscreen-player[data-shape="beside"] #fullscreen-lyrics {
+  display: flex;
+}
+:is(#fullscreen-lyrics, #fullscreen-under) > #lyrics-panel {
+  flex: 1;
+}
+/* Where the cover and the lyrics don't fit side by side, the strip leads the stage: the small
+   cover and names in a row, the lyrics centred under it. */
+#fullscreen-strip {
+  display: none;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 8px;
+}
+#fullscreen-strip-cover {
+  flex: none;
+  width: 64px;
+  height: 64px;
+}
+#fullscreen-player[data-form="narrow"] #fullscreen-strip-cover {
+  width: 44px;
+  height: 44px;
+}
+.fullscreen-strip-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fullscreen-strip-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#fullscreen-strip-byline {
+  color: var(--muted);
+  font-size: 13px;
+}
+#fullscreen-player[data-shape="strip"] #fullscreen-main {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 16px 32px 0;
+}
+#fullscreen-player[data-shape="strip"] #fullscreen-strip {
+  display: flex;
+}
+#fullscreen-player[data-shape="strip"] #fullscreen-block {
+  display: none;
+}
+#fullscreen-player[data-shape="strip"][data-lyrics] #fullscreen-lyrics {
+  display: flex;
+  flex: 1;
+  align-self: center;
+  width: min(720px, 100%);
+}
+/* The narrow form: one of the lyrics and the queue under the strip, at the stage's width. */
+#fullscreen-player[data-form="narrow"] #fullscreen-stage {
+  flex-direction: column;
+}
+/* Alone, the narrow form's cover block is the window less 36 px at each side. */
+#fullscreen-player[data-form="narrow"] #fullscreen-main {
+  padding: 0 36px;
+}
+#fullscreen-player[data-form="narrow"][data-shape="strip"] #fullscreen-main {
+  padding: 12px 8px 0;
+}
+#fullscreen-player[data-form="narrow"][data-lyrics] #fullscreen-lyrics {
+  align-self: stretch;
+  width: auto;
+}
+#fullscreen-player[data-form="narrow"][data-queue] #fullscreen-main {
+  flex: none;
+}
+#fullscreen-player[data-form="narrow"] #fullscreen-queue {
+  flex: 1;
+  width: auto;
+}
+/* A closing pane fades where it stood while the cover block slides. */
+#fullscreen-player [data-leaving] {
+  position: fixed;
+  display: flex;
+  z-index: 1;
+  pointer-events: none;
+}
+/* The cover travels over the bar while the player closes. */
+#fullscreen-player[data-closing] {
+  overflow: visible;
+  pointer-events: none;
+}
+.fullscreen-card,
+#fullscreen-queue > #queue-panel {
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+}
+/* A shade away from the text: darker under light text, lighter under dark text. */
+#fullscreen-player[data-pane-boxes] :is(.fullscreen-card, #fullscreen-queue > #queue-panel) {
+  background: rgb(0 0 0 / var(--pane-box-opacity));
+}
+:root[data-theme="light"] #fullscreen-player[data-pane-boxes] :is(.fullscreen-card, #fullscreen-queue > #queue-panel) {
+  background: rgb(255 255 255 / var(--pane-box-opacity));
+}
+/* A resting pointer fades the header and the bar, the toggles' row included, as GTK's
+   fullscreen-idle. */
+#app[data-fullscreen] :is(#topbar, .player, #fullscreen-row) {
+  transition: opacity 200ms ease;
+}
+#app[data-fullscreen-idle]:not([data-mini]) :is(#topbar, .player, #fullscreen-row) {
+  opacity: 0;
+  transition: opacity 500ms ease;
+}
+/* Customize display, the Layout rows Preferences has too. */
+#fullscreen-settings-popover.settings-popover {
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+#playback-settings,
+#playback-output,
+#sleep-timer,
+#fullscreen-settings-popover,
+.menu-tip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  min-width: 240px;
+  background: var(--popover, var(--sidebar));
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  box-shadow: 0 8px 30px #0004;
+}
+.menu-tip {
+  max-width: 280px;
+  padding: 12px;
+}
+
+.queue-track:hover {
+  background: transparent;
+}
+
+#lyrics::before,
+#lyrics::after {
+  content: "";
+  display: block;
+}
+#lyrics::before {
+  height: 20px;
+}
+#lyrics::after {
+  height: 140px;
+}
+
+#lyrics-panel {
+  position: relative;
+}
+/* The pane's tools show while it is pointed at, as GTK's: Edit and Settings at the top, the
+   offset at the bottom. */
+#lyrics-top-controls {
+  position: absolute;
+  top: 10px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+:is(#lyrics-settings, #lyrics-edit) {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+:is(#lyrics-settings, #lyrics-edit):hover {
+  background: var(--hover);
+}
+#lyrics-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 10px;
+  display: flex;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+#lyrics-top-controls[hidden],
+#lyrics-controls[hidden],
+#lyrics-sync-dock[hidden] {
+  display: none;
+}
+#lyrics-panel:hover :is(#lyrics-controls, #lyrics-top-controls),
+:is(#lyrics-controls, #lyrics-top-controls):focus-within {
+  opacity: 1;
+}
+@media (hover: none) {
+  #lyrics-controls,
+  #lyrics-top-controls {
+    opacity: 1;
+  }
+}
+/* Hide lyrics controls: hovering the fullscreen player's lyrics shows only the scrollbar; the
+   keyboard still reaches the tools. */
+#fullscreen-player[data-hide-lyrics-controls] #lyrics-panel :is(#lyrics-controls, #lyrics-top-controls):not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+#lyrics-offset {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: transparent;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+#lyrics-offset:hover {
+  background: var(--hover);
+}
+/* The offset editor keeps a few lines above its dock, as GTK's pane. */
+#lyrics-panel[data-syncing] {
+  min-height: min-content;
+}
+#lyrics-panel[data-syncing] #lyrics {
+  min-height: 120px;
+}
+#lyrics-sync-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 10px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+/* Cancel and Done sit beside the value they act on. */
+.lyrics-sync-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.lyrics-sync-ends {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.8em;
+  color: var(--muted);
+}
+#lyrics-offset-entry {
+  width: 9ch;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-size: 1.4em;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.lyrics-sync-hint {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+}
+.lyrics-sync-hint[hidden] {
+  display: none;
+}
+.lyrics-offset-ruler {
+  position: relative;
+  height: 44px;
+  overflow: hidden;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: 6px;
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+}
+.lyrics-offset-ruler .ruler-tape {
+  position: absolute;
+  inset: 0;
+  --tick: color-mix(in srgb, var(--text) 50%, transparent);
+  /* A tick every 50 ms, a longer one at every label. */
+  background:
+    linear-gradient(90deg, var(--text) 2px, transparent 2px) calc(var(--tape-origin, 0px) - 1px) 0 / 50px 16px repeat-x,
+    linear-gradient(90deg, var(--tick) 1px, transparent 1px) calc(var(--tape-origin, 0px) - 0.5px) 0 / 10px 8px repeat-x;
+}
+.lyrics-offset-ruler .ruler-tape span {
+  position: absolute;
+  top: 22px;
+  transform: translateX(-50%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.lyrics-offset-ruler .ruler-needle {
+  position: absolute;
+  left: calc(50% - 2px);
+  top: 0;
+  width: 4px;
+  height: 30px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.lyrics-sync-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.player-title-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.player-title-row strong { min-width: 0; }
+#player-menu,
+#player-video {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+}
+/* GTK's More draws its dots over the whole icon: at 12px they stand as high as the title. */
+#player-menu .icon {
+  width: 12px;
+  height: 12px;
+}
+/* The Video toggle is lit while on, as GTK's beside the title. */
+#player-video[aria-pressed="true"] {
+  color: var(--accent);
+}
+
+/* The album's row, which a radio station ends with Live where the bar shows no times. */
+.player-album-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.player-album-row .metadata-link {
+  min-width: 0;
+}
+#player-live {
+  line-height: 18px;
+  color: var(--muted);
+}
+/* A station's name follows the radio icon; both open the Radio page. */
+#app[data-live] #player-album::before {
+  content: "";
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -2px;
+  background: currentColor;
+  mask: url("/icons/rufin-radio-station-symbolic.svg") center / contain no-repeat;
+}
+
+/* While a radio station plays: Live where the duration was, and a full seek bar that shows no
+   position. */
+.live-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.live-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--error-color);
+}
+.seek-row .live-mark {
+  font-size: 12px;
+  font-weight: 600;
+}
+#app:not([data-live]) :is(#seek-live, #player-live),
+#app:not([data-bar="compact"]) #player-live,
+#app[data-live] :is(#duration, #player-menu, #fullscreen-more) {
+  display: none;
+}
+#app[data-live] #seek {
+  --seek-track: var(--blue);
+  cursor: default;
+}
+#app[data-live] #seek::-webkit-slider-thumb {
+  visibility: hidden;
+}
+#app[data-live] #seek::-moz-range-thumb {
+  visibility: hidden;
+}
+
+.player-track .metadata-link {
+  font-size: inherit;
+  color: color-mix(
+    in srgb,
+    var(--window-fg-color, var(--text)) 90%,
+    var(--window-bg-color, var(--bg))
+  );
+  margin-top: 2px;
+  line-height: 18px;
+}
+
+#current-favorite[aria-pressed="true"] {
+  color: var(--favorite);
+  background: transparent;
+}
+
+.player-track strong,
+.player-track .metadata-link {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+}
+
+.player-track strong {
+  line-height: 20px;
+  font-size: inherit;
+  font-weight: 475;
+}
+
+#seek {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  --seek-track: linear-gradient(
+    to right,
+    var(--blue) var(--seek-fill, 0%),
+    color-mix(in srgb, currentColor 15%, transparent) var(--seek-fill, 0%)
+  );
+  --seek-thumb: color-mix(in srgb, white 80%, var(--bg));
+}
+#seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--seek-track);
+}
+#seek::-moz-range-track {
+  height: 4px;
+  border-radius: 99px;
+  background: var(--seek-track);
+}
+#seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -3.5px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--seek-thumb);
+  box-shadow:
+    0 0 0 1px #0000061a,
+    0 2px 4px #00000633;
+}
+#seek::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--seek-thumb);
+  box-shadow:
+    0 0 0 1px #0000061a,
+    0 2px 4px #00000633;
+}
+#seek:hover {
+  --seek-thumb: white;
+}
+
+/* The sleep timer: the moon, with the time left beside it while it runs; its popover as GTK's. */
+#sleep-timer-button.running {
+  color: var(--accent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+#app[data-sleep-label] #sleep-timer-button.running {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+}
+#sleep-timer-short {
+  display: none;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#sleep-timer {
+  width: 336px;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  box-sizing: border-box;
+}
+#sleep-timer-countdown {
+  text-align: center;
+  font-size: 36px;
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+}
+#sleep-timer-caption {
+  text-align: center;
+  font-size: 13px;
+  opacity: 0.7;
+}
+.sleep-timer-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin: 10px 0 4px;
+}
+#app[data-sleep-label] #sleep-timer-short:not([hidden]) {
+  display: inline;
+}
+/* A grid of choices; the chosen one is filled with the accent color. */
+.chips {
+  display: grid;
+  gap: 6px;
+}
+#sleep-timer-presets {
+  grid-template-columns: repeat(4, 1fr);
+  margin: 4px 8px 8px;
+}
+.chips button {
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.chips button.wide {
+  grid-column: span 2;
+}
+.chips button[aria-pressed="true"],
+#sleep-timer .pill.suggested {
+  background: var(--blue);
+  color: white;
+}
+#sleep-timer .pill {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  color: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+#sleep-timer .pill.flat {
+  background: transparent;
+}
+#sleep-timer .pill.destructive {
+  color: var(--destructive-color);
+}
+.sleep-timer-custom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.sleep-timer-custom label {
+  flex: 1;
+}
+#sleep-timer-value {
+  width: 64px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The output picker, as GTK's Casting popover: this device, the pages and the casting devices
+   found, the chosen one marked. */
+#playback-output {
+  width: min(340px, calc(100vw - 16px));
+  padding: 10px;
+  box-sizing: border-box;
+}
+.playback-output-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 8px;
+}
+.playback-output-heading .menu-heading {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text);
+}
+.playback-output-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.playback-output-status.error {
+  color: var(--red, var(--text));
+}
+.playback-output-status .spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--text) 15%, transparent);
+  border-top-color: var(--text);
+  box-sizing: border-box;
+  animation: playback-output-spin 1s linear infinite;
+}
+@keyframes playback-output-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.playback-output-list {
+  border-radius: 12px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.playback-output-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.playback-output-row:first-child {
+  border-top: 0;
+}
+.playback-output-row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+.playback-output-row.selected-output {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.playback-output-row.selected-output:dir(rtl) {
+  box-shadow: inset -3px 0 var(--accent);
+}
+.playback-output-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A row with no kind beside its name still keeps its mark at the end. */
+.playback-output-name:not(:has(+ .playback-output-kind)) {
+  flex: 1;
+}
+.playback-output-kind {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+#playback-output-button.active-output .icon {
+  color: var(--accent);
+}
+
+/* The visualizer, as GTK's: a panel of the right sidebar, or behind the lyrics when they are
+   combined, and the fullscreen player's from under the header to the window's bottom. */
+.visualizer-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+/* The divider stays after the first panel, whichever the sidebar's order puts there. */
+#queue-lyrics-divider {
+  order: 1;
+}
+#visualizer-panel {
+  flex: 0 0 var(--visualizer-height, 300px);
+  min-height: 0;
+  position: relative;
+}
+/* Combined, under the lyrics and their controls. */
+#lyrics-panel {
+  isolation: isolate;
+}
+#lyrics-panel > #sidebar-visualizer {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+#fullscreen-visualizer {
+  position: absolute;
+  inset: 0;
+}
+
+/* The picture of what plays while this page is the output, over the cover it replaces. */
+.output-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  border-radius: inherit;
+}
+#mini-cover,
+#visualizer-panel {
+  position: relative;
+}
+
+/* Play through Rufin, under the selected UPnP renderer. */
+.playback-output-live {
+  padding: 8px 14px 10px 28px;
+  border-top: 1px solid var(--line);
+}
+
+/* Renderers by address: one the host can't reach, and Add renderer at the end. */
+.renderer-unreachable {
+  display: block;
+  font-size: 12px;
+  color: var(--warning-color, var(--muted));
+}
+.playback-output-row:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.renderer-add {
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+}
+#renderer-dialog .pref-row input {
+  flex: 1;
+  min-width: 0;
+}

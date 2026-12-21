@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20" />
+  <object class="GtkBox" id="root">
+    <property name="orientation">vertical</property>
+    <property name="hexpand">true</property>
+    <property name="vexpand">true</property>
+    <property name="overflow">hidden</property>
+    <style>
+      <class name="right-panel" />
+    </style>
+  </object>
+  <object class="GtkOverlay" id="queue_region">
+    <property name="hexpand">true</property>
+    <property name="vexpand">true</property>
+    <property name="overflow">hidden</property>
+    <style>
+      <class name="sidebar-pane" />
+      <class name="sidebar-queue" />
+    </style>
+  </object>
+  <!-- The queues kept before, which the Queues tab of either queue panel shows. -->
+  <object class="GtkBox" id="queue_history">
+    <property name="orientation">vertical</property>
+    <property name="vexpand">true</property>
+    <child>
+      <object class="GtkScrolledWindow" id="queue_history_scroller">
+        <property name="visible">false</property>
+        <property name="hscrollbar-policy">never</property>
+        <property name="vexpand">true</property>
+        <style><class name="right-panel-scroller"/></style>
+        <property name="child">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="margin-start">10</property>
+            <property name="margin-end">8</property>
+            <property name="margin-bottom">10</property>
+            <child>
+              <object class="GtkBox" id="queue_history_devices_section">
+                <property name="visible">false</property>
+                <property name="orientation">vertical</property>
+                <child>
+                  <object class="GtkLabel" id="queue_history_devices_label">
+                    <property name="label" translatable="yes">On other devices</property>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <property name="margin-top">12</property>
+                    <property name="margin-bottom">6</property>
+                    <property name="margin-start">6</property>
+                    <style><class name="caption-heading"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkListBox" id="queue_history_devices">
+                    <property name="selection-mode">none</property>
+                    <accessibility><relation name="labelled-by">queue_history_devices_label</relation></accessibility>
+                    <style><class name="queue-history"/></style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="queue_history_servers_section">
+                <property name="visible">false</property>
+                <property name="orientation">vertical</property>
+                <child>
+                  <object class="GtkLabel" id="queue_history_servers_label">
+                    <property name="label" translatable="yes">On servers</property>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <property name="margin-top">12</property>
+                    <property name="margin-bottom">6</property>
+                    <property name="margin-start">6</property>
+                    <style><class name="caption-heading"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkListBox" id="queue_history_servers">
+                    <property name="selection-mode">none</property>
+                    <accessibility><relation name="labelled-by">queue_history_servers_label</relation></accessibility>
+                    <style><class name="queue-history"/></style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <child>
+              <object class="GtkBox" id="queue_history_queues_section">
+                <property name="visible">false</property>
+                <property name="orientation">vertical</property>
+                <child>
+                  <object class="GtkLabel" id="queue_history_queues_label">
+                    <property name="label" translatable="yes">This device</property>
+                    <property name="xalign">0</property>
+                    <property name="ellipsize">end</property>
+                    <property name="margin-top">12</property>
+                    <property name="margin-bottom">6</property>
+                    <property name="margin-start">6</property>
+                    <style><class name="caption-heading"/><class name="dim-label"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkListBox" id="queue_history_queues">
+                    <property name="selection-mode">none</property>
+                    <accessibility><relation name="labelled-by">queue_history_queues_label</relation></accessibility>
+                    <style><class name="queue-history"/></style>
+                  </object>
+                </child>
+              </object>
+            </child>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="queue_history_empty">
+        <property name="visible">false</property>
+        <property name="orientation">vertical</property>
+        <property name="spacing">10</property>
+        <property name="vexpand">true</property>
+        <property name="valign">center</property>
+        <property name="margin-start">28</property>
+        <property name="margin-end">28</property>
+        <property name="margin-bottom">32</property>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">rufin-history-symbolic</property>
+            <property name="pixel-size">42</property>
+            <property name="margin-bottom">8</property>
+            <property name="accessible-role">presentation</property>
+            <style><class name="dim-label"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">No earlier queues</property>
+            <property name="wrap">true</property>
+            <property name="justify">center</property>
+            <style><class name="title-4"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkLabel">
+            <property name="label" translatable="yes">A queue you replace or clear is kept here.</property>
+            <property name="wrap">true</property>
+            <property name="justify">center</property>
+            <style><class name="dim-label"/></style>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+  <!-- A room's chat, which the Chat tab of either queue panel shows. -->
+  <object class="GtkBox" id="queue_chat">
+    <property name="orientation">vertical</property>
+    <property name="vexpand">true</property>
+    <property name="margin-start">10</property>
+    <property name="margin-end">8</property>
+    <child>
+      <object class="GtkScrolledWindow" id="chat_scroller">
+        <property name="hscrollbar-policy">never</property>
+        <property name="vexpand">true</property>
+        <style><class name="right-panel-scroller"/></style>
+        <property name="child">
+          <object class="GtkListBox" id="chat_lines">
+            <property name="selection-mode">none</property>
+            <property name="valign">end</property>
+            <accessibility><property name="label" translatable="yes">Chat</property></accessibility>
+            <style><class name="room-chat"/></style>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox">
+        <property name="spacing">6</property>
+        <property name="margin-top">8</property>
+        <property name="margin-bottom">8</property>
+        <child>
+          <object class="GtkEntry" id="chat_entry">
+            <property name="hexpand">true</property>
+            <property name="show-emoji-icon">true</property>
+            <property name="placeholder-text" translatable="yes">Message</property>
+            <accessibility><property name="label" translatable="yes">Message</property></accessibility>
+          </object>
+        </child>
+        <child>
+          <object class="GtkButton" id="chat_send">
+            <property name="label" translatable="yes">Send</property>
+            <style><class name="suggested-action"/></style>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+  <object class="GtkOverlay" id="media_overlay">
+    <property name="hexpand">true</property>
+    <property name="vexpand">true</property>
+    <property name="overflow">hidden</property>
+    <style>
+      <class name="sidebar-pane" />
+      <class name="sidebar-media" />
+    </style>
+    <property name="child">
+      <object class="GtkBox" />
+    </property>
+  </object>
+  <object class="GtkBox" id="lyrics_host">
+    <property name="orientation">vertical</property>
+    <property name="hexpand">true</property>
+    <property name="vexpand">true</property>
+  </object>
+  <object class="GtkOverlay" id="visualizer_module">
+    <property name="hexpand">true</property>
+    <property name="vexpand">true</property>
+    <property name="overflow">hidden</property>
+    <style>
+      <class name="sidebar-pane" />
+      <class name="sidebar-media" />
+    </style>
+    <property name="child">
+      <object class="GtkBox" />
+    </property>
+  </object>
+  <object class="GtkBox" id="visualizer_controls">
+    <property name="halign">end</property>
+    <property name="valign">start</property>
+    <property name="margin-end">8</property>
+    <style>
+      <class name="lyrics-controls" />
+      <class name="lyrics-top-controls" />
+    </style>
+    <child>
+      <object class="GtkButton" id="visualizer_settings">
+        <property name="focus-on-click">false</property>
+        <property name="icon-name">rufin-applications-system-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Settings</property>
+        <style>
+          <class name="icon-button" />
+          <class name="flat" />
+          <class name="circular" />
+        </style>
+      </object>
+    </child>
+  </object>
+</interface>

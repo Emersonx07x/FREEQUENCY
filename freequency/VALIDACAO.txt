@@ -1,0 +1,16 @@
+FREEQUENCY 0.2.0 — validação estática, 21/12/2026
+
+Base: Rufin 03bf00d886bbc6959efc392a2cbdf83d226997e2; GPL-3.0-or-later.
+PASS: análise sintática dos 27 arquivos Rust modificados/novos com tree-sitter-rust.
+PASS: execução de scripts/freequency/validate-source.py, incluindo registros dos temas,
+      vínculos do modo Vinil, Last.fm, fotos do artista, Discord, identidade e licença.
+PASS: bash -n scripts/freequency/build-windows.sh e git diff --check.
+PASS: XML completo das interfaces GTK, JSON de todos os temas e YAML do workflow.
+PASS: ativos de identidade da versão 0.1.0 preservados.
+Incluídos testes Rust para a extração de cor; não executados.
+O workflow Windows está preparado para execução manual; não foi executado.
+Não testado: cargo check/build/test, just generate/lint, geração real NSIS,
+abertura do aplicativo, áudio, layout, interpolação gráfica, seleção de imagem,
+autenticação Last.fm e exibição de atividade Discord.
+Motivo: ambiente Linux sem Rust/GTK/libadwaita/GStreamer/NSIS e sem Windows.
+Não confundir este código-fonte com uma versão executável validada.

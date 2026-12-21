@@ -1,0 +1,55 @@
+[package]
+name = "library"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+autotests = false
+
+[features]
+bindings = ["dep:uniffi"]
+
+[dependencies]
+names.workspace = true
+uniffi = { workspace = true, optional = true }
+time = { workspace = true, features = ["local-offset"] }
+csv.workspace = true
+futures-util.workspace = true
+futures-executor.workspace = true
+blake3.workspace = true
+bytemuck = { version = "1", features = ["derive", "extern_crate_alloc"] }
+md5_digest.workspace = true
+libsqlite3-sys.workspace = true
+percent-encoding.workspace = true
+process-memory.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx = { workspace = true, features = ["json"] }
+sqlx-core.workspace = true
+roxmltree.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
+url.workspace = true
+zip.workspace = true
+parking_lot.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[dev-dependencies]
+proptest = "1.6.0"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true
+
+[[test]]
+name = "integration"
+path = "tests/integration.rs"

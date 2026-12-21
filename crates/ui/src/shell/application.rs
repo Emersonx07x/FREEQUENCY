@@ -1,0 +1,353 @@
+use std::cell::{Cell, RefCell};
+use std::ops::ControlFlow;
+use std::process::ExitCode;
+use std::rc::Rc;
+
+use adw::prelude::*;
+use app_identity::{APP_ID, DISPLAY_NAME, STABLE_APP_ID};
+use gtk::gio;
+use tracing::error;
+
+use rufin_core::runtime::RuntimeInputs;
+
+const ICON_RESOURCE_ROOT: &str = "/app/rufin/rufin/icons/hicolor";
+const GTK_DECORATION_LAYOUT_OPTION: &str = "gtk-decoration-layout";
+
+#[derive(Default)]
+struct ApplicationOptions {
+    decoration_layout: Option<String>,
+}
+
+pub struct ApplicationExit {
+    pub code: ExitCode,
+    pub storage_reset: Option<Result<rufin_core::settings::StorageResetRequest, String>>,
+}
+
+pub(crate) type StorageResetResult =
+    Rc<RefCell<Option<Result<rufin_core::settings::StorageResetRequest, String>>>>;
+
+pub fn run_application<F, Fut>(
+    settings: rufin_core::settings::Settings,
+    bootstrap: F,
+) -> ApplicationExit
+where
+    F: FnOnce() -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<RuntimeInputs, String>> + 'static,
+{
+    run_application_with_presentation(settings, bootstrap, false, None)
+}
+
+pub fn run_application_after_update<F, Fut>(
+    settings: rufin_core::settings::Settings,
+    bootstrap: F,
+    presented: impl FnOnce() + 'static,
+) -> ApplicationExit
+where
+    F: FnOnce() -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<RuntimeInputs, String>> + 'static,
+{
+    run_application_with_presentation(settings, bootstrap, true, Some(Box::new(presented)))
+}
+
+fn run_application_with_presentation<F, Fut>(
+    settings: rufin_core::settings::Settings,
+    bootstrap: F,
+    force_initial_presentation: bool,
+    presented: Option<Box<dyn FnOnce()>>,
+) -> ApplicationExit
+where
+    F: FnOnce() -> Fut + 'static,
+    Fut: std::future::Future<Output = Result<RuntimeInputs, String>> + 'static,
+{
+    let (app, options) = application();
+    let storage_reset = StorageResetResult::default();
+    let reset_result = Rc::clone(&storage_reset);
+    connect_startup_configuration(
+        &app,
+        Rc::clone(&options),
+        settings.appearance.language.clone(),
+    );
+    let bootstrap = Rc::new(RefCell::new(Some(bootstrap)));
+    let presented = Rc::new(RefCell::new(presented));
+    let quitting = Rc::new(Cell::new(false));
+    let (open_sender, open_receiver) = async_channel::unbounded();
+    let opened = open_sender.clone();
+    app.connect_open(move |app, files, _| {
+        let _ = opened.try_send(Opening {
+            files: files.to_vec(),
+            command: None,
+        });
+        app.activate();
+    });
+    app.connect_activate(move |app| {
+        if quitting.get() {
+            return;
+        }
+        if let Some(window) = app
+            .active_window()
+            .or_else(|| app.windows().into_iter().next())
+        {
+            present_window(&window);
+            return;
+        }
+        let Some(bootstrap) = bootstrap.borrow_mut().take() else {
+            return;
+        };
+        let app = app.clone();
+        let hold = app.hold();
+        let settings = settings.clone();
+        let quitting = Rc::clone(&quitting);
+        let storage_reset = Rc::clone(&storage_reset);
+        let presented = presented.borrow_mut().take();
+        let open = (open_sender.clone(), open_receiver.clone());
+        gtk::glib::spawn_future_local(async move {
+            let _hold = hold;
+            if let Err(error) = crate::shell::shell::build::build(
+                &app,
+                settings,
+                bootstrap(),
+                quitting,
+                Rc::clone(&storage_reset),
+                force_initial_presentation,
+                presented,
+                open,
+            )
+            .await
+            {
+                error!(%error, "failed to start Rufin");
+                present_startup_error(&app, &error);
+            }
+        });
+    });
+
+    let code = app.run().into();
+    for window in app.windows() {
+        window.destroy();
+    }
+    ApplicationExit {
+        code,
+        storage_reset: reset_result.take(),
+    }
+}
+
+/// `language_preference` is the saved language, which GTK's own text follows too.
+pub fn run_startup_error_application(error: String, language_preference: &str) -> ApplicationExit {
+    let (app, options) = application();
+    connect_startup_configuration(&app, options, language_preference.to_string());
+    app.connect_open(|app, _, _| app.activate());
+    app.connect_activate(move |app| {
+        if let Some(window) = app.active_window() {
+            present_window(&window);
+        } else {
+            present_startup_error(app, &error);
+        }
+    });
+    let code = app.run().into();
+    for window in app.windows() {
+        window.destroy();
+    }
+    ApplicationExit {
+        code,
+        storage_reset: None,
+    }
+}
+
+/// Files and addresses for the window to open: the desktop's, or a `rufin` command's.
+pub(crate) struct Opening {
+    pub(crate) files: Vec<gio::File>,
+    /// A command brings the desktop's permission to raise the window, when it was given one,
+    /// and waits for the answer.
+    pub(crate) command: Option<(
+        Option<String>,
+        tokio::sync::oneshot::Sender<Result<(), String>>,
+    )>,
+}
+
+fn application() -> (adw::Application, Rc<RefCell<ApplicationOptions>>) {
+    let app = adw::Application::builder()
+        .application_id(APP_ID)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
+        .build();
+    #[cfg(target_os = "windows")]
+    app.add_main_option(
+        "updated-restart",
+        0u8.into(),
+        gtk::glib::OptionFlags::HIDDEN,
+        gtk::glib::OptionArg::String,
+        "Resume after the update handshake handled by the launcher",
+        Some("VERSION"),
+    );
+    app.add_main_option(
+        GTK_DECORATION_LAYOUT_OPTION,
+        0u8.into(),
+        gtk::glib::OptionFlags::NONE,
+        gtk::glib::OptionArg::String,
+        "Override GTK's window control layout for this run",
+        Some("LAYOUT"),
+    );
+    let options = Rc::new(RefCell::new(ApplicationOptions::default()));
+    let requested_options = Rc::clone(&options);
+    app.connect_handle_local_options(move |_, options| {
+        if let Ok(Some(layout)) = options.lookup::<String>(GTK_DECORATION_LAYOUT_OPTION) {
+            requested_options.borrow_mut().decoration_layout = Some(layout);
+        }
+        ControlFlow::Continue(())
+    });
+
+    let quit = gio::SimpleAction::new("quit", None);
+    let quit_app = app.clone();
+    quit.connect_activate(move |_, _| quit_app.quit());
+    app.add_action(&quit);
+    quit_on_signals(&app);
+    (app, options)
+}
+
+/// An interrupt or a request to terminate quits as the Quit action does, so a held sound card
+/// gets its level back. A second one ends the process at once.
+#[cfg(unix)]
+fn quit_on_signals(app: &adw::Application) {
+    const SIGINT: i32 = 2;
+    const SIGTERM: i32 = 15;
+    for signal in [SIGINT, SIGTERM] {
+        let app = app.downgrade();
+        glib_unix::unix_signal_add_local_once(signal, move || {
+            if let Some(app) = app.upgrade() {
+                app.quit();
+            }
+        });
+    }
+}
+
+#[cfg(not(unix))]
+fn quit_on_signals(_: &adw::Application) {}
+
+fn connect_startup_configuration(
+    app: &adw::Application,
+    options: Rc<RefCell<ApplicationOptions>>,
+    language_preference: String,
+) {
+    #[cfg(target_os = "macos")]
+    open_from_macos(app);
+    app.connect_startup(move |_| {
+        // GTK and libadwaita have bound their catalogs by now, as they initialized.
+        if let Err(error) = localization::bind_toolkit_catalogs(&language_preference) {
+            error!(%error, "could not use the bundled GTK translations");
+        }
+        configure_app_icon();
+        let requested_options = options.borrow();
+        let layout = requested_options
+            .decoration_layout
+            .as_deref()
+            .or(cfg!(target_os = "macos").then_some("close,minimize,maximize:"));
+        let Some(settings) = gtk::Settings::default() else {
+            error!("could not apply the GTK settings");
+            return;
+        };
+        if cfg!(target_os = "macos") {
+            use_desktop_text_resolution(&settings);
+        }
+        if let Some(layout) = layout {
+            settings.set_gtk_decoration_layout(Some(layout));
+        }
+    });
+}
+
+/// rufin:// links reach Rufin the way the command line's do elsewhere. GTK from 4.25 delivers
+/// them itself.
+#[cfg(target_os = "macos")]
+fn open_from_macos(app: &adw::Application) {
+    if gtk::check_version(4, 25, 0).is_none() {
+        return;
+    }
+    let links = RefCell::new(None);
+    app.connect_startup(move |app| {
+        let app = app.downgrade();
+        links.replace(Some(desktop_integration::OpenLinks::install(
+            move |address| {
+                if let Some(app) = app.upgrade() {
+                    app.open(&[gio::File::for_uri(&address)], "");
+                }
+            },
+        )));
+    });
+}
+
+/// GTK on macOS counts a point as one pixel (72 DPI). The stylesheet's point sizes and
+/// libadwaita's text-scaled lengths are made for 96 DPI, so there they came out a quarter smaller
+/// than on Linux and Windows. The system font keeps its size in pixels.
+fn use_desktop_text_resolution(settings: &gtk::Settings) {
+    const DESKTOP_DPI: i32 = 96 * 1024;
+    let dpi = settings.gtk_xft_dpi();
+    if dpi <= 0 || dpi == DESKTOP_DPI {
+        return;
+    }
+    if let Some(name) = settings.gtk_font_name() {
+        let mut font = gtk::pango::FontDescription::from_string(&name);
+        let size = i64::from(font.size()) * i64::from(dpi) / i64::from(DESKTOP_DPI);
+        font.set_size(size as i32);
+        settings.set_gtk_font_name(Some(&font.to_string()));
+    }
+    settings.set_gtk_xft_dpi(DESKTOP_DPI);
+}
+
+pub(crate) fn present_window(window: &impl IsA<gtk::Window>) {
+    // A window closed to the menu bar took Rufin out of the Dock.
+    #[cfg(target_os = "macos")]
+    desktop_integration::show_in_dock(true);
+    let window = window.as_ref();
+    let had_focus = gtk::prelude::RootExt::focus(window).is_some();
+    window.present();
+    if !had_focus {
+        gtk::prelude::RootExt::set_focus(window, None::<&gtk::Widget>);
+    }
+}
+
+/// The window on every desktop. On macOS the header shows the system's own window buttons.
+pub(crate) fn application_window(
+    app: &adw::Application,
+    title: &str,
+    default_width: i32,
+    default_height: i32,
+    content: &gtk::Box,
+    header: &gtk::HeaderBar,
+) -> gtk::ApplicationWindow {
+    header.set_use_native_controls(cfg!(target_os = "macos"));
+    adw::ApplicationWindow::builder()
+        .application(app)
+        .title(title)
+        .default_width(default_width)
+        .default_height(default_height)
+        // Without a size request libadwaita keeps windows at least 360×200; Rufin's content
+        // sets its own minimum, down to the mini player.
+        .width_request(1)
+        .height_request(1)
+        .content(content)
+        .build()
+        .upcast()
+}
+
+fn present_startup_error(app: &adw::Application, error: &str) {
+    let resource = "application/startup_error.ui";
+    let builder = crate::ui_resource::builder(resource);
+    crate::objects!(builder, resource, {
+        content: gtk::Box,
+        header: gtk::HeaderBar,
+        status: adw::StatusPage,
+    });
+    status.set_icon_name(Some(STABLE_APP_ID));
+    status.set_title(DISPLAY_NAME);
+    status.set_description(Some(error));
+    let window = application_window(app, DISPLAY_NAME, 480, 320, &content, &header);
+    present_window(&window);
+}
+
+fn configure_app_icon() {
+    if let Err(error) = crate::register_resources() {
+        error!(%error, "failed to register Rufin's interface resources");
+    }
+    gtk::Window::set_default_icon_name(STABLE_APP_ID);
+    let Some(display) = gtk::gdk::Display::default() else {
+        return;
+    };
+    gtk::IconTheme::for_display(&display).add_resource_path(ICON_RESOURCE_ROOT);
+}

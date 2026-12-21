@@ -1,0 +1,734 @@
+//! Reads of file-source tracks, downloads and locators. Walking, parsing, retries and
+//! filesystem policy remain owned by Sources.
+
+use sqlx::{Connection, FromRow};
+
+use crate::catalog::snapshot::Packed;
+use crate::catalog::views::Downloaded;
+use crate::catalog::write::Write;
+use crate::{
+    Catalog, CatalogKind, LibraryResult, LocalAccessFileKey, ReadCancellation, SourceKey, TrackKey,
+};
+
+pub(crate) fn whole_file_cue_sql(track: &str, details: &str) -> String {
+    format!("{track}.indexed=1 AND {details}.cue_path IS NOT NULL AND {details}.source_path IS NOT NULL AND {details}.cue_start_millis=0
+        AND NOT EXISTS(SELECT 1 FROM track_details sibling_details JOIN tracks sibling USING(track_key)
+            WHERE sibling_details.source_path={details}.source_path AND sibling_details.cue_path={details}.cue_path
+              AND sibling.source_key={track}.source_key AND sibling.indexed=1 AND sibling.track_key<>{track}.track_key)")
+}
+
+/// What a row shows of its downloads, by the row it is: whether a track's copy is downloaded,
+/// or how many tracks of a collection are. [`Catalog::show_downloads`] reads them as they are
+/// now, and [`crate::ShowsState::show_downloads`] puts them into a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Downloads {
+    Track(TrackKey, bool),
+    Album(crate::AlbumKey, i64),
+    /// An artist, as an album artist when true.
+    Artist(crate::ArtistKey, bool, i64),
+    Tag(i64, crate::TagKind, i64),
+    Folder(crate::FolderKey, i64),
+    Playlist(crate::PlaylistKey, i64),
+    Smart(crate::SmartPlaylistKey, i64),
+    /// A Quick mix page, by its entry: the tracks it lists.
+    QuickMix(u32, i64),
+}
+
+#[derive(Clone, Debug)]
+pub enum LocalMediaLocation {
+    File(std::path::PathBuf),
+    Document(String),
+}
+
+#[derive(Clone, Debug, FromRow)]
+pub struct FileEditRow {
+    pub track_key: TrackKey,
+    pub object_id: Option<String>,
+    pub media_uri: String,
+    pub source_path: Option<String>,
+    pub source_format: Option<String>,
+    pub cue_path: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::Type, serde::Serialize, serde::Deserialize)]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum LocalFileKind {
+    Media,
+    Cue,
+    Image,
+    Directory,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::Type, serde::Serialize, serde::Deserialize)]
+#[sqlx(type_name = "TEXT", rename_all = "lowercase")]
+#[serde(rename_all = "lowercase")]
+pub enum LocalFileState {
+    Accepted,
+    Rejected,
+    Unreadable,
+}
+
+#[derive(Clone, Debug, FromRow, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct LocalFileWrite {
+    pub path: String,
+    pub root: String,
+    pub relative_path: String,
+    pub kind: LocalFileKind,
+    pub size_bytes: Option<i64>,
+    pub mtime_ns: i64,
+    pub device_id: Option<i64>,
+    pub inode: Option<i64>,
+    pub birth_ns: Option<i64>,
+    pub native_id: Option<String>,
+    pub revision: Option<String>,
+    /// A document's link, which opens it; a file opens by its path.
+    #[serde(default)]
+    pub access_uri: Option<String>,
+    pub picture_index: Option<i64>,
+    pub artist_pictures: Option<String>,
+    pub parse_version: Option<i64>,
+    pub state: LocalFileState,
+}
+
+/// A file the local library holds at a place a playlist names.
+#[derive(Clone, Debug, serde::Deserialize)]
+pub struct FileAt {
+    pub path: String,
+    /// A document's link, which opens it.
+    pub access_uri: Option<String>,
+    pub rejected: bool,
+    pub track: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct LocalLocatorWrite {
+    pub source_id: Option<String>,
+    pub media_uri: String,
+    pub origin: String,
+    pub path: String,
+    pub root: String,
+    pub relative_path: String,
+    pub access_uri: String,
+}
+
+#[derive(Clone, Debug, FromRow, PartialEq)]
+pub struct MappingTrackRow {
+    pub track_key: TrackKey,
+    pub media_uri: String,
+    pub source_path: String,
+}
+
+impl Catalog {
+    /// Uses the saved file inventory for the shared source folder browser. A folder is one
+    /// the walk listed, or one a file's path names: the device's media collection lists its
+    /// files flat, each under the path of its folder.
+    pub async fn local_folder_contents(
+        &self,
+        source: SourceKey,
+        parent: Option<&str>,
+        configured_roots: &[String],
+    ) -> LibraryResult<(Vec<(String, String)>, Vec<String>)> {
+        let mut connection = self.acquire_cancellable(&ReadCancellation::new()).await?;
+        let mut transaction = connection.begin().await?;
+        let roots_json = serde_json::to_string(configured_roots)?;
+        let mut parent = parent.map(str::to_owned);
+        if parent.is_none() {
+            let mut roots: Vec<String> = sqlx::query_scalar(
+                "SELECT DISTINCT root FROM files WHERE source_key=?1 AND kind='directory' AND root IN(SELECT value FROM json_each(?2))",
+            )
+            .bind(source).bind(&roots_json)
+            .fetch_all(&mut *transaction)
+            .await?;
+            // Single-file roots list their tracks beside the folders.
+            let tracks: Vec<String> = sqlx::query_scalar("SELECT track.object_id FROM json_each(?2) root CROSS JOIN files file ON file.source_key=?1 AND file.root=root.value AND replace(file.relative_path,'/',char(1))='' AND file.kind<>'directory' CROSS JOIN track_details details ON details.source_path=file.path OR details.cue_path=file.path CROSS JOIN tracks track ON track.track_key=details.track_key AND track.source_key=?1 AND track.indexed=1")
+                .bind(source).bind(&roots_json).fetch_all(&mut *transaction).await?;
+            if roots.len() == 1 && tracks.is_empty() {
+                parent = roots.pop();
+            } else {
+                transaction.commit().await?;
+                return Ok((
+                    roots
+                        .into_iter()
+                        .map(|path| {
+                            let name = folder_path_name(&path);
+                            (path, name)
+                        })
+                        .collect(),
+                    tracks,
+                ));
+            }
+        }
+        let parent = parent.expect("single root or requested folder");
+        let separator = if url::Url::parse(&parent).is_ok_and(|url| url.has_host()) {
+            '/'
+        } else {
+            std::path::MAIN_SEPARATOR
+        };
+        let prefix = format!("{}{separator}", parent.trim_end_matches(separator));
+        let prefix = crate::query::quote(&prefix);
+        let separator = crate::query::quote(&separator.to_string());
+        let tail = format!("substr(path,length({prefix})+1)");
+        let folders: Vec<(String, Option<String>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "WITH folders(path) AS (SELECT DISTINCT {prefix}||CASE WHEN instr({tail},{separator})>0 THEN substr({tail},1,instr({tail},{separator})-1) ELSE {tail} END
+                FROM files WHERE source_key=?1 AND (kind='directory' OR instr({tail},{separator})>0) AND root IN(SELECT value FROM json_each(?2))
+                  AND path>={prefix} AND path<{prefix}||char(1114111) AND {tail}<>'')
+              SELECT folders.path,file.relative_path FROM folders LEFT JOIN files file ON file.source_key=?1 AND file.path=folders.path"
+        ))).bind(source).bind(&roots_json).fetch_all(&mut *transaction).await?;
+        let tracks = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT object_id FROM track_details details CROSS JOIN tracks track USING(track_key) WHERE track.source_key=?1 AND indexed=1 AND details.source_path>={prefix}
+               AND details.source_path<{prefix}||char(1114111)
+               AND instr(substr(details.source_path,length({prefix})+1),{separator})=0
+               AND EXISTS(SELECT 1 FROM files scope WHERE scope.source_key=track.source_key AND scope.path=coalesce(details.cue_path,details.source_path) AND scope.root IN(SELECT value FROM json_each(?2)))"
+        )))
+        .bind(source).bind(&roots_json)
+        .fetch_all(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        Ok((
+            folders
+                .into_iter()
+                .map(|(path, relative)| {
+                    let name = folder_path_name(
+                        relative
+                            .as_deref()
+                            .filter(|name| !name.is_empty())
+                            .unwrap_or(&path),
+                    );
+                    (path, name)
+                })
+                .collect(),
+            tracks,
+        ))
+    }
+
+    /// Lexical endpoints are sufficient to find the common directory of all
+    /// member paths. Keep the result bounded even for a very large artist.
+    pub async fn collection_source_path_bounds(
+        &self,
+        media_uri: &str,
+        album_artist: bool,
+        folder: Option<crate::FolderKey>,
+    ) -> LibraryResult<Option<(String, String)>> {
+        let mut connection = self.acquire_cancellable(&ReadCancellation::new()).await?;
+        let members = self
+            .collection_members(&mut connection, media_uri, Some(album_artist), folder)
+            .await?;
+        let (first, last): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT min(path),max(path) FROM (SELECT CASE WHEN source.kind='local' THEN (SELECT file.path FROM files file WHERE file.source_key=track.source_key AND file.path=details.source_path) ELSE details.source_path END path
+             FROM json_each(?1) requested JOIN tracks track ON track.track_key=requested.value
+             LEFT JOIN sources source ON source.source_key=track.source_key LEFT JOIN track_details details ON details.track_key=track.track_key) WHERE path<>''",
+        )
+        .bind(serde_json::to_string(&members)?)
+        .fetch_one(&mut *connection)
+        .await?;
+        Ok(first.zip(last))
+    }
+
+    /// Tracks of an album, an artist or a single track URI, hidden ones included, by key, in
+    /// music folder `folder` as core's page scope gives it. An artist counts in one role, or in
+    /// both when no role is given.
+    async fn collection_members(
+        &self,
+        connection: &mut sqlx::SqliteConnection,
+        uri: &str,
+        album_artist: Option<bool>,
+        folder: Option<crate::FolderKey>,
+    ) -> LibraryResult<Vec<i64>> {
+        let kind = crate::source_entity_parts(uri).map(|(_, kind, _)| kind);
+        let owner: Option<i64> = match kind.as_deref() {
+            Some("album") => sqlx::query_scalar("SELECT album_key FROM albums WHERE media_uri=?1"),
+            Some("artist") => {
+                sqlx::query_scalar("SELECT artist_key FROM artists WHERE media_uri=?1")
+            }
+            _ => sqlx::query_scalar("SELECT track_key FROM tracks WHERE media_uri=?1"),
+        }
+        .bind(uri)
+        .fetch_optional(&mut *connection)
+        .await?;
+        let Some(owner) = owner else {
+            return Ok(Vec::new());
+        };
+        self.loaded().await;
+        let snapshot = self.snapshot();
+        let context = crate::catalog::views::Context::new(&snapshot);
+        let album = snapshot.albums.slot(owner);
+        let artist = snapshot.artists.slot(owner);
+        // The folder core read the collection in narrows only its own source's tracks.
+        let source = match kind.as_deref() {
+            Some("album") => snapshot.albums.get(owner).map(Packed::source),
+            Some("artist") => snapshot.artists.get(owner).map(Packed::source),
+            _ => snapshot.tracks.get(owner).map(Packed::source),
+        };
+        let folder = context.folder_slot(folder, source).flatten();
+        let mut members = snapshot
+            .tracks
+            .iter()
+            .filter(|(_, track)| {
+                let member = match kind.as_deref() {
+                    Some("album") => Some(track.album) == album,
+                    Some("artist") => artist.is_some_and(|artist| {
+                        let credited = snapshot.track_runs(track)[0].contains(&artist);
+                        let album_credited = context.album_artists(track).contains(&artist);
+                        match album_artist {
+                            Some(true) => album_credited,
+                            Some(false) => credited,
+                            None => credited || album_credited,
+                        }
+                    }),
+                    _ => i64::from(track.key) == owner,
+                };
+                member
+                    && folder.is_none_or(|folder| snapshot.track_runs(track)[3].contains(&folder))
+            })
+            .map(|(_, track)| i64::from(track.key))
+            .collect::<Vec<_>>();
+        members.sort_unstable();
+        Ok(members)
+    }
+
+    /// The files of every track an edit of this collection writes, from one membership read.
+    pub async fn file_edit_rows(
+        &self,
+        collection_uri: &str,
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<Vec<FileEditRow>> {
+        let mut connection = self.acquire_cancellable(cancellation).await?;
+        let members = self
+            .collection_members(&mut connection, collection_uri, None, None)
+            .await?;
+        Ok(sqlx::query_as("SELECT track.track_key,track.object_id,track.media_uri,CASE WHEN (SELECT kind FROM sources WHERE source_key=track.source_key)='local' THEN(SELECT file.path FROM files file WHERE file.source_key=track.source_key AND file.path=details.source_path) ELSE details.source_path END source_path,track.source_format,details.cue_path cue_path FROM json_each(?1) requested JOIN tracks track ON track.track_key=requested.value LEFT JOIN track_details details USING(track_key) ORDER BY track.track_key")
+            .bind(serde_json::to_string(&members)?).fetch_all(&mut *connection).await?)
+    }
+
+    /// What the local library holds at each place, a library root and a path under it: the
+    /// file's path there, whether it was rejected as not audio, and its track. Storage that
+    /// ignores case names the same file in any case, so a path that differs only by case
+    /// finds it too.
+    pub async fn files_at(
+        &self,
+        places: &[(String, String)],
+    ) -> LibraryResult<Vec<Option<FileAt>>> {
+        const FILE: &str = "json_object('path',file.path,'access_uri',file.access_uri,'rejected',json(iif(file.state='rejected','true','false')),'track',(
+            SELECT track.media_uri FROM track_details details
+            CROSS JOIN tracks track ON track.track_key=details.track_key AND track.source_key=file.source_key
+            WHERE details.source_path=file.path AND details.cue_path IS NULL AND details.cue_start_millis IS NULL
+            ORDER BY track.indexed DESC,track.track_key LIMIT 1))";
+        let mut connection = self.acquire_reader().await?;
+        let mut found: Vec<Option<sqlx::types::Json<FileAt>>> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT (
+                SELECT {FILE} FROM sources source
+                CROSS JOIN files file ON file.source_key=source.source_key AND file.root=requested.value->>0
+                    AND replace(file.relative_path,'/',char(1))=replace(requested.value->>1,'/',char(1))
+                WHERE source.kind='local' AND file.kind='media' LIMIT 1
+             ) FROM json_each(?1) requested ORDER BY requested.key"
+        )))
+        .bind(serde_json::to_string(places)?)
+        .fetch_all(&mut *connection)
+        .await?;
+        let missing = found
+            .iter()
+            .zip(places)
+            .enumerate()
+            .filter(|(_, (file, _))| file.is_none())
+            // SQLite lowers ASCII letters only.
+            .map(|(index, (_, (root, path)))| (index, root, path.to_ascii_lowercase()))
+            .collect::<Vec<_>>();
+        if !missing.is_empty() {
+            // One pass over the files finds every path that differs only by case.
+            let rows: Vec<(i64, sqlx::types::Json<FileAt>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "WITH wanted(position,root,path) AS MATERIALIZED(
+                    SELECT value->>0,value->>1,value->>2 FROM json_each(?1))
+                 SELECT wanted.position,{FILE} FROM sources source
+                 CROSS JOIN files file ON file.source_key=source.source_key
+                 CROSS JOIN wanted ON wanted.root=file.root AND wanted.path=lower(file.relative_path)
+                 WHERE source.kind='local' AND file.kind='media'"
+            )))
+            .bind(serde_json::to_string(&missing)?)
+            .fetch_all(&mut *connection)
+            .await?;
+            for (index, file) in rows {
+                found[index as usize].get_or_insert(file);
+            }
+        }
+        Ok(found
+            .into_iter()
+            .map(|file| file.map(|file| file.0))
+            .collect())
+    }
+
+    /// The tracks a playlist or the queue names by a place on storage or by a document, and
+    /// the ones listed from a file read there: a library folder may come to hold their files.
+    pub async fn referenced_file_uris(&self) -> LibraryResult<Vec<String>> {
+        let mut connection = self.acquire_reader().await?;
+        Ok(sqlx::query_scalar(
+            "SELECT media_uri FROM tracks track WHERE (media_uri LIKE 'file:%' OR media_uri LIKE 'rufin:document/%')
+             AND (indexed OR EXISTS(SELECT 1 FROM playlist_entries entry WHERE entry.track_key=track.track_key)
+                OR EXISTS(SELECT 1 FROM queue_entries entry WHERE entry.track_key=track.track_key))",
+        )
+        .fetch_all(&mut *connection)
+        .await?)
+    }
+
+    /// The local library's track of the file with each document identity.
+    pub async fn media_uris_for_document_ids(
+        &self,
+        ids: &[String],
+    ) -> LibraryResult<Vec<Option<String>>> {
+        let mut connection = self.acquire_reader().await?;
+        Ok(sqlx::query_scalar(
+            "SELECT (
+                SELECT track.media_uri FROM sources source
+                CROSS JOIN files file ON file.source_key=source.source_key AND file.native_id=requested.value
+                CROSS JOIN track_details details ON details.source_path=file.path
+                CROSS JOIN tracks track ON track.track_key=details.track_key AND track.source_key=file.source_key
+                WHERE source.kind='local' AND file.root LIKE 'rufin-document:%' AND details.cue_path IS NULL AND details.cue_start_millis IS NULL
+                ORDER BY track.indexed DESC,track.track_key LIMIT 1
+             ) FROM json_each(?1) requested ORDER BY requested.key",
+        )
+        .bind(serde_json::to_string(ids)?)
+        .fetch_all(&mut *connection)
+        .await?)
+    }
+
+    pub async fn saved_file_observation(
+        &self,
+        source: SourceKey,
+        media_uri: &str,
+    ) -> LibraryResult<Option<(String, Option<String>, Option<LocalFileWrite>)>> {
+        let mut connection = self.acquire_reader().await?;
+        let row:Option<(String,Option<String>,Option<String>)>=sqlx::query_as("SELECT track.object_id,details.source_path,CASE WHEN file.file_key IS NOT NULL THEN json_object('path',file.path,'root',file.root,'relative_path',file.relative_path,'kind',file.kind,'size_bytes',file.size_bytes,'mtime_ns',file.mtime_ns,'device_id',file.device_id,'inode',file.inode,'birth_ns',file.birth_ns,'native_id',file.native_id,'revision',file.revision,'access_uri',file.access_uri,'picture_index',file.picture_index,'artist_pictures',file.artist_pictures,'parse_version',file.parse_version,'state',file.state) END
+            FROM tracks track LEFT JOIN track_details details USING(track_key)
+            LEFT JOIN files file ON file.source_key=track.source_key AND file.path=details.source_path
+            WHERE track.source_key=?1 AND track.media_uri=?2")
+            .bind(source).bind(media_uri).fetch_optional(&mut *connection).await?;
+        row.map(|(id, path, file)| {
+            Ok((
+                id,
+                path,
+                file.map(|json| serde_json::from_str(&json)).transpose()?,
+            ))
+        })
+        .transpose()
+    }
+
+    /// The current downloads of what rows read earlier show, in place: a track's copy and how
+    /// many tracks of a collection are downloaded. Smart playlists count their members as of
+    /// `now`, the time the page read them at, in the music folder it read; None reads them as of
+    /// now.
+    pub async fn show_downloads(
+        &self,
+        rows: &mut [Downloads],
+        (now, folder): (Option<i64>, Option<crate::FolderKey>),
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<()> {
+        let smart = rows
+            .iter()
+            .filter_map(|row| match row {
+                Downloads::Smart(key, _) => Some(key.raw()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let smart = if smart.is_empty() {
+            self.loaded().await;
+            std::collections::HashMap::new()
+        } else {
+            let mut connection = self.acquire_loaded(cancellation).await?;
+            let now = now.unwrap_or_else(|| time::OffsetDateTime::now_utc().unix_timestamp());
+            crate::smart_playlists::smart_totals(self, &mut connection, &smart, now, folder).await?
+        };
+        let snapshot = self.snapshot();
+        let context = crate::catalog::views::Context::new(&snapshot);
+        // Each collection counts its downloads in the music folder its totals count in.
+        let counts: [std::cell::OnceCell<_>; 2] = Default::default();
+        let downloaded = |kind, source: Option<u16>| {
+            let folder = context.row_folder(folder, kind, source).flatten();
+            counts[usize::from(folder.is_some())]
+                .get_or_init(|| self.downloaded(&context, folder))
+                .clone()
+        };
+        let count =
+            |kind, slot: Option<u32>, source: Option<u16>, of: &dyn Fn(&Downloaded) -> &[u32]| {
+                Some(i64::from(
+                    of(&downloaded(kind, Some(source?)))[slot? as usize],
+                ))
+            };
+        for row in rows {
+            let (shown, current) = match row {
+                Downloads::Track(key, shown) => {
+                    if let Some(downloaded) = snapshot.downloaded(*key) {
+                        *shown = downloaded;
+                    }
+                    continue;
+                }
+                Downloads::Album(key, shown) => {
+                    let key = key.raw();
+                    let source = snapshot.albums.get(key).map(|record| record.source);
+                    let slot = snapshot.albums.slot(key);
+                    (
+                        shown,
+                        count(CatalogKind::Album, slot, source, &|counts| &counts.albums),
+                    )
+                }
+                Downloads::Artist(key, album_artist, shown) => {
+                    let key = key.raw();
+                    let role = usize::from(*album_artist);
+                    let source = snapshot.artists.get(key).map(|record| record.source);
+                    let slot = snapshot.artists.slot(key);
+                    (
+                        shown,
+                        count(CatalogKind::Artist, slot, source, &|counts| {
+                            &counts.artists[role]
+                        }),
+                    )
+                }
+                Downloads::Tag(key, kind, shown) => {
+                    let source = snapshot.tags.get(*key).map(|record| record.source);
+                    let slot = snapshot.tags.slot(*key);
+                    (
+                        shown,
+                        count(kind.catalog(), slot, source, &|counts| &counts.tags),
+                    )
+                }
+                Downloads::Folder(key, shown) => {
+                    let key = key.raw();
+                    let source = snapshot.folders.get(key).map(|record| record.source);
+                    let slot = snapshot.folders.slot(key);
+                    (
+                        shown,
+                        count(CatalogKind::Folder, slot, source, &|counts| &counts.folders),
+                    )
+                }
+                Downloads::Playlist(key, shown) => (
+                    shown,
+                    snapshot
+                        .playlists
+                        .get(key.raw())
+                        .map(|playlist| i64::from(context.playlist_totals(playlist).downloaded)),
+                ),
+                Downloads::Smart(key, shown) => (
+                    shown,
+                    smart
+                        .get(&key.raw())
+                        .map(|totals| i64::from(totals.downloaded)),
+                ),
+                Downloads::QuickMix(entry, shown) => (
+                    shown,
+                    self.quick_mix_page(*entry).map(|tracks| {
+                        let folder = context
+                            .row_folder(folder, CatalogKind::SmartPlaylist, None)
+                            .flatten();
+                        let mut totals = crate::catalog::views::Totals::default();
+                        for record in tracks
+                            .iter()
+                            .filter_map(|key| snapshot.tracks.get(key.raw()))
+                        {
+                            if context.in_source_folder(record, folder) {
+                                totals.add_member(record);
+                            }
+                        }
+                        totals.summary().downloaded_count
+                    }),
+                ),
+            };
+            if let Some(current) = current {
+                *shown = current;
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn downloaded_count(&self, source_id: Option<&str>) -> LibraryResult<usize> {
+        let mut connection = self.acquire_cancellable(&ReadCancellation::new()).await?;
+        let count = if let Some(source_id) = source_id {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(DISTINCT media_uri) FROM main.downloads WHERE source_id=?1 AND reason<>?2",
+            )
+            .bind(source_id)
+            .bind(crate::STREAM_CACHE_OWNERS)
+            .fetch_one(&mut *connection)
+            .await
+        } else {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(DISTINCT media_uri) FROM main.downloads WHERE source_id IS NULL AND reason<>?1",
+            )
+            .bind(crate::STREAM_CACHE_OWNERS)
+            .fetch_one(&mut *connection)
+            .await
+        };
+        Ok(usize::try_from(count?).unwrap_or_default())
+    }
+
+    pub async fn catalog_missing_media(
+        &self,
+        media: &[(String, crate::SourceId)],
+    ) -> LibraryResult<Vec<String>> {
+        let mut connection = self.acquire_reader().await?;
+        Ok(sqlx::query_scalar("SELECT json_extract(requested.value,'$[0]') FROM json_each(?1) requested
+            WHERE EXISTS(SELECT 1 FROM main.sources WHERE object_id=json_extract(requested.value,'$[1]') AND catalog_complete=1)
+              AND NOT EXISTS(SELECT 1 FROM main.tracks WHERE media_uri=json_extract(requested.value,'$[0]') AND indexed=1)")
+            .bind(serde_json::to_string(media)?).fetch_all(&mut *connection).await?)
+    }
+
+    pub async fn media_uri_for_file_path(
+        &self,
+        source: &str,
+        path: &str,
+    ) -> LibraryResult<Option<String>> {
+        let mut connection = self.acquire_reader().await?;
+        Ok(sqlx::query_scalar("SELECT track.media_uri FROM tracks track JOIN sources USING(source_key) JOIN track_details details USING(track_key) JOIN files file ON file.source_key=track.source_key AND file.path=details.source_path WHERE sources.object_id=?1 AND details.source_path=?2 AND details.cue_path IS NULL LIMIT 1")
+            .bind(source).bind(path).fetch_optional(&mut *connection).await?)
+    }
+
+    /// Listed albums and tracks of every source.
+    pub async fn all_source_counts(
+        &self,
+    ) -> LibraryResult<std::collections::HashMap<crate::SourceId, (usize, usize)>> {
+        self.loaded().await;
+        let snapshot = self.snapshot();
+        let context = crate::catalog::views::Context::new(&snapshot);
+        let derived = self.derived(&context, None);
+        let mut counts = vec![(0usize, 0usize); snapshot.source_slots.len()];
+        for (slot, album) in snapshot.albums.iter() {
+            if derived.albums[slot as usize].tracks > 0
+                && let Some(count) = counts.get_mut(usize::from(album.source))
+            {
+                count.0 += 1;
+            }
+        }
+        for (_, track) in snapshot.tracks.iter() {
+            if track.indexed()
+                && let Some(count) = counts.get_mut(usize::from(track.source))
+            {
+                count.1 += 1;
+            }
+        }
+        Ok(snapshot
+            .sources
+            .values()
+            .filter_map(|source| {
+                let slot = snapshot.source_slot(source.key)?;
+                Some((
+                    crate::SourceId::new(source.object.clone()),
+                    counts[usize::from(slot)],
+                ))
+            })
+            .collect())
+    }
+
+    /// Every path the server reports for a source's tracks, for its folder mapping's counts and
+    /// server folders.
+    pub async fn mapping_source_paths(
+        &self,
+        source: SourceKey,
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<Vec<String>> {
+        let mut connection = self.acquire_cancellable(cancellation).await?;
+        Ok(sqlx::query_scalar(
+            "SELECT source_path FROM tracks JOIN track_details USING(track_key)
+             WHERE source_key=?1 AND indexed=1 AND source_path IS NOT NULL ORDER BY track_key",
+        )
+        .bind(source)
+        .fetch_all(&mut *connection)
+        .await?)
+    }
+
+    pub async fn mapping_track_page(
+        &self,
+        source: SourceKey,
+        after: Option<TrackKey>,
+        source_path: Option<&str>,
+        limit: usize,
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<Vec<MappingTrackRow>> {
+        let mut connection = self.acquire_cancellable(cancellation).await?;
+        Ok(sqlx::query_as::<_, MappingTrackRow>(
+            "SELECT track_key,media_uri,source_path
+             FROM tracks JOIN track_details USING(track_key) WHERE source_key=?1 AND indexed=1 AND source_path IS NOT NULL
+               AND ((?3 IS NULL AND track_key>?2) OR source_path=?3)
+             ORDER BY track_key LIMIT ?4",
+        )
+        .bind(source)
+        .bind(after.map_or(0, TrackKey::raw))
+        .bind(source_path)
+        .bind(limit.clamp(1, 128) as i64)
+        .fetch_all(&mut *connection)
+        .await?)
+    }
+}
+
+fn folder_path_name(path: &str) -> String {
+    if let Some(url) = url::Url::parse(path).ok().filter(|url| url.has_host()) {
+        url.path()
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                percent_encoding::percent_decode_str(name)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
+            .unwrap_or_else(|| url.host_str().unwrap_or(path).to_string())
+    } else {
+        std::path::Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string())
+    }
+}
+
+impl Catalog {
+    pub async fn upsert_local_locator(
+        &self,
+        locator: &LocalLocatorWrite,
+    ) -> LibraryResult<LocalAccessFileKey> {
+        let mut write = self.write().await?;
+        let key = write_local_locator(&mut write, locator).await?;
+        write.commit().await?;
+        Ok(key)
+    }
+}
+
+pub(crate) async fn write_local_locator(
+    write: &mut Write<'_>,
+    locator: &LocalLocatorWrite,
+) -> LibraryResult<LocalAccessFileKey> {
+    write
+        .put_reference(&crate::TrackReference {
+            media_uri: locator.media_uri.clone(),
+            ..Default::default()
+        })
+        .await?;
+    let source = match &locator.source_id {
+        Some(id) => Some(write.source_identity(id).await?),
+        None => None,
+    };
+    let key = sqlx::query_scalar("INSERT INTO main.local_locators(source_key,media_uri,origin,path,root,relative_path,access_uri) VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(media_uri,origin) DO UPDATE SET source_key=excluded.source_key,path=excluded.path,root=excluded.root,relative_path=excluded.relative_path,access_uri=excluded.access_uri RETURNING local_access_file_key")
+        .bind(source).bind(&locator.media_uri).bind(&locator.origin).bind(&locator.path).bind(&locator.root).bind(&locator.relative_path).bind(&locator.access_uri).fetch_one(write.connection().await?).await?;
+    write.read_downloads(&[&locator.media_uri]).await?;
+    Ok(key)
+}
+
+impl Catalog {
+    /// A playlist's local entries by URI, with the path a walk reads each from: the CUE sheet
+    /// or file its track was read from, else the import locator's path.
+    pub async fn playlist_import_page(
+        &self,
+        playlist: crate::PlaylistKey,
+        after: &str,
+    ) -> LibraryResult<Vec<(String, Option<String>)>> {
+        let mut connection = self.acquire_cancellable(&ReadCancellation::new()).await?;
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT track.media_uri,coalesce(details.cue_path,details.source_path,(SELECT locator.path FROM local_locators locator WHERE locator.media_uri=track.media_uri AND locator.origin='import'))
+             FROM playlist_entries entry JOIN tracks track USING(track_key) LEFT JOIN track_details details USING(track_key)
+             WHERE entry.playlist_key=?1 AND track.media_uri>?2
+               AND(track.media_uri LIKE 'file:%' OR track.media_uri LIKE 'rufin:cue/%' OR track.media_uri LIKE 'rufin:document/%' OR track.media_uri LIKE 'content:%')
+             ORDER BY track.media_uri LIMIT 128",
+        )
+        .bind(playlist)
+        .bind(after)
+        .fetch_all(&mut *connection)
+        .await?)
+    }
+}

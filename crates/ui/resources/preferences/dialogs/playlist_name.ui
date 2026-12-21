@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20"/>
+  <requires lib="libadwaita" version="1.9"/>
+
+  <object class="AdwDialog" id="new_dialog">
+    <property name="title" translatable="yes">New Playlist</property>
+    <property name="content-width">320</property>
+    <property name="default-widget">new_create</property>
+    <property name="focus-widget">new_entry</property>
+    <property name="child"><object class="AdwToolbarView">
+        <child type="top"><object class="AdwHeaderBar"/></child>
+        <property name="content">
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="spacing">12</property>
+            <property name="margin-start">18</property>
+            <property name="margin-end">18</property>
+            <property name="margin-bottom">18</property>
+            <child>
+              <object class="GtkOverlay">
+                <property name="child">
+                  <object class="GtkEntry" id="new_entry">
+                    <property name="placeholder-text" translatable="yes">Playlist name</property>
+                    <property name="activates-default">true</property>
+                    <style><class name="playlist-name-owner-entry"/></style>
+                  </object>
+                </property>
+                <child type="overlay">
+                  <object class="GtkToggleButton" id="new_owner">
+                    <property name="halign">end</property>
+                    <property name="valign">center</property>
+                    <property name="margin-end">4</property>
+                    <style>
+                      <class name="flat"/>
+                      <class name="circular"/>
+                      <class name="playlist-name-owner"/>
+                    </style>
+                  </object>
+                </child>
+              </object>
+            </child>
+            <!-- Public and Smart playlist at the start when the owner offers them, Create at the end. -->
+            <child><object class="GtkBox">
+                <property name="spacing">8</property>
+                <child><object class="GtkBox" id="new_public_options">
+                    <property name="visible">false</property>
+                    <property name="spacing">8</property>
+                    <child><object class="GtkSwitch" id="new_public">
+                        <property name="valign">center</property>
+                        <accessibility><relation name="labelled-by">new_public_label</relation></accessibility>
+                      </object></child>
+                    <child><object class="GtkLabel" id="new_public_label"><property name="label" translatable="yes">Public</property></object></child>
+                  </object></child>
+                <child><object class="GtkBox" id="new_smart_options">
+                    <property name="visible">false</property>
+                    <property name="spacing">8</property>
+                    <child><object class="GtkSwitch" id="new_smart">
+                        <property name="valign">center</property>
+                        <accessibility><relation name="labelled-by">new_smart_label</relation></accessibility>
+                      </object></child>
+                    <child><object class="GtkLabel" id="new_smart_label"><property name="label" translatable="yes">Smart playlist</property></object></child>
+                  </object></child>
+                <child><object class="GtkButton" id="new_create">
+                    <property name="label" translatable="yes">Create</property>
+                    <property name="hexpand">true</property>
+                    <property name="halign">end</property>
+                    <style><class name="suggested-action"/></style>
+                  </object></child>
+              </object></child>
+          </object>
+        </property>
+      </object></property>
+  </object>
+
+  <object class="AdwAlertDialog" id="link_choice">
+    <property name="heading" translatable="yes">Link to file...</property>
+    <property name="close-response">cancel</property>
+    <responses><response id="cancel" translatable="yes">Cancel</response><response id="load" translatable="yes">Load file contents</response><response id="replace" translatable="yes" appearance="destructive">Replace file contents</response></responses>
+  </object>
+  <object class="AdwAlertDialog" id="file_conflict">
+    <property name="heading" translatable="yes">Playlist file changed</property>
+    <property name="close-response">cancel</property>
+    <responses><response id="cancel" translatable="yes">Cancel</response><response id="load" translatable="yes">Reload from file</response><response id="replace" translatable="yes" appearance="destructive">Replace file contents</response></responses>
+  </object>
+  <object class="AdwAlertDialog" id="file_delete_confirmation">
+    <property name="heading" translatable="yes">Delete playlist file</property>
+    <property name="close-response">cancel</property>
+    <responses><response id="cancel" translatable="yes">Cancel</response><response id="delete" translatable="yes" appearance="destructive">Delete</response></responses>
+  </object>
+  <!-- Cancel asks before it lets unsaved changes go. -->
+  <object class="AdwAlertDialog" id="discard_changes">
+    <property name="heading" translatable="yes">Discard changes?</property>
+    <property name="body" translatable="yes">The changes to this playlist have not been saved.</property>
+    <property name="close-response">keep</property>
+    <property name="default-response">keep</property>
+    <responses>
+      <response id="keep" translatable="yes">Keep Editing</response>
+      <response id="discard" translatable="yes" appearance="destructive">Discard</response>
+    </responses>
+  </object>
+</interface>

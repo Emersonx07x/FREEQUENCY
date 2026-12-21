@@ -1,0 +1,8051 @@
+# Rufin translation template.
+# Copyright (C) 2026 Rufin contributors
+# This file is distributed under the same license as the Rufin package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Rufin\n"
+"Report-Msgid-Bugs-To: https://github.com/rufin-app/rufin/issues\n"
+"POT-Creation-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"PO-Revision-Date: 2026-12-19 01:13+0000\n"
+"Last-Translator: Jiahao Li <42709836+TheJiahao@users.noreply.github.com>\n"
+"Language-Team: Chinese (Simplified Han script) <https://hosted.weblate.org/"
+"projects/rufin/app/zh_Hans/>\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Weblate 2027.1.0.dev0\n"
+
+msgid ""
+"A Japanese dictionary is downloaded for furigana and romaji readings. This "
+"setting also increases resource usage."
+msgstr "将下载日语词典以提供假名注音和罗马音。此设置会增加资源占用。"
+
+msgid ""
+"A relay helps your devices and rooms reach each other when they cannot "
+"connect directly."
+msgstr "中继可连接无法直联的设备和房间。"
+
+msgid ""
+"A relay locked with a token takes it at the end of its address: ?token=..."
+msgstr "使用令牌保护的中继需要在地址末尾附上令牌：?token=…"
+
+msgid ""
+"A video plays its subtitles in this language, as its file names it: en, eng, "
+"ja"
+msgstr "视频以此语言显示字幕，‎写法与文件名一致：en、eng、ja"
+
+msgid ""
+"Albums and artists are grouped again from your files' tags, which can take a "
+"while in a large library."
+msgstr "将根据文件标签重新归类专辑和艺人，大型媒体库可能耗时较长。"
+
+msgid ""
+"Approving gives this device access to your profile and saved source logins."
+msgstr "授权后此设备可访问你的配置文件及登录凭据。"
+
+msgid ""
+"Backup file may contain sensitive information. Do you want to set a password?"
+msgstr "备份文件可能包含敏感信息。是否设置密码？"
+
+msgid ""
+"Backup restored with {entries} skipped playlist entries and {listens} "
+"skipped listens."
+msgstr "备份已恢复，跳过了 {entries} 个播放列表项和 {listens} 条收听记录。"
+
+msgid ""
+"Commit and push your changes first: the entry names the commit its folder "
+"has checked out."
+msgstr ""
+
+msgid ""
+"Connecting an existing profile will remove all data in this device, do you "
+"really want to continue?"
+msgstr "连接现有配置文件后将清除本设备上的全部数据，是否继续？"
+
+msgid ""
+"Copied and saved logs start with Rufin’s version, the system, playback "
+"settings and library size"
+msgstr "复制和保存的日志开头会列出 Rufin 版本、系统、播放设置和媒体库大小"
+
+msgid ""
+"Devices using Rufin Connect are no longer compatible. Please update Rufin."
+msgstr "设备上的Rufin Connect已不再兼容，请更新Rufin。"
+
+msgid ""
+"Do you want to cache all lyrics automatically? You can also enable this from "
+"Preferences -> Storage"
+msgstr "是否自动缓存全部歌词？也可在 “首选项 → 存储” 中启用此功能"
+
+msgid ""
+"Downloads from this source will be removed, and automatic rules will be "
+"turned off"
+msgstr "移除该数据源的下载内容，并禁用自动规则"
+
+msgid ""
+"Drag a marker on the waveform to move its line, or pick a line to time it "
+"word by word"
+msgstr "请拖动波形图上标记以移动对应行，或选择一行逐词标注时间"
+
+msgid ""
+"Each fade follows the music. The next track comes in where the current one "
+"drops under its usual loudness, and the current one fades out under it. An "
+"ending that runs longer than the longest crossfade is cut short. A sudden "
+"ending is not faded, and tracks that run into each other stay joined. Tracks "
+"that are not analyzed yet use the fixed fade."
+msgstr ""
+"淡入淡出随音乐起伏。︊当前曲目音量够低时淡出并衔接下一首。⁣结尾若长于最长淡入淡"
+"出时长则截断。︆骤停结尾不淡入淡出，⁮保留无缝衔接。︈未分析的曲目使用固定淡入淡"
+"出。"
+
+msgid ""
+"Files without an album artist tag form one album per folder instead of one "
+"per artist"
+msgstr "无专辑艺人标签的文件按文件夹合并为专辑，而非按艺人"
+
+msgid ""
+"GNU FM, Maloja and other Last.fm-style servers. On Maloja, the password is "
+"an API key."
+msgstr "GNU FM、Maloja 或其他 Last.fm 风格的服务器。Maloja 的密码为 API 密钥。"
+
+msgid ""
+"Gapless, crossfades and the equalizer play as here; the renderer shows one "
+"title and starts again after a skip"
+msgstr ""
+"无缝播放、淡入淡出和均衡器均遵循当前设置；渲染端只显示单个曲目标题，跳过曲目"
+"后会重新开始播放"
+
+msgid ""
+"If Discord is not installed as a flatpak, you need to give socket access to "
+"Rufin. If it is installed as a flatpak, this is not needed."
+msgstr ""
+"如果 Discord 未通过 Flatpak 安装，需要为 Rufin 授予 socket 访问权限。否则无"
+"需。"
+
+msgid ""
+"Its entry opens to be edited: put this in it, for commit {commit}, then "
+"press Propose changes and Create pull request."
+msgstr ""
+
+msgid ""
+"Leave out the silence before and after each track's sound; albums keep their "
+"own pauses"
+msgstr "去除曲目前后静音，保留专辑内留白"
+
+msgid ""
+"List shared folders on this server using the entered credentials or guest "
+"access"
+msgstr "用已填写的凭据或访客身份，列出这台服务器上的共享文件夹"
+
+msgid ""
+"Listens from Rufin, ListenBrainz or Last.fm, or play counts from other "
+"players"
+msgstr "Rufin、ListenBrainz、Last.fm 的收听记录，或其他播放器的播放次数"
+
+msgid ""
+"Logs have secrets and absolute folder paths redacted, but you may still want "
+"to review the logs before sharing them"
+msgstr "日志中敏感信息和绝对路径已脱敏，但分享前仍建议自行检查"
+
+msgid ""
+"Loudness, tempo and the seekbar waveform are measured from each track's audio"
+msgstr "响度、速度和进度条波形均根据曲目音频测得"
+
+msgid ""
+"Measures every track in the background. This can use significant CPU, "
+"battery, and network bandwidth for a long time"
+msgstr "后台分析所有曲目。可能长时间重度占用 CPU、带宽并耗电。"
+
+msgid ""
+"Music never passes through a public relay. A relay of your own may carry it."
+msgstr "音乐不会通过公共中继，但可能通过自建中继。"
+
+msgid ""
+"Names ending in .local only resolve on the renderer’s own network, so paired "
+"devices elsewhere may not reach it."
+msgstr ""
+"以 .local 结尾的主机名只适用于渲染端本地网络，所以其他网络中的配对设备可能无"
+"法访问。"
+
+msgid ""
+"No browser has signed in to this Rufin yet. The first one needs no access "
+"token."
+msgstr "尚无浏览器登录此 Rufin。首次登录无需访问令牌。"
+
+msgid "No results ¯\\_(°╭╮°)_/¯"
+msgstr "没有结果 ¯\\_(°╭╮°)_/¯"
+
+msgid ""
+"No secret service found. Rufin will use a file to store its credentials. "
+"Cancelling will not save credentials at all."
+msgstr ""
+"未找到 Secret Service。Rufin 将使用文件存储凭据。取消则不会保存任何凭据。"
+
+#, python-brace-format
+msgid ""
+"No secret service found. You might have a secret service but the portal can "
+"be broken, you can check {link_start}this issue{link_end} to fix it, "
+"otherwise Rufin will use a file to store its credentials. Cancelling will "
+"not save credentials at all."
+msgstr ""
+"未找到 Secret Service。若存在，则 Portal 可能已损坏，可查看 {link_start}此问"
+"题{link_end} 以修复。否则 Rufin 将使用文件存储凭据。取消则不会保存任何凭据。"
+
+msgid ""
+"Only downloads from this rule will be deleted. Shared and manual downloads "
+"stay"
+msgstr "仅删除来自此规则的下载。共享和手动的下载将保留"
+
+msgid ""
+"Only imports the tracks as a playlist, does not watch the folder for changes."
+msgstr "仅将曲目作为播放列表导入，不监视文件夹变更。"
+
+msgid ""
+"Open Rufin Connect on another device, connect via Join button or by copying "
+"invitation code"
+msgstr "在另一台设备上打开 Rufin Connect，点击 “加入” 或复制邀请码即可连接"
+
+msgid ""
+"Optional, if you entered a public address and want faster connection on LAN."
+msgstr ""
+
+msgid ""
+"Plugins are programs written by other people. Rufin shows what each one may "
+"reach before you install it, but it cannot vouch for what they do."
+msgstr ""
+
+msgid ""
+"Prefer tracks near the tempo of the one before; tracks without a tempo are "
+"unaffected"
+msgstr "优先选择与前一曲目速度相近者，无速度信息的曲目照常处理"
+
+msgid ""
+"Press Time word as each word starts; a word ends where the next one starts"
+msgstr "请在词语开始时点击 “标记时间”；词语结束于下一词语开始时"
+
+msgid ""
+"Profiles come from AutoEQ, which picks the best measurement of each "
+"headphone. The one you choose becomes this output's equalizer."
+msgstr ""
+"配置源自 AutoEQ，为每款耳机提供最佳测量结果。选中配置用作此输出的均衡器。"
+
+msgid ""
+"Ratings you change and the loudness and tempo Rufin measures are written to "
+"their files. Only values a source supports are written"
+msgstr ""
+"修改后的评分及 Rufin 测得的响度、速度会写入对应文件。仅会写入数据源支持的数值"
+
+msgid ""
+"Relative paths start at the music folder or source URL. Local paths can also "
+"be absolute."
+msgstr "相对路径基于音乐文件夹或数据源 URL，本地支持绝对路径。"
+
+msgid ""
+"Remove all Rufin data and settings except saved connections and credentials? "
+"Rufin will restart after clearing the data."
+msgstr "清除全部 Rufin 数据和设置，但保留连接和凭据。完成后将重启。"
+
+msgid ""
+"Remove all Rufin data, settings and saved logins? Rufin will restart after "
+"clearing the data."
+msgstr "清除全部 Rufin 数据、设置及登录凭据。完成后将重启。"
+
+msgid ""
+"Remove everything Rufin keeps about Local, including its favorites, ratings "
+"and lyrics? Your music files will not be deleted."
+msgstr ""
+"是否移除 Rufin 保留的关于“本地”的所有内容，包括收藏、评分和歌词？音乐文件不会"
+"被删除。"
+
+msgid ""
+"Remove everything Rufin keeps about {name}, including its favorites, ratings "
+"and lyrics?"
+msgstr "是否移除 Rufin 保留的关于“{name}”的所有内容，包括收藏、评分和歌词？"
+
+msgid ""
+"Replace the selected contents and remove these configured sources?\n"
+"{sources}\n"
+"Their retained user state and saved logins will remain unless selected."
+msgstr ""
+"是否替换选中内容并移除以下已配置数据源？\n"
+"{sources}\n"
+"未选中的将保留用户状态和登录凭据。"
+
+msgid ""
+"Replace the selected contents with this backup? Local folder permissions may "
+"need to be selected again."
+msgstr "是否用此备份替换选中内容？可能需要重新授予本地文件夹权限。"
+
+msgid ""
+"Required. Last.fm answers only keys whose owner has a Last.fm Pro "
+"subscription."
+msgstr "必填。需要订阅 Last.︆fm Pro。⁢"
+
+msgid ""
+"Route server media through this device instead of sharing provider URLs with "
+"the renderer"
+msgstr "媒体经本设备中转，不提供源地址"
+
+msgid ""
+"Rufin asks these services about the music you play. All of this can be "
+"changed later in Preferences."
+msgstr "Rufin 会从这些服务查询播放的曲目。这些设置均可在首选项中修改。"
+
+msgid ""
+"Rufin asks these services about the music you play. All of this can be "
+"changed later in Settings."
+msgstr "Rufin 会从这些服务获取你的音乐。稍后可在设置中更改。"
+
+msgid ""
+"Rufin forgets {name} here and on your paired devices. Files on it stay where "
+"they are, and a sync folder on it turns off."
+msgstr ""
+
+msgid ""
+"Rufin's plugin repository opens with an entry for it at commit {commit}: "
+"press Propose new file, then Create pull request."
+msgstr ""
+
+msgid ""
+"Run by the Iroh project. They see who connects to whom, never what is sent."
+msgstr "由 Iroh 项目运营。它们仅看得到连接方，而非传输内容。"
+
+msgid ""
+"Some changes were saved. Close this editor and reopen it to review the "
+"result."
+msgstr "部分更改已保存。请重新打开编辑器以查看结果。"
+
+msgid ""
+"Temporary library storage is in use. Changes may be lost when Rufin closes."
+msgstr "正在使用临时媒体库存储，Rufin 关闭后可能会失去变更。"
+
+msgid ""
+"Thank you for trying out Rufin! If you have problems or suggestions, please "
+"open an issue in Github."
+msgstr "感谢尝试 Rufin！如有问题或建议，请在 GitHub 上提出 issue。"
+
+msgid ""
+"The cover's color in the fullscreen player, the app accent elsewhere, with "
+"lighter and darker tones"
+msgstr "全屏播放器用封面颜色，其他位置用应用强调色，均带深浅变化"
+
+msgid ""
+"This Rufin came from F-Droid. Plugins are downloaded from elsewhere, so they "
+"bypass F-Droid's checks."
+msgstr ""
+
+msgid ""
+"This is a fallback artwork Rufin uses, do you want to set this as the item "
+"artwork?"
+msgstr "这是 Rufin 使用的备用封面，是否设为条目封面？"
+
+msgid ""
+"This is owned by Rufin. It can include entries from all configured sources "
+"but it is not synced to remotes."
+msgstr "此播放列表由 Rufin 创建。可包含任何数据源的条目，但不会同步到远端。"
+
+msgid ""
+"This uses what Rufin measures from each track's audio: loudness, tempo, the "
+"seekbar waveform and whether the file decodes whole."
+msgstr "此功能基于各曲目音频的测量数据：响度、速度、进度条波形及文件完整性。"
+
+msgid ""
+"This will log you out and clear your secrets including API ones. Your app "
+"cache is not touched."
+msgstr "将退出登录并清除包括 API 凭据在内的敏感信息，但保留应用缓存。"
+
+msgid ""
+"This will overwrite your lyrics file with what Rufin fetched, it may be a "
+"better experience to use a dedicated program or plugin to fetch lyrics "
+"instead."
+msgstr "将用 Rufin 抓取的内容覆盖歌词文件，建议改用专门的歌词软件或插件抓取。"
+
+msgid ""
+"This will write the ratings and the measured loudness and tempo Rufin holds "
+"into your files. A tempo a file already states is kept. Only values a source "
+"supports are written."
+msgstr ""
+"将写入评分及 Rufin 测得的响度和速度。保留文件中已有的速度。仅会写入数据源支持"
+"的数值。"
+
+msgid ""
+"Through public relays, which help devices find each other. They see who "
+"connects to whom, never what is sent."
+msgstr "通过公共中继让设备发现彼此。中继仅看得到连接方，而非传输内容。"
+
+msgid ""
+"Track evens out every song, while Album preserves the intended differences "
+"within each album"
+msgstr "曲目均衡单曲，专辑保留原有差异"
+
+msgid ""
+"UPnP renderers and Cast devices Rufin reaches directly, for ones on another "
+"network that discovery can't find. Shared with devices paired through Rufin "
+"Connect."
+msgstr ""
+"Rufin 可直接连接的 UPnP 渲染端和投放设备，适用于其他网络中无法自动发现的设"
+"备。地址会共享到 Rufin Connect 配对设备。"
+
+msgid ""
+"While Rufin plays, calls, notifications and alarms aren't heard on this "
+"output."
+msgstr "Rufin 播放期间，通话、通知和闹钟无法使用此输出。"
+
+msgid ""
+"While Rufin plays, it has this output in exclusive mode and other apps "
+"aren't heard on it."
+msgstr "Rufin 播放期间，会独占此输出，其他应用无法使用此输出。"
+
+msgid ""
+"While Rufin plays, other apps and this sound card's other outputs aren't "
+"heard."
+msgstr "Rufin 播放时，其他应用和该声卡其他输出均无声。"
+
+msgid ""
+"While crossfade is on, skipping to another track fades too. On a bit-perfect "
+"output, only tracks of the same format fade into each other."
+msgstr ""
+"启用淡入淡出时，︅切换曲目也会淡入淡出。⁮Bit-perfect 输出时，⁭仅同格式曲目间可淡"
+"入淡出。"
+
+msgid ""
+"While this is on nothing else is needed: “Write stored values” is only for "
+"what Rufin held before"
+msgstr "启用后无需其他操作：“写入现有数值” 仅用于 Rufin 此前保存的数据"
+
+msgid ""
+"You have set Rufin to automatically download your entire library. This can "
+"use a lot of data. Do you confirm?"
+msgstr "Rufin 已设为自动下载整个媒体库，可能消耗大量流量。是否确认？"
+
+msgid ""
+"You will need to reconnect through the clients you use with the new API key."
+msgstr "需要使用新 API 密钥在各客户端重新连接。"
+
+msgid ""
+"{name} at {address} will be able to control Rufin and manage your library."
+msgstr "{name} ({address}) 可控制 Rufin 并管理你的媒体库。"
+
+msgid "+1 track"
+msgstr "添加 1 首曲目"
+
+msgid "+5 min"
+msgstr "快进 5 分钟"
+
+msgid "1 day"
+msgstr "1 天"
+
+msgid "1 hour"
+msgstr "1 小时"
+
+msgid "1 month"
+msgstr "1 个月"
+
+msgid "1 week"
+msgstr "1 周"
+
+msgid "1 year"
+msgstr "1 年"
+
+msgid "10 bands"
+msgstr "10 段"
+
+msgid "12 hours"
+msgstr "12 小时"
+
+msgid "18 bands"
+msgstr "18 段"
+
+msgid "24 hours"
+msgstr "24 小时"
+
+msgid "31 bands"
+msgstr "31 段"
+
+msgid "5 Latest Albums"
+msgstr "最新 5 张专辑"
+
+msgid "6 hours"
+msgstr "6 小时"
+
+msgid "A device on another network needs a relay and an invitation"
+msgstr "其他网络中的设备需要通过中继和邀请以连接"
+
+msgid "A music service in Add Source"
+msgstr ""
+
+msgid "A new update is available, restart to apply"
+msgstr "有新的更新可用，重启以应用"
+
+msgid "A queue you replace or clear is kept here."
+msgstr "替换或清空的队列会保留在这里。"
+
+#, fuzzy
+#| msgid "A server reached at its local address is not cached"
+msgid "A server or share on the local network is not cached"
+msgstr "不缓存本地服务器"
+
+#, fuzzy
+#| msgid "Add Source"
+msgid "A source in Add Source"
+msgstr "添加数据源"
+
+msgid "A source lists plugins."
+msgstr ""
+
+msgid "A track's synced lyrics show as the subtitle on its video"
+msgstr "曲目的滚动歌词显示为视频字幕"
+
+msgid "A"
+msgstr "A"
+
+msgid "API key (Subsonic)"
+msgstr "API 密钥 (Subsonic)"
+
+msgid "API key"
+msgstr "API 密钥"
+
+msgid "ASIN"
+msgstr "ASIN"
+
+msgid "About Rufin"
+msgstr "关于 Rufin"
+
+msgid "About bit-perfect playback"
+msgstr "关于 bit-perfect 播放"
+
+msgid "About crossfade behavior"
+msgstr "关于淡入淡出行为"
+
+msgid "About the public relays"
+msgstr "关于公共中继"
+
+msgid "About writing tags to files"
+msgstr "关于评分写入"
+
+msgid "Absolute"
+msgstr "绝对"
+
+msgid "Accent color"
+msgstr "强调色"
+
+msgid "Access denied"
+msgstr "拒绝访问"
+
+msgid "Access token"
+msgstr "访问令牌"
+
+msgid "Accessibility"
+msgstr "无障碍"
+
+msgid "Account"
+msgstr "账户"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Active filters"
+msgstr "当前过滤器"
+
+msgid "Active {when}"
+msgstr "活跃于 {when}"
+
+msgid "Active"
+msgstr "已启用"
+
+msgid "Activity"
+msgstr "播放记录"
+
+msgid "Adaptive"
+msgstr "自适应"
+
+#, fuzzy
+#| msgid "Add folder"
+msgid "Add Folder"
+msgstr "添加文件夹"
+
+msgid "Add Manually"
+msgstr "手动添加"
+
+msgid "Add SMB folder"
+msgstr "添加 SMB 文件夹"
+
+msgid "Add Source"
+msgstr "添加数据源"
+
+msgid "Add Station"
+msgstr "添加电台"
+
+msgid "Add This Folder"
+msgstr "添加此文件夹"
+
+msgid "Add WebDAV folder"
+msgstr "添加 WebDAV 文件夹"
+
+msgid "Add a music folder"
+msgstr "添加音乐文件夹"
+
+msgid "Add a music source to start listening."
+msgstr "添加音乐数据源以开始收听。"
+
+msgid "Add a new source"
+msgstr "添加新数据源"
+
+msgid "Add a source to configure downloads."
+msgstr "请添加数据源以配置下载。"
+
+msgid "Add a title"
+msgstr "请添加标题"
+
+msgid "Add band"
+msgstr "添加频段"
+
+msgid "Add current"
+msgstr "添加当前曲目"
+
+msgid "Add folder"
+msgstr "添加文件夹"
+
+msgid "Add group"
+msgstr "添加分组"
+
+msgid "Add image"
+msgstr "添加图片"
+
+msgid "Add music"
+msgstr "添加音乐"
+
+msgid "Add renderer by address"
+msgstr "按地址添加渲染端"
+
+msgid "Add renderer"
+msgstr "添加渲染端"
+
+msgid "Add rule"
+msgstr "添加规则"
+
+msgid "Add server"
+msgstr "添加服务器"
+
+msgid "Add sort"
+msgstr "添加排序"
+
+#, fuzzy
+#| msgid "Add to folder"
+msgid "Add text file"
+msgstr "添加到文件夹"
+
+msgid "Add them from your launcher's widget list"
+msgstr "请在启动器中添加微件"
+
+msgid "Add to Favorites"
+msgstr "添加到收藏"
+
+msgid "Add to Home screen"
+msgstr "添加到首页"
+
+msgid "Add to Playlist"
+msgstr "添加到播放列表"
+
+msgid "Add to Saved"
+msgstr "添加到已保存"
+
+msgid "Add to folder"
+msgstr "添加到文件夹"
+
+msgid "Add to library"
+msgstr "添加到媒体库"
+
+msgid "Add to {saved_on}"
+msgstr "添加到 {saved_on}"
+
+msgid "Add to..."
+msgstr "添加到…"
+
+msgid "Add tracks when fewer than this many remain"
+msgstr "低于此数时补充曲目"
+
+msgid "Add up to 50 songs at once and vote to skip. More asks the host."
+msgstr "一次最多添加 50 首，投票跳过。再多需房主同意。"
+
+#, fuzzy
+#| msgid "Add a music folder"
+msgid "Add {name} folder"
+msgstr "添加音乐文件夹"
+
+msgid "Add"
+msgstr "添加"
+
+#, fuzzy
+#| msgid "Added by {name}"
+msgid "Added by hand"
+msgstr "由 {name} 添加"
+
+#, fuzzy
+#| msgid "Added to"
+msgid "Added by you"
+msgstr "已添加到"
+
+msgid "Added by {name}"
+msgstr "由 {name} 添加"
+
+msgid "Added to"
+msgstr "已添加到"
+
+msgid "Added"
+msgstr "已添加"
+
+msgid "Address"
+msgstr "地址"
+
+msgid "Advanced"
+msgstr "高级"
+
+msgid "Album Artists"
+msgstr "专辑艺人"
+
+msgid "Album artist sort"
+msgstr "专辑艺人 (排序)"
+
+msgid "Album artist"
+msgstr "专辑艺人"
+
+msgid "Album artists"
+msgstr "专辑艺人"
+
+msgid "Album comment"
+msgstr "专辑注释"
+
+msgid "Album covers"
+msgstr "专辑封面"
+
+msgid "Album date added"
+msgstr "专辑添加日期"
+
+msgid "Album date favorited"
+msgstr "专辑收藏日期"
+
+msgid "Album date modified"
+msgstr "专辑修改日期"
+
+msgid "Album date rated"
+msgstr "专辑评分日期"
+
+msgid "Album details"
+msgstr "专辑详情"
+
+msgid "Album duration"
+msgstr "专辑时长"
+
+msgid "Album gain"
+msgstr "专辑增益"
+
+msgid "Album is favorite"
+msgstr "已收藏专辑"
+
+msgid "Album last played"
+msgstr "专辑上次播放"
+
+msgid "Album peak"
+msgstr "专辑峰值"
+
+msgid "Album play count"
+msgstr "专辑播放次数"
+
+msgid "Album radio"
+msgstr "专辑电台"
+
+msgid "Album rating"
+msgstr "专辑评分"
+
+msgid "Album size"
+msgstr "专辑大小"
+
+msgid "Album song count"
+msgstr "专辑曲数"
+
+msgid "Album sort"
+msgstr "专辑 (排序)"
+
+msgid "Album title"
+msgstr "专辑标题"
+
+msgid "Album tracks"
+msgstr "专辑曲目"
+
+msgid "Album type"
+msgstr "专辑类型"
+
+msgid "Album unavailable"
+msgstr "专辑不可用"
+
+msgid "Album version"
+msgstr "专辑版本"
+
+msgid "Album"
+msgstr "专辑"
+
+msgid "Albums"
+msgstr "专辑"
+
+msgid "Alignment"
+msgstr "对齐"
+
+msgid "All Music"
+msgstr "全部音乐"
+
+msgid "All Playlists"
+msgstr "全部播放列表"
+
+msgid "All pass"
+msgstr "全通"
+
+msgid "All time"
+msgstr "不限"
+
+msgid "All"
+msgstr "全部"
+
+msgid "Allow Plugins..."
+msgstr ""
+
+msgid "Allow Plugins?"
+msgstr ""
+
+#, fuzzy
+#| msgid "Now playing updates"
+msgid "Allow and Update"
+msgstr "同步当前曲目"
+
+msgid "Allow downloading"
+msgstr "允许下载"
+
+msgid "Allow permanently deleting tracks"
+msgstr "允许永久删除曲目"
+
+#, fuzzy
+#| msgid "Music on this device"
+msgid "Allow plugins to use it on this device"
+msgstr "本设备音乐"
+
+msgid "Allow remote connections"
+msgstr "允许远程连接"
+
+msgid "Allow"
+msgstr "允许"
+
+msgid "Already in your library"
+msgstr "已在媒体库中"
+
+msgid "Also album types and tag suggestions"
+msgstr "同时获取专辑类型和标签建议"
+
+msgid "Alt"
+msgstr "Alt"
+
+msgid "Altered"
+msgstr "已改动"
+
+msgid "Alternate addresses"
+msgstr "备用地址"
+
+msgid "Alternate row colors"
+msgstr "隔行变色"
+
+msgid "Analyze only while charging"
+msgstr ""
+
+msgid "Anonymous (WebDAV / SMB)"
+msgstr "匿名 (WebDAV / SMB)"
+
+msgid "Anonymous"
+msgstr "匿名"
+
+#, fuzzy
+#| msgid "All time"
+msgid "Any time"
+msgstr "不限"
+
+msgid "Any"
+msgstr "任何"
+
+msgid "Anywhere"
+msgstr "任意位置"
+
+msgid "Anywhere, through your own relay"
+msgstr "任意位置，通过自建中继"
+
+msgid "App icon shortcuts"
+msgstr "图标快捷方式"
+
+msgid "App icon"
+msgstr "应用图标"
+
+msgid "App settings"
+msgstr "应用设置"
+
+#, fuzzy
+#| msgid "Import theme"
+msgid "App theme"
+msgstr "导入主题"
+
+msgid "App"
+msgstr "应用"
+
+msgid "Appearance"
+msgstr "外观"
+
+msgid "Appears On"
+msgstr "参与作品"
+
+msgid "Application name"
+msgstr "应用名称"
+
+msgid "Applies to sidebar and fullscreen separately"
+msgstr "侧栏与全屏为独立设置"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Approve sign-in in your browser"
+msgstr "请在浏览器中授权"
+
+msgid "Approve this device?"
+msgstr "授权此设备？"
+
+msgid "Approve"
+msgstr "授权"
+
+msgid "April {year}"
+msgstr "{year} 年 4 月"
+
+msgid "Arranger"
+msgstr "编曲"
+
+msgid "Artist albums"
+msgstr "艺人专辑"
+
+msgid "Artist date favorited"
+msgstr "艺人收藏日期"
+
+msgid "Artist date rated"
+msgstr "艺人评分日期"
+
+msgid "Artist details"
+msgstr "艺人详情"
+
+msgid "Artist images"
+msgstr "艺人图片"
+
+msgid "Artist is favorite"
+msgstr "已收藏艺人"
+
+msgid "Artist last played"
+msgstr "艺人上次播放"
+
+msgid "Artist name"
+msgstr "艺人名称"
+
+msgid "Artist pictures, covers and tags from MusicBrainz, Last.fm and Wikidata"
+msgstr "艺人图片、封面和标签来自 MusicBrainz、Last.fm 和维基数据"
+
+msgid "Artist play count"
+msgstr "艺人播放次数"
+
+msgid "Artist radio"
+msgstr "艺人电台"
+
+msgid "Artist rating"
+msgstr "艺人评分"
+
+msgid "Artist sort"
+msgstr "艺人 (排序)"
+
+msgid "Artist tracks"
+msgstr "艺人曲目"
+
+msgid "Artist unavailable"
+msgstr "艺人不可用"
+
+msgid "Artist"
+msgstr "艺人"
+
+msgid "Artists"
+msgstr "艺人"
+
+msgid "Artwork editing is no longer available"
+msgstr "封面编辑不可用"
+
+msgid "Artwork selected"
+msgstr "已选中封面"
+
+msgid "Artwork storage"
+msgstr "封面存储"
+
+msgid "Artwork"
+msgstr "封面"
+
+msgid "As you play"
+msgstr "播放时"
+
+msgid "Ascending"
+msgstr "升序"
+
+msgid "Ask"
+msgstr "询问"
+
+msgid "Asked in this order."
+msgstr "按此顺序查询。"
+
+msgid "Audio analysis"
+msgstr "音频分析"
+
+msgid "Audio effects"
+msgstr "音频效果"
+
+msgid "Audio fade on play/pause"
+msgstr "播放/暂停时淡入淡出"
+
+msgid "Audio fingerprints"
+msgstr "音频指纹"
+
+msgid "Audio output failed"
+msgstr "音频输出失败"
+
+msgid "Audio output"
+msgstr "音频输出"
+
+msgid "Audio processing is off during bit-perfect playback"
+msgstr ""
+
+msgid "Audio processing is unavailable while casting"
+msgstr "投放时无法处理音频"
+
+msgid "Audio"
+msgstr "音频"
+
+msgid "Audioscrobbler API"
+msgstr "Audioscrobbler API"
+
+msgid "August {year}"
+msgstr "{year} 年 8 月"
+
+msgid "Authentication"
+msgstr "认证"
+
+msgid "Auto DJ refill threshold"
+msgstr "自动 DJ 补充阈值"
+
+msgid "Auto DJ"
+msgstr "自动 DJ"
+
+msgid "AutoEQ / APO"
+msgstr "AutoEQ / APO"
+
+msgid "AutoEQ has profiles for these headphones"
+msgstr "AutoEQ 为以下耳机提供配置"
+
+msgid "AutoEQ headphone profiles"
+msgstr "AutoEQ 耳机配置"
+
+msgid "AutoEQ, import, rename, delete"
+msgstr ""
+
+msgid "Automatic Backups"
+msgstr "自动备份"
+
+msgid "Automatic headroom"
+msgstr "自动余量"
+
+msgid "Automatic preamp"
+msgstr "自动前级"
+
+msgid "Automatic updates"
+msgstr "自动更新"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Automatically write tags to files"
+msgstr "自动将评分写入文件"
+
+msgid "Automatically"
+msgstr "自动"
+
+msgid "Automation apps can play, pause and start what you pick for them"
+msgstr ""
+
+#, fuzzy
+#| msgid "Automatic"
+msgid "Automation"
+msgstr "自动"
+
+msgid "Avatars"
+msgstr "头像"
+
+msgid "Average rating"
+msgstr "平均评分"
+
+msgid "BPM"
+msgstr "BPM"
+
+msgid "Back 10 seconds"
+msgstr "快退 10 秒"
+
+msgid "Back 2 s"
+msgstr "快退 2 秒"
+
+msgid "Back in the room"
+msgstr "已重新加入房间"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "Background blur"
+msgstr "背景模糊"
+
+msgid "Background"
+msgstr "后台服务"
+
+#, fuzzy
+#| msgid "Backups"
+msgid "Backspace"
+msgstr "备份"
+
+msgid "Backup Folder"
+msgstr "备份文件夹"
+
+msgid "Backup Password"
+msgstr "备份密码"
+
+msgid "Backup exported"
+msgstr "备份已导出"
+
+msgid "Backup failed: {error}"
+msgstr "备份失败：{error}"
+
+msgid "Backup restored with warnings: {warnings}"
+msgstr "备份已恢复。警告：{warnings}"
+
+msgid "Backup restored"
+msgstr "备份已恢复"
+
+msgid "Backups"
+msgstr "备份"
+
+msgid "Balance"
+msgstr "平衡"
+
+msgid "Band layout"
+msgstr "频段布局"
+
+msgid "Band pass"
+msgstr "带通"
+
+msgid "Band"
+msgstr "频段"
+
+msgid "Bar count"
+msgstr "柱数"
+
+msgid "Bar spacing (px)"
+msgstr "柱形间距 (px)"
+
+msgid "Barcode"
+msgstr "条形码"
+
+msgid "Bass"
+msgstr "低音"
+
+msgid "Bearer token (WebDAV)"
+msgstr "Bearer 令牌 (WebDAV)"
+
+msgid "Bearer token"
+msgstr "Bearer 令牌"
+
+msgid "Behavior"
+msgstr "行为"
+
+msgid "Below each line"
+msgstr "每行下方"
+
+msgid "Beside the cover"
+msgstr "封面旁边"
+
+msgid "Bit depth"
+msgstr "位深"
+
+msgid "Bit-perfect at {rates} kHz"
+msgstr "{rates} kHz 下 bit-perfect"
+
+msgid "Bit-perfect playback"
+msgstr "Bit-perfect 播放"
+
+msgid "Bit-perfect settings"
+msgstr "Bit-perfect 设置"
+
+msgid "Bit-perfect"
+msgstr "Bit-perfect"
+
+msgid "Bitrate"
+msgstr "码率"
+
+msgid "Bitstream"
+msgstr "比特流"
+
+msgid "Blocks"
+msgstr "模块"
+
+msgid "Blue"
+msgstr "蓝色"
+
+msgid "Bottom bar"
+msgstr "底栏"
+
+msgid "Box opacity"
+msgstr "边框不透明度"
+
+msgid "Boxes around views"
+msgstr "显示视图边框"
+
+msgid "Brightness (%)"
+msgstr "亮度 (%)"
+
+#, fuzzy
+#| msgid "Brightness (%)"
+msgid "Brightness {}"
+msgstr "亮度 (%)"
+
+#, fuzzy
+#| msgid "Choose..."
+msgid "Browse..."
+msgstr "选择…"
+
+msgid "Browser keeps this"
+msgstr ""
+
+#, fuzzy
+#| msgid "This browser"
+msgid "Browser"
+msgstr "此浏览器"
+
+msgid "Built in"
+msgstr "内置"
+
+msgid "Buttons that work even when Rufin is not focused"
+msgstr "Rufin 失去焦点时仍可用的快捷键"
+
+msgid "By Lyrics"
+msgstr "按歌词"
+
+msgid "By Title"
+msgstr "按标题"
+
+msgid "By {author}, from {source}."
+msgstr ""
+
+msgid "C"
+msgstr "C"
+
+msgid "CUE file"
+msgstr "CUE 文件"
+
+msgid "Cache streamed tracks"
+msgstr "缓存串流曲目"
+
+msgid "Cache"
+msgstr "缓存"
+
+msgid "Cached data"
+msgstr "已缓存数据"
+
+msgid "Cached"
+msgstr "已缓存"
+
+msgid "Caching Library"
+msgstr "正在缓存媒体库"
+
+msgid "Caching local library..."
+msgstr "正在缓存本地媒体库…"
+
+msgid "Calculating fingerprint..."
+msgstr "正在计算指纹…"
+
+msgid "Cancel download and clear downloaded items"
+msgstr "取消下载并清除已下载内容"
+
+msgid "Cancel download"
+msgstr "取消下载"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Cast format"
+msgstr "投放格式"
+
+msgid "Casting changes apply to the next stream"
+msgstr "投放设置变更将应用于下个音频流"
+
+msgid "Casting network"
+msgstr "投放网络"
+
+msgid "Casting"
+msgstr "投放"
+
+msgid "Catalog address or folder"
+msgstr ""
+
+#, fuzzy
+#| msgid "Stream address"
+msgid "Catalog address"
+msgstr "串流地址"
+
+msgid "Catalog number"
+msgstr "唱片编号"
+
+msgid "Center"
+msgstr "居中"
+
+msgid "Centered bars"
+msgstr "居中条形"
+
+msgid "Certificate authority (PEM)"
+msgstr "证书颁发机构 (PEM)"
+
+msgid "Change Profile"
+msgstr "更改配置文件"
+
+msgid "Change Secret Storage"
+msgstr "更改凭据存储"
+
+msgid "Change Source"
+msgstr "更换数据源"
+
+msgid "Change sort order"
+msgstr "更改顺序"
+
+msgid "Change"
+msgstr "更改"
+
+#, fuzzy
+#| msgid "Change Source"
+msgid "Changes Found Hourly"
+msgstr "更换数据源"
+
+msgid "Changes apply to {count} track"
+msgid_plural "Changes apply to {count} tracks"
+msgstr[0] "应用变更到 {count} 首曲目"
+
+msgid "Changes apply to {count} tracks"
+msgstr "应用变更到 {count} 首曲目"
+
+msgid "Changes take effect after restarting Rufin"
+msgstr "重启 Rufin 后生效"
+
+msgid "Channels"
+msgstr "声道"
+
+msgid "Chapter {number}"
+msgstr "章节 {number}"
+
+msgid "Chapters"
+msgstr "章节"
+
+#, fuzzy
+#| msgid "{count} play"
+#| msgid_plural "{count} plays"
+msgid "Chat ({count})"
+msgstr "{count} 次播放"
+
+msgid "Chat on Matrix"
+msgstr "在 Matrix 上聊天"
+
+msgid "Chat"
+msgstr "聊天"
+
+msgid "Check for updates"
+msgstr "检查更新"
+
+msgid "Check"
+msgstr "检测"
+
+msgid "Checking the user token..."
+msgstr "正在检查用户令牌…"
+
+msgid "Checking with a test tone..."
+msgstr "正在用测试音检测…"
+
+#, fuzzy
+#| msgid "Checking..."
+msgid "Checking {server}..."
+msgstr "正在检测…"
+
+msgid "Checking..."
+msgstr "正在检测…"
+
+msgid "Choose Folder"
+msgstr "选择文件夹"
+
+msgid "Choose Server"
+msgstr "选择服务器"
+
+#, fuzzy
+#| msgid "Choose Folder"
+msgid "Choose a File"
+msgstr "选择文件夹"
+
+#, fuzzy
+#| msgid "Choose Folder"
+msgid "Choose a Folder"
+msgstr "选择文件夹"
+
+msgid "Choose a device for bit-perfect playback"
+msgstr "选择 bit-perfect 播放设备"
+
+#, fuzzy
+#| msgid "Choose at least one local music folder"
+msgid "Choose a folder inside a music folder"
+msgstr "请至少选择一个本地音乐文件夹"
+
+#, fuzzy
+#| msgid "Choose Folder"
+msgid "Choose a folder"
+msgstr "选择文件夹"
+
+msgid "Choose a local music folder"
+msgstr "选择本地音乐文件夹"
+
+msgid "Choose an address"
+msgstr "请选择地址"
+
+msgid "Choose at least one local music folder"
+msgstr "请至少选择一个本地音乐文件夹"
+
+msgid "Choose avatar"
+msgstr "选择头像"
+
+msgid "Choose connection"
+msgstr "选择连接"
+
+msgid "Choose folder"
+msgstr "Choose Folder"
+
+msgid "Choose one or more folders to scan and play directly from this computer"
+msgstr "选择至少一个文件夹以扫描并播放"
+
+msgid "Choose playback output"
+msgstr "选择输出设备"
+
+msgid "Choose where your music is. Add more places later in Preferences."
+msgstr "请选择音乐位置。可在首选项中添加更多位置。"
+
+msgid "Choose where your music is. Add more places later in Settings."
+msgstr "请选择音乐所在位置。稍后可在设置中添加。"
+
+msgid "Choose whether to keep the completed downloads."
+msgstr "是否保留已下载内容？"
+
+msgid "Choose"
+msgstr "选择"
+
+msgid "Choose..."
+msgstr "选择…"
+
+msgid "Circular spectrum"
+msgstr "环形频谱"
+
+msgid "Classical"
+msgstr "古典"
+
+msgid "Clear EBU R128 cache"
+msgstr "清除 EBU R128 缓存"
+
+msgid "Clear Japanese dictionary"
+msgstr "清除日语词典缓存"
+
+msgid "Clear album"
+msgstr "清除专辑"
+
+msgid "Clear all cache"
+msgstr "清除全部缓存"
+
+msgid "Clear all cache?"
+msgstr "清除全部缓存？"
+
+msgid "Clear all data"
+msgstr "清除全部数据"
+
+msgid "Clear all data?"
+msgstr "清除全部数据？"
+
+msgid "Clear artist"
+msgstr "清除艺人"
+
+msgid "Clear artwork cache"
+msgstr "清除封面缓存"
+
+msgid "Clear fetched lyrics for this track"
+msgstr "清除为当前曲目抓取的歌词"
+
+msgid "Clear fingerprint cache"
+msgstr "清除指纹缓存"
+
+msgid "Clear lookup cache"
+msgstr "清除元数据缓存"
+
+msgid "Clear lyrics cache"
+msgstr "清除歌词缓存"
+
+msgid "Clear queue"
+msgstr "清空播放队列"
+
+#, fuzzy
+msgid "Clear selection"
+msgstr "选择"
+
+msgid "Clear stream cache"
+msgstr "清除串流缓存"
+
+#, fuzzy
+#| msgid "Clear title"
+msgid "Clear the time"
+msgstr "清除标题"
+
+msgid "Clear this cache?"
+msgstr "清除此缓存？"
+
+msgid "Clear title"
+msgstr "清除标题"
+
+msgid "Clear video previews"
+msgstr "清除视频预览"
+
+msgid "Clear"
+msgstr "清除"
+
+msgid "Clearing queue also clears the current song"
+msgstr "清空队列时移除当前曲目"
+
+msgid "Click above or below a track to move the picked track there."
+msgid_plural ""
+"Click above or below a track to move the {count} picked tracks there."
+msgstr[0] ""
+
+msgid "Click above or below a track to move the {count} picked tracks there."
+msgstr ""
+
+msgid "Click to play or pause"
+msgstr "点击播放或暂停"
+
+msgid "Click where they go"
+msgstr ""
+
+msgid "Clicks"
+msgstr "点击"
+
+msgid "Clipped by {amount} dB"
+msgstr ""
+
+msgid "Clipping"
+msgstr "削波"
+
+msgid "Close Window"
+msgstr "关闭窗口"
+
+msgid "Close fullscreen player"
+msgstr "关闭全屏播放器"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Cloud"
+msgstr ""
+
+msgid "Club"
+msgstr "夜店"
+
+msgid "Codec"
+msgstr "编码格式"
+
+msgid "Collapse sidebar"
+msgstr "收起侧栏"
+
+msgid "Collapse/expand sidebar"
+msgstr "收起/展开侧栏"
+
+msgid "Collection"
+msgstr "合集"
+
+msgid "Collections"
+msgstr "合集"
+
+msgid "Color for the active word during playback"
+msgstr "当前播放字词的颜色"
+
+msgid "Colored"
+msgstr "彩色"
+
+msgid "Colors"
+msgstr "配色"
+
+msgid "Column borders"
+msgstr "列边框"
+
+msgid "Columns"
+msgstr "列"
+
+msgid "Combine lyrics and visualizer"
+msgstr "合并歌词与频谱"
+
+msgid "Comfortable"
+msgstr "宽松"
+
+msgid "Commands"
+msgstr "命令"
+
+msgid "Comment text"
+msgstr "注释文本"
+
+msgid "Comment"
+msgstr "注释"
+
+msgid "Compact cards"
+msgstr "紧凑卡片"
+
+msgid "Compact"
+msgstr "紧凑"
+
+msgid "Compare these emoji on both devices"
+msgstr "请核对两台设备上的表情符号"
+
+msgid "Compilation"
+msgstr "合辑"
+
+msgid "Complete sign-in in your browser"
+msgstr "请用浏览器完成登录"
+
+msgid "Completed downloads will stay on this device."
+msgstr "已下载内容将保留在设备上。"
+
+msgid "Composer sort"
+msgstr "作曲 (排序)"
+
+msgid "Composer"
+msgstr "作曲"
+
+msgid "Condition"
+msgstr "条件"
+
+msgid "Conductor"
+msgstr "指挥"
+
+msgid "Configure another"
+msgstr "新建配置"
+
+msgid "Configured items: {count}"
+msgstr "已配置条目：{count}"
+
+msgid "Confirm"
+msgstr "确认"
+
+msgid "Connect a USB DAC or USB-C headphone adapter to play bit-perfect."
+msgstr "请连接 USB DAC 或 USB-C 耳机转接器以实现 bit-perfect 播放。"
+
+msgid "Connect a device"
+msgstr "连接设备"
+
+msgid "Connect is not enabled"
+msgstr "Rufin Connect 未启用"
+
+msgid "Connect manually"
+msgstr "手动连接"
+
+msgid "Connect to Rufin"
+msgstr "连接 Rufin"
+
+msgid "Connect"
+msgstr "连接"
+
+msgid "Connected as {username}"
+msgstr "已连接为 {username}"
+
+msgid "Connected devices"
+msgstr "已连接设备"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Connecting devices"
+msgstr "正在连接设备"
+
+msgid "Connecting to music server..."
+msgstr "正在连接音乐服务器…"
+
+msgid "Connecting to {device}..."
+msgstr "正在连接设备…"
+
+msgid "Connecting..."
+msgstr "正在连接…"
+
+msgid "Connection failed"
+msgstr "连接失败"
+
+msgid "Connection lost. Reconnecting..."
+msgstr "连接中断。正在重新连接…"
+
+msgid "Connection name"
+msgstr "连接名称"
+
+msgid "Connection options"
+msgstr "连接选项"
+
+msgid "Connection settings"
+msgstr "连接设置"
+
+msgid "Connection test has failed"
+msgstr "连接测试失败"
+
+msgid "Connection"
+msgstr "连接"
+
+#, fuzzy
+#| msgid "Contents"
+msgid "Content only"
+msgstr "内容"
+
+msgid "Content size"
+msgstr "内容大小"
+
+msgid "Contents"
+msgstr "内容"
+
+msgid "Continue from {device}"
+msgstr "从 {device} 继续播放"
+
+#, fuzzy
+#| msgid "Continue"
+msgid "Continue here"
+msgstr "继续"
+
+msgid "Continue where another device left off, or control what it plays"
+msgstr "从另一台设备恢复播放进度，或远程控制其播放"
+
+msgid "Continue"
+msgstr "继续"
+
+msgid "Control notifications"
+msgstr "操作反馈"
+
+msgid "Controller is not running"
+msgstr "控制端未运行"
+
+msgid "Controller status"
+msgstr "控制端地址"
+
+msgid "Controller"
+msgstr "控制端"
+
+msgid "Controls"
+msgstr "控制"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Copy access token"
+msgstr "复制访问令牌"
+
+msgid "Copy invitation"
+msgstr "复制邀请码"
+
+msgid "Copy invite"
+msgstr "复制邀请"
+
+msgid "Copy link"
+msgstr "复制链接"
+
+msgid "Copy lyrics to download folders"
+msgstr "将歌词复制到下载文件夹"
+
+msgid "Copy"
+msgstr "复制"
+
+msgid "Copyright"
+msgstr "版权"
+
+#, fuzzy
+#| msgid "Contents"
+msgid "Core stream only"
+msgstr "内容"
+
+msgid "Could not load listening overview"
+msgstr "无法加载收听概览"
+
+msgid "Could not load page"
+msgstr "无法加载页面"
+
+msgid "Could not load this page"
+msgstr "无法加载页面"
+
+#, fuzzy
+#| msgid "Could not update favorites"
+msgid "Could not make a new invite"
+msgstr "无法更新收藏"
+
+msgid "Could not open browser"
+msgstr "无法打开浏览器"
+
+msgid "Could not open file: {error}"
+msgstr "无法打开文件：{error}"
+
+msgid "Could not open folder: {error}"
+msgstr "无法打开文件夹：{error}"
+
+msgid "Could not play this track"
+msgstr "无法播放此曲目"
+
+msgid "Could not read artwork"
+msgstr "无法读取封面"
+
+msgid "Could not receive live updates"
+msgstr "无法接收实时更新"
+
+msgid "Could not save diagnostic log"
+msgstr "无法保存调试日志"
+
+msgid "Could not share: {error}"
+msgstr "无法分享：{error}"
+
+#, fuzzy
+#| msgid "Could not open folder: {error}"
+msgid "Could not take over the room"
+msgstr "无法打开文件夹：{error}"
+
+msgid "Could not update Rufin to {version}"
+msgstr "无法将 Rufin 更新到 {version}"
+
+msgid "Could not update favorites"
+msgstr "无法更新收藏"
+
+msgid "Couldn't connect to the server"
+msgstr "无法连接到服务器"
+
+msgid "Couldn't connect"
+msgstr "无法连接"
+
+msgid "Couldn't decode this track"
+msgstr "无法解码此曲目"
+
+msgid "Couldn't load this folder"
+msgstr "无法加载文件夹"
+
+msgid "Couldn't open the sign-in page: {error}"
+msgstr "无法打开登录页面：{error}"
+
+msgid "Couldn't search for lyrics"
+msgstr "无法搜索歌词"
+
+msgid "Couldn’t download Japanese dictionary"
+msgstr "无法下载日语词典"
+
+msgid "Country"
+msgstr "国家/地区"
+
+msgid "Cover"
+msgstr ""
+
+msgid "Covers and artist images your library doesn't have"
+msgstr "媒体库中缺失的封面和艺人图片"
+
+msgid "Covers, artist images, tags"
+msgstr "封面、艺人图片、标签"
+
+msgid "Covers, rows and text on every page"
+msgstr "所有页面的封面、列表行和文本"
+
+msgid "Create API keys"
+msgstr "创建 API 密钥"
+
+msgid "Create a playlist from queue"
+msgstr "从播放队列创建播放列表"
+
+msgid "Create a playlist"
+msgstr "创建播放列表"
+
+msgid "Create a room"
+msgstr "创建房间"
+
+msgid "Create playlist"
+msgstr "创建播放列表"
+
+msgid "Create"
+msgstr "创建"
+
+msgid "Creating a room opens it at this link again"
+msgstr "再次创建房间时沿用此邀请链接"
+
+msgid ""
+"Credit the artists a tag names after feat. or ft. as artists of their own"
+msgstr "将 feat. 或 ft. 后的艺人视为单独的艺人"
+
+msgid "Credits"
+msgstr "鸣谢"
+
+msgid "Crossfade behavior"
+msgstr "淡入淡出行为"
+
+msgid "Crossfade duration"
+msgstr "淡入淡出时长"
+
+msgid "Crossfeed"
+msgstr "交叉馈送"
+
+msgid "Ctrl"
+msgstr "Ctrl"
+
+msgid "Current artwork"
+msgstr "当前封面"
+
+msgid "Custom HTTP headers"
+msgstr "自定义 HTTP 标头"
+
+msgid "Custom URL"
+msgstr "自定义 URL"
+
+msgid "Custom bands"
+msgstr "自定义频段"
+
+msgid "Custom"
+msgstr "自定义"
+
+msgid "Customization"
+msgstr "自定义"
+
+msgid "Customize display"
+msgstr "自定义显示"
+
+msgid "Customize"
+msgstr "自定义"
+
+msgid "Cut short"
+msgstr "截断"
+
+msgid "Cut"
+msgstr "剪切"
+
+msgid "DJ mixer"
+msgstr "DJ 混音"
+
+msgid "DSD over PCM (DoP)"
+msgstr "DSD over PCM (DoP)"
+
+msgid "DTS"
+msgstr "DTS"
+
+msgid "Daily"
+msgstr "每日"
+
+msgid "Damaged"
+msgstr "受损"
+
+msgid "Dance"
+msgstr "舞曲"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "Database sizes show stored data, excluding database overhead."
+msgstr "数据库大小仅包含已存储数据，不含数据库开销。"
+
+msgid "Date added"
+msgstr "添加日期"
+
+msgid "Date favorited"
+msgstr "收藏日期"
+
+msgid "Date modified"
+msgstr "修改日期"
+
+msgid "Date"
+msgstr "日期"
+
+msgid "Days after"
+msgstr "延后天数"
+
+msgid "Days before and after the month ends"
+msgstr "月末前后天数"
+
+msgid "Days before and after the year ends"
+msgstr "年末前后天数"
+
+msgid "Days before"
+msgstr "提前天数"
+
+msgid "Debug logging"
+msgstr "调试日志"
+
+msgid "December {year}"
+msgstr "{year} 年 12 月"
+
+msgid "Decline"
+msgstr "拒绝"
+
+msgid "Decoded length"
+msgstr "解码长度"
+
+msgid "Decrease"
+msgstr "调低"
+
+msgid "Default channel"
+msgstr "默认频道"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Delete Permanently?"
+msgstr "永久删除？"
+
+msgid "Delete Playlist"
+msgstr "删除播放列表"
+
+msgid "Delete Station"
+msgstr "删除电台"
+
+#, python-brace-format
+msgid "Delete \"{name}\"?"
+msgstr "是否删除 “{name}”?"
+
+msgid "Delete folder"
+msgstr "删除文件夹"
+
+#, fuzzy
+#| msgid "Delete permanently"
+msgid "Delete image"
+msgstr "永久删除"
+
+msgid "Delete permanently"
+msgstr "永久删除"
+
+msgid "Delete playlist file"
+msgstr "删除播放列表文件"
+
+msgid "Delete preset"
+msgstr "删除预设"
+
+msgid "Delete this station?"
+msgstr "是否删除电台?"
+
+msgid "Delete {count} playlist?"
+msgid_plural "Delete {count} playlists?"
+msgstr[0] "是否删除 {count} 个播放列表？"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delivery"
+msgstr "传输方式"
+
+msgid "Demo"
+msgstr "小样"
+
+msgid "Demos"
+msgstr "小样"
+
+msgid "Descending"
+msgstr "降序"
+
+msgid "Description"
+msgstr "描述"
+
+msgid "Detail track columns"
+msgstr "详情曲目列"
+
+msgid "Detail"
+msgstr "详情"
+
+msgid "Details"
+msgstr "详情"
+
+msgid "Developers"
+msgstr "开发者"
+
+msgid "Device approved"
+msgstr "设备已授权"
+
+msgid "Device invitation"
+msgstr "设备邀请"
+
+msgid "Device name"
+msgstr "设备名称"
+
+msgid "Device"
+msgstr "设备"
+
+#, fuzzy
+#| msgid "Device"
+msgid "Devices"
+msgstr "设备"
+
+msgid "Diagnostic log saved"
+msgstr "调试日志已保存"
+
+msgid "Diagnostic log"
+msgstr "调试日志"
+
+msgid "Direct"
+msgstr "直连"
+
+msgid "Director"
+msgstr "总监"
+
+msgid "Disable battery optimization"
+msgstr "禁用电池优化"
+
+msgid "Disable private mode"
+msgstr "禁用无痕模式"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Disc number"
+msgstr "碟片编号"
+
+msgid "Disc subtitle"
+msgstr "碟片副标题"
+
+msgid "Disc total"
+msgstr "碟片总数"
+
+msgid "Disc {number}"
+msgstr "碟片 {number}"
+
+msgid "Disc"
+msgstr "碟片"
+
+msgid "Discard changes?"
+msgstr "放弃更改？"
+
+#, fuzzy
+#| msgid "Disc"
+msgid "Discard"
+msgstr "碟片"
+
+msgid "Discography"
+msgstr "作品"
+
+msgid "Disconnect from Rufin?"
+msgstr "是否断开 Rufin 连接？"
+
+msgid "Disconnect this device"
+msgstr "断开此设备连接"
+
+msgid "Disconnect this device?"
+msgstr "断开此设备连接？"
+
+msgid "Disconnect"
+msgstr "断开连接"
+
+msgid "Discord Rich Presence"
+msgstr "Discord Rich Presence"
+
+msgid "Discord access in Flatpak"
+msgstr "Flatpak 中的 Discord 访问权限"
+
+msgid "Dismiss"
+msgstr "忽略"
+
+msgid "Display"
+msgstr "显示"
+
+msgid "Do not encrypt"
+msgstr "不加密"
+
+msgid "Do you want to apply metadata changes to {count} track?"
+msgid_plural "Do you want to apply metadata changes to {count} tracks?"
+msgstr[0] "是否将元数据变更应用到 {count} 首曲目？"
+
+msgid "Do you want to use the existing configuration?"
+msgstr "是否使用现有配置？"
+
+msgid "Dolby Digital Plus"
+msgstr "杜比数字+"
+
+msgid "Dolby Digital"
+msgstr "杜比数字"
+
+msgid "Don't duplicate"
+msgstr "跳过重复项"
+
+msgid "Donate"
+msgstr "捐助"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Double-click a track"
+msgstr "双击曲目"
+
+msgid "Download Automatically"
+msgstr "自动下载"
+
+msgid "Download Folder"
+msgstr "下载文件夹"
+
+msgid "Download Lazily"
+msgstr "按需下载"
+
+msgid "Download Queue"
+msgstr "下载队列"
+
+msgid "Download on Mobile Data"
+msgstr "允许流量下载"
+
+msgid "Download queued"
+msgstr "已添加到下载队列"
+
+msgid "Download started"
+msgstr "已开始下载"
+
+msgid "Download"
+msgstr "下载"
+
+msgid "Downloaded"
+msgstr "已下载"
+
+msgid "Downloading artwork... {count} checked"
+msgstr "正在下载封面…已处理 {count} 个"
+
+msgid "Downloading lyrics... {count} checked"
+msgstr "正在下载歌词…已处理 {count} 个"
+
+msgid "Downloading"
+msgstr "正在下载"
+
+msgid "Downloads"
+msgstr "下载内容"
+
+msgid "Drag the ruler, or pick a line as it starts"
+msgstr "拖动标尺，或在某句开始时选中它"
+
+msgid "Drag to a folder"
+msgstr "拖动到文件夹"
+
+msgid "Drag to reorder"
+msgstr "拖动排序"
+
+msgid "Duplicate preset"
+msgstr "复制预设"
+
+msgid "Duplicate"
+msgstr "复制"
+
+msgid "Duration"
+msgstr "时长"
+
+msgid "Dynamic background"
+msgstr "动态背景"
+
+msgid "Dynamic"
+msgstr "动态"
+
+msgid "EBU R128 analysis"
+msgstr "EBU R128 分析"
+
+msgid "EBU R128 reference level"
+msgstr "EBU R128 参考响度"
+
+msgid "EBU R128"
+msgstr "EBU R128"
+
+msgid "EP"
+msgstr "EP"
+
+msgid "EPs"
+msgstr "EP"
+
+msgid "ERB"
+msgstr "ERB"
+
+#, fuzzy
+#| msgid "Values are written as they change"
+msgid "Each file is written again when the track changes"
+msgstr "数值变化时写入"
+
+msgid "Each plays whole"
+msgstr "整张播放"
+
+msgid "Each track fades into the next over the duration you set."
+msgstr "曲末按设定时长淡入淡出衔接下一首。"
+
+msgid "Each track plays to its end, then the next one starts."
+msgstr "曲目播完后接下一首。"
+
+msgid "Earlier"
+msgstr "提前"
+
+msgid "Edit Lyrics"
+msgstr "编辑歌词"
+
+msgid "Edit Smart Playlist"
+msgstr "编辑智能播放列表"
+
+msgid "Edit Source"
+msgstr "编辑数据源"
+
+msgid "Edit Station"
+msgstr "编辑电台"
+
+msgid "Edit lyrics"
+msgstr "编辑歌词"
+
+msgid "Edit metadata"
+msgstr "编辑元数据"
+
+msgid "Edit renderer"
+msgstr "编辑渲染端"
+
+msgid "Edit saved filter"
+msgstr ""
+
+msgid "Edit theme"
+msgstr "编辑主题"
+
+msgid "Edit"
+msgstr "编辑"
+
+#, fuzzy
+#| msgid "Edit"
+msgid "Editing"
+msgstr "编辑"
+
+msgid "Embed in track"
+msgstr "嵌入曲目"
+
+msgid "Emby Connect"
+msgstr "Emby Connect"
+
+msgid "Emby"
+msgstr "Emby"
+
+msgid "Enable Controller"
+msgstr "启用控制端"
+
+msgid "Enable Rufin Connect"
+msgstr "启用 Rufin Connect"
+
+msgid "Enable automatic backups"
+msgstr "启用自动备份"
+
+msgid "Enable background image"
+msgstr "封面背景"
+
+msgid "Enable caching lyrics"
+msgstr "启用歌词缓存"
+
+msgid "Enable partial star ratings"
+msgstr "启用半星评分"
+
+msgid "Enable private mode"
+msgstr "启用无痕模式"
+
+msgid "Encoded by"
+msgstr "编码"
+
+msgid "Encoder settings"
+msgstr "编码设置"
+
+msgid "Encoding peak"
+msgstr "编码峰值"
+
+msgid "Encoding"
+msgstr "编码"
+
+msgid "Encrypt backups"
+msgstr "加密备份"
+
+msgid "End of this track"
+msgstr "播完当前曲目"
+
+msgid "End room"
+msgstr "结束房间"
+
+msgid "End the room?"
+msgstr "结束房间？"
+
+msgid "End"
+msgstr "结束"
+
+msgid "Ended without shutdown"
+msgstr ""
+
+msgid "Ends around {time}"
+msgstr "约在 {time} 结束"
+
+msgid "Ends at {time}"
+msgstr "结束于 {time}"
+
+msgid "Engineer"
+msgstr "录音"
+
+msgid "Enter a name and URL."
+msgstr "请输入名称和 URL。"
+
+msgid "Enter a name and the server's URL."
+msgstr "请输入名称或服务器地址。"
+
+msgid "Enter a server address and API key"
+msgstr "请输入服务器地址和 API 密钥"
+
+msgid "Enter a server address, username, and password"
+msgstr "输入服务器地址、用户名和密码"
+
+msgid "Enter the address of a plugin source"
+msgstr ""
+
+msgid "Enter the code shown on the new device."
+msgstr "请输入新设备上显示的代码。"
+
+msgid "Enter the renderer’s IP address, hostname or description URL."
+msgstr "请输入渲染端的 IP 地址、主机名或描述 URL。"
+
+msgid "Enter this code in Rufin on a device that is already signed in."
+msgstr "请在已登录 Rufin 的设备上输入此代码。"
+
+msgid "Enter your Nextcloud server address to sign in through your browser"
+msgstr "输入 Nextcloud 服务器地址以通过浏览器登录"
+
+msgid "Enter your user token first"
+msgstr "请输入用户令牌"
+
+msgid "Enter your username and password."
+msgstr "请输入用户名和密码。"
+
+#, fuzzy
+#| msgid "Centered bars"
+msgid "Enter"
+msgstr "居中条形"
+
+msgid "Entire Library"
+msgstr "整个媒体库"
+
+msgid "Equalizer is controlled by the receiver"
+msgstr "均衡器受接收端控制"
+
+msgid "Equalizer"
+msgstr "均衡器"
+
+msgid "Errors"
+msgstr "错误"
+
+#, fuzzy
+#| msgid "EPs"
+msgid "Esc"
+msgstr "EP"
+
+msgid "Ever played"
+msgstr "曾经播放"
+
+msgid "Every track of your favorite albums"
+msgstr "已收藏专辑中的所有曲目"
+
+msgid "Every track of your favorite artists"
+msgstr "所有已收藏艺人的曲目"
+
+msgid "Everyone stops listening together"
+msgstr "所有人都将停止收听"
+
+msgid "Everything, including new tracks"
+msgstr "所有内容，包括新增曲目"
+
+msgid "Excluded folders"
+msgstr "排除的文件夹"
+
+msgid "Exclusive"
+msgstr "独占"
+
+msgid "Expand sidebar"
+msgstr "展开侧栏"
+
+msgid "Expires"
+msgstr "过期时间"
+
+msgid "Explicit status"
+msgstr "内容分级"
+
+msgid "Explore"
+msgstr "发现音乐"
+
+msgid "Export Activity"
+msgstr "导出播放记录"
+
+msgid "Export Backup"
+msgstr "导出备份"
+
+msgid "Export PNG"
+msgstr "导出 PNG"
+
+msgid "Export Playlist"
+msgstr "导出播放列表"
+
+msgid "Export format"
+msgstr "导出格式"
+
+msgid "Export playlist"
+msgstr "导出播放列表"
+
+msgid "Export preset"
+msgstr "导出预设"
+
+msgid "Export your listening history in Rufin"
+msgstr "导出 Rufin 收听历史"
+
+msgid "Export"
+msgstr "导出"
+
+msgid "External lyric lookup is off"
+msgstr "外部歌词查找已禁用"
+
+msgid "External lyrics lookup"
+msgstr "外部歌词查询"
+
+msgid "External metadata lookup"
+msgstr "外部元数据查询"
+
+msgid "FFT size"
+msgstr "FFT 大小"
+
+msgid "FLAC"
+msgstr "FLAC"
+
+msgid "Fade audio when playback is paused or resumed"
+msgstr "暂停或继续播放时淡入淡出"
+
+msgid "Fall speed (%)"
+msgstr "下降速度 (%)"
+
+msgid "Favorite Albums"
+msgstr "已收藏专辑"
+
+msgid "Favorite Artists"
+msgstr "已收藏艺人"
+
+msgid "Favorite Tracks"
+msgstr "收藏曲目"
+
+msgid "Favorite current track"
+msgstr "收藏当前曲目"
+
+msgid "Favorite tracks"
+msgstr "收藏曲目"
+
+msgid "Favorite"
+msgstr "收藏"
+
+msgid "Favorites and ratings"
+msgstr "收藏与评分"
+
+msgid "Favorites only"
+msgstr "仅收藏"
+
+msgid "Favorites"
+msgstr "收藏"
+
+msgid "Featured genres"
+msgstr "精选流派"
+
+msgid "February {year}"
+msgstr "{year} 年 2 月"
+
+msgid "Fetches the next tracks before they play and keeps played ones"
+msgstr "提前抓取后续曲目并保留已播放曲目"
+
+msgid "Fetching Home"
+msgstr "正在抓取首页"
+
+msgid "Fetching albums"
+msgstr "正在抓取专辑"
+
+msgid "Fetching artists"
+msgstr "正在抓取艺人"
+
+msgid "Fetching artwork"
+msgstr "正在抓取封面"
+
+msgid "Fetching genres"
+msgstr "正在抓取流派"
+
+msgid "Fetching lyrics"
+msgstr "正在抓取歌词"
+
+msgid "Fetching metadata..."
+msgstr "正在抓取元数据…"
+
+msgid "Fetching playlists"
+msgstr "正在抓取播放列表"
+
+msgid "Few"
+msgstr "少"
+
+msgid "Field"
+msgstr "字段"
+
+msgid "File connection"
+msgstr "文件连接"
+
+msgid "File format"
+msgstr "文件格式"
+
+#, fuzzy
+#| msgid "Filename"
+msgid "File name"
+msgstr "文件名"
+
+msgid "File path"
+msgstr "文件路径"
+
+msgid "File size"
+msgstr "文件大小"
+
+msgid "File type"
+msgstr "文件类型"
+
+msgid "Filename"
+msgstr "文件名"
+
+msgid "Files need Mood/BPM tags written on them. Not supported for Jellyfin"
+msgstr "文件需包含情绪或 BPM 标签。Jellyfin 不支持"
+
+#, fuzzy
+#| msgid "File type"
+msgid "Files you pick"
+msgstr "文件类型"
+
+msgid "Files"
+msgstr "文件"
+
+msgid "Fill the screen"
+msgstr "填满屏幕"
+
+msgid "Filled spectrum"
+msgstr "填充频谱"
+
+msgid "Filter type"
+msgstr "滤波器类型"
+
+#, fuzzy
+#| msgid "Filter type"
+msgid "Filter"
+msgstr "滤波器类型"
+
+msgid "Find in {name}"
+msgstr "在 {name} 中查找"
+
+msgid "Find shares"
+msgstr "查找共享"
+
+msgid "Find your token"
+msgstr "查找令牌"
+
+msgid "Finding lyrics..."
+msgstr "正在查找歌词…"
+
+msgid "Finish the last track"
+msgstr "播完当前曲目"
+
+msgid "Finishes the track playing at {time}"
+msgstr "定时至 {time}，播完当前曲目再暂停"
+
+msgid "First visit"
+msgstr ""
+
+msgid "Fit to height"
+msgstr "适应高度"
+
+msgid "Fit wide and tall covers inside their frames instead of cropping them"
+msgstr "等比缩放以完整显示封面，不裁剪"
+
+msgid "Fixed level"
+msgstr ""
+
+msgid "Fixed position"
+msgstr "固定位置"
+
+msgid "Fixed"
+msgstr "固定"
+
+msgid "Flat"
+msgstr "平直"
+
+msgid "Folder name"
+msgstr "文件夹名"
+
+msgid "Folder not found"
+msgstr ""
+
+msgid "Folder path"
+msgstr "文件夹路径"
+
+msgid "Folder"
+msgstr "文件夹"
+
+#, fuzzy
+#| msgid "Folders"
+msgid "Folders you pick"
+msgstr "文件夹"
+
+msgid "Folders"
+msgstr "文件夹"
+
+msgid "Font family"
+msgstr "字体"
+
+msgid "Font size (px)"
+msgstr "字体大小 (px)"
+
+msgid "For this import or export only. Leave empty for an unencrypted archive."
+msgstr "仅用于本次导入或导出。留空则不加密。"
+
+#, fuzzy
+#| msgid "Continue from {device}"
+msgid "For {device}"
+msgstr "从 {device} 继续播放"
+
+msgid "Forget Source"
+msgstr "忘记数据源"
+
+#, fuzzy
+#| msgid "Forget Source"
+msgid "Forget"
+msgstr "忘记数据源"
+
+msgid "Forgotten favorites"
+msgstr "尘封收藏"
+
+msgid "Format not supported"
+msgstr "不支持的格式"
+
+msgid "Format"
+msgstr "格式"
+
+msgid "Forward 10 seconds"
+msgstr "快进 10 秒"
+
+#, fuzzy
+#| msgid "Forward"
+msgid "Forward 2 s"
+msgstr "前进"
+
+msgid "Forward"
+msgstr "前进"
+
+msgid "Found Servers"
+msgstr "已发现服务器"
+
+msgid "Found"
+msgstr "已发现"
+
+msgid "Frame rate limit"
+msgstr "帧率限制"
+
+msgid "Frames per second"
+msgstr "每秒帧数"
+
+msgid "Frequency · Hz"
+msgstr "频率 · Hz"
+
+msgid "Frequency scale"
+msgstr "频率刻度"
+
+msgid "Frequency"
+msgstr "频率"
+
+msgid "Friday"
+msgstr "周五"
+
+#, fuzzy
+#| msgid "No source"
+msgid "From {source}."
+msgstr "无数据源"
+
+#, fuzzy
+#| msgid "April {year}"
+msgid "From {year}"
+msgstr "{year} 年 4 月"
+
+msgid "Full Bass & Treble"
+msgstr "高低音增强"
+
+msgid "Full Bass"
+msgstr "低音增强"
+
+msgid "Full Treble"
+msgstr "高音增强"
+
+#, fuzzy
+#| msgid "Full"
+msgid "Full mode"
+msgstr "完整"
+
+msgid "Full"
+msgstr "完整"
+
+msgid "Fullscreen player"
+msgstr "全屏播放器"
+
+msgid "Fullscreen"
+msgstr "全屏"
+
+msgid "Furigana"
+msgstr "假名注音"
+
+msgid "Gain · dB"
+msgstr "增益 · dB"
+
+msgid "Gain"
+msgstr "增益"
+
+msgid "General"
+msgstr "通用"
+
+msgid "Genre radio"
+msgstr "流派电台"
+
+msgid "Genre tracks"
+msgstr "流派曲目"
+
+msgid "Genre"
+msgstr "流派"
+
+msgid "Genres"
+msgstr "流派"
+
+msgid "Get a personal key"
+msgstr "获取个人密钥"
+
+msgid "Global shortcuts"
+msgstr "全局快捷键"
+
+#, fuzzy
+#| msgid "Offline"
+msgid "Go offline"
+msgstr "离线"
+
+msgid "Go online"
+msgstr ""
+
+msgid "Go to Album"
+msgstr "前往专辑"
+
+msgid "Go to {artist}"
+msgstr "前往 {artist}"
+
+msgid "Go to"
+msgstr "前往"
+
+msgid "Google Cast"
+msgstr "Google Cast"
+
+msgid "Gradient end"
+msgstr "渐变终点"
+
+msgid "Gradient start"
+msgstr "渐变起点"
+
+msgid "Graphic"
+msgstr "图形"
+
+msgid "Green"
+msgstr "绿色"
+
+msgid "Grid labels"
+msgstr "网格标签"
+
+msgid "Grid spacing"
+msgstr "网格间距"
+
+msgid "Grid"
+msgstr "网格"
+
+msgid "Grids"
+msgstr "网格"
+
+msgid "Group albums by folder"
+msgstr "按文件夹分组专辑"
+
+msgid "Grouping"
+msgstr "分组"
+
+msgid "Guest / public access"
+msgstr "访客 / 公开访问"
+
+msgid "Halo"
+msgstr "光环"
+
+msgid "Has cover art"
+msgstr "有封面"
+
+msgid "Headphone model"
+msgstr "耳机型号"
+
+#, fuzzy
+#| msgid "Laptop/Headphones"
+msgid "Headphones"
+msgstr "笔记本电脑/耳机"
+
+msgid "Heard"
+msgstr "已播"
+
+msgid "Height (%)"
+msgstr "高度 (%)"
+
+msgid "Help"
+msgstr "帮助"
+
+msgid "Hi-res"
+msgstr ""
+
+msgid "Hidden"
+msgstr "隐藏"
+
+msgid "Hide after"
+msgstr "隐藏延迟"
+
+msgid "Hide controls when idle"
+msgstr "空闲时隐藏控件"
+
+msgid "Hide lyrics controls"
+msgstr "隐藏歌词控件"
+
+msgid "Hide sidebar"
+msgstr "隐藏侧栏"
+
+msgid "High Contrast Dark"
+msgstr "高对比度深色模式"
+
+msgid "High Contrast Light"
+msgstr "高对比度浅色模式"
+
+msgid "High pass"
+msgstr "高通"
+
+msgid "High shelf"
+msgstr "高频搁架"
+
+msgid "Highlight hovered row"
+msgstr "高亮悬停行"
+
+msgid "History"
+msgstr "历史"
+
+msgid "Hold and drag to resize"
+msgstr "按住并拖动以调整大小"
+
+msgid "Hold any of these to shuffle"
+msgstr "按住任意按钮以随机播放"
+
+msgid "Hold to reorder"
+msgstr "按住以重新排序"
+
+msgid "Home Profile"
+msgstr "主配置文件"
+
+msgid "Home shows the first six that have tracks"
+msgstr "显示前六个有曲目的"
+
+msgid "Home"
+msgstr "首页"
+
+msgid "Home's mixes, one tap each"
+msgstr "首页动态合集，一键直达"
+
+msgid "Homepage"
+msgstr "首页"
+
+msgid "Host"
+msgstr "房主"
+
+msgid "Hour"
+msgstr "时间"
+
+msgid "Hours"
+msgstr "小时"
+
+msgid "Hovering the lyrics shows only the scrollbar"
+msgstr "悬停于歌词时仅显示滚动条"
+
+msgid "How bit-perfect playback works"
+msgstr "Bit-perfect 播放的原理"
+
+msgid "Hz"
+msgstr "Hz"
+
+msgid "I understand the risks"
+msgstr ""
+
+msgid "ISRC"
+msgstr "ISRC"
+
+msgid "If the page doesn't load, then Libre.fm blocks your IP range/VPN"
+msgstr "若页面无法加载，可能是 Libre.fm 封锁了你的 IP 段或 VPN"
+
+msgid "Ignore playback volume"
+msgstr "忽略播放音量"
+
+msgid "Image files"
+msgstr "图片文件"
+
+msgid "Image"
+msgstr "图片"
+
+msgid "Import Activity"
+msgstr "导入播放记录"
+
+msgid "Import Backup"
+msgstr "导入备份"
+
+msgid "Import Playlist"
+msgstr "导入播放列表"
+
+msgid "Import preset"
+msgstr "导入预设"
+
+msgid "Import theme"
+msgstr "导入主题"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Imported {count} listen."
+msgid_plural "Imported {count} listens."
+msgstr[0] "已导入 {count} 条播放记录。"
+
+msgid "Imports files into the library, and watches added folders for changes."
+msgstr "将文件导入媒体库，并监视文件夹变更。"
+
+msgid "In place of the lyrics"
+msgstr "替换歌词"
+
+msgid "In playlist"
+msgstr "播放列表"
+
+msgid "Inactive at this sample rate"
+msgstr "此采样率下未激活"
+
+msgid "Include detailed Rufin diagnostics"
+msgstr "记录 Rufin 的详细诊断信息"
+
+msgid "Include system information"
+msgstr "记录系统信息"
+
+msgid "Increase"
+msgstr "调高"
+
+msgid "Initials"
+msgstr ""
+
+msgid "Insert"
+msgstr ""
+
+msgid "Install available updates when Rufin starts"
+msgstr "Rufin 启动时安装可用更新"
+
+#, fuzzy
+#| msgid "Installed"
+msgid "Install"
+msgstr "已安装"
+
+msgid "Installed"
+msgstr "已安装"
+
+msgid "Instrumental"
+msgstr "纯音乐"
+
+msgid "Integrations"
+msgstr "集成"
+
+msgid "Integrity"
+msgstr "完整性"
+
+msgid "Internet: any site"
+msgstr ""
+
+#, fuzzy
+#| msgid "Enter a server address and API key"
+msgid "Internet: the server address you enter"
+msgstr "请输入服务器地址和 API 密钥"
+
+msgid "Internet: {sites}"
+msgstr ""
+
+msgid "Invite link"
+msgstr "邀请链接"
+
+msgid "Invite"
+msgstr "邀请"
+
+msgid "Iroh relay"
+msgstr "Iroh 中继"
+
+#, fuzzy
+#| msgid "Add a source to configure downloads."
+msgid "Is told of downloads"
+msgstr "请添加数据源以配置下载。"
+
+#, fuzzy
+#| msgid "Favorites and ratings"
+msgid "Is told of favorites and ratings"
+msgstr "收藏与评分"
+
+msgid "Is told what plays"
+msgstr ""
+
+msgid "Is told what you listened to"
+msgstr ""
+
+msgid "Is told when the library changes"
+msgstr ""
+
+#, fuzzy
+#| msgid "Show paused status"
+msgid "It answered {status}"
+msgstr "显示暂停状态"
+
+msgid "It keeps working as it is until you decide."
+msgstr ""
+
+msgid "Item ID"
+msgstr "条目 ID"
+
+msgid "Item is no longer available"
+msgstr "条目不可用"
+
+msgid "Item menus"
+msgstr "条目菜单"
+
+msgid "Items"
+msgstr "条目"
+
+msgid "Its folder is not in a git repository"
+msgstr ""
+
+msgid "Its git repository has no commit yet"
+msgstr ""
+
+msgid "Its level is fixed: set the volume on your amplifier or headphones."
+msgstr "此设备电平固定：请在功放或耳机上调节音量。"
+
+msgid "Its sign-in stopped working: check its settings"
+msgstr ""
+
+msgid "Its source does not offer this plugin"
+msgstr ""
+
+msgid "Its source offers nothing newer"
+msgstr ""
+
+msgid "Its update asks for more access"
+msgstr ""
+
+msgid "January {year}"
+msgstr "{year} 年 1 月"
+
+msgid "Japanese dictionary"
+msgstr "日语词典"
+
+msgid "Jellyfin"
+msgstr "Jellyfin"
+
+msgid "Join a room"
+msgstr "加入房间"
+
+msgid "Join profile"
+msgstr "加入配置文件"
+
+msgid "Join to copy its sources and sign-ins"
+msgstr "加入以复制其数据源与登录凭据"
+
+msgid "Join {room}?"
+msgstr "加入房间？"
+
+msgid "Join"
+msgstr "加入"
+
+msgid "July {year}"
+msgstr "{year} 年 7 月"
+
+msgid "June {year}"
+msgstr "{year} 年 6 月"
+
+msgid "Karaoke Playback"
+msgstr "卡拉 OK 播放"
+
+msgid "Karaoke highlight color"
+msgstr "卡拉 OK 高亮色"
+
+msgid "Karaoke mode"
+msgstr "卡拉 OK 模式"
+
+msgid "Keep Editing"
+msgstr ""
+
+msgid "Keep Rufin running after closing the window"
+msgstr "关闭窗口后在后台运行"
+
+msgid "Keep a steady tempo"
+msgstr "保持速度稳定"
+
+msgid "Keep music available offline. Folder changes only affect new downloads"
+msgstr "供离线收听。更改文件夹仅对后续下载生效"
+
+msgid "Keep room link persistent"
+msgstr "保留房间链接"
+
+msgid "Keep running in the background"
+msgstr "允许后台运行"
+
+msgid "Keeps installed plugins current from the sources that are on"
+msgstr ""
+
+msgid "Keeps your devices in sync"
+msgstr "在设备间同步数据"
+
+msgid "Key"
+msgstr "调"
+
+msgid "Keyboard Shortcuts"
+msgstr "键盘快捷键"
+
+msgid "Keyboard shortcuts"
+msgstr "键盘快捷键"
+
+msgid "Koito, Maloja and other ListenBrainz servers."
+msgstr "Koito、Maloja 和其他 ListenBrainz 服务器。"
+
+msgid "LED spectrum"
+msgstr "LED 频谱"
+
+msgid "LIVE"
+msgstr "LIVE"
+
+msgid "Labels"
+msgstr "标签"
+
+msgid "Language and readings"
+msgstr "语言与读音"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "Laptop/Headphones"
+msgstr "笔记本电脑/耳机"
+
+msgid "Large"
+msgstr "较大"
+
+#, fuzzy
+#| msgid "Last 30 days"
+msgid "Last 3 months"
+msgstr "最近 30 天"
+
+msgid "Last 30 days"
+msgstr "最近 30 天"
+
+msgid "Last 365 days"
+msgstr "最近 365 天"
+
+msgid "Last 7 days"
+msgstr "最近 7 天"
+
+msgid "Last played"
+msgstr "上次播放"
+
+msgid "Last run completed on {date}"
+msgstr ""
+
+msgid "Last run on {date} did not finish"
+msgstr ""
+
+#, fuzzy
+#| msgid "Last played"
+msgid "Last year"
+msgstr "上次播放"
+
+#, fuzzy
+#| msgid "{count} play"
+#| msgid_plural "{count} plays"
+msgid "Last {count} day"
+msgid_plural "Last {count} days"
+msgstr[0] "{count} 次播放"
+
+msgid "Last.fm"
+msgstr "Last.fm"
+
+msgid "Later"
+msgstr "延后"
+
+msgid "Layout"
+msgstr "布局"
+
+msgid "Leave empty for an unencrypted archive."
+msgstr "留空则不加密。"
+
+msgid "Leave fullscreen"
+msgstr "退出全屏"
+
+msgid "Leave out tracks rated two stars or lower"
+msgstr "排除两星及以下曲目"
+
+msgid "Leave room"
+msgstr "离开房间"
+
+msgid "Leave the password empty to keep the saved credential"
+msgstr "留空以保留现有凭据"
+
+msgid "Leave this room first"
+msgstr "请先离开当前房间"
+
+msgid "Leaving the app during a video keeps its picture in a small window"
+msgstr ""
+
+msgid "Left sidebar"
+msgstr "左侧栏"
+
+msgid "Legacy authorization"
+msgstr "旧版授权"
+
+msgid "Legacy password (Subsonic)"
+msgstr "旧版密码 (Subsonic)"
+
+msgid "Legacy password"
+msgstr "旧版密码"
+
+msgid "Legacy"
+msgstr "旧版"
+
+msgid "Legal"
+msgstr "法律信息"
+
+msgid "Let other apps control Rufin"
+msgstr ""
+
+#, fuzzy
+#| msgid "Library items"
+msgid "Libraries 1–10"
+msgstr "媒体库条目"
+
+msgid "Library ID"
+msgstr "媒体库 ID"
+
+msgid "Library items"
+msgstr "媒体库条目"
+
+msgid "Library"
+msgstr "媒体库"
+
+msgid "License"
+msgstr "许可"
+
+msgid "Light"
+msgstr "浅色"
+
+msgid "Limit"
+msgstr "限制"
+
+msgid "Line spacing (px)"
+msgstr "行距 (px)"
+
+msgid "Linear"
+msgstr "线性"
+
+#, fuzzy
+#| msgid "Linear"
+msgid "Lines"
+msgstr "线性"
+
+msgid "Link copied"
+msgstr "已复制链接"
+
+msgid "Link exported file"
+msgstr "关联导出文件"
+
+msgid "Link to file..."
+msgstr "关联文件…"
+
+msgid "Link"
+msgstr "链接"
+
+msgid "Linked file"
+msgstr "关联文件"
+
+#, fuzzy
+#| msgid "Link to file..."
+msgid "Links to {site}"
+msgstr "关联文件…"
+
+msgid "Links"
+msgstr "链接"
+
+msgid "List it in Rufin's plugin repository"
+msgstr ""
+
+msgid "ListenBrainz API"
+msgstr "ListenBrainz API"
+
+msgid "ListenBrainz or Audioscrobbler API"
+msgstr "ListenBrainz 或 Audioscrobbler API"
+
+msgid "Listener"
+msgstr "听众"
+
+msgid "Listening overview"
+msgstr "收听概览"
+
+msgid "Listening"
+msgstr "收听"
+
+msgid "Live"
+msgstr "现场"
+
+msgid "Load file contents"
+msgstr "加载文件内容"
+
+msgid "Loading cached lookups..."
+msgstr "正在加载已缓存查询…"
+
+msgid "Loading..."
+msgstr "正在加载…"
+
+msgid "Local Address"
+msgstr "本地地址"
+
+msgid "Local File Access"
+msgstr "本地文件访问"
+
+msgid "Local File Mapping"
+msgstr "本地文件映射"
+
+#, fuzzy
+#| msgid "Local Folders"
+msgid "Local Folder"
+msgstr "本地文件夹"
+
+msgid "Local Folders"
+msgstr "本地文件夹"
+
+msgid "Local file access is required before these tags can be saved."
+msgstr "授予本地文件权限后才能保存标签。"
+
+msgid "Local file mapping: {matched} of {total} server path matches"
+msgid_plural "Local file mapping: {matched} of {total} server paths match"
+msgstr[0] "本地文件映射：已匹配 {matched} / {total} 个服务器路径"
+
+msgid "Local files and folders"
+msgstr "本地文件和文件夹"
+
+msgid "Local library"
+msgstr "本地媒体库"
+
+msgid "Local network permission is required for remote connections"
+msgstr "远程连接需要本地网络权限"
+
+msgid "Local network permission was denied"
+msgstr "未获得本地网络权限"
+
+msgid "Local network"
+msgstr "本地网络"
+
+msgid "Local playback saved"
+msgstr "已保存本地播放设置"
+
+msgid "Local"
+msgstr "本地"
+
+msgid "Locate Folder"
+msgstr "定位文件夹"
+
+msgid "Lock delay (ms)"
+msgstr "锁定延迟 (ms)"
+
+msgid "Lock delay"
+msgstr "锁定延迟"
+
+msgid "Lock metadata"
+msgstr "锁定元数据"
+
+#, fuzzy
+#| msgid "Lock metadata"
+msgid "Lock rotation"
+msgstr "锁定元数据"
+
+msgid "Logarithmic"
+msgstr "对数"
+
+msgid "Logs are copied"
+msgstr "已复制日志"
+
+msgid "Logs"
+msgstr "日志"
+
+msgid "Longest crossfade"
+msgstr "最长淡入淡出"
+
+msgid "Look up the artists that listeners play alongside the current one"
+msgstr "查询听众常搭配播放的艺人"
+
+msgid "Looking for a renderer at {address}..."
+msgstr ""
+
+msgid "Lookup"
+msgstr "查询"
+
+msgid "Lookups"
+msgstr "查询"
+
+msgid "Lossless"
+msgstr ""
+
+msgid "Lost the room. Reconnecting..."
+msgstr "房间连接中断。正在重新连接…"
+
+msgid "Loudness normalization"
+msgstr "响度标准化"
+
+msgid "Loudness range"
+msgstr "响度范围"
+
+msgid "Low pass"
+msgstr "低通"
+
+msgid "Low shelf"
+msgstr "低频搁架"
+
+msgid "Lower preamp"
+msgstr ""
+
+msgid "Lyricist"
+msgstr "作词"
+
+msgid "Lyrics and visualizer under the cover"
+msgstr "歌词和频谱显示在封面下方"
+
+#, fuzzy
+#| msgid ""
+#| "Lyrics from LRCLIB, NetEase, Genius and SimpMusic when a track has none"
+msgid "Lyrics from LRCLIB when a track has none"
+msgstr "曲目缺少歌词时，从 LRCLIB、网易云音乐、Genius 和 SimpMusic 获取歌词"
+
+#, fuzzy
+#| msgid "No source"
+msgid "Lyrics from {source}"
+msgstr "无数据源"
+
+msgid "Lyrics loaded"
+msgstr "已加载歌词"
+
+msgid "Lyrics offset (ms)"
+msgstr "歌词偏移 (ms)"
+
+msgid "Lyrics on the picture"
+msgstr "画面显示歌词"
+
+#, fuzzy
+#| msgid "Lyrics loaded"
+msgid "Lyrics provider"
+msgstr "已加载歌词"
+
+msgid "Lyrics storage"
+msgstr "歌词存储"
+
+msgid "Lyrics will appear here."
+msgstr "此处显示歌词。"
+
+msgid "Lyrics your library doesn't have"
+msgstr "媒体库中缺失的歌词"
+
+msgid "Lyrics"
+msgstr "歌词"
+
+msgid "MP3"
+msgstr "MP3"
+
+msgid "Make host"
+msgstr ""
+
+msgid "Make {name} host and leave"
+msgstr ""
+
+msgid "Manage presets"
+msgstr "管理预设"
+
+msgid "Manage"
+msgstr "管理"
+
+msgid "Many"
+msgstr "多"
+
+msgid "Mapped Local Path"
+msgstr "映射的本地路径"
+
+msgid "March {year}"
+msgstr "{year} 年 3 月"
+
+msgid "Match"
+msgstr "匹配"
+
+msgid "Match: {have}/{songs}"
+msgstr ""
+
+msgid "Matched"
+msgstr "已匹配"
+
+msgid "Matching tracks..."
+msgstr "正在匹配曲目…"
+
+msgid "Maximum frequency (Hz)"
+msgstr "最高频率 (Hz)"
+
+msgid "Maximum level (dB)"
+msgstr "最高电平 (dB)"
+
+msgid "Maximum year"
+msgstr "结束年份"
+
+msgid "Maximum"
+msgstr "最大值"
+
+msgid "May {year}"
+msgstr "{year} 年 5 月"
+
+msgid "Measures the playing track and the next few"
+msgstr "分析当前和后几首曲目"
+
+msgid "Media"
+msgstr "载体"
+
+msgid "Members can control playback"
+msgstr "成员可控制播放"
+
+#, fuzzy
+#| msgid "Select {title}"
+msgid "Menu action: {title}"
+msgstr "选择 {title}"
+
+msgid "Menu"
+msgstr "菜单"
+
+msgid "Menus"
+msgstr "菜单"
+
+msgid "Message"
+msgstr "消息"
+
+msgid "Metadata changed before it was saved. Reload it before trying again."
+msgstr "元数据在保存前改变。请重新加载后再试。"
+
+msgid "Metadata editing is no longer available"
+msgstr "元数据编辑不可用"
+
+msgid "Metadata editing requires Local access"
+msgstr "元数据编辑需要本地权限"
+
+msgid "Metadata lookups"
+msgstr "元数据"
+
+msgid "Metadata saved"
+msgstr "已保存元数据"
+
+msgid "Metadata was saved, but refreshing the source failed."
+msgstr "元数据已保存，但无法刷新数据源。"
+
+msgid "Metadata"
+msgstr "元数据"
+
+msgid "Middle-click an item"
+msgstr "中键点击条目"
+
+msgid "Minimize overview"
+msgstr "收起概览"
+
+msgid "Minimum frequency (Hz)"
+msgstr "最低频率 (Hz)"
+
+msgid "Minimum level (dB)"
+msgstr "最低电平 (dB)"
+
+msgid "Minimum year"
+msgstr "起始年份"
+
+msgid "Minimum"
+msgstr "最小值"
+
+msgid "Minutes"
+msgstr "分钟"
+
+msgid "Mirrored bars"
+msgstr "镜像柱形"
+
+msgid "Mirrored"
+msgstr "镜像"
+
+msgid "Missing"
+msgstr "缺失"
+
+msgid "Mix"
+msgstr "混合播放"
+
+msgid "Mixed from {from} to {to} channels"
+msgstr ""
+
+#, fuzzy
+#| msgid "Finish the last track"
+msgid "Mixed with another track"
+msgstr "播完当前曲目"
+
+msgid "Mixer"
+msgstr "混音"
+
+msgid "Mixes"
+msgstr "动态合集"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Monday"
+msgstr "周一"
+
+msgid "Mono"
+msgstr "单声道"
+
+msgid "Month"
+msgstr "月份"
+
+msgid "Monthly"
+msgstr "月度"
+
+msgid "Mood tracks"
+msgstr "情绪曲目"
+
+msgid "Mood"
+msgstr "情绪"
+
+msgid "Moods"
+msgstr "情绪"
+
+msgid "More actions"
+msgstr "更多操作"
+
+msgid ""
+"More rates, such as 44.1 kHz. Some phones then need the device replugged."
+msgstr ""
+
+msgid "More"
+msgstr "更多"
+
+msgid "Most Played"
+msgstr "最常播放"
+
+msgid "Most Skipped"
+msgstr "最常跳过"
+
+msgid "Most played"
+msgstr "最常播放"
+
+msgid "Most skipped"
+msgstr "最常跳过"
+
+msgid "Motion"
+msgstr "动效"
+
+#, fuzzy
+#| msgid "Move down"
+msgid "Move Down"
+msgstr "下移"
+
+#, fuzzy
+#| msgid "Move up"
+msgid "Move Up"
+msgstr "上移"
+
+msgid "Move down"
+msgstr "下移"
+
+#, fuzzy
+#| msgid "Remove from room"
+msgid "Move to bottom"
+msgstr "从房间中移除"
+
+#, fuzzy
+#| msgid "Move up"
+msgid "Move to top"
+msgstr "上移"
+
+#, fuzzy
+#| msgid "Move down"
+msgid "Move to..."
+msgstr "下移"
+
+msgid "Move up"
+msgstr "上移"
+
+msgid "Movement name"
+msgstr "乐章名称"
+
+msgid "Movement total"
+msgstr "乐章总数"
+
+msgid "Movement"
+msgstr "乐章"
+
+msgid "Moves playback between them"
+msgstr "在设备间切换播放"
+
+msgid "Multi-selection"
+msgstr "多选"
+
+msgid "Music Folder"
+msgstr "音乐文件夹"
+
+msgid "Music access permission was denied"
+msgstr "未获得音乐访问权限"
+
+msgid "Music folder is unavailable: {folder}"
+msgstr "音乐文件夹不可用：{folder}"
+
+msgid "Music folder"
+msgstr "音乐文件夹"
+
+msgid "Music folders on the Rufin machine"
+msgstr "Rufin 设备上的音乐文件夹"
+
+msgid "Music on this device"
+msgstr "本设备音乐"
+
+msgid "MusicBrainz DJ mixer ID"
+msgstr "MusicBrainz DJ 混音 ID"
+
+msgid "MusicBrainz album ID"
+msgstr "MusicBrainz 专辑 ID"
+
+msgid "MusicBrainz album artist ID"
+msgstr "MusicBrainz 专辑艺人 ID"
+
+msgid "MusicBrainz arranger ID"
+msgstr "MusicBrainz 编曲 ID"
+
+msgid "MusicBrainz artist ID"
+msgstr "MusicBrainz 艺人 ID"
+
+msgid "MusicBrainz composer ID"
+msgstr "MusicBrainz 作曲 ID"
+
+msgid "MusicBrainz conductor ID"
+msgstr "MusicBrainz 指挥 ID"
+
+msgid "MusicBrainz director ID"
+msgstr "MusicBrainz 总监 ID"
+
+msgid "MusicBrainz disc ID"
+msgstr "MusicBrainz 碟片 ID"
+
+msgid "MusicBrainz engineer ID"
+msgstr "MusicBrainz 录音 ID"
+
+msgid "MusicBrainz lyricist ID"
+msgstr "MusicBrainz 作词 ID"
+
+msgid "MusicBrainz mixer ID"
+msgstr "MusicBrainz 混音 ID"
+
+msgid "MusicBrainz or Last.fm"
+msgstr "MusicBrainz 或 Last.fm"
+
+msgid "MusicBrainz performer ID"
+msgstr "MusicBrainz 表演者 ID"
+
+msgid "MusicBrainz producer ID"
+msgstr "MusicBrainz 制作人 ID"
+
+msgid "MusicBrainz recording ID"
+msgstr "MusicBrainz 曲目 ID"
+
+msgid "MusicBrainz release ID"
+msgstr "MusicBrainz 专辑版本 ID"
+
+msgid "MusicBrainz release group ID"
+msgstr "MusicBrainz 专辑 ID"
+
+msgid "MusicBrainz release track ID"
+msgstr "MusicBrainz 专辑版本曲目 ID"
+
+msgid "MusicBrainz remixer ID"
+msgstr "MusicBrainz 重混 ID"
+
+msgid "MusicBrainz track ID"
+msgstr "MusicBrainz 曲目 ID"
+
+msgid "MusicBrainz work ID"
+msgstr "MusicBrainz 作品 ID"
+
+msgid "MusicBrainz"
+msgstr "MusicBrainz"
+
+msgid "Musical key"
+msgstr "调性"
+
+msgid "Mute"
+msgstr "静音"
+
+msgid "Muted"
+msgstr "已静音"
+
+msgid "My music"
+msgstr "我的音乐"
+
+msgid "Name or stream address"
+msgstr "名称或串流地址"
+
+msgid "Name"
+msgstr "名称"
+
+msgid "Narrow layout threshold"
+msgstr "窄布局阈值"
+
+msgid "Narrow window"
+msgstr "窄窗口"
+
+msgid "Navidrome"
+msgstr "Navidrome"
+
+msgid "Navigate page items"
+msgstr "页面内导航"
+
+msgid "Navigate to Search"
+msgstr "跳转到搜索"
+
+msgid "Navigation"
+msgstr "导航"
+
+msgid "Nearby devices"
+msgstr "附近设备"
+
+msgid "Nearby discovery"
+msgstr "自动发现"
+
+msgid "Needed to keep running in the background"
+msgstr "用于保持后台运行"
+
+msgid "Needs a newer Rufin"
+msgstr ""
+
+msgid "Needs attention"
+msgstr "需要处理"
+
+msgid "Needs review"
+msgstr "需要检查"
+
+msgid "Network used to send local and proxied media to casting devices"
+msgstr "用于向投放设备发送本地及代理媒体的网络"
+
+msgid "Never Played"
+msgstr "从未播放"
+
+msgid "Never played"
+msgstr "从未播放"
+
+msgid "New Playlist"
+msgstr "新建播放列表"
+
+msgid "New Rufin releases from GitHub"
+msgstr "检查 GitHub 上的 Rufin 新版本"
+
+#, fuzzy
+#| msgid "New Rufin releases from GitHub"
+msgid "New Rufin releases in nixos-unstable"
+msgstr "检查 GitHub 上的 Rufin 新版本"
+
+#, fuzzy
+#| msgid "New Rufin releases from GitHub"
+msgid "New Rufin releases on F-Droid"
+msgstr "检查 GitHub 上的 Rufin 新版本"
+
+#, fuzzy
+#| msgid "New Rufin releases from GitHub"
+msgid "New Rufin releases on Flathub"
+msgstr "检查 GitHub 上的 Rufin 新版本"
+
+msgid "New Smart Playlist"
+msgstr "新建智能播放列表"
+
+msgid "New and unplayed"
+msgstr "待听新曲"
+
+msgid "New code in {time}"
+msgstr "{time} 后生成新代码"
+
+msgid "New download rule"
+msgstr "新建下载规则"
+
+msgid "New file"
+msgstr "更换文件"
+
+msgid "New folder"
+msgstr "新建文件夹"
+
+msgid "New invite link"
+msgstr "新建邀请链接"
+
+msgid "New playlist"
+msgstr "新建播放列表"
+
+msgid "Newest from any device"
+msgstr "任意设备的最新队列"
+
+msgid "Newly added"
+msgstr "最近添加"
+
+msgid "Next Track"
+msgstr "下一首"
+
+msgid "Next album"
+msgstr "下一专辑"
+
+msgid "Next page"
+msgstr "下一页"
+
+msgid "Next period"
+msgstr "下一时段"
+
+msgid "Next"
+msgstr "下一首"
+
+msgid "No Servers Found"
+msgstr "未发现服务器"
+
+msgid "No albums from this artist yet"
+msgstr "艺人暂无专辑"
+
+msgid "No artwork found"
+msgstr "未找到封面"
+
+msgid "No downloads queued"
+msgstr "下载队列为空"
+
+msgid "No earlier queues"
+msgstr "无更早的队列"
+
+msgid "No favorite albums yet"
+msgstr "暂无收藏专辑"
+
+msgid "No favorite artists yet"
+msgstr "暂无收藏艺人"
+
+msgid "No favorites yet"
+msgstr "暂无收藏"
+
+msgid "No file linked"
+msgstr "未关联文件"
+
+#, fuzzy
+#| msgid "No folders selected"
+msgid "No folders here"
+msgstr "未选中文件夹"
+
+msgid "No folders selected"
+msgstr "未选中文件夹"
+
+#, fuzzy
+#| msgid "No artwork found"
+msgid "No headphones found"
+msgstr "未找到封面"
+
+msgid "No limit"
+msgstr "无限制"
+
+msgid "No linked servers found"
+msgstr "未找到关联服务器"
+
+msgid "No listening activity in this period"
+msgstr "时段内没有播放记录"
+
+msgid "No local file mapping"
+msgstr "未配置本地文件映射"
+
+msgid "No local files or folders configured"
+msgstr "未配置本地文件或文件夹"
+
+msgid "No longer offered by {source}. It keeps working and gets no updates."
+msgstr ""
+
+msgid "No lyrics available."
+msgstr "暂无歌词。"
+
+msgid "No lyrics"
+msgstr "无歌词"
+
+msgid "No matching track in this release"
+msgstr "专辑版本中无匹配曲目"
+
+msgid "No matching tracks found"
+msgstr "未找到匹配曲目"
+
+msgid "No matching tracks"
+msgstr "无匹配曲目"
+
+msgid "No music from this artist yet"
+msgstr "此艺人暂无音乐"
+
+msgid "No network address available"
+msgstr "无可用网络地址"
+
+msgid "No network devices found"
+msgstr "未发现网络设备"
+
+msgid "No output here can play bit-perfect."
+msgstr "无支持 bit-perfect 播放的输出。"
+
+msgid "No playable entries were found"
+msgstr "未找到可播放条目"
+
+msgid "No playlists yet"
+msgstr "暂无播放列表"
+
+msgid "No plugin is downloaded or run here until you allow plugins."
+msgstr ""
+
+msgid "No plugins offered"
+msgstr ""
+
+msgid "No results for \"{query}\""
+msgstr "未找到与 “{query}” 相关的结果"
+
+msgid "No results"
+msgstr "无结果"
+
+#, fuzzy
+#| msgid "Nothing in this folder"
+msgid "No server path is under this folder"
+msgstr "文件夹为空"
+
+msgid "No server path is under {folder}"
+msgstr ""
+
+msgid "No servers found, add one manually or try again"
+msgstr "未发现服务器，请手动添加或重试"
+
+msgid "No smart playlists yet"
+msgstr "暂无智能播放列表"
+
+msgid "No sources configured"
+msgstr "未配置数据源"
+
+msgid "No tracks here yet"
+msgstr "暂无曲目"
+
+#, fuzzy
+#| msgid "Top tracks"
+msgid "No tracks"
+msgstr "最爱曲目"
+
+#, fuzzy
+#| msgid "Providers"
+msgid "No videos"
+msgstr "数据源"
+
+msgid "No"
+msgstr "否"
+
+msgid "None chosen"
+msgstr ""
+
+msgid "None"
+msgstr "无"
+
+msgid "Normalization scope"
+msgstr "标准化范围"
+
+msgid "Not Now"
+msgstr ""
+
+msgid "Not available while listening together"
+msgstr "一起收听时不可用"
+
+msgid "Not bit-perfect: {changes}"
+msgstr ""
+
+msgid "Not checked yet"
+msgstr "尚未检测"
+
+msgid "Not connected"
+msgstr "未连接"
+
+msgid "Not for rooms on this network only"
+msgstr "不适用于本地网络房间"
+
+msgid "Not in your library"
+msgstr "不在你的媒体库中"
+
+msgid "Not in your library. Sitting this one out."
+msgstr "不在你的媒体库中，暂不参与。"
+
+msgid "Not known until its source is read"
+msgstr ""
+
+msgid "Not needed for most servers"
+msgstr "通常不需要"
+
+#, fuzzy
+#| msgid "Music on this device"
+msgid "Not on this device yet"
+msgstr "本设备音乐"
+
+msgid "Not played recently"
+msgstr "最近未播"
+
+msgid "Not reachable from the host"
+msgstr "主机无法访问"
+
+msgid "Not reachable from this device"
+msgstr "此设备无法访问"
+
+msgid "Not set"
+msgstr "未设置"
+
+msgid "Not valid"
+msgstr "无效"
+
+msgid "Notch"
+msgstr "带阻"
+
+msgid "Nothing from {server} is downloaded"
+msgstr ""
+
+msgid "Nothing here yet"
+msgstr "暂无内容"
+
+msgid "Nothing in this folder"
+msgstr "文件夹为空"
+
+#, fuzzy
+#| msgid "Nothing queued"
+msgid "Nothing outside Rufin"
+msgstr "队列为空"
+
+msgid "Nothing played yet"
+msgstr "暂无播放记录"
+
+msgid "Nothing playing"
+msgstr "暂未播放"
+
+#, fuzzy
+#| msgid "Nothing playing"
+msgid "Nothing plays now"
+msgstr "暂未播放"
+
+msgid "Nothing queued"
+msgstr "队列为空"
+
+#, fuzzy
+#| msgid "Nothing queued"
+msgid "Nothing saved"
+msgstr "队列为空"
+
+msgid "Nothing to play here"
+msgstr "无内容可播放"
+
+msgid "Nothing"
+msgstr "无"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "November {year}"
+msgstr "{year} 年 11 月"
+
+msgid "Now Playing"
+msgstr "正在播放"
+
+#, fuzzy
+#| msgid "Now playing updates"
+msgid "Now playing files"
+msgstr "同步当前曲目"
+
+msgid "Now playing notifications"
+msgstr "当前曲目"
+
+msgid "Now playing updates"
+msgstr "同步当前曲目"
+
+#, fuzzy
+#| msgid "No"
+msgid "Now"
+msgstr "否"
+
+msgid "Number of backups"
+msgstr "备份数量"
+
+msgid "Number of songs"
+msgstr "曲目数量"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "October {year}"
+msgstr "{year} 年 10 月"
+
+msgid "Off only for a server you control"
+msgstr "请仅对自建服务器关闭"
+
+msgid "Off plays videos as audio and hides the pairing entries"
+msgstr "禁用时视频仅播放音频，⁠并隐藏配对条目"
+
+msgid "Off"
+msgstr "禁用"
+
+msgid "Off: they add up to 50 songs and vote to skip"
+msgstr "禁用时，成员可添加最多 50 首曲目并投票跳过"
+
+msgid "Offline (checking {server}...)"
+msgstr ""
+
+#, fuzzy
+#| msgid "Offline"
+msgid "Offline is off"
+msgstr "离线"
+
+#, fuzzy
+#| msgid "Offline"
+msgid "Offline is on"
+msgstr "离线"
+
+msgid "Offline until {server} answers"
+msgstr ""
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "On each track change and on quit, for other players to resume"
+msgstr ""
+
+#, fuzzy
+#| msgid "Connected devices"
+msgid "On other devices"
+msgstr "已连接设备"
+
+msgid "On repeat"
+msgstr "循环播放"
+
+#, fuzzy
+#| msgid "Open on server"
+msgid "On servers"
+msgstr "在服务器上打开"
+
+msgid "On tap"
+msgstr ""
+
+msgid "On this network only"
+msgstr "仅本地网络"
+
+msgid "On"
+msgstr "启用"
+
+msgid "One Name: Value header per line"
+msgstr "每行一个 “名称: 值” 标头"
+
+msgid "One address per line, pointing to the same collection"
+msgstr "每行一个地址，指向同一合集"
+
+msgid "One folder path per line; leave empty to include the whole collection"
+msgstr "每行一个文件夹路径，留空则包含整个合集"
+
+msgid "One path per line"
+msgstr "每行一个路径"
+
+msgid "One row shows albums and artists as cards"
+msgstr "单行显示专辑和艺人卡片"
+
+msgid "Online Lookups"
+msgstr "在线查询"
+
+msgid "Only a plugin from a folder source is submitted"
+msgstr ""
+
+msgid "Only fill missing information"
+msgstr "仅填充缺失信息"
+
+msgid "Only the host turns Auto DJ on or off"
+msgstr "仅房主可切换自动 DJ"
+
+msgid "Only timed lyrics can be saved as a video's subtitles"
+msgstr ""
+
+msgid "Opacity (%)"
+msgstr "不透明度 (%)"
+
+#, fuzzy
+#| msgid "Replace file contents"
+msgid "Opacity behind content"
+msgstr "覆盖文件内容"
+
+msgid "Open Controller"
+msgstr "打开控制端"
+
+msgid "Open Folder"
+msgstr "打开文件夹"
+
+msgid "Open Rufin Connect"
+msgstr "启用 Rufin Connect"
+
+msgid "Open approval page"
+msgstr "打开授权页面"
+
+msgid "Open automatically"
+msgstr "自动打开"
+
+msgid "Open between"
+msgstr "自动打开区间"
+
+msgid "Open custom themes folder"
+msgstr "打开自定义主题文件夹"
+
+msgid "Open fullscreen player"
+msgstr "打开全屏播放器"
+
+msgid "Open homepage"
+msgstr "打开首页"
+
+msgid "Open on Emby"
+msgstr "在 Emby 上打开"
+
+msgid "Open on Jellyfin"
+msgstr "在 Jellyfin 上打开"
+
+msgid "Open on Last.fm"
+msgstr "在 Last.fm 上打开"
+
+msgid "Open on MusicBrainz"
+msgstr "在 MusicBrainz 上打开"
+
+msgid "Open on Navidrome"
+msgstr "在 Navidrome 上打开"
+
+msgid "Open on Plex"
+msgstr "在 Plex 上打开"
+
+msgid "Open on server"
+msgstr "在服务器上打开"
+
+#, fuzzy
+#| msgid "Open on server"
+msgid "Open on {site}"
+msgstr "在服务器上打开"
+
+msgid "Open release notes"
+msgstr "打开发行日志"
+
+msgid "Open room when Rufin starts"
+msgstr "Rufin 启动时创建房间"
+
+msgid "Open settings"
+msgstr "打开设置"
+
+msgid "Open"
+msgstr "打开"
+
+msgid "OpenSubsonic"
+msgstr "OpenSubsonic"
+
+msgid "Opening Last.fm authorization..."
+msgstr "Last.fm 授权中…"
+
+msgid "Opening Libre.fm authorization..."
+msgstr "Libre.fm 授权中…"
+
+msgid "Optional. New images show up sooner with your own key."
+msgstr "可选。使用个人密钥获取图片更快。"
+
+msgid "Options"
+msgstr "选项"
+
+msgid "Orange"
+msgstr "橙色"
+
+msgid "Order"
+msgstr "排序"
+
+msgid "Original audio"
+msgstr "原始音频"
+
+msgid "Original date"
+msgstr "首次发行日期"
+
+msgid "Original release date"
+msgstr "首次发行日期"
+
+msgid "Original year"
+msgstr "首次发行年份"
+
+msgid "Original"
+msgstr "原始"
+
+msgid "Original: {value}"
+msgstr "原始：{value}"
+
+msgid "Other lines opacity (%)"
+msgstr "其余行不透明度 (%)"
+
+msgid "Other lines size (%)"
+msgstr "其余行大小 (%)"
+
+msgid "Other releases"
+msgstr "其他版本"
+
+#, fuzzy
+#| msgid "Genre tracks"
+msgid "Other tracks"
+msgstr "流派曲目"
+
+msgid "Otherwise automatic downloads wait for Wi-Fi"
+msgstr "否则仅在 Wi-Fi 下自动下载"
+
+msgid "Outline bars"
+msgstr "空心柱形"
+
+msgid "Output gain"
+msgstr "输出增益"
+
+msgid "Output"
+msgstr "输出"
+
+#, fuzzy
+#| msgid "Artist play count"
+msgid "Outputs to play on"
+msgstr "艺人播放次数"
+
+msgid "Overview"
+msgstr "概览"
+
+#, fuzzy
+#| msgid "Page links"
+msgid "Page Down"
+msgstr "网页链接"
+
+msgid "Page Up"
+msgstr ""
+
+msgid "Page links"
+msgstr "网页链接"
+
+msgid "Pair with a track"
+msgstr "关联曲目"
+
+msgid "Pair with a video"
+msgstr "关联视频"
+
+msgid "Parametric"
+msgstr "参数"
+
+#, fuzzy
+#| msgid "Open Folder"
+msgid "Parent Folder"
+msgstr "打开文件夹"
+
+msgid "Password or token"
+msgstr "密码或令牌"
+
+msgid "Password"
+msgstr "密码"
+
+msgid "Paste"
+msgstr "粘贴"
+
+msgid "Path format"
+msgstr "路径格式"
+
+msgid "Path in Source"
+msgstr "数据源内路径"
+
+msgid "Path"
+msgstr "路径"
+
+msgid "Paths as the server reports them"
+msgstr ""
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Pauses at {time}"
+msgstr "将于 {time} 暂停"
+
+msgid "Pauses when that track ends"
+msgstr "曲目结束后暂停"
+
+msgid "Pauses when this track ends"
+msgstr "播完当前曲目后暂停"
+
+msgid "Peak fall speed (% per second)"
+msgstr "峰值下降速度 (%/秒)"
+
+msgid "Peak hold (seconds)"
+msgstr "峰值保持 (秒)"
+
+msgid "Peak"
+msgstr "峰值"
+
+msgid "Percent the volume changes per scroll or volume shortcut"
+msgstr "每次滚动或按下音量快捷键时的音量变化 (百分比)"
+
+msgid "Perceptual for a finer control at low volume; Linear for a direct scale"
+msgstr "感知在低音量下调节更精细，线性为等比例变化"
+
+msgid "Perceptual"
+msgstr "感知"
+
+msgid "Performer"
+msgstr "表演者"
+
+msgid "Personal API key"
+msgstr "个人 API 密钥"
+
+msgid "Pick"
+msgstr ""
+
+msgid "Picture-in-picture"
+msgstr ""
+
+msgid "Pink"
+msgstr "粉色"
+
+msgid "Plain lyrics"
+msgstr "纯文本歌词"
+
+msgid "Play (shuffled)"
+msgstr "播放 (随机)"
+
+msgid "Play Later (shuffled)"
+msgstr "最后播放 (随机)"
+
+msgid "Play Later"
+msgstr "最后播放"
+
+msgid "Play Next (shuffled)"
+msgstr "下一首播放 (随机)"
+
+msgid "Play Next"
+msgstr "下一首播放"
+
+msgid "Play again"
+msgstr "重新播放"
+
+msgid "Play album"
+msgstr "播放专辑"
+
+msgid "Play artist"
+msgstr "播放艺人"
+
+msgid "Play count"
+msgstr "播放次数"
+
+#, fuzzy
+#| msgid "Play/Pause"
+msgid "Play or pause"
+msgstr "播放/暂停"
+
+msgid "Play radio later"
+msgstr "最后播放电台"
+
+msgid "Play radio next"
+msgstr "下一首播放电台"
+
+msgid "Play radio"
+msgstr "播放电台"
+
+msgid "Play the song and press Time line as the line marked Next starts"
+msgstr ""
+
+msgid "Play through Rufin"
+msgstr "通过 Rufin 播放"
+
+msgid "Play track"
+msgstr "播放曲目"
+
+msgid "Play"
+msgstr "播放"
+
+msgid "Play/Pause"
+msgstr "播放/暂停"
+
+msgid "Playback controls"
+msgstr "播放控制"
+
+msgid "Playback position"
+msgstr "播放进度"
+
+msgid "Playback settings"
+msgstr "播放设置"
+
+msgid "Playback speed"
+msgstr "播放速度"
+
+msgid "Playback"
+msgstr "播放"
+
+msgid "Played"
+msgstr "已播放"
+
+msgid "Player"
+msgstr "播放器"
+
+msgid "Playing from {}"
+msgstr "正在播放：{}"
+
+msgid "Playing from"
+msgstr "正在播放"
+
+msgid "Playing on this device"
+msgstr "正在此设备上播放"
+
+msgid "Playing on {device}"
+msgstr "正在 {device} 上播放"
+
+msgid "Playing stream"
+msgstr "播放串流"
+
+msgid "Playing"
+msgstr "正在播放"
+
+msgid "Playlist File"
+msgstr "播放列表文件"
+
+msgid "Playlist file changed"
+msgstr "播放列表文件已更改"
+
+msgid "Playlist files"
+msgstr "播放列表文件"
+
+msgid "Playlist name"
+msgstr "播放列表名称"
+
+msgid "Playlist order"
+msgstr "播放列表内顺序"
+
+msgid "Playlist radio"
+msgstr "播放列表电台"
+
+msgid "Playlist tracks"
+msgstr "播放列表曲目"
+
+msgid "Playlist"
+msgstr "播放列表"
+
+msgid "Playlists"
+msgstr "播放列表"
+
+msgid "Plays a quiet tone through it, pausing what plays"
+msgstr "通过此输出播放低音量测试音，并暂停当前曲目"
+
+msgid "Plays from"
+msgstr "统计周期"
+
+msgid "Plays this device's music on the others"
+msgstr "在其他设备上播放此设备的音乐"
+
+msgid "Plays"
+msgstr "播放次数"
+
+msgid "Plex Account"
+msgstr "Plex 账户"
+
+msgid "Plex"
+msgstr "Plex"
+
+msgid "Plugin"
+msgstr ""
+
+#, fuzzy
+#| msgid "Playing on this device"
+msgid "Plugins are not allowed on this device"
+msgstr "正在此设备上播放"
+
+#, fuzzy
+#| msgid "Playing on this device"
+msgid "Plugins are off on this device"
+msgstr "正在此设备上播放"
+
+msgid "Plugins"
+msgstr ""
+
+msgid "Podcasts"
+msgstr ""
+
+msgid "Pop"
+msgstr "流行"
+
+msgid "Port"
+msgstr "端口"
+
+msgid "Preamp"
+msgstr "前级"
+
+msgid "Prefer distinct track covers"
+msgstr "优先使用各曲目独立封面"
+
+msgid "Prefer server lyrics"
+msgstr "优先使用服务器歌词"
+
+msgid "Preferences"
+msgstr "首选项"
+
+msgid "Preferred subtitle language"
+msgstr "首选字幕语言"
+
+msgid "Preparing library..."
+msgstr "正在准备媒体库…"
+
+msgid "Presence and links"
+msgstr "状态与链接"
+
+msgid "Preserve channels"
+msgstr "保留原声道"
+
+msgid "Preserve pitch"
+msgstr "保持音高"
+
+msgid "Preset text"
+msgstr "预设文本"
+
+msgid "Preset"
+msgstr "预设"
+
+msgid "Presets"
+msgstr "预设"
+
+#, fuzzy
+#| msgid "Presets"
+msgid "Press keys"
+msgstr "预设"
+
+msgid "Prevent automatic metadata refreshes from replacing these values"
+msgstr "防止自动刷新元数据时覆盖"
+
+msgid "Previous Track"
+msgstr "上一首"
+
+msgid "Previous album"
+msgstr "上一专辑"
+
+msgid "Previous page"
+msgstr "上一页"
+
+msgid "Previous period"
+msgstr "上一时段"
+
+msgid "Previous"
+msgstr "上一首"
+
+msgid "Privacy & Security"
+msgstr "隐私与安全"
+
+msgid "Privacy policy"
+msgstr "隐私政策"
+
+msgid "Private mode is off"
+msgstr "无痕模式已禁用"
+
+msgid "Private mode is on"
+msgstr "无痕模式已启用"
+
+#, fuzzy
+#| msgid "Couldn’t download Japanese dictionary"
+msgid "Private mode is on, so Rufin does not download the Japanese dictionary"
+msgstr "无法下载日语词典"
+
+msgid "Private mode"
+msgstr "无痕模式"
+
+msgid "Producer"
+msgstr "制作人"
+
+msgid "Profile PIN"
+msgstr "配置文件 PIN 码"
+
+msgid "Profile up to date"
+msgstr "配置文件已最新"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "Providers"
+msgstr "数据源"
+
+msgid "Proxy casting through Rufin"
+msgstr "投放由 Rufin 代理"
+
+msgid "Public relays"
+msgstr "公共中继"
+
+msgid "Public"
+msgstr "公开"
+
+msgid "Purple"
+msgstr "紫色"
+
+msgid "Q"
+msgstr "Q"
+
+msgid "Quality"
+msgstr ""
+
+msgid "Queue and selection"
+msgstr "队列和选择"
+
+msgid "Queue source"
+msgstr "队列来源"
+
+msgid "Queue tracks to show"
+msgstr "显示的队列曲目数"
+
+msgid "Queue"
+msgstr "队列"
+
+msgid "Queued"
+msgstr "已排队"
+
+msgid "Queues"
+msgstr "队列"
+
+msgid "Quick Connect code"
+msgstr "快速连接码"
+
+msgid "Quick Connect"
+msgstr "快速连接"
+
+msgid "Quick Mix"
+msgstr "快速混合"
+
+msgid "Quit"
+msgstr "退出"
+
+msgid "Radio"
+msgstr "电台"
+
+msgid "Raised panes in Dark"
+msgstr ""
+
+msgid "Raised panes in Light"
+msgstr ""
+
+msgid "Raised panes"
+msgstr ""
+
+msgid "Random"
+msgstr "随机"
+
+msgid "Range selection"
+msgstr "范围选择"
+
+msgid "Rates"
+msgstr "采样率"
+
+msgid "Rating"
+msgstr "评分"
+
+msgid "Ratings"
+msgstr "评分"
+
+msgid "Reading tags..."
+msgstr "正在读取标签…"
+
+msgid "Ready to submit."
+msgstr ""
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Receiving profile"
+msgstr "正在接收配置文件"
+
+msgid "Recent searches"
+msgstr "最近搜索"
+
+msgid "Recently added"
+msgstr "最近添加"
+
+msgid "Recently heard songs"
+msgstr "最近收听的曲目"
+
+msgid "Recently played"
+msgstr "最近播放"
+
+msgid "Recently released"
+msgstr "最近发行"
+
+msgid "Recommended when your server provides one"
+msgstr "服务器支持时推荐启用"
+
+msgid "Reconnect"
+msgstr "重新连接"
+
+msgid "Record label"
+msgstr "唱片公司"
+
+msgid "Recording date"
+msgstr "录制日期"
+
+msgid "Recording"
+msgstr "曲目"
+
+msgid "Red"
+msgstr "红色"
+
+msgid "Rediscover"
+msgstr "旧曲重温"
+
+msgid "Redo"
+msgstr "重做"
+
+msgid "Reduce motion"
+msgstr "减少动画"
+
+msgid "Refresh automatically"
+msgstr "自动刷新"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Regenerate access token"
+msgstr "重新生成访问令牌"
+
+msgid "Regenerate access token?"
+msgstr "重新生成访问令牌？"
+
+msgid "Regenerate"
+msgstr "重新生成"
+
+msgid "Relative"
+msgstr "相对"
+
+msgid "Relay address"
+msgstr "中继地址"
+
+msgid "Relay"
+msgstr "中继"
+
+msgid "Release country"
+msgstr "发行国家/地区"
+
+msgid "Release date"
+msgstr "发行日期"
+
+msgid "Release group"
+msgstr "专辑"
+
+msgid "Release notifications"
+msgstr "版本更新"
+
+msgid "Release status"
+msgstr "发行状态"
+
+msgid "Release type"
+msgstr "发行类型"
+
+msgid "Release"
+msgstr "专辑版本"
+
+msgid "Released {year}"
+msgstr "{year} 年发行"
+
+msgid "Reload from file"
+msgstr "重新加载文件"
+
+msgid "Reload metadata to review the current values."
+msgstr "重新加载元数据以查看当前值。"
+
+msgid "Reload themes"
+msgstr "重新加载主题"
+
+msgid "Reload to apply changes"
+msgstr "重新加载以应用变更"
+
+msgid "Reload"
+msgstr "重新加载"
+
+msgid "Remix"
+msgstr "混音"
+
+msgid "Remixer"
+msgstr "重混"
+
+msgid "Remixes"
+msgstr "混音"
+
+msgid "Remote folders on a Windows share or NAS"
+msgstr "Windows 共享或 NAS 远程文件夹"
+
+#, fuzzy
+#| msgid "Remote folders"
+msgid "Remote folders on {name}"
+msgstr "远程文件夹"
+
+msgid "Remote folders over WebDAV"
+msgstr "WebDAV 远程文件夹"
+
+msgid "Remote folders"
+msgstr "远程文件夹"
+
+msgid "Remote lyrics"
+msgstr "远程歌词"
+
+msgid "Remove All Downloads"
+msgstr "删除全部已下载内容"
+
+#, fuzzy
+#| msgid "Connection"
+msgid "Remove Connection"
+msgstr "连接"
+
+msgid "Remove Download"
+msgstr "移除下载内容"
+
+msgid "Remove Downloads"
+msgstr "移除下载内容"
+
+#, fuzzy
+#| msgid "Remove folder"
+msgid "Remove Folder"
+msgstr "移除文件夹"
+
+msgid "Remove Rule and Delete Downloads"
+msgstr "移除规则并删除下载内容"
+
+msgid "Remove Rule and Downloads"
+msgstr "移除规则与下载内容"
+
+msgid "Remove Rule, Keep Downloads"
+msgstr "移除规则，保留下载内容"
+
+#, fuzzy
+#| msgid "Remove rule"
+msgid "Remove Shortcut"
+msgstr "移除规则"
+
+#, fuzzy
+#| msgid "Remove rule"
+msgid "Remove Source"
+msgstr "移除规则"
+
+msgid "Remove all downloads"
+msgstr "删除全部已下载内容"
+
+msgid "Remove and Delete"
+msgstr "移除并删除"
+
+msgid "Remove band"
+msgstr "移除频段"
+
+msgid "Remove device"
+msgstr "移除设备"
+
+msgid "Remove device?"
+msgstr "移除设备？"
+
+msgid "Remove folder"
+msgstr "移除文件夹"
+
+msgid "Remove from Favorites"
+msgstr "从收藏中移除"
+
+msgid "Remove from Playlist"
+msgstr "从播放列表中移除"
+
+msgid "Remove from Queue"
+msgstr "从队列中移除"
+
+msgid "Remove from Saved"
+msgstr "从已保存中移除"
+
+msgid "Remove from folder"
+msgstr "从文件夹中移除"
+
+msgid "Remove from room"
+msgstr "从房间中移除"
+
+msgid "Remove from {playlist}"
+msgstr "从 {playlist} 移除"
+
+msgid "Remove group"
+msgstr "移除分组"
+
+msgid "Remove image"
+msgstr "移除图片"
+
+msgid "Remove rule"
+msgstr "移除规则"
+
+msgid "Remove search"
+msgstr "移除搜索"
+
+msgid "Remove server"
+msgstr "移除服务器"
+
+#, fuzzy
+#| msgid "Remove rule"
+msgid "Remove sort"
+msgstr "移除规则"
+
+msgid "Remove unavailable tracks"
+msgstr "移除不可用的曲目"
+
+#, fuzzy
+#| msgid "Remove device"
+msgid "Remove video"
+msgstr "移除设备"
+
+#, fuzzy
+#| msgid "Remove image"
+msgid "Remove {name}?"
+msgstr "移除图片"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Removed from"
+msgstr "已移除出"
+
+msgid "Rename file"
+msgstr "重命名文件"
+
+msgid "Rename folder"
+msgstr "重命名文件夹"
+
+msgid "Rename preset"
+msgstr "重命名预设"
+
+msgid "Rename room"
+msgstr "重命名房间"
+
+msgid "Rename"
+msgstr "重命名"
+
+msgid "Renderers by address"
+msgstr "按地址添加的渲染端"
+
+msgid "Repeat all"
+msgstr "列表循环"
+
+msgid "Repeat off"
+msgstr "关闭循环"
+
+msgid "Repeat one"
+msgstr "单曲循环"
+
+msgid "Repeat"
+msgstr "循环播放"
+
+msgid "Replace file contents"
+msgstr "覆盖文件内容"
+
+msgid "Replace saved custom headers"
+msgstr "替换已保存的自定义标头"
+
+msgid "Replaces the visualizer"
+msgstr "替换频谱"
+
+msgid "ReplayGain album gain"
+msgstr "回放增益专辑增益"
+
+msgid "ReplayGain album peak"
+msgstr "回放增益专辑峰值"
+
+msgid "ReplayGain tags"
+msgstr "回放增益标签"
+
+msgid "ReplayGain track gain"
+msgstr "回放增益曲目增益"
+
+msgid "ReplayGain track peak"
+msgstr "回放增益曲目峰值"
+
+msgid "ReplayGain"
+msgstr "回放增益"
+
+msgid "Report an Issue"
+msgstr "报告问题"
+
+msgid "Request failed ({status})"
+msgstr "请求失败 ({status})"
+
+msgid "Require SMB encryption"
+msgstr "强制 SMB 加密"
+
+msgid "Resampled from {from} to {to} kHz"
+msgstr ""
+
+msgid "Reset appearance"
+msgstr "重置外观"
+
+msgid "Reset lyrics display"
+msgstr "重置歌词显示"
+
+msgid "Reset to defaults"
+msgstr "恢复默认设置"
+
+msgid "Reset to defaults?"
+msgstr "恢复默认设置？"
+
+msgid "Reset"
+msgstr "重置"
+
+msgid "Resizes from a bar to the queue"
+msgstr "可缩为横条，也可展开成队列"
+
+msgid "Response"
+msgstr "响应"
+
+msgid "Restart now"
+msgstr "立刻重启"
+
+#, fuzzy
+#| msgid "Restart now"
+msgid "Restart"
+msgstr "立刻重启"
+
+msgid "Restore User State"
+msgstr "恢复用户状态"
+
+msgid "Restore defaults without deleting saved presets"
+msgstr "恢复默认，并保留已保存的预设"
+
+msgid "Restore queue from server"
+msgstr ""
+
+msgid "Restore queue"
+msgstr "恢复队列"
+
+msgid "Restore readings, karaoke, fonts and layout; storage stays"
+msgstr "恢复读音、卡拉 OK、字体和布局；保留数据"
+
+msgid "Restore"
+msgstr "恢复"
+
+msgid "Restoring by itself always loads it paused"
+msgstr "自动恢复后保持暂停"
+
+#, fuzzy
+#| msgid "Results from radio-browser.info."
+msgid "Results from {directory}."
+msgstr "搜索结果来自 radio-browser.info。"
+
+#, fuzzy
+#| msgid "Results per section"
+msgid "Results in Search"
+msgstr "每版块数量"
+
+msgid "Results per section"
+msgstr "每版块数量"
+
+msgid "Resume"
+msgstr "继续播放"
+
+msgid "Resync Library"
+msgstr "重新同步媒体库"
+
+msgid "Retry"
+msgstr "重试"
+
+msgid "Ribbon"
+msgstr "丝带频谱"
+
+msgid "Rich Presence on"
+msgstr "已开启 Rich Presence"
+
+msgid "Right sidebar"
+msgstr "右侧栏"
+
+msgid "Rise speed (%)"
+msgstr "上升速度 (%)"
+
+msgid "Rock"
+msgstr "摇滚"
+
+msgid "Romanization"
+msgstr "罗马音"
+
+msgid "Room name"
+msgstr "房间名称"
+
+msgid "Room"
+msgstr "房间"
+
+msgid "Rooms"
+msgstr "房间"
+
+msgid "Rounded bars"
+msgstr "圆角柱形"
+
+msgid "Rounded spectrum"
+msgstr "圆角频谱"
+
+msgid "Row borders"
+msgstr "行边框"
+
+msgid "Rows"
+msgstr "列表"
+
+msgid ""
+"Rufin Connect stays reachable while the screen is off or Rufin is closed"
+msgstr "关屏或退出 Rufin 后，Rufin Connect 仍可连接"
+
+msgid "Rufin Connect"
+msgstr "Rufin Connect"
+
+msgid "Rufin JSON"
+msgstr "Rufin JSON"
+
+msgid "Rufin can't have this output to itself now."
+msgstr "Rufin 目前无法独占此输出。"
+
+#, fuzzy
+#| msgid "Couldn't load this folder"
+msgid "Rufin can't read this folder"
+msgstr "无法加载文件夹"
+
+msgid "Rufin data folder"
+msgstr "Rufin 数据文件夹"
+
+msgid "Rufin has no access to this sound card."
+msgstr "Rufin 无法访问此声卡。"
+
+msgid "Rufin host"
+msgstr "Rufin 主机"
+
+msgid "Rufin icon"
+msgstr "Rufin 图标"
+
+#, fuzzy
+#| msgid "Rufin icon"
+msgid "Rufin is offline"
+msgstr "Rufin 图标"
+
+msgid "Rufin lets go of it after 10 seconds paused."
+msgstr "暂停 10 秒后，Rufin 会释放声卡。"
+
+msgid "Rufin needs local access to {path}"
+msgstr "Rufin 需要本地路径 {path} 的访问权限"
+
+msgid "Rufin stores lyrics in its data folder. This will duplicate the lyrics."
+msgstr "歌词存于 Rufin 数据文件夹，启用后会多存一份。"
+
+msgid "Rufin's library of every source"
+msgstr ""
+
+msgid "Rufin's plugin repository cannot list it yet:"
+msgstr ""
+
+msgid "Rufin's plugin repository"
+msgstr ""
+
+msgid "Rufin's volume sets this device's own level."
+msgstr "Rufin 的音量将控制此设备电平。"
+
+msgid "Rule actions"
+msgstr "规则操作"
+
+msgid "Run"
+msgstr "运行"
+
+msgid "Running in the background"
+msgstr "后台运行中"
+
+msgid "SMB / Samba"
+msgstr "SMB / Samba"
+
+msgid "SMB Domain"
+msgstr "SMB 域名"
+
+msgid "Same artist"
+msgstr "相同艺人"
+
+msgid "Sample peak"
+msgstr "采样峰值"
+
+msgid "Sample rate"
+msgstr "采样率"
+
+msgid "Saturday"
+msgstr "周六"
+
+msgid "Save Diagnostic Log"
+msgstr "保存调试日志"
+
+msgid "Save Lyrics"
+msgstr "保存歌词"
+
+msgid "Save Server Settings"
+msgstr "保存服务器设置"
+
+msgid "Save changes automatically"
+msgstr "自动保存变更"
+
+#, fuzzy
+#| msgid "Save in folder"
+msgid "Save filter"
+msgstr "保存到文件夹"
+
+msgid "Save in folder"
+msgstr "保存到文件夹"
+
+msgid "Save lyrics automatically"
+msgstr "自动保存歌词"
+
+msgid "Save playlist changes automatically"
+msgstr "自动保存播放列表"
+
+msgid "Save preset"
+msgstr "保存预设"
+
+msgid "Save queue to server"
+msgstr ""
+
+msgid "Save the queue to {server}"
+msgstr ""
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Saved Plex Login"
+msgstr "已保存的 Plex 登录凭据"
+
+msgid "Saved logins"
+msgstr "登录凭据"
+
+msgid "Saved mapping. {matched} of {total} server path matches"
+msgid_plural "Saved mapping. {matched} of {total} server paths match"
+msgstr[0] "已保存映射。已匹配 {matched} / {total} 个服务器路径"
+
+msgid "Saved preset"
+msgstr "已保存预设"
+
+msgid "Saved to"
+msgstr "已保存到"
+
+msgid "Saved today from {client}"
+msgstr ""
+
+#, fuzzy
+#| msgid "Saved to"
+msgid "Saved today"
+msgstr "已保存到"
+
+msgid "Saved {date} from {client}"
+msgstr ""
+
+#, fuzzy
+#| msgid "Saved to"
+msgid "Saved {date}"
+msgstr "已保存到"
+
+msgid "Saved"
+msgstr "已保存"
+
+msgid "Saved, a Home section or stations"
+msgstr "收藏、首页板块或电台"
+
+msgid "Saved..."
+msgstr "已保存…"
+
+msgid "Saving..."
+msgstr "正在保存…"
+
+msgid "Scanning tracks"
+msgstr "正在扫描曲目"
+
+msgid "Schedule"
+msgstr "频率"
+
+msgid "Scheduled Backup Failed"
+msgstr "自动备份失败"
+
+msgid "Scheduled Backup Password"
+msgstr "自动备份密码"
+
+msgid "Scheduled backup password saved"
+msgstr "已保存自动备份密码"
+
+msgid "Script"
+msgstr "文字体系"
+
+msgid "Scrobble plays"
+msgstr "记录播放"
+
+#, fuzzy
+#| msgid "Scrobbling"
+msgid "Scrobbler"
+msgstr "播放记录"
+
+msgid "Scrobbling"
+msgstr "播放记录"
+
+msgid "Scroll to current item"
+msgstr "滚动到当前条目"
+
+msgid "Search Again"
+msgstr "重新搜索"
+
+msgid "Search Lyrics"
+msgstr "搜索歌词"
+
+msgid "Search MusicBrainz"
+msgstr "搜索 MusicBrainz"
+
+msgid "Search and commands"
+msgstr "搜索和命令"
+
+msgid "Search artwork"
+msgstr "搜索封面"
+
+msgid "Search by AcoustID"
+msgstr "通过 AcoustID 搜索"
+
+msgid "Search current folder"
+msgstr "搜索当前文件夹"
+
+msgid "Search for \"{query}\""
+msgstr "搜索 “{query}”"
+
+msgid "Search genres"
+msgstr "搜索流派"
+
+msgid "Search is unavailable"
+msgstr "搜索不可用"
+
+msgid "Search lyrics"
+msgstr "搜索歌词"
+
+msgid "Search playlists"
+msgstr "搜索播放列表"
+
+#, fuzzy
+#| msgid "Search Again"
+msgid "Search plugins"
+msgstr "重新搜索"
+
+msgid "Search preferences"
+msgstr "搜索首选项"
+
+msgid "Search queue"
+msgstr "搜索队列"
+
+msgid "Search stations"
+msgstr "搜索电台"
+
+msgid "Search this network"
+msgstr "扫描网络"
+
+msgid "Search unavailable"
+msgstr "搜索不可用"
+
+msgid "Search"
+msgstr "搜索"
+
+msgid "Search..."
+msgstr "搜索…"
+
+msgid "Searching AcoustID..."
+msgstr "正在搜索 AcoustID…"
+
+msgid "Searching Local Network"
+msgstr "正在搜索本地网络"
+
+msgid "Searching MusicBrainz..."
+msgstr "正在搜索 MusicBrainz…"
+
+msgid "Searching for devices..."
+msgstr "正在搜索设备…"
+
+msgid "Searching for {provider} servers on the local network..."
+msgstr "正在搜索本地网络上的 {provider} 服务器…"
+
+msgid "Searching will start automatically"
+msgstr "将自动开始搜索"
+
+msgid "Searching..."
+msgstr "正在搜索…"
+
+msgid "Secondary release types"
+msgstr "次要发行类型"
+
+msgid "Secret storage"
+msgstr "凭据存储"
+
+msgid "Security"
+msgstr "安全"
+
+msgid "Seek Backward"
+msgstr "快退"
+
+msgid "Seek Forward"
+msgstr "快进"
+
+msgid "Seek playback"
+msgstr "调整播放进度"
+
+msgid "Seek to {time}"
+msgstr "跳转到 {time}"
+
+msgid "Seekbar"
+msgstr "进度条"
+
+msgid "Segment end"
+msgstr "片段结束时间"
+
+msgid "Segment start"
+msgstr "片段起始时间"
+
+msgid "Segmented bars"
+msgstr "分段柱形"
+
+msgid "Select All"
+msgstr "全选"
+
+msgid "Select Download Folder"
+msgstr "选择下载文件夹"
+
+msgid "Select Music Folder"
+msgstr "选择音乐文件夹"
+
+msgid "Select Source"
+msgstr "选择数据源"
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "Select an entry to show or hide it."
+msgstr "选择条目以显示或隐藏。"
+
+msgid "Select {title}"
+msgstr "选择 {title}"
+
+msgid "Select"
+msgstr "选择"
+
+msgid "Selected audio output is unavailable"
+msgstr "选中的音频输出不可用"
+
+msgid "Selected folders"
+msgstr "包含的文件夹"
+
+msgid "Selected items: {count}"
+msgstr "已选中 {count} 项"
+
+msgid "Selected"
+msgstr "已选中"
+
+msgid "Selection"
+msgstr "选择"
+
+msgid "Self-host an Iroh Relay"
+msgstr "自建 Iroh 中继"
+
+msgid "Self-hosted scrobbling"
+msgstr "自建播放记录"
+
+msgid "Send"
+msgstr "发送"
+
+msgid "September {year}"
+msgstr "{year} 年 9 月"
+
+msgid "Server Actions"
+msgstr "服务器操作"
+
+msgid "Server Address Override"
+msgstr "覆盖服务器地址"
+
+msgid "Server Address"
+msgstr "服务器地址"
+
+#, fuzzy
+#| msgid "Open Folder"
+msgid "Server Folder"
+msgstr "打开文件夹"
+
+msgid "Server Library"
+msgstr "服务器媒体库"
+
+msgid "Server Sample"
+msgstr "服务器示例"
+
+msgid "Server Settings"
+msgstr "服务器设置"
+
+msgid "Server URL"
+msgstr "服务器地址"
+
+msgid "Server default"
+msgstr "服务器默认设置"
+
+msgid "Server discovery failed: {error}"
+msgstr "服务器自动发现失败：{error}"
+
+msgid "Server is unreachable"
+msgstr "无法连接服务器"
+
+#, fuzzy
+#| msgid "Override server recommendations"
+msgid "Server recommendations"
+msgstr "覆盖服务器推荐"
+
+msgid "Server"
+msgstr "服务器"
+
+#, fuzzy
+#| msgid "Server"
+msgid "Servers"
+msgstr "服务器"
+
+msgid "Service icons on album and artist pages"
+msgstr "专辑和艺人页面上的服务图标"
+
+msgid "Services"
+msgstr "服务"
+
+msgid "Set Up"
+msgstr "配置"
+
+msgid "Set from the line you picked"
+msgstr "根据选中歌词行设置"
+
+msgid "Set the Discord activity type to Listening"
+msgstr "将 Discord 活动类型设置为 “正在收听”"
+
+msgid "Set {count} play count."
+msgid_plural "Set {count} play counts."
+msgstr[0] "已为 {count} 首曲目设置播放次数。"
+
+#, fuzzy
+#| msgid "Select"
+msgid "Set"
+msgstr "选择"
+
+msgid "Settings and sources"
+msgstr "设置与数据源"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Shadow"
+msgstr "阴影"
+
+msgid "Share invite"
+msgstr "分享邀请"
+
+msgid "Share of the picks that come from the server; Rufin picks the rest"
+msgstr ""
+
+msgid "Share"
+msgstr "分享"
+
+msgid "Shared file size"
+msgstr "共享文件大小"
+
+msgid "Shared secret"
+msgstr "共享密钥"
+
+msgid "Shares your queue"
+msgstr "共享播放队列"
+
+msgid "Shelf"
+msgstr "搁架"
+
+msgid "Shift"
+msgstr ""
+
+msgid "Shortened from {from} to {to} bits"
+msgstr ""
+
+msgid "Show Rufin in headline"
+msgstr "在标题中显示 Rufin"
+
+msgid "Show Rufin"
+msgstr "显示 Rufin"
+
+#, fuzzy
+#| msgid "Show star ratings"
+msgid "Show System Information"
+msgstr "显示星级评分"
+
+msgid "Show a badge for favorited items"
+msgstr "显示收藏条目角标"
+
+msgid "Show artwork"
+msgstr "显示封面"
+
+msgid "Show comparison"
+msgstr "显示对比"
+
+msgid "Show current lyrics line"
+msgstr "显示当前歌词行"
+
+msgid "Show downloaded badge"
+msgstr "显示已下载角标"
+
+msgid "Show external site links"
+msgstr "显示外部链接"
+
+msgid "Show header"
+msgstr "显示表头"
+
+msgid "Show in right sidebar"
+msgstr "显示在右侧栏"
+
+msgid "Show lyrics"
+msgstr "显示歌词"
+
+msgid "Show only downloads and send nothing"
+msgstr ""
+
+msgid "Show only downloads until it answers"
+msgstr ""
+
+msgid "Show paused status"
+msgstr "显示暂停状态"
+
+msgid "Show peak markers"
+msgstr "显示峰值标记"
+
+msgid "Show playback queue"
+msgstr "显示播放队列"
+
+msgid "Show ratings in the bottom bar"
+msgstr "显示评分"
+
+msgid "Show sidebar"
+msgstr "显示侧栏"
+
+msgid "Show star ratings"
+msgstr "显示星级评分"
+
+msgid "Show tray icon"
+msgstr "显示托盘图标"
+
+msgid "Show video in sidebar"
+msgstr "侧栏显示视频"
+
+msgid "Show video"
+msgstr "显示视频"
+
+msgid "Show visualizer"
+msgstr "显示频谱"
+
+msgid "Show whole covers"
+msgstr "显示完整封面"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "Show/hide lyrics"
+msgstr "显示/隐藏歌词"
+
+msgid "Show/hide right sidebar"
+msgstr "显示/隐藏右侧栏"
+
+msgid "Showcase"
+msgstr "推荐单曲"
+
+msgid "Shown when you hold the app icon"
+msgstr "长按应用图标时显示"
+
+msgid "Shows what you are playing on your Discord profile"
+msgstr "在 Discord 个人资料中显示当前曲目"
+
+msgid "Shows what you play on your Discord profile"
+msgstr "在 Discord 个人资料中显示当前曲目"
+
+#, fuzzy
+#| msgid "Shuffle"
+msgid "Shuffle all"
+msgstr "随机播放"
+
+msgid "Shuffle"
+msgstr "随机播放"
+
+msgid "Sidebar Items"
+msgstr "侧栏项"
+
+msgid "Sidebar item {position}"
+msgstr "侧栏 {position}"
+
+#, fuzzy
+#| msgid "Sidebar items"
+msgid "Sidebar items 1–10"
+msgstr "侧栏项"
+
+msgid "Sidebar items"
+msgstr "侧栏项"
+
+#, fuzzy
+#| msgid "Search lyrics"
+msgid "Sidebar lyrics"
+msgstr "搜索歌词"
+
+msgid "Sign In in Browser"
+msgstr "用浏览器登录"
+
+msgid "Sign In with Password"
+msgstr "用密码登录"
+
+msgid "Sign in again"
+msgstr "重新登录"
+
+msgid "Sign in to Plex first"
+msgstr "请先登录 Plex"
+
+msgid "Sign in with Nextcloud"
+msgstr "用 Nextcloud 登录"
+
+msgid "Sign in with a code"
+msgstr "使用代码登录"
+
+msgid "Sign in"
+msgstr "登录"
+
+msgid "Signed-in devices"
+msgstr "已登录的设备"
+
+msgid "Signing in..."
+msgstr "正在登录…"
+
+msgid "Silence before playback, for receivers slow to lock"
+msgstr "播放前静音，以适配锁定较慢的接收端"
+
+#, fuzzy
+#| msgid "Similar artists from ListenBrainz"
+msgid "Similar artists for Radio and Auto DJ"
+msgstr "ListenBrainz 上的相似艺人"
+
+msgid "Similar artists from ListenBrainz"
+msgstr "ListenBrainz 上的相似艺人"
+
+msgid "Similar artists"
+msgstr "相似艺人"
+
+msgid "Single"
+msgstr "单曲"
+
+msgid "Singles"
+msgstr "单曲"
+
+msgid "Sitting this one out"
+msgstr "暂不参与"
+
+msgid "Size in gigabytes"
+msgstr "缓存大小 (GB)"
+
+msgid "Size"
+msgstr "大小"
+
+msgid "Skip count"
+msgstr "跳过次数"
+
+msgid "Skip low-rated tracks"
+msgstr "排除低分曲目"
+
+msgid "Skip on the local network"
+msgstr "本地网络跳过缓存"
+
+msgid "Skip same-album crossfade"
+msgstr "同专辑不淡入淡出"
+
+msgid "Skip silence between tracks"
+msgstr "跳过曲间静音"
+
+msgid "Skip unplayable tracks"
+msgstr "跳过无法播放的曲目"
+
+msgid "Skip"
+msgstr "跳过"
+
+msgid "Skipped by vote"
+msgstr ""
+
+msgid "Slate"
+msgstr "蓝灰"
+
+msgid "Sleep timer"
+msgstr "睡眠定时"
+
+msgid "Small"
+msgstr "较小"
+
+msgid "Smart Playlist"
+msgstr "智能播放列表"
+
+msgid "Smart Playlists"
+msgstr "智能播放列表"
+
+msgid "Smart playlist tracks"
+msgstr "智能播放列表曲目"
+
+#, fuzzy
+#| msgid "Smart playlists"
+msgid "Smart playlist"
+msgstr "智能播放列表"
+
+msgid "Smart playlists"
+msgstr "智能播放列表"
+
+msgid "Social"
+msgstr ""
+
+msgid "Soft spectrum"
+msgstr "平滑频谱"
+
+msgid "Solid bars"
+msgstr "实心柱形"
+
+msgid "Some playlist entries could not be imported"
+msgstr "部分播放列表条目无法导入"
+
+msgid "Some"
+msgstr "中"
+
+msgid "Song and artist links"
+msgstr "曲目与艺人链接"
+
+msgid "Song title"
+msgstr "曲目名称"
+
+msgid "Song"
+msgstr "曲目"
+
+msgid "Sort album artist"
+msgstr "专辑艺人 (排序)"
+
+msgid "Sort album artists"
+msgstr "专辑艺人 (排序)"
+
+msgid "Sort album"
+msgstr "专辑 (排序)"
+
+#, fuzzy
+#| msgid "Top artists"
+msgid "Sort artist"
+msgstr "最爱艺人"
+
+msgid "Sort artists and albums by their sort tags instead of their names"
+msgstr "按排序标签而非名称排序艺人和专辑"
+
+#, fuzzy
+#| msgid "Top artists"
+msgid "Sort artists"
+msgstr "最爱艺人"
+
+msgid "Sort by"
+msgstr "排序依据"
+
+#, fuzzy
+#| msgid "Change sort order"
+msgid "Sort composer"
+msgstr "更改顺序"
+
+msgid "Sort lyricist"
+msgstr "作词 (排序)"
+
+msgid "Sort name"
+msgstr "名称 (排序)"
+
+#, fuzzy
+#| msgid "Change sort order"
+msgid "Sort order"
+msgstr "更改顺序"
+
+msgid "Sort title"
+msgstr "标题 (排序)"
+
+msgid "Soundtrack"
+msgstr "原声音乐"
+
+msgid "Soundtracks"
+msgstr "原声音乐"
+
+#, fuzzy
+#| msgid "Source type"
+msgid "Source code"
+msgstr "数据源类型"
+
+msgid "Source is no longer available"
+msgstr "数据源不可用"
+
+msgid "Source setup is unavailable"
+msgstr "数据源设置不可用"
+
+msgid "Source type"
+msgstr "数据源类型"
+
+msgid "Source"
+msgstr "数据源"
+
+msgid "Sources that keep only whole stars get the rating rounded up"
+msgstr "数据源仅支持整星时向上取整"
+
+msgid "Sources"
+msgstr "数据源"
+
+msgid "Sources, sign-ins, playlists, favorites, history and preferences"
+msgstr "数据源、登录凭据、播放列表、收藏、播放记录和首选项"
+
+#, fuzzy
+#| msgid "Spacing"
+msgid "Space"
+msgstr "间距"
+
+msgid "Spacing"
+msgstr "间距"
+
+msgid "Spectrum · dBFS"
+msgstr "频谱 · dBFS"
+
+msgid "Spectrum line"
+msgstr "频谱线"
+
+msgid "Spectrum"
+msgstr "频谱"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Split featured artists"
+msgstr "拆分合作艺人"
+
+msgid "Start Listening"
+msgstr "开始收听"
+
+msgid "Start from"
+msgstr "基于"
+
+msgid "Start minimized"
+msgstr "启动时最小化"
+
+msgid "Start playing automatically"
+msgstr "自动播放"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Starting page"
+msgstr "启动页面"
+
+msgid "Starting..."
+msgstr "正在启动…"
+
+msgid "Static"
+msgstr "静态"
+
+msgid "Station search in Add Station"
+msgstr ""
+
+msgid "Stations are saved on {saved_on}."
+msgstr "电台已保存到 {saved_on}。"
+
+msgid "Stations on the Radio page"
+msgstr ""
+
+msgid "Stations"
+msgstr "电台"
+
+msgid "Status display"
+msgstr "显示格式"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Stereo for lossy formats"
+msgstr "有损格式转为立体声"
+
+msgid "Stereo"
+msgstr "立体声"
+
+msgid "Stop casting to listen together"
+msgstr "请先停止投放，再一起收听"
+
+msgid "Stop"
+msgstr "停止"
+
+msgid "Stopped: {why}"
+msgstr ""
+
+msgid "Storage"
+msgstr "存储"
+
+msgid "Stream address"
+msgstr "串流地址"
+
+msgid "Stream cache"
+msgstr "串流缓存"
+
+msgid "Stream quality on mobile data"
+msgstr "使用流量时串流质量"
+
+msgid "Stream quality"
+msgstr "串流质量"
+
+msgid "Streaming"
+msgstr "串流"
+
+msgid "Studio"
+msgstr "录音室"
+
+msgid "Studios"
+msgstr "录音室"
+
+msgid "Style"
+msgstr "样式"
+
+#, fuzzy
+#| msgid "Sort name"
+msgid "Submit {name}"
+msgstr "名称 (排序)"
+
+msgid "Submit"
+msgstr ""
+
+msgid "Subtitle"
+msgstr "副标题"
+
+msgid "Subtitles and audio"
+msgstr "字幕和音频"
+
+msgid "Subtitles"
+msgstr "字幕"
+
+msgid "Suggested stations"
+msgstr "推荐电台"
+
+msgid "Suggested"
+msgstr "建议"
+
+msgid "Sunday"
+msgstr "周日"
+
+msgid "Super"
+msgstr "Super"
+
+msgid "Swipe left"
+msgstr "向左滑动"
+
+msgid "Swipe right"
+msgstr "向右滑动"
+
+msgid "Switch Search/Favorites tabs"
+msgstr "切换 “搜索”/“收藏” 标签页"
+
+msgid "Switch between layouts"
+msgstr "切换布局"
+
+msgid "Switch to track"
+msgstr "切换到曲目"
+
+msgid "Switch to video"
+msgstr "切换到视频"
+
+msgid "Switching library..."
+msgstr "媒体库切换中…"
+
+msgid "Symbolic"
+msgstr "黑白"
+
+msgid "Sync folder"
+msgstr "同步文件夹"
+
+msgid "Synced and plain lyrics"
+msgstr "滚动与纯文本歌词"
+
+msgid "Synced lyrics"
+msgstr "滚动歌词"
+
+msgid "System default"
+msgstr "系统默认"
+
+msgid "System flatpak:"
+msgstr "系统级 Flatpak："
+
+msgid "System keyring"
+msgstr "系统密钥环"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Tab"
+msgstr ""
+
+msgid "Tag lookup in the metadata review"
+msgstr ""
+
+msgid "Tags"
+msgstr "标签"
+
+msgid "Take back your vote · {votes} of {needed}"
+msgstr ""
+
+msgid "Tap a rate to leave it out; tracks at it are converted"
+msgstr "点击采样率以排除；将转换该采样率的曲目"
+
+#, fuzzy
+#| msgid "Top tracks"
+msgid "Tap a track"
+msgstr "最爱曲目"
+
+msgid "Tap where they go"
+msgstr ""
+
+msgid "Target loudness"
+msgstr "目标响度"
+
+msgid "Teal"
+msgstr "青色"
+
+msgid "Techno"
+msgstr "电子乐"
+
+msgid "Test connection"
+msgstr "测试连接"
+
+msgid "Test tone"
+msgstr "测试音"
+
+#, fuzzy
+#| msgid "New file"
+msgid "Text file"
+msgstr "更换文件"
+
+#, fuzzy
+#| msgid "Image files"
+msgid "Text files"
+msgstr "图片文件"
+
+msgid "Text"
+msgstr "文本"
+
+msgid "The API token was not accepted. Please connect again."
+msgstr "API 令牌无效。请重新连接。"
+
+msgid "The anchored track is gone"
+msgstr "定位曲目已不存在"
+
+msgid "The changes to this playlist have not been saved."
+msgstr ""
+
+msgid "The closest match wins; on a tie, the higher one."
+msgstr "最佳匹配优先，相同则按顺序。"
+
+msgid "The connection no longer exists"
+msgstr "连接已失效"
+
+msgid "The current source's server, then Rufin's library"
+msgstr ""
+
+msgid "The files are deleted where they are stored. This cannot be undone."
+msgstr "文件将原地删除，且无法撤销。"
+
+msgid "The first entries Home shows"
+msgstr "首页排最前的条目"
+
+msgid "The host controls playback"
+msgstr "房主控制播放"
+
+msgid "The line being sung"
+msgstr "正在唱的歌词"
+
+#, fuzzy
+#| msgid "This invite is no longer valid"
+msgid "The old invite no longer lets anyone in"
+msgstr "邀请已失效"
+
+msgid "The queue has songs that are not on {server}"
+msgstr ""
+
+msgid "The room ended"
+msgstr "房间已结束"
+
+msgid "The room is full"
+msgstr "房间已满"
+
+msgid "The room is unreachable"
+msgstr "无法连接房间"
+
+msgid "The room stays yours: nobody took it over"
+msgstr ""
+
+msgid "The same Wi-Fi or wired network"
+msgstr "同一 Wi-Fi 或有线网络"
+
+msgid "The server reads these rules from a file"
+msgstr "服务器从文件中读取规则"
+
+msgid "The settings in this section go back to their defaults."
+msgstr "这些设置将恢复默认值。"
+
+msgid "The sheet a long press opens. Tap an entry to show or hide it."
+msgstr "长按打开的菜单。点击条目可显示或隐藏。"
+
+msgid "The system's limit on watched folders is reached"
+msgstr ""
+
+msgid "The whole-library analysis waits while the device runs on battery"
+msgstr ""
+
+msgid "TheAudioDB album ID"
+msgstr "TheAudioDB 专辑 ID"
+
+msgid "TheAudioDB artist ID"
+msgstr "TheAudioDB 艺人 ID"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Then by"
+msgstr ""
+
+#, fuzzy
+#| msgid "The room is not playing this song"
+msgid "There is no playback to continue"
+msgstr "此房间未播放此曲目"
+
+msgid "There is no plugin {id}"
+msgstr ""
+
+#, fuzzy
+#| msgid "The room is not playing this song"
+msgid "There is no such source"
+msgstr "此房间未播放此曲目"
+
+msgid "These emoji match"
+msgstr "表情符号一致"
+
+msgid "They go at the end of the queue."
+msgstr "曲目会排到队列末尾。"
+
+msgid "This browser can't play Rufin's stream"
+msgstr ""
+
+msgid "This browser"
+msgstr "此浏览器"
+
+msgid "This can be turned off after pairing if you want"
+msgstr "配对后可禁用"
+
+msgid "This code is not valid or has expired"
+msgstr "代码无效或已过期"
+
+msgid "This device is not signed in"
+msgstr "此设备未登录"
+
+msgid "This device was removed from the profile"
+msgstr "此设备已从配置文件中移除"
+
+msgid "This device"
+msgstr "本设备"
+
+msgid "This device's queue"
+msgstr "本设备队列"
+
+msgid "This invite is no longer valid"
+msgstr "邀请已失效"
+
+msgid "This is not a room invite"
+msgstr "无法识别房间邀请"
+
+msgid "This is not meant to be used as an always-on setting."
+msgstr ""
+
+msgid "This is not one of Rufin's avatars"
+msgstr "非 Rufin 头像"
+
+msgid "This is owned by {source} and synced to it."
+msgstr "此播放列表属于 {source}，并与其同步。"
+
+msgid "This isn't available"
+msgstr "此功能不可用"
+
+msgid "This item has no link to share"
+msgstr "条目无分享链接"
+
+msgid "This output doesn't allow exclusive mode."
+msgstr "此输出不支持独占模式。"
+
+msgid "This playlist only accepts {source} tracks"
+msgstr "此播放列表仅接受来自 {source} 的曲目"
+
+#, fuzzy
+#| msgid "This device is not signed in"
+msgid "This plugin has no sign-in"
+msgstr "此设备未登录"
+
+msgid "This plugin has no such action"
+msgstr ""
+
+msgid "This plugin has no such button"
+msgstr ""
+
+msgid "This plugin has no such setting"
+msgstr ""
+
+msgid "This plugin is off"
+msgstr ""
+
+#, fuzzy
+#| msgid "This invite is no longer valid"
+msgid "This queue is no longer kept"
+msgstr "邀请已失效"
+
+msgid "This replaces the room's queue."
+msgstr "将替换房间队列。"
+
+#, fuzzy
+#| msgid "This room uses no relay"
+msgid "This room is open on this device already"
+msgstr "房间未使用中继"
+
+msgid "This room uses another version of Rufin. Please update Rufin."
+msgstr "此房间的 Rufin 版本不同，请更新 Rufin。"
+
+msgid "This source cannot edit this field"
+msgstr "无法在数据源中编辑此字段"
+
+#, fuzzy
+#| msgid "This room uses no relay"
+msgid "This source is added already"
+msgstr "房间未使用中继"
+
+msgid "This time last year"
+msgstr "去年今日"
+
+msgid "This will remove all configured state. Do you want to continue?"
+msgstr "将清除全部已配置状态。是否继续？"
+
+msgid "Through public relays"
+msgstr "使用公共中继"
+
+msgid "Through {relay}"
+msgstr "通过 {relay}"
+
+msgid "Thursday"
+msgstr "周四"
+
+msgid "Time line"
+msgstr "标记时间"
+
+msgid "Time the next line or word"
+msgstr ""
+
+msgid "Time word"
+msgstr "标记时间"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Timing"
+msgstr "时间轴"
+
+msgid "Title (merged)"
+msgstr "标题 (合并)"
+
+msgid "Title"
+msgstr "标题"
+
+msgid "Toggle Fullscreen"
+msgstr "切换全屏"
+
+msgid "Tools"
+msgstr "工具"
+
+msgid "Top albums"
+msgstr "最爱专辑"
+
+#, fuzzy
+#| msgid "Top artists"
+msgid "Top artist"
+msgstr "最爱艺人"
+
+msgid "Top artists"
+msgstr "最爱艺人"
+
+msgid "Top genres"
+msgstr "最爱流派"
+
+msgid "Top rated"
+msgstr "高分曲目"
+
+msgid "Top tracks"
+msgstr "最爱曲目"
+
+msgid "Total discs"
+msgstr "碟片总数"
+
+msgid "Total tracks"
+msgstr "曲目总数"
+
+msgid "Track details"
+msgstr "曲目详情"
+
+msgid "Track gain"
+msgstr "曲目增益"
+
+msgid "Track number"
+msgstr "曲目编号"
+
+msgid "Track peak"
+msgstr "曲目峰值"
+
+msgid "Track radio"
+msgstr "曲目电台"
+
+#, fuzzy
+#| msgid "Track details"
+msgid "Track total"
+msgstr "曲目详情"
+
+msgid "Track unavailable"
+msgstr "曲目不可用"
+
+msgid "Track {number}"
+msgstr "音轨 {number}"
+
+msgid "Track"
+msgstr "曲目"
+
+msgid "Tracks ahead on mobile data"
+msgstr "使用流量时预缓存曲目数"
+
+msgid "Tracks from every playlist"
+msgstr "所有播放列表中的曲目"
+
+msgid "Tracks from your five latest albums"
+msgstr "最新 5 张专辑中的曲目"
+
+msgid "Tracks per refill"
+msgstr "单次补充量"
+
+msgid "Tracks you marked as favorite"
+msgstr "标记为收藏的曲目"
+
+msgid "Tracks"
+msgstr "曲目"
+
+msgid "Trademarks"
+msgstr ""
+
+msgid "Transcoded"
+msgstr "转码"
+
+msgid "Translate"
+msgstr "翻译"
+
+msgid "Translation language"
+msgstr "翻译语言"
+
+msgid "Translations"
+msgstr "翻译"
+
+msgid "Translators"
+msgstr "译者"
+
+msgid "Transparent background"
+msgstr "透明背景"
+
+msgid "Tray icon"
+msgstr "托盘图标"
+
+msgid "Treble"
+msgstr "高音"
+
+msgid "Trust self-signed certificate"
+msgstr "信任自签名证书"
+
+msgid "Tuesday"
+msgstr "周二"
+
+msgid "Turn On Audio Analysis?"
+msgstr "启用音频分析？"
+
+msgid "Turn On"
+msgstr "启用"
+
+msgid "Turn off only for a server you control"
+msgstr "请仅对自建服务器关闭"
+
+msgid "Turn off private mode"
+msgstr "禁用无痕模式"
+
+msgid "Turn off"
+msgstr "禁用"
+
+msgid "Turn on private mode"
+msgstr "启用无痕模式"
+
+msgid "Turns off lookups, scrobbling, play reporting and update checks"
+msgstr "禁用在线查询、播放记录、播放状态上报和更新检查"
+
+msgid "Turns on by itself when the server doesn't answer"
+msgstr ""
+
+#, fuzzy
+#| msgid "All time"
+msgid "Type a time"
+msgstr "不限"
+
+msgid "Type to search or create a new playlist"
+msgstr "输入以搜索或创建播放列表"
+
+msgid "Type to search"
+msgstr "输入以搜索"
+
+msgid "Typing"
+msgstr "输入"
+
+msgid "Typography"
+msgstr "排版"
+
+msgid "UPnP"
+msgstr "UPnP"
+
+msgid "Unavailable output"
+msgstr "输出不可用"
+
+msgid "Unavailable"
+msgstr "不可用"
+
+msgid "Under the cover"
+msgstr "封面下方"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Unit"
+msgstr ""
+
+msgid "Unknown browser"
+msgstr "未知浏览器"
+
+msgid "Unknown disc"
+msgstr "未知碟片"
+
+msgid "Unlink"
+msgstr "解除关联"
+
+msgid "Unmute"
+msgstr "取消静音"
+
+msgid "Unmuted"
+msgstr "已取消静音"
+
+msgid "Unplayed"
+msgstr "未播放"
+
+#, fuzzy
+#| msgid "April {year}"
+msgid "Until {year}"
+msgstr "{year} 年 4 月"
+
+msgid "Untitled"
+msgstr "无标题"
+
+msgid "Up next"
+msgstr "待播"
+
+#, fuzzy
+#| msgid "Open automatically"
+msgid "Update automatically"
+msgstr "自动打开"
+
+msgid "Update check interval"
+msgstr "更新检查间隔"
+
+msgid "Update"
+msgstr "更新"
+
+msgid "Updated Rufin to {version}"
+msgstr "已更新 Rufin 到 {version}"
+
+msgid "Updating Rufin to {version}..."
+msgstr "正在更新 Rufin 到 {version}…"
+
+msgid "Upload artwork"
+msgstr "上传封面"
+
+msgid "Use API key"
+msgstr "使用 API 密钥"
+
+msgid "Use Rufin data folder"
+msgstr "使用 Rufin 数据文件夹"
+
+msgid "Use Saved Login"
+msgstr "使用已保存登录凭据"
+
+msgid "Use This Source"
+msgstr "使用此数据源"
+
+msgid "Use a number above zero"
+msgstr "请输入大于零的数"
+
+msgid "Use access token instead"
+msgstr "改用访问令牌"
+
+msgid "Use an existing connection?"
+msgstr "使用现有连接？"
+
+msgid "Use current artwork"
+msgstr "使用当前封面"
+
+msgid "Use default folder"
+msgstr "使用默认文件夹"
+
+msgid "Use different layout below a threshold width"
+msgstr "宽度低于阈值时切换布局"
+
+msgid "Use each track's own cover when available"
+msgstr "尽量使用各曲目专属封面"
+
+msgid "Use existing"
+msgstr "使用现有"
+
+msgid "Use for this output"
+msgstr "应用到此输出"
+
+msgid "Use global shortcuts"
+msgstr "启用全局快捷键"
+
+msgid "Use listening activity"
+msgstr "使用收听活动"
+
+msgid "Use local files for playback, lyrics, and supported metadata editing"
+msgstr "使用本地文件播放曲目、获取歌词及编辑支持的元数据"
+
+msgid "Use sort tags"
+msgstr "使用排序标签"
+
+msgid "Use source setting"
+msgstr "跟随数据源设置"
+
+msgid "Use the player's colors"
+msgstr "使用播放器配色"
+
+msgid "User flatpak:"
+msgstr "用户级 Flatpak："
+
+msgid "User token"
+msgstr "用户令牌"
+
+msgid "User"
+msgstr "用户"
+
+msgid "Username and password"
+msgstr "用户名和密码"
+
+msgid "Username or email"
+msgstr "用户名或邮箱"
+
+msgid "Username"
+msgstr "用户名"
+
+msgid "Uses available karaoke lyrics or fetches them from the internet"
+msgstr "使用现有卡拉 OK 歌词，或从网络抓取"
+
+msgid "Value"
+msgstr ""
+
+msgid "Values are written as they change"
+msgstr "数值变化时写入"
+
+msgid "Verification Code"
+msgstr "验证码"
+
+msgid "Verify server certificate"
+msgstr "验证服务器证书"
+
+msgid "Version History"
+msgstr "版本历史"
+
+msgid "Version {version} asks for more access"
+msgstr ""
+
+#, fuzzy
+#| msgid "New release is available"
+msgid "Version {version} is available"
+msgstr "新版本可用"
+
+msgid "Version {version} needs a newer Rufin."
+msgstr ""
+
+msgid "Via relay"
+msgstr "中继"
+
+#, fuzzy
+#| msgid "Inactive at this sample rate"
+msgid "Video at this place"
+msgstr "此采样率下未激活"
+
+msgid "Video previews"
+msgstr "视频预览"
+
+msgid "Video"
+msgstr "视频"
+
+msgid "Videos"
+msgstr "视频"
+
+msgid "View all"
+msgstr "查看全部"
+
+msgid "View"
+msgstr "视图"
+
+msgid "Visible"
+msgstr "可见"
+
+msgid "Visualizer"
+msgstr "频谱"
+
+msgid "Volume Down"
+msgstr "调低音量"
+
+msgid "Volume Up"
+msgstr "调高音量"
+
+msgid "Volume scale"
+msgstr "音量曲线"
+
+msgid "Volume step"
+msgstr "音量步进"
+
+#, fuzzy
+#| msgid "Volume"
+msgid "Volume {}"
+msgstr "音量"
+
+msgid "Volume"
+msgstr "音量"
+
+msgid "Vote to skip · {votes} of {needed}"
+msgstr ""
+
+msgid "Waiting for connection"
+msgstr "正在等待连接"
+
+msgid "Waiting for device"
+msgstr "正在等待设备"
+
+#, fuzzy
+#| msgid "Waiting for device"
+msgid "Waiting for the host"
+msgstr "正在等待设备"
+
+msgid "Waiting for the other device to approve"
+msgstr "等待另一台设备授权"
+
+msgid "Wallpaper"
+msgstr ""
+
+msgid "Warnings"
+msgstr "警告"
+
+msgid "Waveform seekbar"
+msgstr "波形进度条"
+
+#, fuzzy
+#| msgid "Waveforms"
+msgid "Waveform"
+msgstr "波形图"
+
+#, fuzzy
+#| msgid "Next page"
+msgid "Web page"
+msgstr "下一页"
+
+msgid "WebDAV / Nextcloud"
+msgstr "WebDAV / Nextcloud"
+
+msgid "WebDAV"
+msgstr "WebDAV"
+
+msgid "Website"
+msgstr "网站"
+
+msgid "Wednesday"
+msgstr "周三"
+
+msgid "Weekday"
+msgstr "执行日"
+
+msgid "Weekly"
+msgstr "每周"
+
+msgid "Weighting"
+msgstr "加权"
+
+msgid "Welcome to Rufin"
+msgstr "欢迎使用 Rufin"
+
+msgid "What Auto DJ and radio pick"
+msgstr "自动 DJ 与电台选曲"
+
+msgid "What it adds"
+msgstr ""
+
+msgid "What it may reach"
+msgstr ""
+
+msgid "What plays and what comes next"
+msgstr "当前与待播"
+
+msgid "When Rufin starts"
+msgstr "Rufin 启动时"
+
+#, fuzzy
+#| msgid "Enter a server address and API key"
+msgid "When the server doesn’t answer"
+msgstr "请输入服务器地址和 API 密钥"
+
+msgid "Where are your devices?"
+msgstr "设备位于何处？"
+
+msgid "While Rufin plays, other apps aren't heard on this output."
+msgstr "Rufin 播放时，其他应用无法使用此输出。"
+
+msgid "Whole library"
+msgstr "整个媒体库"
+
+msgid "Wide"
+msgstr "较宽"
+
+msgid "Widget style"
+msgstr "微件样式"
+
+msgid "Widgets & Shortcuts"
+msgstr "微件和快捷方式"
+
+msgid "Widgets"
+msgstr "微件"
+
+msgid "Width unit"
+msgstr "宽度单位"
+
+msgid "Width"
+msgstr "宽度"
+
+msgid "Window"
+msgstr "窗口"
+
+msgid "Without genres and descriptions"
+msgstr "隐藏流派和描述"
+
+msgid "Words"
+msgstr "词语"
+
+msgid "Work"
+msgstr "作品"
+
+msgid "Write Stored Values to Files?"
+msgstr "将现有数值写入文件?"
+
+#, fuzzy
+#| msgid "Remove image"
+msgid "Write cover image"
+msgstr "移除图片"
+
+#, fuzzy
+#| msgid "Write to Files"
+msgid "Write now playing files"
+msgstr "写入文件"
+
+msgid "Write stored values"
+msgstr "写入现有数值"
+
+msgid ""
+"Write the ratings and the measured loudness and tempo Rufin already holds"
+msgstr "将 Rufin 现有的评分、响度和速度写入文件"
+
+msgid "Write to Files"
+msgstr "写入文件"
+
+msgid "Write"
+msgstr "写入"
+
+msgid ""
+"Writes what plays into files that streaming software such as OBS can show"
+msgstr ""
+
+msgid "Year"
+msgstr "年份"
+
+msgid "Yearly"
+msgstr "年度"
+
+msgid "Years"
+msgstr "年份"
+
+msgid "Yellow"
+msgstr "黄色"
+
+msgid "Yes"
+msgstr "是"
+
+msgid "You can close this page and return to Rufin."
+msgstr ""
+
+msgid "You have {have} of {songs} songs"
+msgstr "你拥有 {have} / {songs} 首曲目"
+
+msgid "You host the room now"
+msgstr ""
+
+msgid "You need to configure a local address"
+msgstr "需要配置本地地址"
+
+#, fuzzy
+#| msgid "This device was removed from the profile"
+msgid "You were removed from the room"
+msgstr "此设备已从配置文件中移除"
+
+#, fuzzy
+#| msgid "Remove from room"
+msgid "You were removed from this room"
+msgstr "从房间中移除"
+
+msgid "You"
+msgstr "你"
+
+msgid "Your API key"
+msgstr "你的 API 密钥"
+
+msgid "Your DAC decodes"
+msgstr "DAC 解码"
+
+msgid "Your desktop asks which keys to use"
+msgstr ""
+
+#, fuzzy
+#| msgid "Favorites and ratings"
+msgid "Your favorites and ratings"
+msgstr "收藏与评分"
+
+msgid "Your library is ready"
+msgstr "媒体库已就绪"
+
+#, fuzzy
+#| msgid "Your library is ready"
+msgid "Your library"
+msgstr "媒体库已就绪"
+
+#, fuzzy
+#| msgid "Export your listening history in Rufin"
+msgid "Your listening history"
+msgstr "导出 Rufin 收听历史"
+
+msgid "Your music belongs here"
+msgstr "你的音乐应在这里"
+
+msgid "Your music keeps playing"
+msgstr "你的音乐照常播放"
+
+msgid "Your name"
+msgstr "你的名称"
+
+msgid "Your own relay"
+msgstr "自建中继"
+
+#, fuzzy
+#| msgid "Smart playlists"
+msgid "Your playlists"
+msgstr "智能播放列表"
+
+msgid "Your queue is empty."
+msgstr "队列为空。"
+
+msgid "Your receiver decodes"
+msgstr "接收端解码"
+
+msgid "Your tops of the month"
+msgstr "本月常听"
+
+msgid "Your {period} in Rufin"
+msgstr "你在 Rufin 的 {period}"
+
+msgid "Your {period}"
+msgstr "你的 {period}"
+
+msgid "Zoom in"
+msgstr "放大"
+
+msgid "Zoom out"
+msgstr "缩小"
+
+msgid "above {rating}"
+msgstr ""
+
+msgid "above"
+msgstr "大于"
+
+msgid "after"
+msgstr "晚于"
+
+msgid "all"
+msgstr "全部"
+
+#, fuzzy
+#| msgid "{count} folder"
+#| msgid_plural "{count} folders"
+msgid "and {count} more"
+msgstr "{count} 个文件夹"
+
+msgid "any"
+msgstr "任何"
+
+msgid "before"
+msgstr "早于"
+
+msgid "below {rating}"
+msgstr ""
+
+msgid "below"
+msgstr "小于"
+
+msgid "contains"
+msgstr "包含"
+
+msgid "days"
+msgstr "天"
+
+msgid "does not contain"
+msgstr "不包含"
+
+msgid "does not equal"
+msgstr "不等于"
+
+msgid "ends with"
+msgstr ""
+
+msgid "equals"
+msgstr "等于"
+
+msgid "excludes"
+msgstr "不包含"
+
+msgid "fanart.tv key"
+msgstr "fanart.tv 密钥"
+
+msgid "h"
+msgstr ""
+
+msgid "in the last"
+msgstr "最近"
+
+msgid "is empty"
+msgstr "为空"
+
+msgid "is false"
+msgstr ""
+
+msgid "is not empty"
+msgstr "非空"
+
+msgid "is not"
+msgstr "非"
+
+msgid "is true"
+msgstr ""
+
+msgid "is"
+msgstr "为"
+
+msgid "its folder holds no license file"
+msgstr ""
+
+#, fuzzy
+#| msgid "+5 min"
+msgid "min"
+msgstr "快进 5 分钟"
+
+#, fuzzy
+#| msgid "1 month"
+msgid "months"
+msgstr "1 个月"
+
+msgid "not in the last"
+msgstr "非最近"
+
+#, fuzzy
+#| msgid "Window"
+msgid "now"
+msgstr "窗口"
+
+msgid "of these rules"
+msgstr "以下规则"
+
+msgid "of these"
+msgstr "以下规则中"
+
+msgid "percent"
+msgstr "百分比"
+
+msgid "range"
+msgstr "介于"
+
+#, fuzzy
+#| msgid "is"
+msgid "s"
+msgstr "为"
+
+#, fuzzy
+#| msgid "Restart now"
+msgid "starts with"
+msgstr "立刻重启"
+
+msgid "the id {id} is listed already, from {repository}"
+msgstr ""
+
+msgid "to"
+msgstr "到"
+
+msgid "today"
+msgstr "今天"
+
+msgid "tracks"
+msgstr "曲目"
+
+#, fuzzy
+#| msgid "1 week"
+msgid "weeks"
+msgstr "1 周"
+
+#, fuzzy
+#| msgid "May {year}"
+msgid "years"
+msgstr "{year} 年 5 月"
+
+msgid "yesterday"
+msgstr "昨天"
+
+msgid "{action} (Shuffle)"
+msgstr "{action} (随机播放)"
+
+msgid "{bits} bit at {rates} kHz"
+msgstr ""
+
+msgid "{bits} bit {rate} kHz"
+msgstr "{bits} 位 {rate} kHz"
+
+msgid "{browser} on {system}"
+msgstr "{system} 上的 {browser}"
+
+msgid "{completed} of {total} ({cached} cached)"
+msgstr "{completed} / {total} (已缓存 {cached} 项)"
+
+msgid "{count} album"
+msgid_plural "{count} albums"
+msgstr[0] "{count} 张专辑"
+
+msgid "{count} day ago"
+msgid_plural "{count} days ago"
+msgstr[0] "{count} 天前"
+
+#, fuzzy
+#| msgid "{count} folder"
+#| msgid_plural "{count} folders"
+msgid "{count} device"
+msgid_plural "{count} devices"
+msgstr[0] "{count} 个文件夹"
+
+msgid "{count} entry matches no track in the library."
+msgid_plural "{count} entries match no track in the library."
+msgstr[0] "{count} 个条目未匹配到媒体库曲目。"
+
+msgid "{count} entry"
+msgid_plural "{count} entries"
+msgstr[0] "{count} 项"
+
+#, fuzzy
+#| msgid "{count} folder"
+#| msgid_plural "{count} folders"
+msgid "{count} filter"
+msgid_plural "{count} filters"
+msgstr[0] "{count} 个文件夹"
+
+msgid "{count} folder selected"
+msgid_plural "{count} folders selected"
+msgstr[0] "已选中 {count} 个文件夹"
+
+msgid "{count} folder"
+msgid_plural "{count} folders"
+msgstr[0] "{count} 个文件夹"
+
+#, fuzzy
+#| msgid "{count} play"
+#| msgid_plural "{count} plays"
+msgid "{count} h"
+msgstr "{count} 次播放"
+
+msgid "{count} line could not be read."
+msgid_plural "{count} lines could not be read."
+msgstr[0] "{count} 行无法读取。"
+
+msgid "{count} listen was already in Rufin."
+msgid_plural "{count} listens were already in Rufin."
+msgstr[0] "{count} 条播放记录已存在于 Rufin 中。"
+
+msgid "{count} listening"
+msgstr "{count} 人正在收听"
+
+msgid "{count} min"
+msgstr "{count} 分钟"
+
+msgid "{count} month ago"
+msgid_plural "{count} months ago"
+msgstr[0] "{count} 月前"
+
+msgid "{count} more waiting"
+msgstr "还有 { count } 个请求待处理"
+
+msgid "{count} of {members} can play this"
+msgstr "{members} 人中有 {count} 人可播放"
+
+#, fuzzy
+#| msgid "{count} folder selected"
+#| msgid_plural "{count} folders selected"
+msgid "{count} of {total} selected"
+msgstr "已选中 {count} 个文件夹"
+
+msgid "{count} play"
+msgid_plural "{count} plays"
+msgstr[0] "{count} 次播放"
+
+msgid "{count} rating is waiting to be written"
+msgid_plural "{count} ratings are waiting to be written"
+msgstr[0] "准备写入 {count} 个评分"
+
+msgid "{count} result"
+msgid_plural "{count} results"
+msgstr[0] "{count} 个结果"
+
+#, fuzzy
+#| msgid "{count} selected"
+msgid "{count} selected"
+msgid_plural "{count} selected"
+msgstr[0] "已选中 {count} 项"
+
+msgid "{count} track"
+msgid_plural "{count} tracks"
+msgstr[0] "{count} 首曲目"
+
+#, fuzzy
+#| msgid "{count} folder"
+#| msgid_plural "{count} folders"
+msgid "{count} video"
+msgid_plural "{count} videos"
+msgstr[0] "{count} 个文件夹"
+
+msgid "{count} week ago"
+msgid_plural "{count} weeks ago"
+msgstr[0] "{count} 周前"
+
+msgid "{count} year ago"
+msgid_plural "{count} years ago"
+msgstr[0] "{count} 年前"
+
+msgid "{device} · {state}"
+msgstr ""
+
+msgid "{dsd} as DoP"
+msgstr "{dsd} 经 DoP"
+
+msgid "{field} · Different across {count} track"
+msgid_plural "{field} · Different across {count} tracks"
+msgstr[0] "{field} · {count} 首曲目不一致"
+
+#, fuzzy
+#| msgid "Original: {value}"
+msgid "{filter}: {value}"
+msgstr "原始：{value}"
+
+msgid "{first} and {last}"
+msgstr ""
+
+#, fuzzy
+#| msgid "Could not share: {error}"
+msgid "{folder} cannot be read: {error}"
+msgstr "无法分享：{error}"
+
+msgid "{key} moved here from “{action}”"
+msgstr ""
+
+msgid "{low}–{high}"
+msgstr ""
+
+msgid "{minutes} min"
+msgstr "{minutes} 分钟"
+
+msgid "{name} added {count} songs"
+msgstr "{name} 添加了 {count} 首曲目"
+
+msgid "{name} added {title}"
+msgstr "{name} 添加了 {title}"
+
+msgid "{name} is installed from {source} already. Remove it first."
+msgstr ""
+
+msgid "{name} joined"
+msgstr "{name} 已加入"
+
+msgid "{name} left"
+msgstr "{name} 已离开"
+
+msgid "{name} played {title}"
+msgstr "{name} 播放了 {title}"
+
+msgid "{name} wants to add {count} songs"
+msgstr "{name} 想添加 {count} 首曲目"
+
+msgid "{name} wants to play {count} songs now"
+msgstr "{name} 想立刻播放 {count} 首曲目"
+
+msgid "{name} will need to sign in again."
+msgstr "{name} 需要重新登录。"
+
+msgid "{name} {version} asks for more"
+msgstr ""
+
+msgid "{name}'s menu"
+msgstr "{name} 的菜单"
+
+msgid "{name}'s room"
+msgstr "{name} 的房间"
+
+#, fuzzy
+#| msgid "Number of songs"
+msgid "{number} of {count}"
+msgid_plural "{number} of {count}"
+msgstr[0] "曲目数量"
+
+msgid "{n} lines have no time yet"
+msgstr "{n} 行缺少时间戳"
+
+#, fuzzy
+#| msgid "Nothing in this folder"
+msgid "{path} is not in any folder"
+msgstr "文件夹为空"
+
+msgid "{path} is not in {folder}"
+msgstr ""
+
+msgid "{position} of {total}"
+msgstr "{position} / {total}"
+
+msgid "{room} can't be reached right now"
+msgstr ""
+
+#, fuzzy
+#| msgid "Server prefix doesn't match"
+msgid "{server} doesn't answer"
+msgstr "服务器前缀不匹配"
+
+msgid "{server} kept only the {count} song around the current one"
+msgid_plural "{server} kept only the {count} songs around the current one"
+msgstr[0] ""
+
+#, fuzzy
+#| msgid "Ends around {time}"
+msgid "{song} · at {time}"
+msgstr "约在 {time} 结束"
+
+msgid "{stage} ({completed} of {total}, {cached} cached)"
+msgstr "{stage} ({completed} / {total}，已缓存 {cached} 项)"
+
+msgid "{stage} ({count} of {total} tracks)"
+msgstr "{stage} ({count} / {total} 首曲目)"
+
+msgid "{stage}: {completed} / {total}"
+msgstr "{stage}：{completed} / {total}"
+
+msgid "{stage}: {completed}"
+msgstr "{stage}：{completed}"
+
+#, fuzzy
+#| msgid "Go to {artist}"
+msgid "{title} · {artist}"
+msgstr "前往 {artist}"
+
+#, fuzzy
+#| msgid "{name} added {count} songs"
+msgid "{title} and {count} more song"
+msgid_plural "{title} and {count} more songs"
+msgstr[0] "{name} 添加了 {count} 首曲目"
+
+#, fuzzy
+#| msgid "{name} added {count} songs"
+msgid "{title} and {count} more"
+msgstr "{name} 添加了 {count} 首曲目"
+
+#, fuzzy
+#| msgid "May {year}"
+msgid "{year}s"
+msgstr "{year} 年 5 月"
+
+#. Windows installer: FinishText.
+msgctxt "Windows installer"
+msgid ""
+"Rufin has been installed on your computer.\n"
+"\n"
+"Click Finish to finalize Setup."
+msgstr ""
+"Rufin 已安装到你的电脑。\n"
+"\n"
+"点击完成以结束安装。"
+
+#. Windows installer: WelcomeText.
+msgctxt "Windows installer"
+msgid ""
+"Rufin is native music player for Jellyfin, Navidrome/OpenSubsonic, Plex, and "
+"Emby servers;  local folders,  WebDAV including a direct Nextcloud browser "
+"login path, Samba and NAS shares.\n"
+"\n"
+"This setup will install Rufin in your computer.\n"
+"\n"
+"Click Next to continue."
+msgstr ""
+"Rufin 是一款原生音乐播放器，支持 Jellyfin、Navidrome/OpenSubsonic、Plex 和 "
+"Emby 服务器，以及本地文件夹、WebDAV (支持 Nextcloud 网页端快捷登录)、Samba "
+"和 NAS 共享。\n"
+"\n"
+"本程序将在你的电脑上安装 Rufin。\n"
+"\n"
+"点击 “下一步” 继续。"
+
+#. Windows installer: CleanupFailed.
+msgctxt "Windows installer"
+msgid ""
+"Setup could not remove the existing Rufin files. Close Rufin and try again."
+msgstr "安装程序无法删除现有的 Rufin 文件。请关闭 Rufin 并重试。"
+
+#. Windows installer: DirectoryConflict.
+msgctxt "Windows installer"
+msgid "Choose a separate installation folder."
+msgstr "请选择一个单独的安装文件夹。"
+
+#. Windows installer: CloseToInstall. {app_name} is the application display name.
+msgctxt "Windows installer"
+msgid "Close {app_name} and try the installation again."
+msgstr "关闭 {app_name}，然后重新尝试安装。"
+
+#. Windows installer: CloseToUninstall. {app_name} is the application display name.
+msgctxt "Windows installer"
+msgid "Close {app_name} and try the uninstall again."
+msgstr "关闭 {app_name}，然后重新尝试卸载。"
+
+#. Windows installer: FinishTitle.
+msgctxt "Windows installer"
+msgid "Completing Rufin Setup"
+msgstr "正在完成 Rufin 安装"
+
+#. Windows installer: DesktopShortcut.
+msgctxt "Windows installer"
+msgid "Create desktop shortcut"
+msgstr "创建桌面快捷方式"
+
+#. Windows installer: RemoveCache. {app_name} is the application display name.
+msgctxt "Windows installer"
+msgid "Remove {app_name}'s cache"
+msgstr "移除 {app_name} 的缓存"
+
+#. Windows installer: InstallWriteFailed.
+msgctxt "Windows installer"
+msgid "Setup could not complete the installation. Please try again."
+msgstr "安装程序无法完成安装。请重试。"
+
+#. Windows installer: InvalidUpdate. {app_name} is the application display name.
+msgctxt "Windows installer"
+msgid "The {app_name} automatic update option is invalid."
+msgstr "{app_name} 的自动更新选项不可用。"
+
+#. Windows installer: WelcomeTitle.
+msgctxt "Windows installer"
+msgid "Welcome to Rufin Setup"
+msgstr "欢迎使用 Rufin 安装程序"
+
+#~ msgid "Add a matching server prefix"
+#~ msgstr "添加匹配的服务器前缀"
+
+#~ msgid "Clear Mapping"
+#~ msgstr "清除映射"
+
+#~ msgid "Local Prefix"
+#~ msgstr "本地前缀"
+
+#~ msgid "Local file access configured"
+#~ msgstr "已配置本地文件权限"
+
+#~ msgid "Local music folder"
+#~ msgstr "本地音乐文件夹"
+
+#~ msgid "No cached server path yet"
+#~ msgstr "暂无缓存的服务器路径"
+
+#~ msgid "Server Prefix"
+#~ msgstr "服务器前缀"
+
+#~ msgid "Server prefix doesn't match"
+#~ msgstr "服务器前缀不匹配"
+
+#~ msgid "Downloading Japanese dictionary..."
+#~ msgstr "正在下载日语词典…"
+
+#~ msgid "Genius"
+#~ msgstr "Genius"
+
+#~ msgid "LRCLIB"
+#~ msgstr "LRCLIB"
+
+#~ msgid "NetEase"
+#~ msgstr "网易云音乐"
+
+#~ msgid "SimpMusic"
+#~ msgstr "SimpMusic"
+
+#~ msgid "Synced lyrics, some word by word"
+#~ msgstr "滚动歌词，部分逐字"
+
+#~ msgid "Could not load related tracks"
+#~ msgstr "无法加载相关曲目"
+
+#~ msgid "Expand lyrics and visualizer"
+#~ msgstr "展开歌词和频谱"
+
+#~ msgid "Loading related tracks..."
+#~ msgstr "正在加载相关曲目…"
+
+#~ msgid "Lyrics and visualizer"
+#~ msgstr "歌词和频谱"
+
+#~ msgid "Lyrics background opacity"
+#~ msgstr "歌词背景不透明度"
+
+#~ msgid "No related tracks found"
+#~ msgstr "未找到相关曲目"
+
+#~ msgid "Related"
+#~ msgstr "相关"
+
+#~ msgid "Restore player layout"
+#~ msgstr "恢复播放器布局"
+
+#~ msgid "Sidebar"
+#~ msgstr "侧栏"
+
+#~ msgid "Switch pane"
+#~ msgstr "切换面板"
+
+#~ msgid "Unknown artist"
+#~ msgstr "未知艺人"
+
+#~ msgid "Close app window"
+#~ msgstr "关闭应用窗口"
+
+#~ msgid "Mix (play later)"
+#~ msgstr "混合播放 (最后播放)"
+
+#~ msgid "Mix (play next)"
+#~ msgstr "混合播放 (下一首播放)"
+
+#~ msgid "Next source"
+#~ msgstr "下一数据源"
+
+#~ msgid "Previous audio device"
+#~ msgstr "上一音频设备"
+
+#~ msgid "Quit Rufin"
+#~ msgstr "退出 Rufin"
+
+#~ msgid "Search in page"
+#~ msgstr "在页面中搜索"
+
+#~ msgid "Show lyrics in the right panel"
+#~ msgstr "在右侧栏中显示歌词"
+
+#~ msgid "Show visualizer and lyrics in the right panel"
+#~ msgstr "在右侧栏中显示频谱和歌词"
+
+#~ msgid "Show visualizer in the right panel"
+#~ msgstr "在右侧栏中显示频谱"
+
+#~ msgid "Sidebar route by position"
+#~ msgstr "按序号跳转侧栏项"
+
+#~ msgid "Source by position"
+#~ msgstr "按序号切换数据源"
+
+#~ msgid "Swipe on a row"
+#~ msgstr "列表项滑动"
+
+#, fuzzy
+#~| msgid "Motion"
+#~ msgid "Position"
+#~ msgstr "动效"
+
+#~ msgid "Clear waveform cache"
+#~ msgstr "清除波形图缓存"
+
+#~ msgid "Crossfade mode"
+#~ msgstr "淡入淡出模式"
+
+#~ msgid "Gapless mode"
+#~ msgstr "无缝播放模式"
+
+#~ msgid "Gapless"
+#~ msgstr "无缝播放"
+
+#, fuzzy
+#~| msgid "Waveforms"
+#~ msgid "Store waveforms"
+#~ msgstr "波形图"
+
+#~ msgid "Transition mode"
+#~ msgstr "过渡模式"
+
+#~ msgid "Waveforms"
+#~ msgstr "波形图"
+
+#~ msgid ""
+#~ "This will write the stored ratings to your files, and also modify them "
+#~ "every time you change a rating."
+#~ msgstr "将现有评分写入文件，后续更改评分也会修改文件。"
+
+#~ msgid "Each rating you change is also written to its file's tags"
+#~ msgstr "每次更改评分都会写入文件标签"
+
+#~ msgid "Enable EBU R128 Analysis?"
+#~ msgstr "启用 EBU R128 分析？"
+
+#~ msgid "Enable"
+#~ msgstr "启用"
+
+#, fuzzy
+#~| msgid "Store calculated loudness in supported Local music files"
+#~ msgid "Store calculated loudness in supported music files"
+#~ msgstr "将计算出的响度写入兼容的本地音乐文件"
+
+#~ msgid "Write EBU R128 tags to files"
+#~ msgstr "将 EBU R128 标签写入文件"
+
+#~ msgid "Play Rufin's picks instead of the server's own"
+#~ msgstr "播放 Rufin 的推荐，而非服务器的"
+
+#~ msgid "Local imports and access"
+#~ msgstr "本地导入与访问授权"
+
+#~ msgid "Downloading artwork"
+#~ msgstr "正在下载封面"
+
+#~ msgid "Downloading lyrics"
+#~ msgstr "正在下载歌词"
+
+#~ msgid ""
+#~ "This is not supported natively by this source, but Rufin can show partial "
+#~ "stars and then round them up for the source"
+#~ msgstr "此数据源不支持，但 Rufin 可显示半星，并在同步时向上取整"
+
+#~ msgid "Backup Settings"
+#~ msgstr "备份设置"
+
+#~ msgid "Local storage"
+#~ msgstr "本地存储"
+
+#, fuzzy
+#~| msgid "Drag the ruler, or pick a line as it starts"
+#~ msgid "Pick each line as it starts"
+#~ msgstr "拖动标尺，或在某句开始时选中它"
+
+#~ msgid "Romaji"
+#~ msgstr "罗马音"
+
+#~ msgid "Auto"
+#~ msgstr "自动"
+
+#~ msgid "Bandwidth"
+#~ msgstr "带宽"
+
+#~ msgid "Copy of {name}"
+#~ msgstr "{name} 副本"
+
+#~ msgid "Enabled"
+#~ msgstr "已启用"
+
+#~ msgid "Tone and channels"
+#~ msgstr "音调与声道"
+
+#~ msgid "Unsaved"
+#~ msgstr "未保存"
+
+#~ msgid "Optional. Rufin has its own."
+#~ msgstr "可选。Rufin 已内置。"
+
+#~ msgid "Prefer translations"
+#~ msgstr "优先使用翻译"
+
+#~ msgid "Pronunciation"
+#~ msgstr "发音"
+
+#~ msgid "Edit Playlist"
+#~ msgstr "编辑播放列表"
+
+#~ msgid "Reverse order"
+#~ msgstr "倒序"
+
+#~ msgid "Days after month ends"
+#~ msgstr "月末后天数"
+
+#~ msgid "Queue a track to begin"
+#~ msgstr "将曲目加入队列以开始播放"
+
+#~ msgid "Use for my rooms"
+#~ msgstr "应用于我的房间"
+
+#~ msgid ""
+#~ "{room} shares songs: members who have a song play it for listeners who "
+#~ "don't"
+#~ msgstr "{room} 正在共享曲目：拥有曲目者将为其他听众播放"
+
+#~ msgid "Members who have a song play it for listeners who don't"
+#~ msgstr "拥有曲目者将为其他听众播放"
+
+#~ msgid "Nobody in the room can send this song"
+#~ msgstr "房间内无人能发送此曲目"
+
+#~ msgid "Share songs"
+#~ msgstr "分享曲目"
+
+#~ msgid "This room does not share songs"
+#~ msgstr "此房间不分享曲目"
+
+#~ msgid "This room no longer shares songs"
+#~ msgstr "此房间不再分享曲目"
+
+#~ msgid "This room shares songs with listeners who don't have them"
+#~ msgstr "此房间会将曲目分享给听众"
+
+#~ msgid "Music"
+#~ msgstr "音乐"
+
+#~ msgid "Less"
+#~ msgstr "减少"
+
+#~ msgid "While your library loads"
+#~ msgstr "正在加载媒体库"
+
+#~ msgid "Troubleshooting"
+#~ msgstr "故障排除"
+
+#~ msgid "Save action saves the lyrics directly to your source"
+#~ msgstr "保存时会将歌词存入数据源"
+
+#~ msgid "Saves lyrics to your source"
+#~ msgstr "保存歌词到数据源"

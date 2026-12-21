@@ -1,0 +1,253 @@
+use adw::prelude::*;
+use gtk::glib;
+use localization::tr;
+use rufin_core::lyrics::{LyricsSearchContent, LyricsSearchResult};
+use rufin_core::settings::presentation::format_duration;
+use std::{cell::Cell, rc::Rc};
+
+pub struct LyricsEditor {
+    pub content: gtk::Box,
+    pub view: gtk::TextView,
+    offset: Rc<Cell<i64>>,
+    offset_entry: gtk::Entry,
+    offset_controls: gtk::Box,
+    offset_ruler: crate::widgets::offset_ruler::OffsetRuler,
+    commit_offset: Rc<dyn Fn()>,
+}
+
+impl LyricsEditor {
+    pub fn new(text: &str, offset_millis: i64, on_offset: Rc<dyn Fn(i64)>) -> Self {
+        crate::widgets::offset_ruler::OffsetRuler::static_type();
+        let resource = "lyrics_editor.ui";
+        let builder = crate::ui_resource::builder(resource);
+        crate::objects!(builder, resource, {
+            content: gtk::Box, editor: gtk::TextView, offset_entry: gtk::Entry,
+            offset_controls: gtk::Box, untimed: gtk::Label,
+            offset_ruler: crate::widgets::offset_ruler::OffsetRuler,
+        });
+        let buffer = editor.buffer();
+        // Times and tags step back from the words, in the theme's text color.
+        buffer.create_tag(Some("line-time"), &[]);
+        buffer.create_tag(Some("word-time"), &[("scale", &0.85)]);
+        let tint = {
+            let editor = editor.downgrade();
+            move || {
+                let Some(editor) = editor.upgrade() else {
+                    return;
+                };
+                let table = editor.buffer().tag_table();
+                for (name, alpha) in [("line-time", 0.5), ("word-time", 0.35)] {
+                    let mut color = editor.color();
+                    color.set_alpha(alpha);
+                    if let Some(tag) = table.lookup(name) {
+                        tag.set_foreground_rgba(Some(&color));
+                    }
+                }
+            }
+        };
+        tint();
+        editor.connect_map({
+            let tint = tint.clone();
+            move |_| tint()
+        });
+        adw::StyleManager::default().connect_dark_notify(move |_| tint());
+        buffer.set_text(text);
+        highlight_lrc_timestamps(&buffer);
+        count_untimed(&buffer, &untimed);
+        buffer.connect_changed(move |buffer| {
+            highlight_lrc_timestamps(buffer);
+            count_untimed(buffer, &untimed);
+        });
+        let offset = Rc::new(Cell::new(offset_millis));
+        offset_entry.set_text(&format!("{offset_millis} ms"));
+        let apply_offset: Rc<dyn Fn(i64)> = Rc::new({
+            let offset = offset.clone();
+            let entry = offset_entry.downgrade();
+            let ruler = offset_ruler.downgrade();
+            let buffer = buffer.clone();
+            move |value| {
+                let previous = offset.replace(value);
+                let delta = value.saturating_sub(previous);
+                if delta != 0 {
+                    let (start, end) = buffer.bounds();
+                    buffer.set_text(&rufin_core::lyrics::shift_lrc_text_timestamps(
+                        &buffer.text(&start, &end, false),
+                        delta,
+                    ));
+                    on_offset(value);
+                }
+                if let Some(entry) = entry.upgrade() {
+                    entry.set_text(&format!("{value} ms"));
+                }
+                if let Some(ruler) = ruler.upgrade() {
+                    ruler.set_value(value);
+                }
+            }
+        });
+        let commit_offset: Rc<dyn Fn()> = Rc::new({
+            let offset = offset.clone();
+            let entry = offset_entry.downgrade();
+            let apply = apply_offset.clone();
+            move || {
+                if let Some(entry) = entry.upgrade() {
+                    match parse_lyrics_offset_millis(&entry.text()) {
+                        Some(value) => apply(value),
+                        None => entry.set_text(&format!("{} ms", offset.get())),
+                    }
+                }
+            }
+        });
+        offset_ruler.set_value(offset_millis);
+        offset_ruler.connect_changed({
+            let apply = apply_offset.clone();
+            move |value| apply(value)
+        });
+        let commit = commit_offset.clone();
+        offset_entry.connect_activate(move |_| commit());
+        crate::widgets::forms::connect_entry_reset(&offset_entry, move |_| apply_offset(0));
+        let focus = gtk::EventControllerFocus::new();
+        let commit = commit_offset.clone();
+        focus.connect_leave(move |_| commit());
+        offset_entry.add_controller(focus);
+        Self {
+            content,
+            view: editor,
+            offset,
+            offset_entry,
+            offset_controls,
+            offset_ruler,
+            commit_offset,
+        }
+    }
+
+    pub fn set_content(&self, text: &str, offset: i64) {
+        self.offset.set(offset);
+        self.offset_entry.set_text(&format!("{offset} ms"));
+        self.offset_ruler.set_value(offset);
+        self.view.buffer().set_text(text);
+    }
+
+    pub fn text(&self) -> String {
+        (self.commit_offset)();
+        let buffer = self.view.buffer();
+        let (start, end) = buffer.bounds();
+        buffer.text(&start, &end, false).to_string()
+    }
+
+    pub fn set_editable(&self, editable: bool) {
+        self.view.set_editable(editable);
+        self.offset_controls.set_sensitive(editable);
+    }
+}
+
+/// The lines that have no time yet, as the Timing view counts them.
+fn count_untimed(buffer: &gtk::TextBuffer, label: &gtk::Label) {
+    let (start, end) = buffer.bounds();
+    let untimed = rufin_core::lyrics::untimed_lyrics_lines(&buffer.text(&start, &end, false));
+    label.set_visible(untimed > 0);
+    label.set_text(&tr("{n} lines have no time yet").replace("{n}", &untimed.to_string()));
+}
+
+fn highlight_lrc_timestamps(buffer: &gtk::TextBuffer) {
+    let Some(line_time) = buffer.tag_table().lookup("line-time") else {
+        return;
+    };
+    let Some(word_time) = buffer.tag_table().lookup("word-time") else {
+        return;
+    };
+    let (start, end) = buffer.bounds();
+    buffer.remove_tag(&line_time, &start, &end);
+    buffer.remove_tag(&word_time, &start, &end);
+    let mut cursor = start;
+    while !cursor.is_end() {
+        let open = cursor.char();
+        if !matches!(open, '[' | '<') {
+            cursor.forward_char();
+            continue;
+        }
+        let tag_start = cursor;
+        cursor.forward_char();
+        let close = if open == '[' { ']' } else { '>' };
+        while !cursor.is_end() {
+            let character = cursor.char();
+            cursor.forward_char();
+            if matches!(character, '\n') || character == close {
+                break;
+            }
+        }
+        buffer.apply_tag(
+            if open == '[' { &line_time } else { &word_time },
+            &tag_start,
+            &cursor,
+        );
+    }
+}
+
+pub fn parse_lyrics_offset_millis(value: &str) -> Option<i64> {
+    let value = value.trim();
+    let number = ["ms", "MS", "Ms", "mS"]
+        .into_iter()
+        .find_map(|suffix| value.strip_suffix(suffix))
+        .unwrap_or(value)
+        .trim();
+    number.parse().ok()
+}
+
+pub fn lyrics_search_result_has_content(result: &LyricsSearchResult) -> bool {
+    result.content.can_preview()
+}
+
+pub fn lyrics_search_result_can_save(result: &LyricsSearchResult) -> bool {
+    result.content.can_save()
+}
+
+fn lyrics_result_title(result: &LyricsSearchResult) -> String {
+    format!("{} - {}", result.artist_name, result.track_name)
+}
+
+pub fn lyrics_result_title_markup(result: &LyricsSearchResult) -> glib::GString {
+    glib::markup_escape_text(&lyrics_result_title(result))
+}
+
+pub fn lyrics_result_subtitle(result: &LyricsSearchResult) -> String {
+    let mut subtitle = result.provider_name.clone();
+    if !result.album_name.trim().is_empty() {
+        if !subtitle.is_empty() {
+            subtitle.push_str(" - ");
+        }
+        subtitle.push_str(&result.album_name);
+    }
+    if result.duration_seconds > 0 {
+        if !subtitle.is_empty() {
+            subtitle.push_str(" - ");
+        }
+        subtitle.push_str(&format_duration(result.duration_seconds));
+    }
+    if !subtitle.is_empty() {
+        subtitle.push_str(" - ");
+    }
+    if matches!(result.content, LyricsSearchContent::Instrumental) {
+        subtitle.push_str(&tr("Instrumental"));
+    } else if result
+        .content
+        .synced_lyrics()
+        .is_some_and(|lyrics| !lyrics.trim().is_empty())
+    {
+        subtitle.push_str(&tr("Synced lyrics"));
+    } else if result
+        .content
+        .plain_lyrics()
+        .is_some_and(|lyrics| !lyrics.trim().is_empty())
+    {
+        subtitle.push_str(&tr("Plain lyrics"));
+    } else if matches!(result.content, LyricsSearchContent::Deferred) {
+        subtitle.push_str(&tr("Remote lyrics"));
+    } else {
+        subtitle.push_str(&tr("No lyrics"));
+    }
+    subtitle
+}
+
+pub fn lyrics_result_subtitle_markup(result: &LyricsSearchResult) -> glib::GString {
+    glib::markup_escape_text(&lyrics_result_subtitle(result))
+}

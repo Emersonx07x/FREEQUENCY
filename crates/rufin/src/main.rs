@@ -1,0 +1,336 @@
+//! The `rufin` executable: process setup, the language, and then the GTK client or, with
+//! `--headless`, the headless runtime from `rufin-controller`.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use rufin_core::{app, diagnostics, paths};
+use std::env;
+use std::ffi::OsStr;
+use std::io::{self, Write};
+use std::process::{Command, ExitCode};
+#[cfg(target_os = "macos")]
+use std::{ffi::OsString, fs, path::PathBuf};
+
+mod video;
+
+const UPDATED_RESTART_VERSION_ENV: &str = "RUFIN_UPDATED_RESTART_VERSION";
+
+fn main() -> ExitCode {
+    process_memory::configure_allocator();
+    if let Some(result) = cli::run(env::args_os().skip(1)) {
+        return result;
+    }
+    let headless = env::args_os().nth(1).as_deref() == Some(OsStr::new("--headless"));
+    #[cfg(target_os = "windows")]
+    if headless {
+        desktop_integration::Platform::attach_parent_console();
+    }
+    #[cfg(target_os = "macos")]
+    if let Err(error) = prepare_macos_bundle() {
+        let _ = writeln!(io::stderr().lock(), "Could not prepare Rufin: {error}");
+        return ExitCode::FAILURE;
+    }
+    #[cfg(unix)]
+    playback_gstreamer::force_http1();
+    if let Some(result) = rufin_controller::discovery_worker_argument() {
+        return result;
+    }
+    let updated_restart = match updated_restart_argument() {
+        Some(Ok(())) => true,
+        Some(Err(message)) => {
+            let _ = writeln!(io::stderr().lock(), "{message}");
+            return ExitCode::FAILURE;
+        }
+        None => false,
+    };
+    let settings = app::startup_settings(&paths::roots());
+    let language = localization::process_locale(&settings.load().ui.appearance.language)
+        .filter(|language| env::var("LANGUAGE").ok().as_deref() != Some(language.as_str()));
+    if let Some(language) = language {
+        // GTK takes the launch token out of the environment when it loads, so starting the
+        // process again here would leave the desktop waiting on a launch that never reports.
+        #[cfg(unix)]
+        // SAFETY: No other thread exists yet to read or change the environment.
+        #[allow(unsafe_code)]
+        unsafe {
+            env::set_var("LANGUAGE", language);
+        }
+        #[cfg(not(unix))]
+        if let Some(result) = restart_with_language(&language, updated_restart) {
+            return result;
+        }
+    }
+    if headless {
+        let _desktop_platform = desktop_integration::Platform::initialize();
+        return rufin_controller::run(env::args_os().skip(2));
+    }
+    if let Err(error) = localization::initialize() {
+        let _ = writeln!(io::stderr().lock(), "Could not initialize gettext: {error}");
+    }
+    let (diagnostics, _stderr_guard) = diagnostics::Diagnostics::install(
+        paths::state_dir(),
+        diagnostics::Build::new(
+            build_info::VERSION,
+            build_info::DESCRIBE,
+            build_info::PACKAGE,
+            diagnostics::Client::Gtk,
+        ),
+        settings.load().ui.debug_logging,
+    );
+    let _desktop_platform = desktop_integration::Platform::initialize();
+
+    let initial_settings = settings.load().ui.clone();
+    let language_preference = initial_settings.appearance.language.clone();
+    let picture = video::picture_host();
+    let bootstrap = move || async move {
+        app::runtime_inputs(
+            diagnostics,
+            !updated_restart,
+            settings,
+            paths::roots(),
+            move |processing| playback_gstreamer::start_backend(processing, Some(picture.clone())),
+            playback_gstreamer::available_audio_outputs,
+        )
+        .await
+    };
+    let runtime = match app::worker_runtime() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            return finish_storage_reset(
+                ui::run_startup_error_application(error.to_string(), &language_preference),
+                &language_preference,
+            );
+        }
+    };
+    let result = {
+        let _guard = runtime.enter();
+        if updated_restart {
+            ui::run_application_after_update(initial_settings, bootstrap, || {})
+        } else {
+            ui::run_application(initial_settings, bootstrap)
+        }
+    };
+    if result.storage_reset.is_some() {
+        // Wait for file workers too; deleting data while they run can recreate it.
+        drop(runtime);
+        drop(_stderr_guard);
+        return finish_storage_reset(result, &language_preference);
+    }
+    runtime.shutdown_timeout(std::time::Duration::from_secs(1));
+    result.code
+}
+
+fn finish_storage_reset(mut result: ui::ApplicationExit, language_preference: &str) -> ExitCode {
+    loop {
+        let Some(reset) = result.storage_reset else {
+            return result.code;
+        };
+        let reset = reset
+            .and_then(|request| request.apply(&paths::roots()))
+            .and_then(|()| restart_after_storage_reset().map_err(|error| error.to_string()));
+        match reset {
+            Ok(code) => return code,
+            Err(error) => result = ui::run_startup_error_application(error, language_preference),
+        }
+    }
+}
+
+fn restart_after_storage_reset() -> io::Result<ExitCode> {
+    env::current_exe().and_then(|executable| {
+        let mut command = Command::new(executable);
+        command.env_remove(UPDATED_RESTART_VERSION_ENV);
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt as _;
+            Err(command.exec())
+        }
+        #[cfg(not(unix))]
+        {
+            command.spawn().map(|_| ExitCode::SUCCESS)
+        }
+    })
+}
+
+#[cfg(not(unix))]
+fn restart_with_language(language: &str, updated_restart: bool) -> Option<ExitCode> {
+    let executable = env::current_exe().ok()?;
+    let mut command = Command::new(executable);
+    command
+        .args(env::args_os().skip(1))
+        .env("LANGUAGE", language);
+    if updated_restart {
+        // The helper has already acknowledged this version before the language relaunch.
+        command.env(UPDATED_RESTART_VERSION_ENV, build_info::VERSION);
+    }
+    match command.spawn() {
+        Ok(mut child) => {
+            if env::args_os().nth(1).as_deref() == Some(OsStr::new("--headless")) {
+                return Some(match child.wait() {
+                    Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+                    Err(error) => {
+                        let _ = writeln!(io::stderr().lock(), "Could not wait for Rufin: {error}");
+                        ExitCode::FAILURE
+                    }
+                });
+            }
+            #[cfg(target_os = "windows")]
+            if updated_restart
+                && let Err(error) =
+                    desktop_integration::Platform::allow_foreground_activation(child.id())
+            {
+                let _ = writeln!(io::stderr().lock(), "{error}");
+            }
+            Some(ExitCode::SUCCESS)
+        }
+        Err(error) => {
+            let _ = writeln!(
+                io::stderr().lock(),
+                "Could not select Rufin language: {error}"
+            );
+            Some(ExitCode::FAILURE)
+        }
+    }
+}
+
+/// Points GLib, GTK and GStreamer at the bundle's own modules and data. This sets the
+/// environment in place instead of starting the process again: macOS ties the menu bar's status
+/// items to the process LaunchServices started, and stops showing them once it executes anew.
+#[cfg(target_os = "macos")]
+fn prepare_macos_bundle() -> Result<(), String> {
+    let Some(executable) = env::current_exe().ok() else {
+        return Ok(());
+    };
+    let Some(macos_dir) = executable.parent() else {
+        return Ok(());
+    };
+    let Some(contents_dir) = macos_dir.parent() else {
+        return Ok(());
+    };
+    if macos_dir.file_name() != Some(OsStr::new("MacOS"))
+        || contents_dir.file_name() != Some(OsStr::new("Contents"))
+    {
+        return Ok(());
+    }
+    let resources_dir = contents_dir.join("Resources");
+    if !resources_dir.is_dir() || !contents_dir.join("Frameworks").is_dir() {
+        return Ok(());
+    }
+
+    let loader_dir = resources_dir.join("lib/gdk-pixbuf-2.0/loaders");
+    let loader_cache = paths::project_cache_dir()
+        .unwrap_or_else(|| env::temp_dir().join(app_identity::APP_ID))
+        .join("gdk-pixbuf-loaders.cache");
+    if let Some(parent) = loader_cache.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("could not prepare the image loader cache: {error}"))?;
+    }
+    let mut loader_modules = fs::read_dir(&loader_dir)
+        .map_err(|error| format!("could not read image loaders: {error}"))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension() == Some(OsStr::new("so")))
+        .collect::<Vec<_>>();
+    loader_modules.sort();
+    if loader_modules.is_empty() {
+        return Err("no bundled image loaders were found".to_string());
+    }
+    let loader_output = Command::new(macos_dir.join("gdk-pixbuf-query-loaders"))
+        .args(loader_modules)
+        .output()
+        .map_err(|error| format!("could not inspect image loaders: {error}"))?;
+    if !loader_output.status.success() {
+        return Err(format!(
+            "image loader inspection failed with status {}",
+            loader_output.status
+        ));
+    }
+    fs::write(&loader_cache, loader_output.stdout)
+        .map_err(|error| format!("could not write the image loader cache: {error}"))?;
+
+    let registry_path = env::var_os("RUFIN_GST_REGISTRY_1_0")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let registry_file = format!(
+                "gstreamer-registry-{}.bin",
+                env::consts::ARCH.replace("aarch64", "arm64")
+            );
+            paths::project_cache_dir()
+                .map(|cache_dir| cache_dir.join(&registry_file))
+                .unwrap_or_else(|| env::temp_dir().join(registry_file))
+        });
+    let mut variables = vec![
+        ("GDK_PIXBUF_MODULEDIR", loader_dir.into_os_string()),
+        ("GDK_PIXBUF_MODULE_FILE", loader_cache.into_os_string()),
+        (
+            "GIO_MODULE_DIR",
+            resources_dir.join("lib/gio/modules").into_os_string(),
+        ),
+        (
+            "GSETTINGS_SCHEMA_DIR",
+            resources_dir
+                .join("share/glib-2.0/schemas")
+                .into_os_string(),
+        ),
+        (
+            "GST_PLUGIN_SCANNER_1_0",
+            macos_dir.join("gst-plugin-scanner").into_os_string(),
+        ),
+        ("GST_PLUGIN_PATH", OsString::new()),
+        ("GST_PLUGIN_PATH_1_0", OsString::new()),
+        (
+            "GST_PLUGIN_SYSTEM_PATH_1_0",
+            resources_dir.join("lib/gstreamer-1.0").into_os_string(),
+        ),
+        (
+            "RUFIN_LOCALEDIR",
+            resources_dir.join("share/locale").into_os_string(),
+        ),
+        (
+            "XDG_DATA_DIRS",
+            resources_dir.join("share").into_os_string(),
+        ),
+    ];
+    if registry_path
+        .parent()
+        .is_some_and(|parent| fs::create_dir_all(parent).is_ok())
+    {
+        variables.push(("GST_REGISTRY_1_0", registry_path.into_os_string()));
+    }
+    for (name, value) in variables {
+        // SAFETY: No other thread exists yet to read or change the environment.
+        #[allow(unsafe_code)]
+        unsafe {
+            env::set_var(name, value);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn updated_restart_argument() -> Option<Result<(), String>> {
+    let mut arguments = env::args_os().skip(1);
+    if arguments.next().as_deref() != Some(OsStr::new("--updated-restart")) {
+        return None;
+    }
+    Some((|| {
+        let version = arguments
+            .next()
+            .ok_or("Usage: rufin --updated-restart VERSION")?;
+        if arguments.next().is_some() {
+            return Err("Usage: rufin --updated-restart VERSION".to_string());
+        }
+        if version != OsStr::new(build_info::VERSION) {
+            return Err(
+                "The reopened Rufin version does not match the installed update.".to_string(),
+            );
+        }
+        if env::var_os(UPDATED_RESTART_VERSION_ENV).as_deref() == Some(version.as_os_str()) {
+            Ok(())
+        } else {
+            windows_updater::wait_for_updated_restart()
+        }
+    })())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn updated_restart_argument() -> Option<Result<(), String>> {
+    None
+}

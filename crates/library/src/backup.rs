@@ -1,0 +1,588 @@
+//! Fixed semantic data export and transactional restore.
+use crate::{Catalog, LibraryResult, PlaylistKey};
+use sqlx::Connection;
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufReader, BufWriter, Write};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateGroups {
+    pub playlists: bool,
+    pub favorites: bool,
+    pub activity: bool,
+    pub queue: bool,
+}
+
+impl StateGroups {
+    pub fn members(self) -> impl Iterator<Item = &'static str> {
+        [
+            ("playlist-order.jsonl", self.playlists),
+            ("playlist-folders.jsonl", self.playlists),
+            ("smart.jsonl", self.playlists),
+            ("stations.jsonl", self.playlists),
+            ("user-state.jsonl", self.favorites),
+            ("video-pairs.jsonl", self.favorites),
+            ("activity.jsonl", self.activity),
+            ("play-counts.jsonl", self.activity),
+            ("queue.jsonl", self.queue),
+        ]
+        .into_iter()
+        .filter_map(|(name, present)| present.then_some(name))
+    }
+}
+
+#[derive(Debug, Default)]
+#[cfg_attr(feature = "bindings", derive(uniffi::Record))]
+pub struct BackupRestoreReport {
+    pub playlists: u64,
+    pub playlist_entries: u64,
+    pub skipped_playlist_entries: u64,
+    pub smart_playlists: u64,
+    pub user_states: u64,
+    pub listens: u64,
+    pub skipped_listens: u64,
+    /// Store groups are committed even if explicitly selected external writes fail.
+    pub warnings: Vec<String>,
+}
+
+fn private_file(path: &Path) -> LibraryResult<BufWriter<File>> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    Ok(BufWriter::new(options.open(path)?))
+}
+impl Catalog {
+    pub async fn export_state(
+        &self,
+        directory: &Path,
+        contents: StateGroups,
+    ) -> LibraryResult<u64> {
+        fs::create_dir(directory.join("playlists"))?;
+        let (_export, mut connection) = self.acquire_export().await?;
+        let mut transaction = connection.begin().await?;
+        let mut ordinal = 0;
+        if contents.playlists {
+            let mut output = private_file(&directory.join("playlist-order.jsonl"))?;
+            crate::playlists::export_playlist_order_jsonl_on(&mut transaction, &mut output).await?;
+            output.flush()?;
+            let mut cursor = -1;
+            while let Some(key) = sqlx::query_scalar::<_, PlaylistKey>(
+                "SELECT playlist_key FROM main.playlists WHERE playlist_key>?1 AND owner='rufin' AND name IS NOT NULL ORDER BY playlist_key LIMIT 1")
+                .bind(cursor).fetch_optional(&mut *transaction).await? {
+                let path = directory.join(format!("playlists/{ordinal}.m3u8"));
+                let mut output = private_file(&path)?;
+                crate::playlist_format::export_playlist_on(&mut transaction, key, &path, crate::PlaylistPathMode::Absolute, &mut output, |_, _, _| None).await?;
+                output.flush()?;
+                cursor = key.raw();
+                ordinal += 1;
+            }
+            let mut output = private_file(&directory.join("playlist-folders.jsonl"))?;
+            crate::playlist_folders::export_on(&mut transaction, &mut output).await?;
+            output.flush()?;
+            let mut output = private_file(&directory.join("smart.jsonl"))?;
+            crate::smart_playlists::export_smart_playlists_jsonl_on(&mut transaction, &mut output)
+                .await?;
+            output.flush()?;
+            let mut output = private_file(&directory.join("stations.jsonl"))?;
+            crate::stations::export_on(&mut transaction, &mut output).await?;
+            output.flush()?;
+        }
+        if contents.favorites {
+            let mut output = private_file(&directory.join("user-state.jsonl"))?;
+            crate::favorites::export_user_media_state_jsonl_on(&mut transaction, &mut output)
+                .await?;
+            output.flush()?;
+            let mut output = private_file(&directory.join("video-pairs.jsonl"))?;
+            crate::catalog::video_pairs::export_jsonl_on(&mut transaction, &mut output).await?;
+            output.flush()?;
+        }
+        if contents.queue {
+            let mut output = private_file(&directory.join("queue.jsonl"))?;
+            crate::queue::export_queue_jsonl_on(self, &mut transaction, &mut output).await?;
+            output.flush()?;
+        }
+        if contents.activity {
+            let mut output = private_file(&directory.join("activity.jsonl"))?;
+            crate::activity::export_activity_jsonl_on(&mut transaction, &mut output, None).await?;
+            output.flush()?;
+            let mut output = private_file(&directory.join("play-counts.jsonl"))?;
+            crate::activity::export_play_counts_jsonl_on(&mut transaction, &mut output).await?;
+            output.flush()?;
+        }
+        transaction.commit().await?;
+        drop(connection);
+        Ok(ordinal)
+    }
+
+    /// Replace selected groups in one transaction; the caller intersects requested/present groups.
+    pub async fn restore_state(
+        &self,
+        directory: &Path,
+        contents: StateGroups,
+        playlist_count: u64,
+    ) -> LibraryResult<BackupRestoreReport> {
+        let open = |name: &str| -> LibraryResult<BufReader<File>> {
+            Ok(BufReader::new(File::open(directory.join(name))?))
+        };
+        let mut write = self.write().await?;
+        clear_groups(&mut write, contents).await?;
+        let mut report = BackupRestoreReport::default();
+        if contents.playlists {
+            report.playlists = crate::playlists::import_playlists_jsonl_on(
+                &mut write,
+                open("playlist-order.jsonl")?,
+            )
+            .await?;
+            for ordinal in 0..playlist_count {
+                let name = format!("playlists/{ordinal}.m3u8");
+                let path = directory.join(&name);
+                let imported = crate::playlist_format::import_playlist_on(
+                    &mut write,
+                    crate::PlaylistFile::read(open(&name)?, &path)?,
+                    &path,
+                    None,
+                    |_| None,
+                )
+                .await?;
+                report.playlist_entries += imported.imported;
+                report.skipped_playlist_entries += imported.skipped;
+            }
+            report.smart_playlists = crate::smart_playlists::import_smart_playlists_jsonl_on(
+                &mut write,
+                open("smart.jsonl")?,
+            )
+            .await?;
+        }
+        // A backup made before Rufin kept radio stations has none.
+        if contents.playlists && directory.join("stations.jsonl").exists() {
+            crate::stations::import_on(write.connection().await?, open("stations.jsonl")?).await?;
+        }
+        if contents.playlists && directory.join("playlist-folders.jsonl").exists() {
+            crate::playlist_folders::import_on(
+                write.connection().await?,
+                open("playlist-folders.jsonl")?,
+            )
+            .await?;
+        }
+
+        if contents.favorites {
+            report.user_states = crate::favorites::import_user_media_state_jsonl_on(
+                &mut write,
+                open("user-state.jsonl")?,
+            )
+            .await?;
+        }
+        // A backup made before Rufin paired tracks with videos has no choices of them, and
+        // leaves this device's alone.
+        if contents.favorites && directory.join("video-pairs.jsonl").exists() {
+            crate::catalog::video_pairs::import_jsonl_on(
+                write.connection().await?,
+                open("video-pairs.jsonl")?,
+            )
+            .await?;
+        }
+        if contents.queue {
+            crate::queue::import_queue_jsonl_on(&mut write, open("queue.jsonl")?).await?;
+        }
+        if contents.activity {
+            let activity =
+                crate::activity::restore_listens_jsonl_on(&mut write, open("activity.jsonl")?)
+                    .await?;
+            report.listens = activity.accepted;
+            report.skipped_listens = activity.skipped;
+            // Backups of 0.17 and earlier keep their counts by source and object id.
+            if directory.join("play-counts.jsonl").exists() {
+                crate::activity::restore_play_counts_jsonl_on(
+                    &mut write,
+                    open("play-counts.jsonl")?,
+                )
+                .await?;
+            } else {
+                crate::activity::import_released_counts_jsonl_on(
+                    &mut write,
+                    open("legacy-activity.jsonl")?,
+                )
+                .await?;
+            }
+        }
+        write.commit().await?;
+        Ok(report)
+    }
+
+    /// Empties selected groups in one transaction, as restoring them from nothing would, and
+    /// forgets where this device opens files from.
+    pub async fn clear_state(&self, contents: StateGroups) -> LibraryResult<()> {
+        let mut write = self.write().await?;
+        clear_groups(&mut write, contents).await?;
+        sqlx::query("DELETE FROM main.local_locators")
+            .execute(write.connection().await?)
+            .await?;
+        if contents.favorites {
+            sqlx::query("DELETE FROM video_pairs")
+                .execute(write.connection().await?)
+                .await?;
+        }
+        write.commit().await?;
+        Ok(())
+    }
+}
+
+async fn clear_groups(
+    write: &mut crate::catalog::write::Write<'_>,
+    contents: StateGroups,
+) -> LibraryResult<()> {
+    write.reload();
+    let connection = write.connection().await?;
+    if contents.playlists {
+        sqlx::raw_sql("DELETE FROM playlist_folders;DELETE FROM main.playlists WHERE owner='rufin';DELETE FROM smart_playlists;DELETE FROM playlist_file_ignored;DELETE FROM playlist_file_settings;DELETE FROM stations WHERE source_key IS NULL;")
+            .execute(&mut *connection)
+            .await?;
+    }
+    if contents.favorites {
+        sqlx::raw_sql("DELETE FROM user_state;DELETE FROM outbox;")
+            .execute(&mut *connection)
+            .await?;
+    }
+    if contents.queue {
+        sqlx::raw_sql("DELETE FROM queue_entries;DELETE FROM queues;DELETE FROM queue_contexts;")
+            .execute(&mut *connection)
+            .await?;
+    }
+    if contents.activity {
+        sqlx::raw_sql("DELETE FROM listens;DELETE FROM play_counts;")
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    async fn catalog(directory: &Path, name: &str) -> Catalog {
+        Catalog::open(directory.join(name)).await.unwrap()
+    }
+    async fn seed(catalog: &Catalog, rating: i64) {
+        let mut writer = catalog.writer().await.unwrap();
+        sqlx::query("INSERT INTO user_state(media_uri,favorite,rating,changed_at) VALUES('https://example.test/song',1,?1,1)").bind(rating).execute(&mut *writer).await.unwrap();
+    }
+    async fn rating(catalog: &Catalog) -> i64 {
+        let mut writer = catalog.writer().await.unwrap();
+        sqlx::query_scalar("SELECT rating FROM user_state LIMIT 1")
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap()
+    }
+
+    fn all_groups() -> StateGroups {
+        StateGroups {
+            playlists: true,
+            favorites: true,
+            activity: true,
+            queue: true,
+        }
+    }
+    async fn exported(catalog: &Catalog) -> (tempfile::TempDir, u64) {
+        let directory = tempfile::tempdir().unwrap();
+        let count = catalog
+            .export_state(directory.path(), all_groups())
+            .await
+            .unwrap();
+        (directory, count)
+    }
+    #[tokio::test]
+    async fn export_runs_alongside_browsing_and_playback_and_releases_its_reader() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = catalog(directory.path(), "export").await;
+        let _foreground = catalog
+            .acquire_cancellable(&crate::ReadCancellation::new())
+            .await
+            .unwrap();
+        let mut playback = catalog.acquire_reader().await.unwrap();
+        let output = tempfile::tempdir().unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            catalog.export_state(output.path(), all_groups()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT 1")
+                .fetch_one(&mut *playback)
+                .await
+                .unwrap(),
+            1
+        );
+        let _reader =
+            tokio::time::timeout(std::time::Duration::from_secs(2), catalog.acquire_export())
+                .await
+                .expect("Export must return its reader before archive output begins")
+                .unwrap();
+    }
+    #[tokio::test]
+    async fn selected_restore_is_atomic_and_preserves_downloads() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = catalog(directory.path(), "source").await;
+        let target = catalog(directory.path(), "target").await;
+        seed(&source, 73).await;
+        seed(&target, 19).await;
+        for (catalog, path) in [
+            (&source, "file:///old/song.flac"),
+            (&target, "file:///current/song.flac"),
+        ] {
+            let mut writer = catalog.writer().await.unwrap();
+            sqlx::query("INSERT INTO main.downloads(media_uri,quality,path,managed) VALUES('https://example.test/song','original',?1,1)").bind(path).execute(&mut *writer).await.unwrap();
+        }
+        let (staged, playlist_count) = exported(&source).await;
+        {
+            let mut writer = target.writer().await.unwrap();
+            sqlx::query("CREATE TRIGGER reject_restore BEFORE INSERT ON user_state BEGIN SELECT RAISE(ABORT,'selected write failed'); END")
+                .execute(&mut *writer).await.unwrap();
+        }
+        assert!(
+            target
+                .restore_state(staged.path(), all_groups(), playlist_count)
+                .await
+                .is_err()
+        );
+        assert_eq!(rating(&target).await, 19);
+        {
+            let mut writer = target.writer().await.unwrap();
+            sqlx::query("DROP TRIGGER reject_restore")
+                .execute(&mut *writer)
+                .await
+                .unwrap();
+        }
+        let report = target
+            .restore_state(staged.path(), all_groups(), playlist_count)
+            .await
+            .unwrap();
+        assert_eq!(report.user_states, 1);
+        assert_eq!(rating(&target).await, 73);
+        let mut writer = target.writer().await.unwrap();
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM outbox)+(SELECT count(*) FROM listen_outbox)",
+        )
+        .fetch_one(&mut *writer)
+        .await
+        .unwrap();
+        assert_eq!(pending, 0);
+        let download: String = sqlx::query_scalar("SELECT path FROM main.downloads")
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap();
+        assert_eq!(download, "file:///current/song.flac");
+    }
+    #[tokio::test]
+    async fn empty_catalog_roundtrip_preserves_native_rank_and_authored_duplicates() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = catalog(directory.path(), "source").await;
+        let target = catalog(directory.path(), "target").await;
+        {
+            let mut writer = source.writer().await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id) VALUES (1,'missing-source');INSERT INTO playlists(playlist_key,source_key,owner,object_id,name) VALUES (1,1,'source','native',NULL),(2,NULL,'rufin','authored','Mine');INSERT INTO tracks(track_key,media_uri,title) VALUES(1,'https://example.test/song','Saved');INSERT INTO playlist_entries(playlist_key,object_id,track_key,rank) VALUES(2,'a',1,X'8000'),(2,'b',1,X'8001');INSERT INTO listens(listen_key,external_id,source_id,media_uri,track_title,artist_name,album_title,started_at,local_period,duration_millis,listened_millis) VALUES(7,NULL,'missing-source','https://example.test/song','Saved','Artist','Album',1,'2026-09',100,90);").execute(&mut *writer).await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id) VALUES (2,'local');INSERT INTO playlists(playlist_key,object_id,name) VALUES (3,'local-authored','Local playlist');INSERT INTO tracks(track_key,media_uri,title) VALUES(2,'file:///music/song.flac','Local saved');INSERT INTO playlist_entries(playlist_key,object_id,track_key,rank) VALUES(3,'c',2,X'8000');")
+                .execute(&mut *writer).await.unwrap();
+        }
+        // The rows were written behind the Catalog, so it loads them before the next write.
+        source.require_reload();
+        let smart = source
+            .create_smart_playlist(
+                "Saved choice",
+                &crate::SmartPlaylistDefinition::default(),
+                None,
+            )
+            .await
+            .unwrap();
+        let mut expected_artwork = Vec::new();
+        {
+            let mut writer = source.writer().await.unwrap();
+            let owners: Vec<(String,Option<String>,String)> = sqlx::query_as("SELECT 'playlists',source.object_id,playlist.object_id FROM playlists playlist LEFT JOIN sources source USING(source_key) UNION ALL SELECT 'smart_playlists',NULL,object_id FROM smart_playlists WHERE smart_playlist_key=?1")
+                .bind(smart).fetch_all(&mut *writer).await.unwrap();
+            for (table, _, object_id) in owners {
+                let mosaic = r#"["https://example.test/song"]"#;
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "UPDATE {table} SET mosaic=?1 WHERE object_id=?2"
+                )))
+                .bind(mosaic)
+                .bind(&object_id)
+                .execute(&mut *writer)
+                .await
+                .unwrap();
+                expected_artwork.push((table, object_id, mosaic));
+            }
+        }
+        let admitted = source
+            .queue_entries(
+                crate::QueueLoad::items(
+                    (0..250)
+                        .map(|_| {
+                            (
+                                crate::TrackReference::direct(
+                                    "https://example.test/song",
+                                    "Saved",
+                                    "",
+                                    "",
+                                    100,
+                                ),
+                                crate::QueueProvenance::Manual,
+                            )
+                        })
+                        .collect(),
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        source
+            .save_queue(&crate::QueueRestore {
+                entries: admitted.entries.into(),
+                order: (0..250).collect(),
+                repeat_mode: crate::QueueRepeatMode::All,
+                shuffled: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let (staged, playlist_count) = exported(&source).await;
+        let original_queue = fs::read(staged.path().join("queue.jsonl")).unwrap();
+        assert_eq!(playlist_count, 2);
+        {
+            let mut writer = target.writer().await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id,display_name) VALUES (1,'catalog','Catalog'); INSERT INTO tracks(source_key,object_id,media_uri,title,sort_text,duration_millis,indexed,native_metadata) VALUES(1,'song','https://example.test/song','Song','song',100,1,1);").execute(&mut *writer).await.unwrap();
+        }
+        target.require_reload();
+        target
+            .restore_state(staged.path(), all_groups(), playlist_count)
+            .await
+            .unwrap();
+        for (table, object, mosaic) in expected_artwork {
+            let restored: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT mosaic FROM {table} WHERE object_id=?1"
+            )))
+            .bind(object)
+            .fetch_one(&mut *target.acquire_reader().await.unwrap())
+            .await
+            .unwrap();
+            assert_eq!(restored.as_deref(), Some(mosaic));
+        }
+        let (again, _) = exported(&target).await;
+        let restored_queue = fs::read(again.path().join("queue.jsonl")).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(
+                original_queue.split(|byte| *byte == b'\n').next().unwrap()
+            )
+            .unwrap(),
+            serde_json::from_slice::<serde_json::Value>(
+                restored_queue.split(|byte| *byte == b'\n').next().unwrap()
+            )
+            .unwrap(),
+        );
+        let mut writer = target.writer().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM listens WHERE media_uri='https://example.test/song'"
+            )
+            .fetch_one(&mut *writer)
+            .await
+            .unwrap(),
+            1
+        );
+        let identities: Vec<(String, Option<String>, i64)> =
+            sqlx::query_as("SELECT object_id,name,row_number() OVER(ORDER BY created_at,playlist_key)-1 FROM main.playlists ORDER BY created_at,playlist_key")
+                .fetch_all(&mut *writer)
+                .await
+                .unwrap();
+        assert_eq!(
+            identities,
+            vec![
+                ("native".into(), None, 0),
+                ("authored".into(), Some("Mine".into()), 1),
+                ("local-authored".into(), Some("Local playlist".into()), 2)
+            ]
+        );
+        let entries: Vec<(String, String)> = sqlx::query_as(
+            "SELECT entry.object_id,track.title FROM playlist_entries entry JOIN tracks track USING(track_key) ORDER BY entry.playlist_key,entry.rank",
+        )
+        .fetch_all(&mut *writer)
+        .await
+        .unwrap();
+        assert_eq!(
+            entries,
+            vec![
+                ("a".into(), "Song".into()),
+                ("b".into(), "Song".into()),
+                ("c".into(), "Local saved".into())
+            ]
+        );
+        let listen: (i64, Option<String>, String) =
+            sqlx::query_as("SELECT listen_key,external_id,source_id FROM listens")
+                .fetch_one(&mut *writer)
+                .await
+                .unwrap();
+        assert_eq!(listen, (7, None, "missing-source".into()));
+    }
+    #[tokio::test]
+    async fn selected_groups_preserve_catalog_and_absent_groups_but_replace_empty_groups() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = catalog(directory.path(), "source").await;
+        let target = catalog(directory.path(), "target").await;
+        seed(&source, 73).await;
+        seed(&target, 19).await;
+        {
+            let mut writer = target.writer().await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id,display_name) VALUES (83,'remote','Remote');INSERT INTO main.playlists(object_id,name) VALUES('retained','Keep me');")
+                .execute(&mut *writer).await.unwrap();
+        }
+        let favorites = StateGroups {
+            playlists: false,
+            favorites: true,
+            activity: false,
+            queue: false,
+        };
+        let staged = tempfile::tempdir().unwrap();
+        let count = source.export_state(staged.path(), favorites).await.unwrap();
+        target
+            .restore_state(staged.path(), favorites, count)
+            .await
+            .unwrap();
+        assert_eq!(rating(&target).await, 73);
+        {
+            let mut writer = target.writer().await.unwrap();
+            assert_eq!(
+                sqlx::query_scalar::<_, String>("SELECT object_id FROM sources")
+                    .fetch_one(&mut *writer)
+                    .await
+                    .unwrap(),
+                "remote"
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, String>("SELECT name FROM main.playlists")
+                    .fetch_one(&mut *writer)
+                    .await
+                    .unwrap(),
+                "Keep me"
+            );
+        }
+        let empty = catalog(directory.path(), "empty").await;
+        let staged = tempfile::tempdir().unwrap();
+        let count = empty.export_state(staged.path(), favorites).await.unwrap();
+        target
+            .restore_state(staged.path(), favorites, count)
+            .await
+            .unwrap();
+        let mut writer = target.writer().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM user_state")
+                .fetch_one(&mut *writer)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+}

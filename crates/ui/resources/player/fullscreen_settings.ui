@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <object class="AdwPreferencesDialog" id="dialog">
+    <property name="title" translatable="yes">Customize display</property>
+    <property name="search-enabled">false</property>
+    <child><object class="AdwPreferencesPage" id="page">
+          <child><object class="AdwPreferencesGroup" id="layout_group"><property name="title" translatable="yes">Layout</property>
+            <property name="header-suffix"><object class="GtkButton" id="layout_reset">
+              <property name="label" translatable="yes">Reset</property>
+              <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+              <property name="valign">end</property>
+              <style><class name="destructive-action"/></style>
+            </object></property>
+            <child><object class="AdwActionRow">
+              <property name="title" translatable="yes">Lyrics</property>
+              <child type="suffix"><object class="AdwToggleGroup" id="lyrics_placement">
+                <property name="valign">center</property>
+                <property name="can-shrink">true</property>
+                <child><object class="AdwToggle"><property name="label" translatable="yes">Beside the cover</property></object></child>
+                <child><object class="AdwToggle"><property name="label" translatable="yes">Under the cover</property></object></child>
+              </object></child>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="show_lyrics">
+              <property name="title" translatable="yes">Show lyrics</property>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="hide_lyrics_controls">
+              <property name="title" translatable="yes">Hide lyrics controls</property>
+              <property name="subtitle" translatable="yes">Hovering the lyrics shows only the scrollbar</property>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="show_visualizer">
+              <property name="title" translatable="yes">Show visualizer</property>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="dynamic_background">
+              <property name="title" translatable="yes">Dynamic background</property>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="background_image">
+              <property name="title" translatable="yes">Enable background image</property>
+            </object></child>
+            <child><object class="AdwActionRow" id="background_blur_row">
+              <property name="title" translatable="yes">Background blur</property>
+              <child type="suffix"><object class="GtkScale" id="background_blur">
+                <property name="width-request">200</property>
+                <property name="valign">center</property>
+                <style><class name="playback-setting-scale" /></style>
+              </object></child>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="pane_boxes">
+              <property name="title" translatable="yes">Boxes around views</property>
+            </object></child>
+            <child><object class="AdwActionRow" id="pane_box_opacity_row">
+              <property name="title" translatable="yes">Box opacity</property>
+              <child type="suffix"><object class="GtkScale" id="pane_box_opacity">
+                <property name="width-request">200</property>
+                <property name="valign">center</property>
+                <style><class name="playback-setting-scale" /></style>
+              </object></child>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="auto_hide">
+              <property name="title" translatable="yes">Hide controls when idle</property>
+            </object></child>
+            <child><object class="AdwActionRow" id="auto_hide_delay_row">
+              <property name="title" translatable="yes">Hide after</property>
+              <child type="suffix"><object class="GtkScale" id="auto_hide_delay">
+                <property name="width-request">200</property>
+                <property name="valign">center</property>
+                <style><class name="playback-setting-scale" /></style>
+              </object></child>
+            </object></child>
+            <child><object class="AdwSwitchRow" id="click_to_play">
+              <property name="title" translatable="yes">Click to play or pause</property>
+            </object></child>
+          </object></child>
+          <child><object class="AdwPreferencesGroup" id="fields_group"><property name="title" translatable="yes">Columns</property></object></child>
+    </object></child>
+  </object>
+  <!-- The Display group's Reset, which comes with the shared display editor. -->
+  <object class="GtkButton" id="display_reset">
+    <property name="label" translatable="yes">Reset</property>
+    <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+    <property name="valign">end</property>
+    <style><class name="destructive-action"/></style>
+  </object>
+</interface>

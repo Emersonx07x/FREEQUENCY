@@ -1,0 +1,443 @@
+//! The Store indexes saved lyric documents; a search finds every track they match and reads
+//! the excerpts of the ones a page shows.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use futures_util::TryStreamExt;
+use sqlx::SqliteConnection;
+
+use crate::catalog::{snapshot::Packed, views::Context};
+use crate::{
+    Catalog, LibraryResult, LyricsSnippet, LyricsSnippetPart, ReadCancellation, SearchFound,
+    SearchRequest,
+};
+
+/// One row per display document of a lyrics row, written by the lyrics Write. It needs the
+/// `rufin_lyrics` tokenizer, so it stays outside the Store schema.
+const LYRICS_SEARCH_SCHEMA: &str = "CREATE VIRTUAL TABLE lyrics_fts USING fts5(
+    text, content='', contentless_delete=1, tokenize='rufin_lyrics', prefix='3'
+)";
+
+pub(crate) async fn initialize(connection: &mut SqliteConnection) -> LibraryResult<()> {
+    sqlx::raw_sql(LYRICS_SEARCH_SCHEMA)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
+/// Where a lyrics search matched: the expressions it tried, and for each track it found the
+/// indexed document that matched and the expression that found it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LyricsFound {
+    expressions: Vec<Vec<Phrase>>,
+    matches: BTreeMap<i64, (i64, usize)>,
+}
+
+impl Catalog {
+    /// Every track whose lyrics match `request`, in its source or every source; music folder
+    /// `folder` narrows its own source's.
+    pub async fn search_tracks_by_lyrics(
+        &self,
+        request: &SearchRequest,
+        folder: Option<crate::FolderKey>,
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<SearchFound> {
+        let expressions = expressions(request.query());
+        if expressions.is_empty() {
+            return Ok(SearchFound::default());
+        }
+        self.loaded().await;
+        if Context::new(&self.snapshot())
+            .folder_slot(folder, None)
+            .is_none()
+        {
+            return Ok(SearchFound::default());
+        }
+        // The request's source, if it names one; a music folder narrows only its own source's
+        // tracks. A reload may move their slots.
+        let kept = |key: i64| {
+            let snapshot = self.snapshot();
+            let context = Context::new(&snapshot);
+            let source = request.source().map(|source| snapshot.source_slot(source));
+            snapshot.tracks.get(key).is_none_or(|track| {
+                let slot = context.folder_slot(folder, None);
+                track.indexed()
+                    && source.is_none_or(|source| source == Some(track.source))
+                    && (!request.only_here() || context.plays_here(track))
+                    && slot.is_some_and(|slot| context.in_source_folder(track, slot))
+            })
+        };
+        let mut connection = self.acquire_cancellable(cancellation).await?;
+        let mut keys = Vec::new();
+        let mut matches = BTreeMap::new();
+        for (index, phrases) in expressions.iter().enumerate() {
+            // In index order; a track an earlier expression found keeps that match.
+            let mut rows = sqlx::query_as::<_, (i64, i64)>(
+                "SELECT track.track_key,lyrics_fts.rowid
+                     FROM lyrics_fts
+                     JOIN lyrics_cache lyrics ON lyrics.lyrics_key=lyrics_fts.rowid>>2
+                     JOIN tracks track ON track.media_uri=lyrics.media_uri
+                     WHERE lyrics_fts MATCH ?1
+                     ORDER BY lyrics_fts.rowid",
+            )
+            .bind(expression(phrases))
+            .fetch(&mut *connection);
+            while let Some((key, document)) = rows.try_next().await? {
+                if matches.contains_key(&key) || !kept(key) {
+                    continue;
+                }
+                keys.push(key);
+                matches.insert(key, (document, index));
+            }
+        }
+        Ok(SearchFound {
+            keys: std::array::from_fn(|index| {
+                if index == crate::SearchSection::Tracks.index() {
+                    std::mem::take(&mut keys)
+                } else {
+                    Vec::new()
+                }
+            }),
+            lyrics: Some(Arc::new(LyricsFound {
+                expressions,
+                matches,
+            })),
+        })
+    }
+
+    /// The excerpt of each of `tracks` where the lyrics search `found` matched it, in their
+    /// order.
+    pub async fn lyrics_excerpts(
+        &self,
+        found: &LyricsFound,
+        tracks: &[i64],
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<Vec<Option<LyricsSnippet>>> {
+        let matched = tracks
+            .iter()
+            .map(|track| found.matches.get(track).copied())
+            .collect::<Vec<_>>();
+        let lyrics = matched
+            .iter()
+            .flatten()
+            .map(|(document, _)| document >> 2)
+            .collect::<Vec<_>>();
+        let mut connection = self.acquire_cancellable(cancellation).await?;
+        let payloads = sqlx::query_as::<_, (i64, String)>(
+            "SELECT lyrics_key,lyrics FROM lyrics_cache
+                 WHERE lyrics_key IN(SELECT value FROM json_each(?1))",
+        )
+        .bind(serde_json::to_string(&lyrics)?)
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .collect::<BTreeMap<_, _>>();
+        Ok(matched
+            .into_iter()
+            .map(|matched| {
+                let (document, expression) = matched?;
+                let text = crate::lyrics::documents(payloads.get(&(document >> 2))?)
+                    .into_iter()
+                    .find(|(ordinal, _)| *ordinal as i64 == document & 3)?
+                    .1;
+                Some(snippet(&excerpt(&text, &found.expressions[expression])))
+            })
+            .collect())
+    }
+}
+
+/// One quoted phrase of a match expression; a prefix phrase matches its last token as a prefix.
+#[derive(Clone, Debug, PartialEq)]
+struct Phrase {
+    text: String,
+    prefix: bool,
+}
+
+fn expression(phrases: &[Phrase]) -> String {
+    phrases
+        .iter()
+        .map(|phrase| {
+            let quoted = format!("\"{}\"", phrase.text.replace('"', "\"\""));
+            if phrase.prefix { quoted + "*" } else { quoted }
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// The whole query as one phrase, then every term, then every term with the last one a prefix.
+fn expressions(query: &str) -> Vec<Vec<Phrase>> {
+    let mut terms = Vec::new();
+    let mut text = String::new();
+    let mut in_phrase = false;
+    for character in query.chars() {
+        if character == '"' || character.is_whitespace() && !in_phrase {
+            if text.chars().any(char::is_alphanumeric) {
+                terms.push((std::mem::take(&mut text), in_phrase));
+            } else {
+                text.clear();
+            }
+            if character == '"' {
+                in_phrase = !in_phrase;
+            }
+        } else {
+            text.push(character);
+        }
+    }
+    if text.chars().any(char::is_alphanumeric) {
+        terms.push((text, in_phrase));
+    }
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let phrase = |text: &str, prefix| Phrase {
+        text: text.to_owned(),
+        prefix,
+    };
+    let whole = phrase(
+        &terms
+            .iter()
+            .map(|(text, _)| text.as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+        false,
+    );
+    let exact = terms
+        .iter()
+        .map(|(text, _)| phrase(text, false))
+        .collect::<Vec<_>>();
+    let mut result = vec![vec![whole]];
+    if !result.contains(&exact) {
+        result.push(exact.clone());
+    }
+    let (last, is_phrase) = terms.last().expect("nonempty terms");
+    if !is_phrase
+        && last
+            .chars()
+            .rev()
+            .take_while(|c| c.is_alphanumeric())
+            .count()
+            >= 3
+        && !last.chars().any(crate::lyrics_tokenizer::character_token)
+    {
+        let mut prefix = exact;
+        prefix.last_mut().expect("nonempty terms").prefix = true;
+        result.push(prefix);
+    }
+    result
+}
+
+/// Tokens per excerpt, as `snippet()` was asked for.
+const EXCERPT_TOKENS: i64 = 32;
+
+/// The tokens `rufin_lyrics` splits a text into: byte range and folded text.
+fn tokens(text: &str) -> Vec<(usize, usize, String)> {
+    let mut tokens: Vec<(usize, usize, String)> = Vec::new();
+    let mut open = false;
+    for (offset, character) in text.char_indices() {
+        let end = offset + character.len_utf8();
+        if crate::lyrics_tokenizer::character_token(character) {
+            tokens.push((offset, end, character.to_string()));
+            open = false;
+        } else if character.is_alphanumeric() && !names::combining_mark(character)
+            || open && names::diacritic(character)
+        {
+            if !open {
+                tokens.push((offset, end, String::new()));
+                open = true;
+            }
+            let token = tokens.last_mut().expect("an open token");
+            token.1 = end;
+            names::fold(character, &mut token.2);
+        } else {
+            open = false;
+        }
+    }
+    tokens
+}
+
+/// The excerpt FTS5's `snippet(lyrics_fts,0,char(1),char(2),'…',32)` would build from the
+/// document, which the contentless table does not keep: the window with the most distinct
+/// phrases, preferring a sentence start, matches marked with `\u{1}` and `\u{2}`.
+#[expect(
+    clippy::string_slice,
+    reason = "Offsets are token boundaries from char_indices on the same text"
+)]
+fn excerpt(text: &str, phrases: &[Phrase]) -> String {
+    let tokens = tokens(text);
+    let phrases = phrases
+        .iter()
+        .map(|phrase| {
+            let tokens = self::tokens(&phrase.text);
+            (
+                tokens.into_iter().map(|token| token.2).collect::<Vec<_>>(),
+                phrase.prefix,
+            )
+        })
+        .collect::<Vec<_>>();
+    // Phrase instances in position order: (position, phrase, length).
+    let mut instances = Vec::new();
+    for position in 0..tokens.len() {
+        for (index, (phrase, prefix)) in phrases.iter().enumerate() {
+            let matched = !phrase.is_empty()
+                && phrase.iter().enumerate().all(|(offset, wanted)| {
+                    tokens.get(position + offset).is_some_and(|token| {
+                        if *prefix && offset + 1 == phrase.len() {
+                            token.2.starts_with(wanted.as_str())
+                        } else {
+                            token.2 == *wanted
+                        }
+                    })
+                });
+            if matched {
+                instances.push((position as i64, index, phrase.len() as i64));
+            }
+        }
+    }
+    let size = tokens.len() as i64;
+    let score = |start: i64| {
+        let mut seen = vec![false; phrases.len()];
+        let (mut score, mut first, mut last) = (0, -1, 0);
+        for &(position, phrase, length) in &instances {
+            if (start..start + EXCERPT_TOKENS).contains(&position) {
+                score += if seen[phrase] { 1 } else { 1000 };
+                seen[phrase] = true;
+                if first < 0 {
+                    first = position;
+                }
+                last = position + length;
+            }
+        }
+        let centered = first - (EXCERPT_TOKENS - (last - first)) / 2;
+        (score, centered.min(size - EXCERPT_TOKENS).max(0))
+    };
+    let bytes = text.as_bytes();
+    let sentences = tokens
+        .iter()
+        .enumerate()
+        .filter(|(position, (start, ..))| {
+            *position == 0
+                || bytes[..*start]
+                    .iter()
+                    .rposition(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r'))
+                    .is_some_and(|kept| kept + 1 < *start && matches!(bytes[kept], b'.' | b':'))
+        })
+        .map(|(position, _)| position as i64)
+        .collect::<Vec<_>>();
+    let (mut best, mut start) = (0, 0);
+    for &(position, ..) in &instances {
+        let (value, centered) = score(position);
+        if value > best {
+            (best, start) = (value, centered);
+        }
+        let sentence = sentences
+            .iter()
+            .rev()
+            .find(|sentence| **sentence <= position);
+        if let Some(&sentence) =
+            sentence.filter(|sentence| size > EXCERPT_TOKENS && **sentence < position)
+        {
+            let value = score(sentence).0 + if sentence == 0 { 120 } else { 100 };
+            if value > best {
+                (best, start) = (value, sentence);
+            }
+        }
+    }
+    // Overlapping instances coalesce; a span that starts before the window is not shown, and
+    // spans that touch are marked as one.
+    let mut spans = Vec::<(i64, i64)>::new();
+    for &(position, _, length) in &instances {
+        match spans.last_mut() {
+            Some(span) if position <= span.1 => span.1 = span.1.max(position + length - 1),
+            _ => spans.push((position, position + length - 1)),
+        }
+    }
+    let end = start + EXCERPT_TOKENS - 1;
+    let mut marks = Vec::<(usize, usize)>::new();
+    for (first, last) in spans
+        .into_iter()
+        .filter(|span| (start..=end).contains(&span.0))
+    {
+        let (from, to) = (tokens[first as usize].0, tokens[last.min(end) as usize].1);
+        match marks.last_mut() {
+            Some(mark) if mark.1 == from => mark.1 = to,
+            _ => marks.push((from, to)),
+        }
+    }
+    let mut excerpt = String::new();
+    let mut copied = 0;
+    if start > 0 {
+        excerpt.push('…');
+        copied = tokens[start as usize].0;
+    }
+    for (from, to) in marks {
+        excerpt.push_str(&text[copied..from]);
+        excerpt.push('\u{1}');
+        excerpt.push_str(&text[from..to]);
+        excerpt.push('\u{2}');
+        copied = to;
+    }
+    if end >= size - 1 {
+        excerpt.push_str(&text[copied..]);
+    } else {
+        excerpt.push_str(&text[copied..tokens[end as usize].1]);
+        excerpt.push('…');
+    }
+    excerpt
+}
+
+#[expect(
+    clippy::string_slice,
+    reason = "Offsets come from char_indices on the same text"
+)]
+fn snippet(value: &str) -> LyricsSnippet {
+    let mut parts = Vec::new();
+    let mut highlighted = false;
+    let mut start = 0;
+    for (offset, character) in value.char_indices() {
+        if !matches!(character, '\u{1}' | '\u{2}') {
+            continue;
+        }
+        if start < offset {
+            parts.push(LyricsSnippetPart {
+                text: value[start..offset].to_owned(),
+                highlighted,
+            });
+        }
+        highlighted = character == '\u{1}';
+        start = offset + character.len_utf8();
+    }
+    if start < value.len() {
+        parts.push(LyricsSnippetPart {
+            text: value[start..].to_owned(),
+            highlighted,
+        });
+    }
+    // Keep the first match visible in the two-line result, even after a stanza break.
+    if let Some(context) = parts.first_mut().filter(|part| !part.highlighted) {
+        let line = context.text.rsplit('\n').next().unwrap_or_default();
+        let offset = line
+            .char_indices()
+            .rev()
+            .nth(11)
+            .map_or(0, |(offset, _)| offset);
+        let retained = &line[offset..];
+        if retained.len() < context.text.len() {
+            context.text = format!("…{}", retained.trim_start());
+        }
+    }
+    for part in &mut parts {
+        part.text = part
+            .text
+            .chars()
+            .map(|character| {
+                if character.is_whitespace() {
+                    ' '
+                } else {
+                    character
+                }
+            })
+            .collect();
+    }
+    LyricsSnippet { parts }
+}

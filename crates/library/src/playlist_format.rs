@@ -1,0 +1,1952 @@
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+use futures_util::TryStreamExt;
+use sqlx::{FromRow, Row};
+
+use crate::{
+    Catalog, LibraryError, LibraryResult, LocalMediaLocation, PlaylistEntryWrite, PlaylistIdentity,
+    PlaylistKey,
+};
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "bindings", derive(uniffi::Enum))]
+pub enum PlaylistPathMode {
+    #[default]
+    Automatic,
+    Relative,
+    Absolute,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlaylistFormat {
+    M3u,
+    Pls,
+    Xspf,
+}
+
+impl PlaylistFormat {
+    pub fn from_path(file: &Path) -> Option<Self> {
+        match file.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "m3u" | "m3u8" => Some(Self::M3u),
+            "pls" => Some(Self::Pls),
+            "xspf" => Some(Self::Xspf),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct PlaylistFile {
+    pub name: Option<String>,
+    pub identity: Option<PlaylistIdentity>,
+    pub entries: Vec<PlaylistFileEntry>,
+    pub skipped: u64,
+}
+
+#[derive(Debug, Default)]
+pub struct PlaylistFileEntry {
+    pub locator: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub duration_millis: Option<i64>,
+    pub duration_present: bool,
+    pub display: Option<String>,
+    pub preserved: Option<PlaylistEntryWrite>,
+}
+
+fn invalid(message: impl Into<String>) -> LibraryError {
+    LibraryError::InvalidRequest(message.into())
+}
+
+fn duration(value: &str, multiplier: f64) -> Option<i64> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|value| value.is_finite() && *value >= 0.0)
+        .map(|value| (value * multiplier) as i64)
+}
+
+fn display_title(entry: &mut PlaylistFileEntry, title: &str) {
+    entry.display = Some(title.to_owned());
+    if let Some((artist, title)) = title.split_once(" - ") {
+        entry.artist = Some(artist.to_owned());
+        entry.title = Some(title.to_owned());
+    } else {
+        entry.title = Some(title.to_owned());
+    }
+}
+
+impl PlaylistFile {
+    pub fn read(input: impl BufRead, file: &Path) -> LibraryResult<Self> {
+        let format = PlaylistFormat::from_path(file)
+            .ok_or_else(|| invalid("Unsupported playlist format"))?;
+        Self::read_as(input, file, format)
+    }
+
+    pub fn read_as(
+        mut input: impl BufRead,
+        file: &Path,
+        format: PlaylistFormat,
+    ) -> LibraryResult<Self> {
+        let mut bytes = Vec::new();
+        input.read_to_end(&mut bytes)?;
+        if bytes.contains(&0) {
+            return Err(invalid("Playlist contains binary data"));
+        }
+        let text = match std::str::from_utf8(&bytes) {
+            Ok(text) => text,
+            Err(_) if format == PlaylistFormat::M3u => "",
+            Err(error) => return Err(invalid(format!("Playlist is not UTF-8: {error}"))),
+        };
+        let text = text.trim_start_matches('\u{feff}');
+        let mut playlist = Self::default();
+        match format {
+            PlaylistFormat::M3u => {
+                let mut entry = PlaylistFileEntry::default();
+                // Lines end with a line feed, a carriage return or both.
+                for line in bytes.split(|byte| matches!(*byte, b'\n' | b'\r')) {
+                    let line = match std::str::from_utf8(line) {
+                        Ok(line) => line.trim_start_matches('\u{feff}').trim(),
+                        Err(_) => {
+                            playlist.skipped += 1;
+                            entry = PlaylistFileEntry::default();
+                            continue;
+                        }
+                    };
+                    if line.is_empty() {
+                        continue;
+                    }
+                    if let Some(value) = line.strip_prefix("#RUFIN-PLAYLIST:1:") {
+                        playlist.identity = serde_json::from_str(value).ok();
+                    } else if let Some(value) = line.strip_prefix("#PLAYLIST:") {
+                        playlist.name = Some(value.to_owned());
+                    } else if let Some(value) = line.strip_prefix("#RUFIN-MEDIA:1:") {
+                        entry.preserved = serde_json::from_str(value).ok();
+                    } else if let Some(value) = line.strip_prefix("#EXTINF:") {
+                        if let Some((seconds, title)) = value.split_once(',') {
+                            entry.duration_millis = duration(seconds, 1000.0);
+                            entry.duration_present = true;
+                            display_title(&mut entry, title);
+                        }
+                    } else if let Some(value) = line.strip_prefix("#EXTART:") {
+                        entry.artist = Some(value.to_owned());
+                        entry.display = None;
+                    } else if let Some(value) = line.strip_prefix("#EXTALB:") {
+                        entry.album = Some(value.to_owned());
+                    } else if !line.starts_with('#') {
+                        entry.locator = line.to_owned();
+                        playlist.entries.push(std::mem::take(&mut entry));
+                    }
+                }
+            }
+            PlaylistFormat::Pls => {
+                let mut entries = std::collections::BTreeMap::<u64, PlaylistFileEntry>::new();
+                if !text
+                    .lines()
+                    .any(|line| line.trim().eq_ignore_ascii_case("[playlist]"))
+                {
+                    return Err(invalid("Not a PLS playlist"));
+                }
+                for line in text.lines() {
+                    let Some((key, value)) = line.trim().split_once('=') else {
+                        continue;
+                    };
+                    let key = key.to_ascii_lowercase();
+                    if key == "playlistname" {
+                        playlist.name = Some(value.to_owned());
+                        continue;
+                    }
+                    if key == "x-rufin-playlist" {
+                        playlist.identity = serde_json::from_str(value).ok();
+                        continue;
+                    }
+                    let split = key.find(|c: char| c.is_ascii_digit()).unwrap_or(key.len());
+                    let (field, index) = key.split_at(split);
+                    let Ok(index) = index.parse::<u64>() else {
+                        continue;
+                    };
+                    let entry = entries.entry(index).or_default();
+                    match field {
+                        "file" => entry.locator = value.to_owned(),
+                        "title" => display_title(entry, value),
+                        "length" => {
+                            entry.duration_millis = duration(value, 1000.0);
+                            entry.duration_present = true;
+                        }
+                        "x-rufin-media" => entry.preserved = serde_json::from_str(value).ok(),
+                        _ => {}
+                    }
+                }
+                playlist.entries = entries
+                    .into_values()
+                    .filter(|entry| !entry.locator.is_empty())
+                    .collect();
+            }
+            PlaylistFormat::Xspf => {
+                let document = roxmltree::Document::parse(text)
+                    .map_err(|error| invalid(format!("Invalid XSPF: {error}")))?;
+                let root = document.root_element();
+                if root.tag_name().name() != "playlist"
+                    || root.tag_name().namespace() != Some("http://xspf.org/ns/0/")
+                {
+                    return Err(invalid("Not an XSPF playlist"));
+                }
+                for child in root
+                    .children()
+                    .filter(|node| node.tag_name().namespace() == Some("http://xspf.org/ns/0/"))
+                {
+                    match child.tag_name().name() {
+                        "title" => playlist.name = child.text().map(str::to_owned),
+                        "meta"
+                            if child.attribute("rel") == Some("https://rufin.app/playlist/1") =>
+                        {
+                            playlist.identity = child
+                                .text()
+                                .and_then(|value| serde_json::from_str(value).ok())
+                        }
+                        "trackList" => {
+                            for track in child.children().filter(|node| {
+                                node.has_tag_name(("http://xspf.org/ns/0/", "track"))
+                            }) {
+                                let mut entry = PlaylistFileEntry::default();
+                                for field in track.children().filter(|node| {
+                                    node.tag_name().namespace() == Some("http://xspf.org/ns/0/")
+                                }) {
+                                    let Some(value) = field.text() else { continue };
+                                    match field.tag_name().name() {
+                                        "location" if entry.locator.is_empty() => {
+                                            entry.locator = xspf_location(field, file)
+                                                .unwrap_or_else(|| value.to_owned())
+                                        }
+                                        "title" => entry.title = Some(value.to_owned()),
+                                        "creator" => entry.artist = Some(value.to_owned()),
+                                        "album" => entry.album = Some(value.to_owned()),
+                                        "duration" => {
+                                            entry.duration_millis = duration(value, 1.0);
+                                            entry.duration_present = true;
+                                        }
+                                        "meta"
+                                            if field.attribute("rel")
+                                                == Some("https://rufin.app/media/1") =>
+                                        {
+                                            entry.preserved = serde_json::from_str(value).ok()
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                if !entry.locator.is_empty() {
+                                    playlist.entries.push(entry);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Ok(playlist)
+    }
+
+    pub fn write(
+        &self,
+        file: &Path,
+        mode: PlaylistPathMode,
+        output: impl Write,
+    ) -> LibraryResult<u64> {
+        let mut writer = PlaylistWriter::new(
+            output,
+            file,
+            mode,
+            self.name.as_deref(),
+            self.identity.as_ref(),
+        )?;
+        for (position, item) in self.entries.iter().enumerate() {
+            let entry = item.to_entry(position as i64);
+            writer.entry_with_locator(&entry, &item.locator)?;
+        }
+        writer.finish()
+    }
+}
+
+impl PlaylistFileEntry {
+    pub fn to_entry(&self, position: i64) -> PlaylistEntryWrite {
+        let mut entry = self
+            .preserved
+            .clone()
+            .unwrap_or_else(|| PlaylistEntryWrite {
+                object_id: String::new(),
+                position,
+                track: crate::TrackReference {
+                    media_uri: self.locator.clone(),
+                    ..Default::default()
+                },
+            });
+        let unchanged_display = self
+            .display
+            .as_ref()
+            .is_some_and(|value| *value == entry_display(&entry));
+        if !unchanged_display {
+            if let Some(value) = &self.title {
+                entry.track.metadata.title = value.clone();
+                entry.track.metadata.artist = self.artist.clone().unwrap_or_default();
+            }
+            if let Some(value) = &self.artist {
+                entry.track.metadata.artist = value.clone();
+            }
+        }
+        if let Some(value) = &self.album {
+            entry.track.metadata.album = value.clone();
+        }
+        if self.duration_present {
+            entry.track.metadata.duration_millis = self.duration_millis.unwrap_or_default();
+        }
+        entry.position = position;
+        entry
+    }
+}
+
+#[derive(Debug)]
+pub struct PlaylistImportReport {
+    pub playlist: PlaylistKey,
+    pub imported: u64,
+    pub skipped: u64,
+    pub changed: bool,
+}
+
+impl Catalog {
+    pub async fn import_playlist_file(
+        &self,
+        input: impl BufRead,
+        file: &Path,
+        target: Option<PlaylistKey>,
+        recognize: impl Fn(&str) -> Option<String>,
+    ) -> LibraryResult<PlaylistImportReport> {
+        let parsed = PlaylistFile::read(input, file)?;
+        self.import_playlist_document(parsed, file, target, recognize)
+            .await
+    }
+
+    pub async fn import_playlist_document(
+        &self,
+        parsed: PlaylistFile,
+        file: &Path,
+        target: Option<PlaylistKey>,
+        recognize: impl Fn(&str) -> Option<String>,
+    ) -> LibraryResult<PlaylistImportReport> {
+        let mut write = self.write().await?;
+        let report = import_playlist_on(&mut write, parsed, file, target, recognize).await?;
+        write.commit().await?;
+        Ok(report)
+    }
+
+    pub async fn export_playlist_file(
+        &self,
+        playlist: PlaylistKey,
+        file: &Path,
+        mode: PlaylistPathMode,
+        output: impl Write,
+    ) -> LibraryResult<u64> {
+        let (_export, mut connection) = self.acquire_export().await?;
+        export_playlist_on(
+            &mut connection,
+            playlist,
+            file,
+            mode,
+            output,
+            |source, path, size| self.mapped_file(source, path, size),
+        )
+        .await
+    }
+
+    /// Writes a playlist to a document. `place` tells where a document is on the device's
+    /// storage, which is how the file names its tracks for other players to read.
+    pub async fn export_playlist_file_as(
+        &self,
+        playlist: PlaylistKey,
+        file: &Path,
+        format: PlaylistFormat,
+        mode: PlaylistPathMode,
+        output: impl Write,
+        place: impl Fn(&str) -> Option<std::path::PathBuf>,
+    ) -> LibraryResult<u64> {
+        let (_export, mut connection) = self.acquire_export().await?;
+        export_playlist_as_on(
+            &mut connection,
+            playlist,
+            file,
+            format,
+            mode,
+            output,
+            |source, path, size| self.mapped_file(source, path, size),
+            place,
+        )
+        .await
+    }
+}
+
+pub(crate) async fn import_playlist_on(
+    write: &mut crate::catalog::write::Write<'_>,
+    parsed: PlaylistFile,
+    file: &Path,
+    target: Option<PlaylistKey>,
+    recognize: impl Fn(&str) -> Option<String>,
+) -> LibraryResult<PlaylistImportReport> {
+    let object_id: String =
+        sqlx::query_scalar("SELECT 'rufin:playlist:' || lower(hex(randomblob(16)))")
+            .fetch_one(write.connection().await?)
+            .await?;
+    let mut identity = PlaylistIdentity {
+        source_owned: false,
+        source_id: None,
+        object_id,
+        name: Some(
+            file.file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        ),
+        position: 0,
+    };
+    // Preserved entry ids belong to the playlist the file names.
+    let mut foreign = true;
+    if let Some(value) = parsed.identity {
+        if !value.source_owned
+            && value.name.is_some()
+            && !value.object_id.is_empty()
+            && value.position >= 0
+        {
+            let native = sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM playlists playlist JOIN sources source USING(source_key) WHERE source.object_id=?1 AND playlist.object_id=?2 AND playlist.owner='source')")
+                .bind(&value.source_id).bind(&value.object_id).fetch_one(write.connection().await?).await?;
+            if !native {
+                identity = value;
+                foreign = false;
+            }
+        }
+    }
+    if let Some(name) = parsed.name {
+        identity.name = Some(name);
+    }
+    let mut changed = true;
+    let key = if let Some(key) = target {
+        let (name, object) = sqlx::query_as::<_, (String, String)>(
+            "SELECT name,object_id FROM playlists WHERE playlist_key=?1 AND owner='rufin' AND name IS NOT NULL",
+        )
+        .bind(key)
+        .fetch_optional(write.connection().await?)
+        .await?
+        .ok_or_else(|| invalid("Playlist is not editable"))?;
+        changed = Some(&name) != identity.name.as_ref();
+        foreign = object != identity.object_id;
+        if changed {
+            let row: crate::catalog::write::PlaylistRow =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                    "UPDATE main.playlists SET name=?2 WHERE playlist_key=?1 RETURNING {}",
+                    crate::catalog::write::PLAYLIST_COLUMNS
+                )))
+                .bind(key)
+                .bind(&identity.name)
+                .fetch_one(write.connection().await?)
+                .await?;
+            write.put_playlist(row);
+        }
+        key
+    } else {
+        crate::playlists::write_playlist_identity(write, &identity).await?
+    };
+    let mut entries = Vec::with_capacity(parsed.entries.len());
+    let mut skipped = parsed.skipped;
+    let base = playlist_base(file);
+    for item in parsed.entries {
+        let locator = recognize(&item.locator).unwrap_or_else(|| item.locator.clone());
+        let Some(uri) = playlist_locator(&locator, &base) else {
+            skipped += 1;
+            continue;
+        };
+        if confirmed_non_music(&uri) {
+            skipped += 1;
+            continue;
+        }
+        let mut entry = item.to_entry(entries.len() as i64);
+        entry.track.media_uri = uri;
+        entry.object_id.retain(|_| !foreign);
+        entries.push(entry);
+    }
+    let imported = entries.len() as u64;
+    let before = sqlx::query_scalar::<_, i64>("SELECT total_changes()")
+        .fetch_one(write.connection().await?)
+        .await?;
+    let references = entries
+        .iter()
+        .map(|entry| entry.track.clone())
+        .collect::<Vec<_>>();
+    let tracks = write.put_references(&references).await?;
+    changed |= sqlx::query_scalar::<_, i64>("SELECT total_changes()")
+        .fetch_one(write.connection().await?)
+        .await?
+        != before;
+    let wanted = entries
+        .into_iter()
+        .zip(tracks)
+        .map(|(entry, track)| (entry.object_id, track))
+        .collect::<Vec<_>>();
+    changed |= crate::playlists::write_entries(write, key.raw(), &wanted, true).await?;
+    Ok(PlaylistImportReport {
+        playlist: key,
+        imported,
+        skipped,
+        changed,
+    })
+}
+
+pub(crate) async fn export_playlist_on(
+    connection: &mut sqlx::SqliteConnection,
+    playlist: PlaylistKey,
+    file: &Path,
+    mode: PlaylistPathMode,
+    output: impl Write,
+    mapped: impl Fn(&str, &str, Option<u64>) -> Option<crate::MappedFile>,
+) -> LibraryResult<u64> {
+    let format =
+        PlaylistFormat::from_path(file).ok_or_else(|| invalid("Unsupported playlist format"))?;
+    export_playlist_as_on(
+        connection,
+        playlist,
+        file,
+        format,
+        mode,
+        output,
+        mapped,
+        |_| None,
+    )
+    .await
+}
+
+async fn export_playlist_as_on(
+    connection: &mut sqlx::SqliteConnection,
+    playlist: PlaylistKey,
+    file: &Path,
+    format: PlaylistFormat,
+    mode: PlaylistPathMode,
+    output: impl Write,
+    mapped: impl Fn(&str, &str, Option<u64>) -> Option<crate::MappedFile>,
+    place: impl Fn(&str) -> Option<std::path::PathBuf>,
+) -> LibraryResult<u64> {
+    let document = file
+        .to_str()
+        .is_some_and(|file| file.starts_with("content:"));
+    // Relative entries are relative to where the playlist document is on storage.
+    let placed = file.to_str().filter(|_| document).and_then(&place);
+    let identity = sqlx::query_as::<_, PlaylistIdentity>(
+        "SELECT playlist.owner='source' source_owned,source.object_id source_id,
+                playlist.object_id,playlist.name,0 position
+         FROM playlists playlist LEFT JOIN sources source USING(source_key)
+         WHERE playlist.playlist_key=?1",
+    )
+    .bind(playlist)
+    .fetch_one(&mut *connection)
+    .await?;
+    let mut writer = PlaylistWriter::new_as(
+        output,
+        placed.as_deref().unwrap_or(file),
+        format,
+        mode,
+        identity.name.as_deref(),
+        Some(&identity),
+    )?;
+    let mut entries = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT entry.object_id,track.media_uri,{} metadata,row_number() OVER(ORDER BY entry.rank,entry.playlist_entry_key)-1 position,
+                {LOCATED}
+         FROM playlist_entries entry JOIN tracks track USING(track_key)
+         LEFT JOIN track_details details USING(track_key) LEFT JOIN sources source ON source.source_key=track.source_key
+         WHERE entry.playlist_key=?1 ORDER BY entry.rank,entry.playlist_entry_key",
+        crate::track_metadata_sql("track", "details")
+    ))).bind(playlist).bind(document).fetch(&mut *connection);
+    while let Some(row) = entries.try_next().await? {
+        writer.located_entry(&row, &mapped, &place).await?;
+    }
+    writer.finish()
+}
+
+/// What an exported entry is located by, of its `track`, `details` and `source`: with ?2, a
+/// playlist document, the track's own document or its path at its source.
+pub(crate) const LOCATED: &str = "CASE WHEN ?2 THEN coalesce((
+        SELECT access_uri FROM local_locators
+        WHERE media_uri=track.media_uri AND access_uri LIKE 'content:%'
+        ORDER BY local_access_file_key LIMIT 1
+    ),(SELECT access_uri FROM files
+        WHERE source_key=track.source_key AND path=details.source_path),details.source_path) END document_locator,
+    source.object_id mapping_source,details.source_path mapping_path,
+    json_extract(details.metadata,'$.audio_properties.size_bytes') mapping_size";
+
+pub(crate) struct PlaylistWriter<'a, W: Write> {
+    output: W,
+    file: &'a Path,
+    format: PlaylistFormat,
+    mode: PlaylistPathMode,
+    count: u64,
+}
+
+impl<'a, W: Write> PlaylistWriter<'a, W> {
+    pub(crate) fn new(
+        output: W,
+        file: &'a Path,
+        mode: PlaylistPathMode,
+        name: Option<&str>,
+        identity: Option<&PlaylistIdentity>,
+    ) -> LibraryResult<Self> {
+        let format = PlaylistFormat::from_path(file)
+            .ok_or_else(|| invalid("Unsupported playlist format"))?;
+        Self::new_as(output, file, format, mode, name, identity)
+    }
+
+    pub(crate) fn new_as(
+        mut output: W,
+        file: &'a Path,
+        format: PlaylistFormat,
+        mode: PlaylistPathMode,
+        name: Option<&str>,
+        identity: Option<&PlaylistIdentity>,
+    ) -> LibraryResult<Self> {
+        match format {
+            PlaylistFormat::M3u => {
+                writeln!(output, "#EXTM3U")?;
+                if let Some(name) = name {
+                    writeln!(output, "#PLAYLIST:{}", single_line(name))?;
+                }
+                if let Some(identity) = identity {
+                    writeln!(
+                        output,
+                        "#RUFIN-PLAYLIST:1:{}",
+                        serde_json::to_string(identity)?
+                    )?;
+                }
+            }
+            PlaylistFormat::Pls => {
+                writeln!(output, "[playlist]")?;
+                if let Some(name) = name {
+                    writeln!(output, "PlaylistName={}", single_line(name))?;
+                }
+                if let Some(identity) = identity {
+                    writeln!(
+                        output,
+                        "X-Rufin-Playlist={}",
+                        serde_json::to_string(identity)?
+                    )?;
+                }
+            }
+            PlaylistFormat::Xspf => {
+                writeln!(
+                    output,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<playlist version=\"1\" xmlns=\"http://xspf.org/ns/0/\">"
+                )?;
+                if let Some(name) = name {
+                    writeln!(output, "<title>{}</title>", xml(name))?;
+                }
+                if let Some(identity) = identity {
+                    writeln!(
+                        output,
+                        "<meta rel=\"https://rufin.app/playlist/1\">{}</meta>",
+                        xml(&serde_json::to_string(identity)?)
+                    )?;
+                }
+                writeln!(output, "<trackList>")?;
+            }
+        }
+        Ok(Self {
+            output,
+            file,
+            format,
+            mode,
+            count: 0,
+        })
+    }
+
+    /// Writes the entry of a row read with [`LOCATED`]: in a playlist document, by where the
+    /// track's document is.
+    pub(crate) async fn located_entry(
+        &mut self,
+        row: &sqlx::sqlite::SqliteRow,
+        mapped: &impl Fn(&str, &str, Option<u64>) -> Option<crate::MappedFile>,
+        place: &impl Fn(&str) -> Option<std::path::PathBuf>,
+    ) -> LibraryResult<()> {
+        let entry = PlaylistEntryWrite::from_row(row)?;
+        let locator: Option<String> = row.try_get("document_locator")?;
+        let locator = locator.filter(|_| crate::cue_media_parts(&entry.track.media_uri).is_none());
+        let direct = locator
+            .as_deref()
+            .filter(|locator| locator.starts_with("content:"))
+            .map(str::to_owned);
+        // A mapped document: the server's path under the mapped document tree.
+        let mapped = locator.filter(|_| direct.is_none()).and_then(|path| {
+            let source: Option<String> = row.try_get("mapping_source").ok()?;
+            let size: Option<i64> = row.try_get("mapping_size").ok()?;
+            mapped(
+                &source?,
+                &path,
+                size.and_then(|size| u64::try_from(size).ok()),
+            )
+        });
+        let locator = match mapped {
+            Some(mapped) => tokio::task::spawn_blocking(move || mapped.locate())
+                .await
+                .map_err(|error| invalid(error.to_string()))?
+                .and_then(|location| match location {
+                    LocalMediaLocation::Document(uri) => Some(uri),
+                    LocalMediaLocation::File(_) => None,
+                }),
+            None => direct,
+        };
+        // A document a provider places on storage is written as that place; any other can
+        // only be named by its own address.
+        let locator = locator.map(|uri| {
+            place(&uri)
+                .and_then(|path| url::Url::from_file_path(path).ok())
+                .map_or(uri, String::from)
+        });
+        self.entry_with_locator(&entry, locator.as_deref().unwrap_or(&entry.track.media_uri))
+    }
+
+    fn entry_with_locator(
+        &mut self,
+        entry: &PlaylistEntryWrite,
+        locator: &str,
+    ) -> LibraryResult<()> {
+        if locator.starts_with("local:")
+            || playlist_locator(locator, self.file.parent().unwrap_or(Path::new("."))).is_none()
+        {
+            return Ok(());
+        }
+        let mut locator = export_locator(locator, self.file, self.mode);
+        // M3U and PLS name a local file by its path, which every player reads; XSPF by a URL.
+        if self.format != PlaylistFormat::Xspf
+            && locator.starts_with("file:")
+            && let Some(path) = crate::file_media_path(&locator)
+            && let Some(path) = path.to_str().filter(|path| !path.contains(['\r', '\n']))
+        {
+            locator = path.to_owned();
+        }
+        let display = entry_display(entry);
+        let seconds = if entry.track.metadata.duration_millis > 0 {
+            entry.track.metadata.duration_millis as f64 / 1000.0
+        } else {
+            -1.0
+        };
+        match self.format {
+            PlaylistFormat::M3u => {
+                writeln!(
+                    self.output,
+                    "#RUFIN-MEDIA:1:{}",
+                    serde_json::to_string(entry)?
+                )?;
+                writeln!(self.output, "#EXTINF:{seconds},{}", single_line(&display))?;
+                writeln!(self.output, "{}", single_line(&locator))?;
+            }
+            PlaylistFormat::Pls => {
+                let index = self.count + 1;
+                writeln!(
+                    self.output,
+                    "File{index}={}\nTitle{index}={}\nLength{index}={seconds}\nX-Rufin-Media{index}={}",
+                    single_line(&locator),
+                    single_line(&display),
+                    serde_json::to_string(entry)?
+                )?;
+            }
+            PlaylistFormat::Xspf => {
+                let locator = if url::Url::parse(&locator).is_ok() {
+                    locator
+                } else {
+                    const URI_PATH: &percent_encoding::AsciiSet = &percent_encoding::CONTROLS
+                        .add(b' ')
+                        .add(b'%')
+                        .add(b'#')
+                        .add(b'?')
+                        .add(b'"')
+                        .add(b'<')
+                        .add(b'>');
+                    percent_encoding::utf8_percent_encode(&locator, URI_PATH).to_string()
+                };
+                writeln!(self.output, "<track><location>{}</location>", xml(&locator))?;
+                for (field, value) in [
+                    ("title", &entry.track.metadata.title),
+                    ("creator", &entry.track.metadata.artist),
+                    ("album", &entry.track.metadata.album),
+                ] {
+                    if !value.is_empty() {
+                        writeln!(self.output, "<{field}>{}</{field}>", xml(value))?;
+                    }
+                }
+                if entry.track.metadata.duration_millis > 0 {
+                    writeln!(
+                        self.output,
+                        "<duration>{}</duration>",
+                        entry.track.metadata.duration_millis
+                    )?;
+                }
+                writeln!(
+                    self.output,
+                    "<meta rel=\"https://rufin.app/media/1\">{}</meta></track>",
+                    xml(&serde_json::to_string(entry)?)
+                )?;
+            }
+        }
+        self.count += 1;
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> LibraryResult<u64> {
+        match self.format {
+            PlaylistFormat::M3u => {}
+            PlaylistFormat::Pls => {
+                writeln!(self.output, "NumberOfEntries={}\nVersion=2", self.count)?
+            }
+            PlaylistFormat::Xspf => writeln!(self.output, "</trackList></playlist>")?,
+        }
+        Ok(self.count)
+    }
+}
+
+fn xml(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+fn entry_display(entry: &PlaylistEntryWrite) -> String {
+    let song = &entry.track.metadata;
+    if song.artist.is_empty() {
+        song.title.clone()
+    } else {
+        format!("{} - {}", song.artist, song.title)
+    }
+}
+
+fn xspf_location(node: roxmltree::Node<'_, '_>, file: &Path) -> Option<String> {
+    let ancestors = node.ancestors().collect::<Vec<_>>();
+    let mut base = file
+        .to_str()
+        .filter(|file| file.contains("://"))
+        .and_then(|file| url::Url::parse(file).ok())
+        .or_else(|| {
+            normalized_file_uri(&playlist_host_path(file))
+                .and_then(|value| url::Url::parse(&value).ok())
+        })?;
+    if base.scheme() == "content" {
+        let mut location = node.text()?.to_owned();
+        for value in ancestors
+            .iter()
+            .filter_map(|node| node.attribute((roxmltree::NS_XML_URI, "base")))
+        {
+            if url::Url::parse(&location).is_ok() || location.starts_with('/') {
+                break;
+            }
+            if let Ok(base) = url::Url::parse(value) {
+                return base.join(&location).ok().map(|uri| uri.to_string());
+            }
+            if let Some((parent, _)) = value.rsplit_once('/') {
+                location = format!("{parent}/{location}");
+            }
+        }
+        return if url::Url::parse(&location).is_ok() || location.starts_with('/') {
+            Some(location)
+        } else {
+            percent_encoding::percent_decode_str(&location)
+                .decode_utf8()
+                .ok()
+                .map(String::from)
+        };
+    }
+    for value in ancestors
+        .iter()
+        .rev()
+        .filter_map(|node| node.attribute((roxmltree::NS_XML_URI, "base")))
+    {
+        base = base.join(value).ok()?;
+    }
+    base.join(node.text()?).ok().map(|uri| uri.to_string())
+}
+
+fn export_locator(uri: &str, file: &Path, mode: PlaylistPathMode) -> String {
+    if mode != PlaylistPathMode::Absolute
+        && !file
+            .to_str()
+            .is_some_and(|file| file.starts_with("content:"))
+    {
+        if let Some(path) = crate::file_media_path(uri) {
+            if let Some(relative) = relative_path(&playlist_host_path(&path), &playlist_base(file))
+                .filter(|path| mode == PlaylistPathMode::Relative || !path.starts_with(".."))
+            {
+                let mut locator = relative
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/");
+                if !locator.contains(['\r', '\n']) {
+                    if locator.starts_with('#')
+                        || locator
+                            .split('/')
+                            .next()
+                            .is_some_and(|part| part.contains(':'))
+                    {
+                        locator.insert_str(0, "./");
+                    }
+                    return locator;
+                }
+            }
+        }
+    }
+    crate::file_media_path(uri)
+        .and_then(|path| normalized_file_uri(&playlist_host_path(&path)))
+        .unwrap_or_else(|| uri.to_owned())
+}
+
+fn relative_path(path: &Path, base: &Path) -> Option<std::path::PathBuf> {
+    let path = std::path::absolute(path).ok()?;
+    let base = std::path::absolute(base).ok()?;
+    let target = path.components().collect::<Vec<_>>();
+    let parent = base.components().collect::<Vec<_>>();
+    if target.first() != parent.first() {
+        return None;
+    }
+    let common = target
+        .iter()
+        .zip(&parent)
+        .take_while(|(a, b)| a == b)
+        .count();
+    let mut relative = std::path::PathBuf::new();
+    for _ in common..parent.len() {
+        relative.push("..");
+    }
+    for component in &target[common..] {
+        relative.push(component.as_os_str());
+    }
+    Some(relative)
+}
+
+fn confirmed_non_music(uri: &str) -> bool {
+    let Some(path) = crate::file_media_path(uri) else {
+        return false;
+    };
+    // Missing files are retained. Existing file content is checked by the source's audio probe.
+    path.is_dir()
+}
+
+fn single_line(value: &str) -> String {
+    value.replace(['\r', '\n'], " ")
+}
+
+pub fn playlist_locator(value: &str, base: &Path) -> Option<String> {
+    if let Some(unc) = value.strip_prefix("\\\\") {
+        let (host, path) = unc.split_once('\\')?;
+        let mut uri = url::Url::parse(&format!("file://{host}/")).ok()?;
+        uri.set_path(&path.replace('\\', "/").replace('%', "%25"));
+        return Some(uri.to_string());
+    }
+    // Drive letters are paths, not URI schemes, even when importing on Unix.
+    if value.as_bytes().get(1) == Some(&b':')
+        && value
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphabetic)
+        && value
+            .as_bytes()
+            .get(2)
+            .is_some_and(|value| matches!(value, b'/' | b'\\'))
+    {
+        let mut uri = url::Url::parse("file:///").ok()?;
+        uri.set_path(&value.replace('\\', "/").replace('%', "%25"));
+        return Some(uri.to_string());
+    }
+    if Path::new(value).is_absolute() {
+        return normalized_file_uri(Path::new(value));
+    }
+    if crate::source_entity_parts(value).is_some() || crate::document_media_id(value).is_some() {
+        return Some(value.to_owned());
+    }
+    if let Some((_, backing, _, _)) = crate::cue_media_parts(value) {
+        return (crate::file_media_path(&backing).is_some()
+            || crate::document_media_id(&backing).is_some())
+        .then(|| value.to_owned());
+    }
+    if !value.contains("://") && !value.starts_with("file:") {
+        let path = base.join(value);
+        // Existing native names win when a Unix filename contains a backslash.
+        return normalized_file_uri(&if value.contains('\\') && !path.exists() {
+            base.join(value.replace('\\', "/"))
+        } else {
+            path
+        });
+    }
+    if let Ok(uri) = url::Url::parse(value) {
+        return crate::normalize_direct_media_uri(value).or_else(|| Some(uri.to_string()));
+    }
+    if value.contains("://") {
+        return None;
+    }
+    let path = Path::new(value);
+    normalized_file_uri(&base.join(path))
+}
+
+fn normalized_file_uri(path: &Path) -> Option<String> {
+    // Url::parse removes dot segments that Url::from_file_path keeps verbatim.
+    let absolute = std::path::absolute(path).ok()?;
+    let uri = url::Url::from_file_path(absolute).ok()?;
+    url::Url::parse(uri.as_str())
+        .ok()
+        .map(|uri| uri.to_string())
+}
+
+/// The folder a playlist file's relative entries are relative to: its folder on the host, as
+/// export writes them and other players read them, whichever path opened the file.
+pub fn playlist_base(file: &Path) -> std::path::PathBuf {
+    playlist_host_path(file)
+        .parent()
+        .map_or_else(|| ".".into(), Path::to_path_buf)
+}
+
+/// Return the host's path for a document-portal grant, without changing the path used for I/O.
+pub fn playlist_host_path(path: &Path) -> std::path::PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let mut bytes = vec![0u8; 65536];
+        for ancestor in path.ancestors() {
+            if let Ok(length) = rustix::fs::getxattr(
+                ancestor,
+                "user.document-portal.host-path",
+                bytes.as_mut_slice(),
+            ) {
+                let value = &bytes[..length];
+                let value = value.strip_suffix(&[0]).unwrap_or(value);
+                if !value.is_empty() {
+                    let host = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(value));
+                    if let Ok(suffix) = path.strip_prefix(ancestor) {
+                        return host.join(suffix);
+                    }
+                }
+            }
+        }
+    }
+    path.to_path_buf()
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn targeted_refresh_keeps_unchanged_occurrences_and_applies_file_edits() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = crate::Catalog::open(directory.path().join("store.sqlite"))
+            .await
+            .unwrap();
+        let file = directory.path().join("music.m3u8");
+        let content = "#EXTM3U\n#PLAYLIST:Music\nmissing.flac\nother.flac\nmissing.flac\n";
+        let first = catalog
+            .import_playlist_file(std::io::Cursor::new(content), &file, None, |_| None)
+            .await
+            .unwrap();
+        assert!(first.changed);
+        let keys = catalog
+            .playlist_edit_entries(
+                first.playlist,
+                &crate::MemberRead {
+                    collection: crate::Collection::Playlist(first.playlist),
+                    sort: Some(crate::LibraryField::RowIndex),
+                    ..crate::MemberRead::new(crate::Collection::Playlist(first.playlist))
+                }
+                .selection(),
+                &crate::ReadCancellation::new(),
+            )
+            .await
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .map(|entry| entry.playlist_entry_key)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        let same = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(content),
+                &file,
+                Some(first.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert!(!same.changed);
+        assert_eq!(same.imported, 3);
+        assert_eq!(
+            catalog
+                .playlist_edit_entries(
+                    first.playlist,
+                    &crate::MemberRead {
+                        collection: crate::Collection::Playlist(first.playlist),
+                        sort: Some(crate::LibraryField::RowIndex),
+                        ..crate::MemberRead::new(crate::Collection::Playlist(first.playlist))
+                    }
+                    .selection(),
+                    &crate::ReadCancellation::new()
+                )
+                .await
+                .map(|entries| entries
+                    .into_iter()
+                    .map(|entry| entry.playlist_entry_key)
+                    .collect::<Vec<_>>())
+                .unwrap(),
+            keys
+        );
+        let renamed = content.replace("#PLAYLIST:Music", "#PLAYLIST:Renamed");
+        let rename = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(&renamed),
+                &file,
+                Some(first.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert!(rename.changed);
+        assert_eq!(
+            catalog
+                .playlist_edit_entries(
+                    first.playlist,
+                    &crate::MemberRead {
+                        collection: crate::Collection::Playlist(first.playlist),
+                        sort: Some(crate::LibraryField::RowIndex),
+                        ..crate::MemberRead::new(crate::Collection::Playlist(first.playlist))
+                    }
+                    .selection(),
+                    &crate::ReadCancellation::new()
+                )
+                .await
+                .map(|entries| entries
+                    .into_iter()
+                    .map(|entry| entry.playlist_entry_key)
+                    .collect::<Vec<_>>())
+                .unwrap(),
+            keys
+        );
+        let reordered = "#EXTM3U\n#PLAYLIST:Renamed\nmissing.flac\nmissing.flac\nother.flac\n";
+        let reorder = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(reordered),
+                &file,
+                Some(first.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert!(reorder.changed);
+        assert_eq!(reorder.imported, 3);
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                first.playlist,
+                &file,
+                super::PlaylistPathMode::Relative,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        let mut roundtrip = super::PlaylistFile::read(std::io::Cursor::new(output), &file).unwrap();
+        assert_eq!(
+            roundtrip
+                .entries
+                .iter()
+                .map(|entry| entry.locator.as_str())
+                .collect::<Vec<_>>(),
+            vec!["missing.flac", "missing.flac", "other.flac"]
+        );
+        let snapshot = roundtrip.entries[0].preserved.as_mut().unwrap();
+        snapshot.object_id = "external-occurrence".into();
+        let private_only = catalog
+            .import_playlist_document(roundtrip, &file, Some(first.playlist), |_| None)
+            .await
+            .unwrap();
+        assert!(!private_only.changed);
+        let unchanged = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(reordered),
+                &file,
+                Some(first.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert!(!unchanged.changed);
+        let empty = catalog
+            .import_playlist_file(
+                std::io::Cursor::new("#EXTM3U\n#PLAYLIST:Renamed\n"),
+                &file,
+                Some(first.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert!(empty.changed);
+        assert_eq!(empty.imported, 0);
+        catalog.close().await.unwrap();
+    }
+    use super::*;
+
+    #[tokio::test]
+    async fn malformed_m3u_lines_leave_valid_entries_and_clear_pending_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let file = directory.path().join("mix.m3u");
+        let report = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(
+                    b"#EXTM3U\nfirst.flac\n#EXTINF:12,Wrong title\nbad\xff.flac\nlast.flac\n",
+                ),
+                &file,
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert_eq!((report.imported, report.skipped), (2, 1));
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                report.playlist,
+                &file,
+                PlaylistPathMode::Automatic,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("\nfirst.flac\n"));
+        assert!(text.contains("\nlast.flac\n"));
+        assert!(!text.contains("Wrong title"));
+    }
+
+    #[tokio::test]
+    async fn formats_preserve_order_duplicates_identities_and_relative_siblings() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let file = directory.path().join("lists/mix.m3u8");
+        let song = directory.path().join("Artist/100% #1 & café.flac");
+        let uri = url::Url::from_file_path(&song).unwrap().to_string();
+        let provider = crate::source_entity_uri(&crate::SourceId::new("source"), "track", "one");
+        let cue = crate::cue_media_uri("disc:1", &uri, 1000, 2000);
+        let original = catalog.import_playlist_file(std::io::Cursor::new(format!(
+            "#EXTM3U\n#PLAYLIST:Mix & café\n#EXTINF:12.5,Track\n#EXTART:Earth - Wind\n../Artist/100% #1 & café.flac\n../Artist/100% #1 & café.flac\n{provider}\n{cue}\nhttps://example.test/stream\n"
+        )), &file, None, |_| None).await.unwrap();
+        for extension in ["m3u8", "pls", "xspf"] {
+            let export = file.with_extension(extension);
+            let mut output = Vec::new();
+            assert_eq!(
+                catalog
+                    .export_playlist_file(
+                        original.playlist,
+                        &export,
+                        PlaylistPathMode::Relative,
+                        &mut output
+                    )
+                    .await
+                    .unwrap(),
+                5
+            );
+            let text = String::from_utf8(output.clone()).unwrap();
+            assert!(text.contains("../Artist/100"), "{text}");
+            let parsed = PlaylistFile::read(std::io::Cursor::new(&output), &export).unwrap();
+            assert_eq!(parsed.name.as_deref(), Some("Mix & café"));
+            assert_eq!(parsed.entries[0].duration_millis, Some(12500));
+            assert_eq!(parsed.entries[0].to_entry(0).track.metadata.title, "Track");
+            assert_eq!(
+                parsed.entries[0].to_entry(0).track.metadata.artist,
+                "Earth - Wind"
+            );
+            let imported = catalog
+                .import_playlist_file(std::io::Cursor::new(output), &export, None, |_| None)
+                .await
+                .unwrap();
+            assert_eq!(imported.playlist, original.playlist);
+            assert_eq!(imported.imported, 5);
+            let mut connection = catalog
+                .acquire_cancellable(&crate::ReadCancellation::new())
+                .await
+                .unwrap();
+            let actual: Vec<String> = sqlx::query_scalar(
+                "SELECT media_uri FROM playlist_entries JOIN tracks USING(track_key) WHERE playlist_key=?1 ORDER BY rank,playlist_entry_key",
+            )
+            .bind(imported.playlist)
+            .fetch_all(&mut *connection)
+            .await
+            .unwrap();
+            assert_eq!(
+                actual,
+                vec![
+                    uri.clone(),
+                    uri.clone(),
+                    provider.clone(),
+                    cue.clone(),
+                    "https://example.test/stream".to_owned()
+                ]
+            );
+        }
+        let destination = Path::new("content://documents.example/document/71");
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file_as(
+                original.playlist,
+                destination,
+                PlaylistFormat::M3u,
+                PlaylistPathMode::Relative,
+                &mut output,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        let parsed = PlaylistFile::read_as(
+            std::io::Cursor::new(output),
+            destination,
+            PlaylistFormat::M3u,
+        )
+        .unwrap();
+        assert_eq!(Path::new(&parsed.entries[0].locator), song);
+        let local_document = "content://documents.example/document/22";
+        for (origin, access_uri) in [("import", local_document)] {
+            catalog
+                .upsert_local_locator(&crate::LocalLocatorWrite {
+                    source_id: None,
+                    media_uri: uri.clone(),
+                    origin: origin.into(),
+                    path: access_uri.into(),
+                    root: access_uri.into(),
+                    relative_path: "song.flac".into(),
+                    access_uri: access_uri.into(),
+                })
+                .await
+                .unwrap();
+        }
+        let provider_document = "content://documents.example/document/23";
+        let source_path = "rufin-document://root/Artist/one.flac".to_owned();
+        {
+            let mut writer = catalog.writer().await.unwrap();
+            sqlx::query("INSERT INTO track_details(track_key,source_path) SELECT track_key,?1 FROM tracks WHERE media_uri=?2 ON CONFLICT(track_key) DO UPDATE SET source_path=excluded.source_path")
+                .bind(&source_path)
+                .bind(&provider)
+                .execute(&mut *writer)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO files(source_key,path,root,relative_path,kind,mtime_ns,native_id,access_uri,state) SELECT track.source_key,details.source_path,'rufin-document://root/','Artist/one.flac','media',0,'native-track',?2,'accepted' FROM tracks track JOIN track_details details USING(track_key) WHERE track.media_uri=?1")
+                .bind(&provider).bind(provider_document).execute(&mut *writer).await.unwrap();
+            sqlx::query("UPDATE sources SET kind='local'")
+                .execute(&mut *writer)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            catalog
+                .media_uris_for_document_ids(&[
+                    "native-track".into(),
+                    "missing".into(),
+                    "native-track".into(),
+                ])
+                .await
+                .unwrap(),
+            vec![Some(provider.clone()), None, Some(provider.clone())]
+        );
+        // A playlist that names the file by its place on storage plays the library's track.
+        let root = "rufin-document://root/".to_owned();
+        assert_eq!(
+            catalog
+                .files_at(&[
+                    (root.clone(), "Artist/one.flac".into()),
+                    (root.clone(), "artist/ONE.flac".into()),
+                    (root, "Artist/two.flac".into()),
+                ])
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|file| file.and_then(|file| file.track))
+                .collect::<Vec<_>>(),
+            vec![Some(provider.clone()), Some(provider.clone()), None]
+        );
+        let place = "file:///storage/Music/Artist/one.flac";
+        let named = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(format!("{place}\n{place}\n")),
+                Path::new("/storage/named.m3u"),
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            catalog.referenced_file_uris().await.unwrap(),
+            vec![uri.clone(), place.to_owned()]
+        );
+        catalog
+            .observe("source")
+            .await
+            .unwrap()
+            .relink_tracks(&[(place.into(), provider.clone())])
+            .await
+            .unwrap();
+        let mut reader = catalog.acquire_reader().await.unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT track.media_uri FROM playlist_entries entry JOIN tracks track USING(track_key) WHERE entry.playlist_key=?1 ORDER BY entry.rank")
+                .bind(named.playlist)
+                .fetch_all(&mut *reader)
+                .await
+                .unwrap(),
+            vec![provider.clone(), provider.clone()]
+        );
+        drop(reader);
+        for format in [
+            PlaylistFormat::M3u,
+            PlaylistFormat::Pls,
+            PlaylistFormat::Xspf,
+        ] {
+            let mut output = Vec::new();
+            assert_eq!(
+                catalog
+                    .export_playlist_file_as(
+                        original.playlist,
+                        destination,
+                        format,
+                        PlaylistPathMode::Relative,
+                        &mut output,
+                        |_| None,
+                    )
+                    .await
+                    .unwrap(),
+                5
+            );
+            let parsed =
+                PlaylistFile::read_as(std::io::Cursor::new(output), destination, format).unwrap();
+            assert_eq!(
+                parsed
+                    .entries
+                    .iter()
+                    .map(|entry| entry.locator.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    local_document,
+                    local_document,
+                    provider_document,
+                    &cue,
+                    "https://example.test/stream"
+                ]
+            );
+            assert_eq!(
+                parsed.entries[0]
+                    .preserved
+                    .as_ref()
+                    .unwrap()
+                    .track
+                    .media_uri,
+                uri
+            );
+            assert_eq!(
+                parsed.entries[2]
+                    .preserved
+                    .as_ref()
+                    .unwrap()
+                    .track
+                    .media_uri,
+                provider
+            );
+        }
+    }
+
+    #[test]
+    fn paths_keep_literal_characters_and_normalize_parent_segments() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("lists/mix.m3u8");
+        let actual =
+            playlist_locator("../Artist: Album/song.flac", file.parent().unwrap()).unwrap();
+        assert_eq!(
+            crate::file_media_path(&actual).unwrap(),
+            directory.path().join("Artist: Album/song.flac")
+        );
+        assert_eq!(
+            playlist_locator("C:\\Music\\100% #1.flac", directory.path()).unwrap(),
+            "file:///C:/Music/100%25%20%231.flac"
+        );
+        assert_eq!(
+            playlist_locator("track: title.flac", directory.path()).unwrap(),
+            url::Url::from_file_path(directory.path().join("track: title.flac"))
+                .unwrap()
+                .to_string()
+        );
+        assert_eq!(
+            crate::file_media_path(
+                &playlist_locator(".\\Artist\\song.flac", directory.path()).unwrap()
+            )
+            .unwrap(),
+            directory.path().join("Artist/song.flac")
+        );
+        assert_eq!(
+            playlist_locator("\\\\server\\share\\song.flac", directory.path()).unwrap(),
+            "file://server/share/song.flac"
+        );
+    }
+
+    #[test]
+    fn export_modes_distinguish_descendants_and_sibling_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let song = directory.path().join("Artist/song.flac");
+        let uri = url::Url::from_file_path(&song).unwrap().to_string();
+        let beside = directory.path().join("mix.m3u8");
+        let sibling = directory.path().join("Playlists/mix.m3u8");
+        assert_eq!(
+            export_locator(&uri, &beside, PlaylistPathMode::Automatic),
+            "Artist/song.flac"
+        );
+        assert_eq!(
+            export_locator(&uri, &sibling, PlaylistPathMode::Automatic),
+            uri
+        );
+        assert_eq!(
+            export_locator(&uri, &sibling, PlaylistPathMode::Relative),
+            "../Artist/song.flac"
+        );
+        assert_eq!(
+            export_locator(&uri, &beside, PlaylistPathMode::Absolute),
+            uri
+        );
+    }
+
+    #[test]
+    fn document_writer_keeps_locations_resolved_by_remote_source() {
+        for extension in ["m3u8", "pls", "xspf"] {
+            for locator in [
+                "https://example.test/Music/Artist/song.flac",
+                "../Artist/song.flac",
+            ] {
+                let file = std::path::PathBuf::from(format!("Playlists/mix.{extension}"));
+                let playlist = PlaylistFile {
+                    entries: vec![PlaylistFileEntry {
+                        locator: locator.to_owned(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                };
+                let mut output = Vec::new();
+                playlist
+                    .write(&file, PlaylistPathMode::Automatic, &mut output)
+                    .unwrap();
+                let text = String::from_utf8(output).unwrap();
+                assert!(text.contains(locator), "{text}");
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn portal_grants_export_and_import_in_host_coordinates() {
+        use std::os::unix::ffi::OsStrExt;
+        let directory = tempfile::tempdir().unwrap();
+        let music = directory.path().join("granted-music");
+        let lists = directory.path().join("granted-lists");
+        std::fs::create_dir(&music).unwrap();
+        std::fs::create_dir(&lists).unwrap();
+        let host = directory.path().join("host/Music");
+        for (grant, original) in [(&music, host.clone()), (&lists, host.join("Playlists"))] {
+            rustix::fs::setxattr(
+                grant,
+                "user.document-portal.host-path",
+                original.as_os_str().as_bytes(),
+                rustix::fs::XattrFlags::empty(),
+            )
+            .unwrap();
+        }
+        let song = music.join("Artist/song.flac");
+        let destination = lists.join("mix.m3u8");
+        assert_eq!(
+            playlist_host_path(&destination),
+            host.join("Playlists/mix.m3u8")
+        );
+        let uri = url::Url::from_file_path(&song).unwrap().to_string();
+        assert_eq!(
+            export_locator(&uri, &destination, PlaylistPathMode::Relative),
+            "../Artist/song.flac"
+        );
+        let host_uri = url::Url::from_file_path(host.join("Artist/song.flac"))
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            export_locator(&uri, &destination, PlaylistPathMode::Absolute),
+            host_uri
+        );
+        // The exported file, opened again through its grant, names the same host file.
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let report = catalog
+            .import_playlist_file(
+                std::io::Cursor::new("#EXTM3U\n../Artist/song.flac\n"),
+                &destination,
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                report.playlist,
+                &directory.path().join("out.m3u8"),
+                PlaylistPathMode::Absolute,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8(output)
+                .unwrap()
+                .lines()
+                .any(|line| Path::new(line) == host.join("Artist/song.flac"))
+        );
+    }
+
+    #[test]
+    fn xspf_resolves_xml_base_and_keeps_alternate_locations_as_one_track() {
+        let text = r#"<playlist xmlns="http://xspf.org/ns/0/" version="1" xml:base="../Music/">
+          <trackList><track xml:base="Artist/"><location>100%25%20%231.flac</location>
+          <location>https://example.test/alternative</location><duration>1234</duration></track></trackList>
+        </playlist>"#;
+        let directory = tempfile::tempdir().unwrap();
+        let parsed = PlaylistFile::read(
+            std::io::Cursor::new(text),
+            &directory.path().join("lists/mix.xspf"),
+        )
+        .unwrap();
+        assert_eq!(parsed.entries.len(), 1);
+        assert_eq!(
+            crate::file_media_path(&parsed.entries[0].locator).unwrap(),
+            directory.path().join("Music/Artist/100% #1.flac")
+        );
+        let remote = PlaylistFile::read(
+            std::io::Cursor::new(text),
+            Path::new("https://example.test/lists/mix.xspf"),
+        )
+        .unwrap();
+        assert_eq!(
+            remote.entries[0].locator,
+            "https://example.test/Music/Artist/100%25%20%231.flac"
+        );
+    }
+
+    #[tokio::test]
+    async fn standard_edits_override_snapshots_and_target_overrides_file_identity() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let file = directory.path().join("mix.m3u8");
+        let first = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(
+                    "#EXTM3U\n#PLAYLIST:Old\n#EXTINF:12,Artist - Old track\nold.flac\n",
+                ),
+                &file,
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        let second = catalog
+            .import_playlist_file(
+                std::io::Cursor::new("#EXTM3U\nother.flac\n"),
+                &file,
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                first.playlist,
+                &file,
+                PlaylistPathMode::Automatic,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        let text = String::from_utf8(output)
+            .unwrap()
+            .replace("#PLAYLIST:Old", "#PLAYLIST:New")
+            .replace("#EXTINF:12,Artist - Old track", "#EXTINF:30,New track")
+            .replace("\nold.flac\n", "\nnew.flac\n");
+        let updated = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(text),
+                &file,
+                Some(second.playlist),
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated.playlist, second.playlist);
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                second.playlist,
+                &file,
+                PlaylistPathMode::Automatic,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        let text = String::from_utf8(output).unwrap();
+        assert!(text.contains("#PLAYLIST:New\n"));
+        assert!(text.contains("#EXTINF:30,New track\nnew.flac\n"));
+        assert!(
+            catalog
+                .import_playlist_file(
+                    std::io::Cursor::new("binary\0data"),
+                    &file,
+                    Some(second.playlist),
+                    |_| None
+                )
+                .await
+                .is_err()
+        );
+        assert_eq!(playlist_rows(&catalog, second.playlist).await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn smart_export_streams_large_direct_http_results_without_current() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let file = directory.path().join("large.m3u8");
+        {
+            let mut writer = catalog.writer().await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id) VALUES(1,'source');\n                WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i<10000)\n                INSERT INTO tracks(source_key,object_id,media_uri,indexed,title,sort_text,duration_millis) SELECT 1,CAST(i AS TEXT),'https://example.test/'||i,1,'Song '||i,'song '||i,12000 FROM n;")
+                .execute(&mut *writer).await.unwrap();
+        }
+        // The next Write loads the rows written past the Catalog.
+        catalog.require_reload();
+        let key = catalog
+            .create_smart_playlist("All", &crate::SmartPlaylistDefinition::default(), None)
+            .await
+            .unwrap();
+        let mut output = tempfile::tempfile().unwrap();
+        assert_eq!(
+            catalog
+                .export_smart_playlist_file(
+                    key,
+                    0,
+                    &file,
+                    PlaylistFormat::from_path(&file).unwrap(),
+                    PlaylistPathMode::Automatic,
+                    &mut output,
+                    |_| None,
+                )
+                .await
+                .unwrap(),
+            10001
+        );
+    }
+
+    #[tokio::test]
+    async fn native_export_imports_as_an_authored_copy_without_combining_entries() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        {
+            let mut writer = catalog.writer().await.unwrap();
+            sqlx::raw_sql("INSERT INTO sources(source_key,object_id,display_name) VALUES (5,'source','Source');\n              INSERT INTO playlists(playlist_key,source_key,owner,object_id,name) VALUES(8,5,'source','native','Native');\n              INSERT INTO tracks(track_key,media_uri,title) VALUES (1,'https://example.test/song','Song');\n              INSERT INTO playlist_entries(playlist_key,object_id,track_key,rank) VALUES(8,'one',1,X'8000'),(8,'two',1,X'8001');")
+              .execute(&mut *writer).await.unwrap();
+        }
+        // The rows were written behind the Catalog, so it loads them before the next write.
+        catalog.require_reload();
+        let file = directory.path().join("native.m3u8");
+        let mut output = Vec::new();
+        catalog
+            .export_playlist_file(
+                PlaylistKey::from_raw(8),
+                &file,
+                PlaylistPathMode::Automatic,
+                &mut output,
+            )
+            .await
+            .unwrap();
+        let copy = catalog
+            .import_playlist_file(std::io::Cursor::new(output), &file, None, |_| None)
+            .await
+            .unwrap();
+        assert_eq!(copy.imported, 2);
+        assert_eq!(
+            catalog
+                .playlist_access(copy.playlist, &crate::ReadCancellation::new())
+                .await
+                .unwrap()
+                .map(|access| (access.source_key, access.source_id, access.source_owned)),
+            Some((None, None, false))
+        );
+        let mut copied = Vec::new();
+        assert_eq!(
+            catalog
+                .export_playlist_file(
+                    copy.playlist,
+                    &file,
+                    PlaylistPathMode::Automatic,
+                    &mut copied
+                )
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            String::from_utf8(copied)
+                .unwrap()
+                .matches("\nhttps://example.test/song\n")
+                .count(),
+            2
+        );
+        let mut native = Vec::new();
+        assert_eq!(
+            catalog
+                .export_playlist_file(
+                    PlaylistKey::from_raw(8),
+                    &file,
+                    PlaylistPathMode::Automatic,
+                    &mut native
+                )
+                .await
+                .unwrap(),
+            2
+        );
+    }
+
+    #[tokio::test]
+    async fn local_paths_import_without_a_configured_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let path = directory.path().join("café %.flac");
+        let uri = url::Url::from_file_path(&path).unwrap().to_string();
+        let input = format!("#EXTM3U\ncafé %.flac\n{}\n{uri}\n", path.display());
+        let report = catalog
+            .import_playlist_file(
+                std::io::Cursor::new(input),
+                &directory.path().join("mix.m3u8"),
+                None,
+                |_| None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(report.imported, 3);
+        let entries = playlist_rows(&catalog, report.playlist).await;
+        assert_eq!(entries.len(), 3);
+        for entry in entries {
+            let actual = entry.media_uri;
+            assert_eq!(actual, uri);
+            assert_eq!(crate::file_media_path(&actual).unwrap(), path);
+        }
+    }
+
+    #[tokio::test]
+    async fn ordinary_m3u_preserves_unicode_duplicates_missing_paths_and_exact_reimport() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("library.db"))
+            .await
+            .unwrap();
+        let file = directory.path().join("mix.m3u8");
+        let report = catalog.import_playlist_file(std::io::Cursor::new("#EXTM3U\n#PLAYLIST:Björk\n#EXTINF:12.5,Björk - Jóga\nmissing.flac\nmissing.flac\nhttps://example.test/song\nhttps://user:secret@example.test/song\nhttps://example.test/song?token=secret&signature=abc%2Bdef&token=other\nhttps://example.test/song?token=secret&signature=abc%2Bdef&token=other\nhttps:// bad\n"), &file, None, |_| None).await.unwrap();
+        assert_eq!((report.imported, report.skipped), (6, 1));
+        let mut output = Vec::new();
+        assert_eq!(
+            catalog
+                .export_playlist_file(
+                    report.playlist,
+                    &file,
+                    PlaylistPathMode::Automatic,
+                    &mut output
+                )
+                .await
+                .unwrap(),
+            6
+        );
+        let text = String::from_utf8(output.clone()).unwrap();
+        assert!(text.contains("#PLAYLIST:Björk"));
+        assert!(text.contains("\nmissing.flac\n"));
+        assert!(text.contains("https://user:secret@example.test/song"));
+        assert_eq!(
+            text.lines()
+                .filter(|line| *line
+                    == "https://example.test/song?token=secret&signature=abc%2Bdef&token=other")
+                .count(),
+            2
+        );
+        let again = catalog
+            .import_playlist_file(std::io::Cursor::new(output), &file, None, |_| None)
+            .await
+            .unwrap();
+        assert_eq!(again.playlist, report.playlist);
+        assert_eq!(again.imported, 6);
+        let queued = catalog
+            .queue_entries(
+                crate::QueueLoad::tracks(
+                    crate::MemberRead::new(crate::Collection::Playlist(report.playlist))
+                        .selection(),
+                ),
+                None,
+            )
+            .await
+            .unwrap();
+        let requested = queued.entries.into_iter().enumerate().collect::<Vec<_>>();
+        let rows = catalog
+            .queue_rows_for_entries(&requested, &crate::ReadCancellation::new())
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 6);
+        assert_eq!(
+            rows[3].track.media_uri,
+            "https://user:secret@example.test/song"
+        );
+        assert_eq!(
+            rows[4].track.media_uri,
+            "https://example.test/song?token=secret&signature=abc%2Bdef&token=other"
+        );
+        assert_eq!(rows[4].track.media_uri, rows[5].track.media_uri);
+    }
+
+    /// A playlist's entry rows in playlist order.
+    async fn playlist_rows(
+        catalog: &Catalog,
+        playlist: crate::PlaylistKey,
+    ) -> Vec<crate::TrackRow> {
+        let cancel = crate::ReadCancellation::new();
+        let order = catalog
+            .order(
+                &crate::Read::Members(crate::MemberRead {
+                    sort: Some(crate::LibraryField::RowIndex),
+                    ..crate::MemberRead::new(crate::Collection::Playlist(playlist))
+                }),
+                &cancel,
+            )
+            .await
+            .unwrap();
+        catalog
+            .rows(&order, 0..order.len(), false, &cancel)
+            .await
+            .unwrap()
+            .into_iter()
+            .filter_map(|row| match row {
+                crate::Row::Track(track) if track.entry.is_some() => Some(track),
+                _ => None,
+            })
+            .collect()
+    }
+}

@@ -1,0 +1,137 @@
+package app.rufin.rufin.ui
+
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onPlaced
+import app.rufin.rufin.shared.rufin_core.Route
+import app.rufin.rufin.browse.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import app.rufin.rufin.core.AndroidArtistLink
+import app.rufin.rufin.core.AndroidDetailLink
+import app.rufin.rufin.core.AndroidPlayerMetadata
+import app.rufin.rufin.core.translate
+import app.rufin.rufin.player.PlayerConnection
+import kotlinx.coroutines.CancellationException
+
+/** The places a row leads to, read as they are asked for: its artists, its albums, and its links out of the
+ *  library, which follow the page-link settings and the plugins that are on. What the player holds of the playing
+ *  track, `metadata`, shows until they are read. Null while there is nothing to show. */
+@Composable
+internal fun rememberMediaLinks(metadata: AndroidPlayerMetadata?, player: PlayerConnection, mediaUri: String?,
+    originRoute: Route?): Result<AndroidPlayerMetadata?>? {
+    val bridge = player.bridge
+    val loaded by produceState<Result<AndroidPlayerMetadata?>?>(metadata?.let { Result.success(it) }, metadata, mediaUri, originRoute, bridge) {
+        try { value = Result.success(mediaUri?.let { bridge?.metadataLinks(it, originRoute) } ?: metadata) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: Exception) { value = Result.failure(error) }
+    }
+    return loaded
+}
+
+/** Opens one of a row's links out of the library: its page on its server or on a site, or the folder its files
+ *  are in, which has no address until it is chosen. */
+private fun openSourceLink(player: PlayerConnection, context: android.content.Context, metadata: AndroidPlayerMetadata,
+    link: AndroidDetailLink, originRoute: Route?, then: () -> Unit) {
+    player.model.runAction {
+        openMediaUri(context, link.url ?: player.bridge?.folderUri(metadata.mediaUri, originRoute) ?: return@runAction)
+        then()
+    }
+}
+
+/** The player's Go to: a sheet of the playing track's artists and albums, its source link and the sites it has a
+ *  page on. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MediaNavigationSheet(metadata: AndroidPlayerMetadata?, player: PlayerConnection,
+    onNavigate: (Route, String) -> Unit, onDismiss: () -> Unit,
+    mediaUri: String? = metadata?.mediaUri,
+    originRoute: Route? = null,
+) {
+    val context = LocalContext.current
+    // The sheet opens once its links are read, at its full height, instead of growing from a spinner.
+    val result = rememberMediaLinks(metadata, player, mediaUri, originRoute) ?: return
+    RufinSheet(onDismissRequest = onDismiss,
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded))) {
+        val resolved = result.getOrNull()
+        val links = resolved?.artistLinks.orEmpty().map { "Artist" to it } + resolved?.albumLinks.orEmpty().map { "Album" to it }
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+            result.exceptionOrNull()?.let { failure -> item {
+                ErrorRow(failure, translate("Close"), onDismiss)
+            } }
+            if (result.isSuccess && links.isEmpty() && resolved?.sourceLinks.isNullOrEmpty()) item {
+                Text(translate("No results"), Modifier.padding(horizontal = 24.dp, vertical = 16.dp))
+            }
+            itemsIndexed(links, key = { index, (_, link) -> "$index:${link.route}" }) { _, (kind, link) ->
+                val pixels = with(LocalDensity.current) { 40.dp.roundToPx() }
+                val artwork = rememberArtwork(link.artworkIdentity, player, pixels)
+                ListItem(supportingContent = { Text(translate(kind), style = MaterialTheme.typography.bodySmall) },
+                    leadingContent = { Artwork(artwork, Modifier.size(40.dp)) },
+                    modifier = Modifier.clickable { onDismiss(); onNavigate(link.route, link.title) },
+                ) { Text(link.title, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            resolved?.let { metadata -> items(metadata.sourceLinks) { link ->
+                ListItem(leadingContent = { DetailLinkIcon(link.iconId, Modifier.size(40.dp)) },
+                    modifier = Modifier.clickable { openSourceLink(player, context, metadata, link, originRoute, onDismiss) },
+                ) { Text(translate(link.title)) }
+            } }
+        }
+    }
+}
+
+/** A menu's Go to: its row's artists, albums, source link and sites as pills that wrap onto further lines. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MediaNavigationPills(metadata: AndroidPlayerMetadata, player: PlayerConnection, originRoute: Route?,
+    /** A link was picked: the link, and where its picture stands in the window. */
+    onNavigate: (AndroidArtistLink, Rect?) -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    // Each pill's 48dp touch area already spaces the lines 8dp apart.
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        metadata.artistLinks.forEach { link -> MediaLinkPill(link, CircleShape, player) { onNavigate(link, it) } }
+        metadata.albumLinks.forEach { link -> MediaLinkPill(link, CoverShape, player) { onNavigate(link, it) } }
+        metadata.sourceLinks.forEach { link ->
+            MediaPill(translate(link.title), { openSourceLink(player, context, metadata, link, originRoute, onDismiss) }) {
+                DetailLinkIcon(link.iconId, Modifier.size(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaLinkPill(link: AndroidArtistLink, shape: Shape, player: PlayerConnection, onClick: (Rect?) -> Unit) {
+    val artwork = rememberArtwork(link.artworkIdentity, player, with(LocalDensity.current) { 28.dp.roundToPx() })
+    val picture = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    MediaPill(link.title, { onClick(picture[0]?.takeIf { it.isAttached }?.boundsInWindow()) }) {
+        Artwork(artwork, Modifier.size(28.dp).onPlaced { picture[0] = it }, shape = shape)
+    }
+}
+
+@Composable
+private fun MediaPill(title: String, onClick: () -> Unit, leading: @Composable () -> Unit) {
+    // Tinted by the text color, so it shows on the menu's light and dark cover-tinted backdrops alike.
+    Surface(onClick = onClick, shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.onSurface.copy(alpha = .08f),
+        contentColor = MaterialTheme.colorScheme.onSurface) {
+        Row(Modifier.heightIn(min = 40.dp).padding(start = 6.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            leading()
+            Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
