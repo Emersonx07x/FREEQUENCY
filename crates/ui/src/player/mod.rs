@@ -69,7 +69,7 @@ pub struct PlayerUi {
     fullscreen_for_mini: Cell<bool>,
 }
 impl PlayerUi {
-    pub fn new(
+    pub(crate) fn new(
         controls: PlaybackState,
         lyrics: LyricsState,
         views: PlayerDesktopWidgets,
