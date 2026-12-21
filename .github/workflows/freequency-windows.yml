@@ -1,23 +1,33 @@
+
 name: FREEQUENCY - Windows x64
+
 on:
   workflow_dispatch:
+
 permissions:
   contents: read
+
+concurrency:
+  group: freequency-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   installer:
     runs-on: windows-latest
     timeout-minutes: 150
+
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+
       - name: Set up MSYS2 UCRT64
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
           msystem: UCRT64
           update: true
-          cache: false
+          cache: true
           install: >-
             base-devel git mingw-w64-ucrt-x86_64-nsis
           pacboy: >-
@@ -25,9 +35,43 @@ jobs:
             gst-libav:p gst-plugins-bad:p gst-plugins-base:p gst-plugins-good:p
             gst-plugins-ugly:p gstreamer:p gtk4:p hicolor-icon-theme:p libadwaita:p
             ninja:p perl:p pkgconf:p rust:p shared-mime-info:p toolchain:p wavpack:p libgfortran:p
+
+      - name: Detect build environment
+        id: build-env
+        shell: msys2 {0}
+        run: |
+          echo "cargo_home=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$( { rustc -Vv; pacman -Q; } | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          rustc --version
+          cargo --version
+
+      - name: Restore Rust build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.build-env.outputs.cargo_home }}/registry
+            ${{ steps.build-env.outputs.cargo_home }}/git
+            ${{ github.workspace }}/target
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
+
       - name: Build unsigned installer
         shell: msys2 {0}
         run: bash scripts/freequency/build-windows.sh
+
+      - name: Save Rust build cache
+        if: ${{ !cancelled() && steps.build-env.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.build-env.outputs.cargo_home }}/registry
+            ${{ steps.build-env.outputs.cargo_home }}/git
+            ${{ github.workspace }}/target
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
