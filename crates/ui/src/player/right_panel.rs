@@ -736,7 +736,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
         }
         let artist = player.right_panel.artist_name.text();
         if artist.is_empty() { return; }
-        let query = gtk::glib::uri_escape_string(&format!("{artist} musician portrait"), None, false);
+        let query = gtk::glib::uri_escape_string(&format!("{artist} musician portrait"), None::<&str>, false);
         let url = format!("https://www.google.com/search?tbm=isch&q={query}");
         gtk::UriLauncher::new(&url).launch(Some(&shell.chrome.window), None::<&gtk::gio::Cancellable>, |_| {});
     });
