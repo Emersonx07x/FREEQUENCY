@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
-export RUFIN_VERSION=0.3.0
+export RUFIN_VERSION=0.3.1
 export CMAKE_GENERATOR=Ninja
 # A test filter that unexpectedly matches zero tests must fail the gate.
 run_filter() {

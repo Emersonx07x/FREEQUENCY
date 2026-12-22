@@ -1,6 +1,6 @@
 # FREEQUENCY 0.3.1 — Visual Refinement & Customization
 
-Planejamento da próxima versão. A implementação e os testes dependem da validação Windows da 0.3.0. Não faz parte do candidato 0.3.0 enviado para compilação.
+Desenvolvimento antecipado autorizado pelo usuário, em cópia independente da 0.3.0. A integração final, as medições e a distribuição dependem da validação Windows da 0.3.0. Consulte [PREPARACAO-0.3.1.md](PREPARACAO-0.3.1.md) para o estado real do código. Não faz parte do candidato 0.3.0 enviado para compilação.
 
 ## Brand Identity 2.0 — conceito aprovado pelo usuário em 22/12/2026
 
@@ -125,7 +125,7 @@ Escopo 0.3.1: apresentação, diagnóstico e personalização sobre os mecanismo
 
 Base visual compartilhada das melhorias 0.3.1. Reutilizar preferências de tema, estilos de painel, acentos, dinâmica de cor e importação de temas existentes; preservar temas atuais e escolhas persistidas.
 
-- [ ] Novas variantes Obsidian, Black Chrome (tema oficial recomendado), Crimson, Midnight Blue, Amethyst e Champagne, usando tokens compartilhados de superfícies/destaque/contraste.
+- [ ] Novas variantes Obsidian, Black Chrome (tema oficial recomendado), Crimson, Midnight Blue, Amethyst e Champagne, usando tokens compartilhados de superfícies/destaque/contraste. **Recursos de tema e registro inicial preparados na dev; teste visual Windows e decisão de padrão final pendentes.**
 - [ ] Editor de aparência com prévia em tempo real, cor, intensidade, raio, iluminação, sombra e borda, fundos preto/grafite, opacidade interna e gradientes; manter valores seguros de contraste e ação Restaurar.
 - [ ] Cor fixa, dinâmica, híbrida (padrão de referência para novas instalações) e personalizada por grupo de componentes. Respeitar preferências antigas e o alto contraste; separar contexto da capa visualizada e da faixa ativa.
 - [ ] Alvos personalizáveis: escorpião, controles, letras, favoritos/estrelas, progresso/espectro, bordas, EQ e cabeçalhos. Cores semânticas de nível/clipping/alertas não recoloridas indiscriminadamente.
@@ -164,7 +164,7 @@ Reutilizar os editores individuais/em massa, revisão de pesquisa, artwork e let
 - [ ] Ativar reconhecimento e Library Health somente sob demanda; atualização do Signal Path por mudança/visibilidade; suspender visualizadores, letras, animações de artista, vinil e iluminação quando ocultos/minimizados, mantendo reprodução, Auto DJ, integrações e controle de mídia conforme preferências.
 - [ ] Compartilhar medições/renderização quando viável, evitar análise FFT duplicada, limitar atualizações visuais, redimensionar/cachear capas/texturas e cores dominantes com limites de memória; preservar virtualização, cancelamento de consultas e carregamento sob demanda.
 - [ ] Avaliar painel opcional de diagnóstico com métricas reais do processo e do cache, estados de módulos e perfil; identificar métricas indisponíveis.
-- [ ] Corrigir CI: disponibilizar/verificar artefato e salvar cache antes de testes extensivos; workflow independente para regressões adicionais, validações rápidas, limites/erros explícitos. Testes opcionais não substituem validação obrigatória definida para cada checkpoint.
+- [ ] Corrigir CI: disponibilizar/verificar artefato e salvar cache antes de testes extensivos; workflow independente para regressões adicionais, validações rápidas, limites/erros explícitos. **Separação implementada na dev; execução real do CI ainda pendente.** Testes opcionais não substituem validação obrigatória definida para cada checkpoint.
 - [ ] Desenvolver em checkpoints com escopo e critérios de aceitação, testes específicos e verificação integrada antes de promover a próxima etapa. Não introduzir todos os módulos de uma vez; priorizar estabilidade, preservação de dados e reprodução. Adiar itens que não passem os critérios de compatibilidade/desempenho para próxima fase.
 
 ## Outras melhorias planejadas

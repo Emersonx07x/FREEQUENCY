@@ -1,0 +1,90 @@
+name: FREEQUENCY - Windows regression tests (0.3.1 dev)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: freequency-regressions-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regressions:
+    runs-on: windows-latest
+    timeout-minutes: 240
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Validate source files
+        shell: pwsh
+        run: |
+          python scripts/freequency/validate-source.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/validate-stage-030.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/validate-release-031.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        with:
+          msystem: UCRT64
+          update: true
+          cache: true
+          install: >-
+            base-devel git mingw-w64-ucrt-x86_64-nsis
+          pacboy: >-
+            adwaita-icon-theme:p cmake:p gdk-pixbuf2:p gettext-runtime:p gettext-tools:p
+            gst-libav:p gst-plugins-bad:p gst-plugins-base:p gst-plugins-good:p
+            gst-plugins-ugly:p gstreamer:p gtk4:p hicolor-icon-theme:p libadwaita:p
+            ninja:p perl:p pkgconf:p rust:p shared-mime-info:p toolchain:p wavpack:p libgfortran:p
+
+      - name: Detect build environment
+        id: build-env
+        shell: msys2 {0}
+        run: |
+          echo "cargo_home=$(cygpath -w "${CARGO_HOME:-$HOME/.cargo}")" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$( { rustc -Vv; pacman -Q; } | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          rustc --version
+          cargo --version
+
+      - name: Check Portuguese catalog
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          msgfmt --check --check-format -o /dev/null locales/pt_BR.po
+          bash -n scripts/freequency/build-windows.sh
+          bash -n scripts/freequency/test-release-windows.sh
+
+      - name: Restore Rust build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ steps.build-env.outputs.cargo_home }}/registry
+            ${{ steps.build-env.outputs.cargo_home }}/git
+            ${{ github.workspace }}/target
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
+
+      - name: Focused Rust regression tests
+        shell: msys2 {0}
+        run: bash scripts/freequency/test-release-windows.sh
+
+      - name: Save Rust build cache
+        if: ${{ !cancelled() && steps.build-env.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: |
+            ${{ steps.build-env.outputs.cargo_home }}/registry
+            ${{ steps.build-env.outputs.cargo_home }}/git
+            ${{ github.workspace }}/target
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}

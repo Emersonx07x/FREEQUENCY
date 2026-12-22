@@ -1,0 +1,93 @@
+{
+  "name": "FREEQUENCY Amethyst",
+  "mode": "dark",
+  "colors": {
+    "window-bg-color": "#0d0914",
+    "window-fg-color": "#eef0f3",
+    "view-bg-color": "#160f20",
+    "view-fg-color": "#eef0f3",
+    "headerbar-bg-color": "#20172d",
+    "headerbar-fg-color": "#eef0f3",
+    "headerbar-border-color": "#48365e",
+    "headerbar-backdrop-color": "#0d0914",
+    "headerbar-shade-color": "rgb(0 0 6 / 36%)",
+    "headerbar-darker-shade-color": "rgb(0 0 12 / 90%)",
+    "sidebar-bg-color": "#160f20",
+    "sidebar-fg-color": "#e2e5eb",
+    "sidebar-backdrop-color": "#0d0914",
+    "sidebar-shade-color": "rgb(0 0 6 / 25%)",
+    "sidebar-border-color": "#48365e",
+    "secondary-sidebar-bg-color": "#20172d",
+    "secondary-sidebar-fg-color": "#e2e5eb",
+    "secondary-sidebar-backdrop-color": "#0d0914",
+    "secondary-sidebar-shade-color": "rgb(0 0 6 / 25%)",
+    "secondary-sidebar-border-color": "#48365e",
+    "card-bg-color": "#2a203b",
+    "card-fg-color": "#eef0f3",
+    "card-shade-color": "rgb(0 0 6 / 36%)",
+    "dialog-bg-color": "#20172d",
+    "dialog-fg-color": "#eef0f3",
+    "popover-bg-color": "#2a203b",
+    "popover-fg-color": "#eef0f3",
+    "popover-shade-color": "rgb(0 0 6 / 25%)",
+    "thumbnail-bg-color": "#2a203b",
+    "thumbnail-fg-color": "#dce1e7",
+    "shade-color": "rgb(0 0 6 / 25%)",
+    "scrollbar-outline-color": "rgb(0 0 12 / 95%)",
+    "active-toggle-bg-color": "rgb(255 255 255 / 20%)",
+    "active-toggle-fg-color": "#ffffff",
+    "overview-bg-color": "#160f20",
+    "overview-fg-color": "#eef0f3",
+    "destructive-bg-color": "#c01c28",
+    "destructive-fg-color": "#ffffff",
+    "destructive-color": "oklab(from var(--destructive-bg-color) var(--standalone-color-oklab))",
+    "success-bg-color": "#26a269",
+    "success-fg-color": "#ffffff",
+    "success-color": "oklab(from var(--success-bg-color) var(--standalone-color-oklab))",
+    "warning-bg-color": "#cd9309",
+    "warning-fg-color": "rgb(0 0 0 / 80%)",
+    "warning-color": "oklab(from var(--warning-bg-color) var(--standalone-color-oklab))",
+    "standalone-color-oklab": "max(l, 0.85) a b",
+    "shell-frame-bg-color": "#0d0914",
+    "shell-panes-bg-color": "#160f20",
+    "shell-separator-color": "#48365e",
+    "border-color": "#48365e"
+  },
+  "accents": [
+    {
+      "name": "Amethyst",
+      "color": "#c9a8ff",
+      "foreground": "#15131b"
+    },
+    {
+      "name": "Chrome Silver",
+      "color": "#bec8d5",
+      "foreground": "#161b21"
+    },
+    {
+      "name": "Rose Metallic",
+      "color": "#d7a4bd",
+      "foreground": "#201622"
+    },
+    {
+      "name": "Wine",
+      "color": "#bc759c",
+      "foreground": "#160e17"
+    },
+    {
+      "name": "Champagne",
+      "color": "#d5ba84",
+      "foreground": "#1c1610"
+    },
+    {
+      "name": "Ultraviolet",
+      "color": "#b4a0e5",
+      "foreground": "#171225"
+    },
+    {
+      "name": "Steel Blue",
+      "color": "#9dbdd6",
+      "foreground": "#101b24"
+    }
+  ]
+}

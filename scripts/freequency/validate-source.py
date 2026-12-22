@@ -28,7 +28,7 @@ assert 'pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";' in read('cra
 assert 'self.client_id == UPSTREAM_CLIENT_ID' in read('crates/rufin-core/src/presence/mod.rs')
 ET.parse(root/'crates/ui/resources/shell/navigation.ui')
 ET.parse(root/'crates/ui/resources/preferences/integrations.ui')
-assert 'FREEQUENCY-0.3.0-setup.exe' in read('.github/workflows/freequency-windows.yml')
+assert 'FREEQUENCY-0.3.1-setup.exe' in read('.github/workflows/freequency-windows.yml')
 assert '7_680' in read('crates/rufin-core/src/settings/layout.rs')
 assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in read('crates/rufin-core/src/release_update.rs')
 assert 'subscribe_equalizer' in read('crates/ui/src/player/bottom.rs')
@@ -57,5 +57,5 @@ json.loads(read('CMakePresets.json'))
 json.loads(read('packaging/windows/strings.json'))
 workflow=read('.github/workflows/freequency-windows.yml')
 assert 'workflow_dispatch:' in workflow and 'windows-latest' in workflow
-assert len(list((root/'.github/workflows').glob('*.yml')))==1
+assert {p.name for p in (root/'.github/workflows').glob('*.yml')} == {'freequency-windows.yml', 'freequency-regressions.yml'}
 print('PASS: license, theme registrations, resolution, media meter, catalog artist, version identity, icon assets, installer isolation, manual workflow and structured files.')

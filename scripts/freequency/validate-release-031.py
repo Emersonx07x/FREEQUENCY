@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Cross-check version, PT-BR catalog completeness and preserved local identity.
+This is a source check, not msgfmt, cargo test, or a Windows build.
+"""
+from collections import Counter
+import codecs
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = "0.3.1"
+EXE = f"FREEQUENCY-{VERSION}-setup.exe"
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+cmake = read("CMakeLists.txt")
+workflow = read(".github/workflows/freequency-windows.yml")
+build = read("scripts/freequency/build-windows.sh")
+native = read("cmake/RufinWindows.cmake")
+assert f'set(RUFIN_VERSION "{VERSION}")' in cmake
+assert "RUFIN_VERSION=${RUFIN_VERSION}" in read("cmake/RufinCargo.cmake")
+assert "${RUFIN_PROJECT_NAME}-${RUFIN_VERSION}-setup.exe" in native
+assert f"freequency-v{VERSION}" in build and f"dist/{EXE}" in build
+assert f"dist/{EXE}" in workflow and f"dist/{EXE}.sha256" in workflow
+assert "Get-FileHash" in workflow and "SHA256" in workflow
+assert "msgfmt --check --check-format" in workflow
+assert "validate-source.py" in workflow and "validate-stage-030.py" in workflow
+regressions = read(".github/workflows/freequency-regressions.yml")
+for document in (workflow, regressions):
+    assert "workflow_dispatch:" in document
+    assert "validate-source.py" in document and "validate-stage-030.py" in document
+    assert "validate-release-031.py" in document
+    assert "msgfmt --check --check-format" in document
+    assert "Restore Rust build cache" in document and "Save Rust build cache" in document
+assert "test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
+assert "test-release-windows.sh" in regressions
+assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
+assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
+assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
+assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
+assert "FREEQUENCY-0.3.1-dev-Windows-x64" in workflow
+assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
+assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
+
+identity = read("crates/app-identity/src/lib.rs")
+paths = read("crates/rufin-core/src/paths.rs")
+schema = read("crates/library/src/schema.rs")
+assert 'STABLE_APP_ID: &str = "local.freequency.player"' in identity
+assert 'STABLE_PROJECT_NAME: &str = "FREEQUENCY"' in identity
+assert '"rufin-library.sqlite"' in paths and '"rufin.toml"' in paths
+assert "STORE_VERSION: i64 = 79" in schema and "PRAGMA user_version = 79;" in schema
+assert "FREEQUENCY_UPDATES_ENABLED: bool = false" in read("crates/rufin-core/src/release_update.rs")
+assert 'pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";' in read("crates/rufin-core/src/presence/mod.rs")
+
+settings = read("crates/rufin-core/src/settings/file.rs")
+for key in (
+    "album_categories", "radio_favorites", "dynamic_accent", "intensity",
+    "neon", "neon_animated", "artist_background", "artist_above",
+    "artist_images", "artist_motion", "artist_motion_images",
+):
+    assert f'"/freequency_{key}"' in settings, key
+
+def field(block, name):
+    """Decode PO strings including gettext's UTF-8 octal escapes in the template."""
+    match = re.search(r"^" + re.escape(name) + r' (".*")((?:\n".*")*)', block, re.M)
+    if not match:
+        return None
+    lines = [match[1], *match[2].strip().splitlines()]
+    return b"".join(codecs.escape_decode(line[1:-1].encode("utf-8"))[0] for line in lines).decode("utf-8")
+
+def catalog(path):
+    entries = {}
+    for block in read(path).split("\n\n"):
+        key = field(block, "msgid")
+        if not key:  # header or obsolete message
+            continue
+        ident = (field(block, "msgctxt"), key)
+        assert ident not in entries, f"Duplicate PO key: {ident}"
+        plural = field(block, "msgid_plural")
+        values = [field(block, "msgstr")] if plural is None else [
+            field(block, "msgstr[0]"), field(block, "msgstr[1]")
+        ]
+        entries[ident] = (plural, values, bool(re.search(r"^#,.*\bfuzzy\b", block, re.M)))
+    return entries
+
+pt = catalog("locales/pt_BR.po")
+template = catalog("locales/rufin.pot")
+assert set(pt) == set(template), (
+    "Missing PT-BR entries", set(template) - set(pt), "Extra PT-BR entries", set(pt) - set(template)
+)
+placeholder = re.compile(r"\{(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)?\}")
+for key, (plural, values, fuzzy) in pt.items():
+    assert not fuzzy, f"Unreviewed active PO entry: {key}"
+    assert plural == template[key][0], f"Plural changed: {key}"
+    sources = [key[1]] if plural is None else [key[1], plural]
+    for source, translation in zip(sources, values):
+        assert translation, f"Untranslated active PO entry: {key}"
+        assert Counter(placeholder.findall(source)) == Counter(placeholder.findall(translation)), (
+            f"Placeholder mismatch: {source}", translation
+        )
+assert pt[(None, "Time word")][1] == ["Sincronizar palavra"]
+assert pt[(None, "Soundtrack")][1] == ["Trilha sonora"]
+assert pt[(None, "Rufin Connect")][1] == ["Rufin Connect"]
+print(f"PASS: FREEQUENCY {VERSION} package, workflow, unchanged data identity and {len(pt)} active PT-BR messages matched to the checked-in template with no empty/fuzzy entries or placeholder mismatch.")
+
+# Validate the new opt-in palette resources and basic opaque text/accent contrast.
+def luminance(hex_color):
+    assert re.fullmatch(r"#[0-9a-fA-F]{6}", hex_color), hex_color
+    values = [int(hex_color[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    values = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
+    return sum(v * w for v, w in zip(values, (.2126, .7152, .0722)))
+
+def contrast(a, b):
+    light, dark = sorted((luminance(a), luminance(b)), reverse=True)
+    return (light + .05) / (dark + .05)
+
+themes_rs = read("crates/rufin-core/src/themes.rs")
+base = json.loads(read("resources/themes/freequency-premium.json"))
+for slug in ("black-chrome", "obsidian", "crimson", "midnight-blue", "amethyst", "champagne"):
+    stem = f"freequency-{slug}"
+    assert themes_rs.count(f'"{stem}"') == 1, stem
+    theme = json.loads(read(f"resources/themes/{stem}.json"))
+    assert theme["mode"] == "dark"
+    assert theme["name"].startswith("FREEQUENCY ")
+    colors = theme["colors"]
+    assert set(colors) == set(base["colors"])
+    for surface in ("window", "view", "headerbar", "sidebar", "secondary-sidebar", "card",
+                    "dialog", "popover", "thumbnail", "overview"):
+        assert contrast(colors[f"{surface}-bg-color"], colors[f"{surface}-fg-color"]) >= 4.5, (stem, surface)
+    accents = theme["accents"]
+    assert len({accent["name"] for accent in accents}) == len(accents)
+    for accent in accents:
+        assert contrast(accent["color"], accent["foreground"]) >= 4.5, (stem, accent)
+    for semantic in ("destructive", "success", "warning"):
+        for part in ("bg-color", "fg-color", "color"):
+            key = f"{semantic}-{part}"
+            assert colors[key] == base["colors"][key], (stem, key)
+assert 'ThemePreference::Named("builtin:freequency-premium".to_owned())' in read("crates/rufin-core/src/settings/app.rs")
+print("PASS: six opt-in dark palette resources, theme registrations, default unchanged and opaque text/accent contrast >= 4.5:1; not a full rendered accessibility test.")
