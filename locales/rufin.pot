@@ -263,8 +263,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"Required. Last.fm answers only keys whose owner has a Last.fm Pro "
-"subscription."
+"Creating a new Last.fm API key requires Pro. Existing keys can scrobble "
+"without Pro."
 msgstr ""
 
 msgid ""

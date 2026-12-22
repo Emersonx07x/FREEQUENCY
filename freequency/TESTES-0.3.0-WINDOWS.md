@@ -43,3 +43,5 @@
 - **Discord — capa e identidade:** nova captura confirma capa de Gold Dust como imagem grande + escorpião como imagem pequena, título/artista/álbum e progresso. Aprovado nesse cenário. Usuário solicitou trocar o status abaixo do nome para artista; opção Nome do artista já existe. Captura do cartão não comprova a mudança do status compacto.
 
 - **Discord — artista no status compacto:** captura confirma Tori Amos abaixo do nome de usuário após selecionar Nome do artista. Aprovado.
+
+- **Last.fm — aviso desatualizado:** captura mostra conta não conectada e campos API/segredo ainda a preencher. Anúncio oficial atualizado de 26/11/2026 (https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188) esclarece que chaves existentes podem usar os métodos de autenticação e scrobbling sem Pro; criação de novas chaves e demais métodos requerem Pro. Mensagem corrigida na dev em desktop/web/Android, com tradução PT-BR e template; outras traduções precisam de atualização quando regeneradas. Sem alteração nas credenciais, nas regras de autenticação ou backend. Teste de conta real pendente.

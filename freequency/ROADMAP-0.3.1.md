@@ -181,6 +181,8 @@ Reutilizar os editores individuais/em massa, revisão de pesquisa, artwork e let
 
 ## Outras melhorias planejadas
 
+- [ ] Last.fm: texto de requisito Pro corrigido para refletir a exceção oficial de scrobbling com chaves existentes (código e PT-BR preparados; conectar conta real e validar ainda pendentes).
+
 - [ ] Artist Experience 2.0: foto e banner independentes, ajustes de posicionamento e opacidade.
 - [ ] Discografia 2.0: carrosséis por categoria, Ver todos e ordenação por seção.
 - [ ] Letras sincronizadas: contraste, tipografia e intensidade do destaque.

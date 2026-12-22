@@ -363,7 +363,7 @@ private fun LastFmPage(preferences: PreferencesConnection, accounts: ScrobblingA
     ScrobblingSwitches(accounts, lastfm.enabled, lastfm.nowPlayingEnabled) { current, enabled, nowPlaying ->
         current.copy(lastfm = current.lastfm.copy(enabled = enabled, nowPlayingEnabled = nowPlaying))
     }
-    SettingsGroup(translate("Your API key"), translate("Required. Last.fm answers only keys whose owner has a Last.fm Pro subscription.")) {
+    SettingsGroup(translate("Your API key"), translate("Creating a new Last.fm API key requires Pro. Existing keys can scrobble without Pro.")) {
         SettingsText(translate("API key"), lastfm.apiKey, secretSummary(lastfm.apiKey, translate("Not set")), secret = true) { value ->
             accounts.run("lastfm") { it.saveCredential(app.rufin.rufin.shared.rufin_core.ScrobblingCredentialEdit.LastFm(value.trim(), null)) }
         }

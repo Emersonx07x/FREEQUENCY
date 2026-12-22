@@ -167,7 +167,7 @@
               <h4>{{ localization::tr("Scrobbling") }}</h4>
               <div class="pref-group">{% call m::scrobbling_switches() %}{% endcall %}</div>
               <h4>{{ localization::tr("Your API key") }}</h4>
-              <p class="pref-note">{{ localization::tr("Required. Last.fm answers only keys whose owner has a Last.fm Pro subscription.") }}</p>
+              <p class="pref-note">{{ localization::tr("Creating a new Last.fm API key requires Pro. Existing keys can scrobble without Pro.") }}</p>
               <div class="pref-group">
                 <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("API key") }}</span></span><input type="password" autocomplete="off" id="lastfm-api-key" /></label>
                 <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Shared secret") }}</span></span><input type="password" autocomplete="off" id="lastfm-api-secret" /></label>
