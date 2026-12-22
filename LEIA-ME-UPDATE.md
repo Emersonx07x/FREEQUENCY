@@ -1,35 +1,44 @@
-# FREEQUENCY 0.2.1 — Stability & Polish (candidato para teste)
+# FREEQUENCY 0.3.0 — Candidato para compilação Windows x64
 
-Base: arquivo FREEQUENCY-main.zip da revisão e6c25b07071f9904079957955b066758df60f8fb enviado pelo usuário. Esta versão preserva o motor, o identificador da aplicação e os dados da versão 0.2.0. Não contém um EXE compilado.
+Este é um pacote **cumulativo de atualização de código-fonte**, não um instalador. Inclui as alterações das etapas anteriores desde a base 0.2.0, incluindo as da 0.2.1. A compilação ainda precisa ser feita no seu repositório e os testes no Windows ainda estão pendentes.
 
-## Atualizar o repositório
+## Aplicar sobre o repositório existente
 
-1. Faça backup do repositório e, se possível, crie uma branch `update-0.2.1` no GitHub Desktop.
-2. No caso do pacote **patch**, extraia seu conteúdo diretamente na pasta local do repositório FREEQUENCY (onde se encontram Cargo.toml e .github), mantendo as subpastas e aceitando sobrescrever os arquivos. Não extraia o ZIP como uma subpasta do projeto.
-3. No caso do pacote **completo**, copie o conteúdo da pasta FREEQUENCY-main para a raiz do repositório existente. Não apague a pasta .git do seu checkout.
-4. Confira os arquivos alterados, faça commit e envie para o GitHub. Se usar uma branch de teste, selecione essa branch ao iniciar o workflow.
-5. Abra Actions → FREEQUENCY - Windows x64 → Run workflow.
-6. Depois do sucesso, abra a execução, baixe o artefato FREEQUENCY-Windows-x64 e extraia FREEQUENCY-0.2.1-setup.exe. O instalador é não assinado. Use somente o artefato da compilação que você próprio iniciou.
-7. Feche o FREEQUENCY antes de atualizar. Recomenda-se fazer backup das configurações da aplicação e de quaisquer músicas usadas nos testes de edição de tags. Não desinstale nem ressincronize toda a biblioteca só por causa da atualização.
+1. Faça backup do checkout atual e anote o commit da versão 0.2.1 que você já testou. Para não alterar a branch estável durante a validação, sugere-se criar uma branch `teste-0.3.0` a partir de `main`.
+2. Extraia o ZIP em uma pasta separada. No checkout clonado (por exemplo, pelo GitHub Desktop), copie o conteúdo extraído para a raiz do repositório FREEQUENCY, substituindo os arquivos correspondentes. Inclua os arquivos ocultos, sobretudo `.github/workflows/freequency-windows.yml`. Não substitua nem remova a pasta `.git`.
+3. Se atualizar pelo navegador, use Add file → Upload files em lotes menores, respeitando a estrutura original das pastas: envie `crates/` em um lote e os demais arquivos e pastas no outro. Confira os caminhos antes de confirmar. O workflow é manual; não o execute até terminar todos os envios.
+4. Faça o commit, envie a branch e confira que nela estão o novo workflow, `CMakeLists.txt`, `locales/pt_BR.po`, os arquivos novos e os três scripts de validação.
+5. Abra Actions → FREEQUENCY - Windows x64 → Run workflow e selecione a branch. Para a validação de lançamento, marque **Run focused Rust regression tests (longer build)**. Isso consome tempo adicional de compilação. Deixar desmarcado cria somente o instalador candidato e não comprova os testes Rust.
+6. Quando a execução estiver verde, baixe o artefato FREEQUENCY-Windows-x64. Extraia o instalador FREEQUENCY-0.3.0-setup.exe e o arquivo `.sha256`. Confira o hash com PowerShell, na pasta extraída:
 
-## Alterações para testar
+   ```powershell
+   Get-FileHash .\FREEQUENCY-0.3.0-setup.exe -Algorithm SHA256
+   Get-Content .\FREEQUENCY-0.3.0-setup.exe.sha256
+   ```
 
-- Tela cheia: botão dedicado junto aos controles da janela; testar maximizar/restaurar e entrar/sair da tela cheia.
-- Favorito e estrelas: junto de título, artista e álbum na barra desktop. Testar faixas com e sem capa, janela reduzida e player em tela cheia; a classificação continua obedecendo à preferência de exibição.
-- Menu de mídia do Windows: testar se a miniatura acompanha a faixa; trocar para faixa sem capa e verificar se não há imagem antiga.
-- CPU: testar mesma faixa e mesmas configurações no Gerenciador de Tarefas, janela aberta, minimizada e pausada. A redução de CPU ainda não foi medida na nova compilação.
-- Last.fm: informar as credenciais próprias, clicar conectar e testar feedback, abertura do navegador e scrobble real. Nunca publicar chaves ou segredos no repositório.
-- Capas individuais: em Preferências, buscar "Preferir capas individuais das faixas". Ativar para ver a capa individual quando disponível; testar uma faixa com capa diferente dentro do mesmo álbum. Não alteramos o arquivo de música nem a lógica de escrita de tags nesta atualização.
-- Português: conferir o temporizador, tooltips, assistente de instalação e menus. O catálogo recebeu mais de 300 traduções revisadas; ainda há entradas de tradução a revisar, e os créditos/protocolos e nomes técnicos da base Rufin foram preservados.
-- Discord: o Application ID público oficial `1584666998837608570` está incorporado. Não há necessidade de digitá-lo a cada instalação. O ID legado do Rufin e os campos vazios migram automaticamente para o novo padrão; outros IDs personalizados são preservados. A ativação da presença continua opcional em Preferências → Integrações → Discord. Mantidas as imagens de fallback com chaves `rufin`, `playing` e `paused`; confirme sua publicação no aplicativo do Discord.
+   O valor hexadecimal deve coincidir, ignorando maiúsculas/minúsculas. O hash comprova integridade em relação ao artefato da execução, não assinatura do desenvolvedor. O instalador continua sem assinatura digital; use apenas a compilação do seu repositório confiável.
 
-## Validação realizada
+## Instalar sem perder dados
 
-- Script de validação estática do projeto (Python); sintaxe Bash do script de build; XML analisado; verificação de whitespace do Git.
-- Catálogo PT-BR: análise de sintaxe das entradas e comparação dos placeholders das traduções novas/revisadas. A validação não substitui msgfmt.
-- Compilação Rust/GTK/GStreamer, NSIS e execução do app no Windows **não realizadas neste ambiente**. O workflow inclui uma etapa inicial de validação de arquivos, mas o sucesso da compilação ainda deve ser confirmado.
-- Código-fonte original e arquivos de licença GPL preservados no pacote completo.
+- Feche completamente o FREEQUENCY, inclusive pela bandeja quando configurado para continuar em execução. Faça backup dos dados e preferências pelo recurso de backup do app e, se possível, uma cópia da pasta de dados e configuração da instalação anterior com o app encerrado. Guarde a versão anterior do instalador.
+- Instale sobre 0.2.1, sem desinstalar a versão anterior e sem remover pastas de biblioteca. O identificador `local.freequency.player`, o esquema do banco 79 e os caminhos de dados permanecem inalterados. A intenção é usar o perfil existente; a preservação precisa ser confirmada na prática.
+- Não copie arquivos de músicas, credenciais, segredos ou backups pessoais para o GitHub.
+- Verifique o diálogo Sobre: a versão do pacote deve ser 0.3.0. A versão das crates upstream e o Cargo.lock permanecem os mesmos.
+- Se ocorrer problema durante instalação, não ressincronize toda a biblioteca nem apague os dados: guarde o log e a cópia de segurança antes de tentar restaurar.
 
-## Roadmap posterior
+## Checklist de teste
 
-Artist Motion (GIF animado e vídeos MP4), identidade visual adaptativa por tema, neon acompanhando o contorno do escorpião, melhorias Hi-Fi. A navegação por clique nas letras sincronizadas já funcionou nos testes do usuário; não foi reimplementada.
+1. Abertura maximizada sem tela cheia; desativar a opção em Preferências → Geral → Configurações do app e reabrir. Testar iniciar minimizado, restaurar e alternar tela cheia.
+2. Biblioteca: contagem de álbuns/faixas, favoritos, estrelas, playlists, histórico, fila anterior, imagem própria do artista e capa individual. Conferir classificação de discografia e persistência após reinício.
+3. Reprodução: avançar, rebobinar, repetir, pausar pelos cartões, testar mix inteligente, ReplayGain, formatos e medidor; conferir saídas físicas e equalizador rápido/avançado, sem confundir formato do arquivo com formato do DAC.
+4. Letras: sincronização de linha/palavra, contraste e cor adaptativa, seleção de imagem, imagem animada e pausa quando invisível.
+5. Rádios: favoritos, logos e metadados quando fornecidos; escolha manual e preferências de acesso à rede.
+6. Integrações: status do Discord, capa e faixa conforme permissões do Discord; Last.fm e envio/confirmação com a conta do usuário. Connect, controlador web e plugins se utilizados.
+7. Idioma: playlists inteligentes, ordenação, configurações, metadados, letras e seleção de saída. Nomes de artistas, títulos, dados externos, marcas e protocolos não são traduzidos.
+8. Desempenho: compare o mesmo cenário na 0.2.1 e 0.3.0 (CPU, RAM, GPU, tempo de inicialização, fluidez, minimização e reprodução). Teste perfis Econômico, Equilibrado e Completo. Não há medição de ganho ainda.
+
+## Se a compilação falhar
+
+Abra a execução e expanda a primeira etapa que falhou. Envie o texto completo do primeiro erro (por exemplo, `error[E...]` e os trechos exibidos), junto com nome da etapa. Não é necessário reinstalar 0.2.1 para corrigir código-fonte.
+
+Não publique 0.3.0 como versão estável até verificar o instalador, os testes e a preservação do perfil. O suporte a vídeos do YouTube (Video Connect) e a imagem de artista MP4 continua adiado.

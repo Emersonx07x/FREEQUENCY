@@ -1,4 +1,4 @@
-# FREEQUENCY v0.2.1 — Windows • edição de desenvolvimento
+# FREEQUENCY v0.3.0 — Windows • candidato a teste
 
 Uma derivação independente do player livre Rufin, pensada para bibliotecas musicais locais e telas amplas. Este pacote contém o **código-fonte alterado**, não um instalador pré-compilado.
 
@@ -8,13 +8,25 @@ Uma derivação independente do player livre Rufin, pensada para bibliotecas mus
 - Revisão de origem: `03bf00d886bbc6959efc392a2cbdf83d226997e2` (versão de workspace upstream 0.23.0).
 - Desenvolvedor original: screwy e colaboradores, incluindo tradutores e demais autores.
 - Licença deste trabalho derivado: **GPL-3.0-or-later**. O arquivo `LICENSE` original completo acompanha o projeto. Os avisos de autoria e as licenças de recursos/terceiros permanecem no código-fonte. O logotipo FREEQUENCY foi fornecido pelo usuário; confirme o direito de redistribuir essa arte antes de publicar o projeto.
-- Alterações de FREEQUENCY realizadas em 21/12/2026. FREEQUENCY não é uma distribuição oficial de Rufin e não usa sua assinatura, sua infraestrutura de publicação ou seu canal de atualizações.
-- O versionamento da embalagem e do identificador visual é FREEQUENCY 0.2.1; os números das crates e o Cargo.lock do Rufin foram preservados para facilitar futuras atualizações.
+- Alterações de FREEQUENCY realizadas em 21 e 22/12/2026. FREEQUENCY não é uma distribuição oficial de Rufin e não usa sua assinatura, sua infraestrutura de publicação ou seu canal de atualizações.
+- O versionamento da embalagem e do identificador visual é FREEQUENCY 0.3.0; os números das crates e o Cargo.lock do Rufin foram preservados para facilitar futuras atualizações.
 - Consulte `README.md` e `BUILDING.md` para a arquitetura e requisitos upstream.
 
 ## Identidade do logotipo
 
 A imagem original está em `crates/ui/resources/branding/freequency-logo.webp`, preservada sem alterações. O mesmo desenho é usado no ícone principal, na navegação ampla e no assistente de instalação; os tamanhos pequenos do ícone podem perder detalhes da tipografia. O ícone simbólico para bandeja é uma silhueta simplificada.
+
+## Novidades da versão 0.3.0 — candidato a teste
+
+- Interface: player flutuante com cantos arredondados, abertura maximizada opcional (padrão no Windows), classificação e formato da faixa, cor de destaque adaptativa nas letras, ícone compacto de vinil.
+- Biblioteca: imagem própria do artista, animações GIF/WebP, cabeçalho com fundo suave, discografia por tipo de lançamento e classificação manual, criação de mixes inteligentes; reordenação de itens laterais pelas preferências já existentes.
+- Áudio: seleção rápida de saídas, equalizador de 10 bandas, informações reais de saída quando o backend as fornece, medidor estéreo. Mantidos controles avançados e qualidade de áudio existentes.
+- Integrações: logotipos de rádios conforme política de imagens, favoritos, metadados anunciados por emissora, capa e título no Discord Rich Presence quando disponíveis, revisão de confirmação de scrobbles Last.fm.
+- Desempenho: perfis Econômico/Equilibrado/Completo, suspensão de animações invisíveis, redução de trabalho de cache e análise de áudio, descoberta de transmissão sob demanda.
+- Idioma: o catálogo PT-BR foi revisado para cobrir todas as 2.462 mensagens do template incluído, sem entradas vazias ou marcadas como fuzzy. A geração do template e o resultado visual ainda precisam ser confirmados na compilação.
+- Compilação: versão do instalador 0.3.0, validações iniciais adicionais, checksum SHA-256 e opção de rodar testes Rust focados no workflow manual.
+
+**Estado:** código candidato integrado e checagens estáticas concluídas. Compilação e instalação no Windows ainda não realizadas para esta versão. Consulte `LEIA-ME-UPDATE.md`, o roadmap e o checklist de testes. Video Connect (YouTube) e MP4 como imagem de artista continuam adiados.
 
 ## Novidades da versão 0.2.1 — Stability & Polish
 
@@ -80,7 +92,7 @@ Português brasileiro já faz parte dos catálogos de idioma do Rufin. O Windows
    bash scripts/freequency/build-windows.sh --install-deps
    ```
 
-6. Após a compilação, encontre o arquivo `dist/FREEQUENCY-0.2.1-setup.exe`. Para ARM64 o nome termina em `-arm64-setup.exe`.
+6. Após a compilação, encontre o arquivo `dist/FREEQUENCY-0.3.0-setup.exe`. Para ARM64 o nome termina em `-arm64-setup.exe`.
 
 O tempo da primeira compilação depende muito da máquina, da rede e da disponibilidade de versões no MSYS2. O instalador é **não assinado**: não contorne alertas do Windows se a origem de um executável for desconhecida. Compile do código-fonte confiável, confira logs e examine o instalador antes de executá-lo.
 
@@ -88,7 +100,7 @@ O tempo da primeira compilação depende muito da máquina, da rede e da disponi
 1. Crie um repositório **privado** na sua conta do GitHub, se desejar.
 2. Envie o conteúdo da pasta extraída, incluindo arquivos ocultos e `.github/workflows/freequency-windows.yml`. Não envie sua biblioteca musical nem credenciais.
 3. Abra **Actions → FREEQUENCY - Windows x64 → Run workflow**. Dependendo da conta, será necessário habilitar GitHub Actions. A compilação usa o runner Windows do GitHub e pode consumir a cota do plano.
-4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-Windows-x64** na página do run. Extraia o instalador contido nele.
+4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-Windows-x64** na página do run. Extraia o instalador e o arquivo de checksum SHA-256. Para executar também os testes Rust selecionados, marque a opção de testes de regressão ao iniciar o workflow.
 
 O fluxo é somente manual; as automações upstream foram arquivadas em `freequency/upstream-ci/` para referência e não executam. Não há assinatura de código nem publicação automática. Nenhum repositório foi criado ou publicado por esta entrega.
 

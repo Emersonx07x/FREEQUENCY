@@ -6038,6 +6038,9 @@ msgstr ""
 msgid "Start from"
 msgstr ""
 
+msgid "Start maximized"
+msgstr ""
+
 msgid "Start minimized"
 msgstr ""
 
@@ -7591,4 +7594,284 @@ msgid "Enter your Last.fm API key and shared secret first."
 msgstr ""
 
 msgid "Queue a track to begin"
+msgstr ""
+
+msgid "Use automatic artist image"
+msgstr ""
+
+msgid "Choose a local image file."
+msgstr ""
+
+msgid "Invalid image or image larger than 32 MB."
+msgstr ""
+
+msgid "Create mix"
+msgstr ""
+
+msgid "Mix inspired by album"
+msgstr ""
+
+msgid "Mix inspired by selection"
+msgstr ""
+
+msgid "Mix of similar artists"
+msgstr ""
+
+msgid "Artist mix"
+msgstr ""
+
+msgid "Genre mix"
+msgstr ""
+
+msgid "Mix by decade"
+msgstr ""
+
+msgid "Continuous playback (Auto DJ)"
+msgstr ""
+
+msgid "Local audio output is unavailable while casting"
+msgstr ""
+
+
+msgid "Reset bands"
+msgstr ""
+
+msgid "Reset bands?"
+msgstr ""
+
+msgid "Set all band gains to 0 dB. Other equalizer settings are kept."
+msgstr ""
+
+msgid "Use the advanced equalizer while casting"
+msgstr ""
+
+msgid "This band layout is available in the advanced equalizer"
+msgstr ""
+
+msgid "Preset modified"
+msgstr ""
+
+msgid "Studio albums"
+msgstr ""
+
+msgid "Live albums"
+msgstr ""
+
+msgid "Compilations"
+msgstr ""
+
+msgid "B-Sides"
+msgstr ""
+
+msgid "Release category"
+msgstr ""
+
+msgid "All releases"
+msgstr ""
+
+msgid "Classify release"
+msgstr ""
+
+msgid "Only the discography changes. Audio files are not modified. Albums without a release type use the studio category automatically."
+msgstr ""
+
+msgid "Could not save release category"
+msgstr ""
+
+msgid "French public radio with an eclectic mix and little talk."
+msgstr ""
+
+msgid "Seattle's listener-powered station for new and independent music."
+msgstr ""
+
+msgid "Japanese and Korean pop around the clock, played by request."
+msgstr ""
+
+msgid "Listener-supported mixes put together by people, across rock, world and electronic."
+msgstr ""
+
+msgid "Deep ambient electronic and space music, from SomaFM."
+msgstr ""
+
+msgid "Atmospheric textures with minimal beats, from SomaFM."
+msgstr ""
+
+msgid "Chilled ambient and downtempo beats and grooves, from SomaFM."
+msgstr ""
+
+msgid "New and classic indie pop, from SomaFM."
+msgstr ""
+
+msgid "Lounge and soundtrack moods for the stylish and mysterious, from SomaFM."
+msgstr ""
+
+msgid "Eclectic"
+msgstr ""
+
+msgid "Ambient"
+msgstr ""
+
+msgid "Space music"
+msgstr ""
+
+msgid "Alternative"
+msgstr ""
+
+msgid "Indie"
+msgstr ""
+
+msgid "Indie pop"
+msgstr ""
+
+msgid "Anime"
+msgstr ""
+
+msgid "J-pop"
+msgstr ""
+
+msgid "K-pop"
+msgstr ""
+
+msgid "Lounge"
+msgstr ""
+
+msgid "Downtempo"
+msgstr ""
+
+msgid "Load radio logos independently"
+msgstr ""
+
+msgid "Load station images even with external metadata disabled. Private and offline modes prevent downloads."
+msgstr ""
+
+msgid "Unavailable images"
+msgstr ""
+
+msgid "Retry failed image downloads without deleting saved images."
+msgstr ""
+
+msgid "Edit station and image"
+msgstr ""
+
+msgid "Choose a local station image, or remove it to use the automatic logo."
+msgstr ""
+
+msgid "Favorite station"
+msgstr ""
+
+msgid "Remove station from favorites"
+msgstr ""
+
+msgid "Favorite stations only"
+msgstr ""
+
+msgid "Could not save station favorite"
+msgstr ""
+
+msgid "No favorite stations found"
+msgstr ""
+
+msgid "Live radio"
+msgstr ""
+
+msgid "No song details announced by this station"
+msgstr ""
+
+msgid "Show album covers on Discord"
+msgstr ""
+
+msgid "Uses public images when external metadata lookup is allowed"
+msgstr ""
+
+msgid "Show FREEQUENCY logo with cover"
+msgstr ""
+
+msgid "Use the application logo as the small image"
+msgstr ""
+
+msgid "Text shown under your username, when supported by Discord"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+
+msgid "Select animated artist image"
+msgstr ""
+
+
+msgid "Remove animated artist image"
+msgstr ""
+
+
+msgid "Choose an animated GIF or WebP up to 32 MB."
+msgstr ""
+
+
+msgid "Artist Motion"
+msgstr ""
+
+
+msgid "Animate selected artist portraits; keep the still image when disabled."
+msgstr ""
+
+
+#: crates/ui/src/shell/shell/navigation.rs
+msgid "Visualization"
+msgstr ""
+
+
+msgid "Discreet"
+msgstr ""
+
+
+msgid "Balanced"
+msgstr ""
+
+
+msgid "Immersive"
+msgstr ""
+
+
+msgid "Accent intensity"
+msgstr ""
+
+
+msgid "Controls artwork colour, highlights and logo illumination."
+msgstr ""
+
+
+msgid "Animated logo illumination"
+msgstr ""
+
+#: crates/ui/src/player/outputs.rs
+msgid "Output format not reported"
+msgstr ""
+
+#: crates/ui/src/player/outputs.rs
+msgid "Negotiated output"
+msgstr ""
+
+msgid "Performance"
+msgstr ""
+
+msgid "Performance profile"
+msgstr ""
+
+msgid "Limit visual work without changing your audio settings."
+msgstr ""
+
+msgid "Economical"
+msgstr ""
+
+msgid "Complete"
+msgstr ""
+
+msgid "Up to 20 FPS; decorative animations paused."
+msgstr ""
+
+msgid "Up to 30 FPS; animations follow your preferences."
+msgstr ""
+
+msgid "Uses your configured FPS and animation settings."
 msgstr ""

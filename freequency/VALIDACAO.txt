@@ -1,10 +1,16 @@
-FREEQUENCY 0.2.1 — candidato a compilação, 21/12/2026
-Base: e6c25b07071f9904079957955b066758df60f8fb.
-PASS: scripts/freequency/validate-source.py
-PASS: bash -n scripts/freequency/build-windows.sh
-PASS: git diff --check
-PASS: XML das interfaces e metadados validados pelo script estático.
-PASS: PO analisado; placeholders comparados nas traduções alteradas e não fuzzy.
-PENDENTE: compilação GitHub Actions Windows, teste real do instalador,
-CPU, capa SMTC do Windows, layout, scrobble e presença do Discord.
-PASS: Application ID oficial incorporado; teste unitário de migração adicionado (a executar com Rust).
+FREEQUENCY 0.3.0 — candidato para compilação, 22/12/2026
+Base: derivação FREEQUENCY 0.2.0/0.2.1; workspace Rufin 0.23.0.
+PASS: scripts/freequency/validate-source.py.
+PASS: scripts/freequency/validate-stage-030.py — regressões estáticas das etapas 1–4C.
+PASS: scripts/freequency/validate-release-030.py — versão 0.3.0, workflow manual,
+identidade/caminhos/esquema 79, paridade das 2462 mensagens do catálogo PT-BR
+com o template incluído, sem mensagens ativas vazias/fuzzy e sem divergência
+dos placeholders verificados.
+PASS: todas as interfaces GTK .ui analisadas como XML; YAML do workflow e
+TOML do manifesto e lockfile analisados.
+PASS: bash -n nos scripts de build/teste; git diff --check.
+PASS: Cargo.lock, migração/banco, identidade e caminhos não modificados.
+PENDENTE: just generate, just lint, msgfmt real, testes Rust, compilação,
+instalação do candidato no Windows e regressão real do player e do perfil.
+PENDENTE: medição de desempenho, saídas de áudio, serviços e contas reais.
+A versão estável NÃO deve ser publicada antes da validação do instalador.
