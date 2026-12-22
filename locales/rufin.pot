@@ -1471,6 +1471,9 @@ msgstr ""
 msgid "Clear"
 msgstr ""
 
+msgid "Clear rating"
+msgstr ""
+
 msgid "Clearing queue also clears the current song"
 msgstr ""
 
@@ -4869,6 +4872,9 @@ msgid "Refresh automatically"
 msgstr ""
 
 msgid "Refresh"
+msgstr ""
+
+msgid "Refresh devices"
 msgstr ""
 
 msgid "Regenerate access token"

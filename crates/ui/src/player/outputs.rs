@@ -258,6 +258,8 @@ fn request_audio_output_refresh(shell: &Rc<Shell>) {
             shell.player_ui.controls.audio_outputs.replace(outputs);
         }
         update_local_output_button(&shell);
+        #[cfg(target_os = "windows")]
+        shell.refresh_tray_audio_outputs();
         shell
             .player_ui
             .controls
@@ -316,7 +318,7 @@ fn local_output_icon(name: Option<&str>) -> &'static str {
     }
 }
 
-fn local_output_options(discovered: &[AudioOutput], selected_id: Option<&str>) -> Vec<(Option<String>, String, bool)> {
+pub(crate) fn local_output_options(discovered: &[AudioOutput], selected_id: Option<&str>) -> Vec<(Option<String>, String, bool)> {
     let mut choices = playback_output_options(discovered)
         .into_iter().map(|(id, title)| (id, title, true)).collect::<Vec<_>>();
     // A disconnected configured device stays selected and unavailable; never silently
@@ -520,6 +522,36 @@ pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shel
     popover.popup();
 }
 
+/// A delayed menu event must not send a stale index or affect a cast route.
+#[cfg(any(target_os = "windows", test))]
+fn tray_output_allowed(output: &PlaybackOutput, discovered: &[AudioOutput], id: Option<&str>) -> bool {
+    is_physical_output(output) && id.is_none_or(|id| {
+        !id.is_empty() && discovered.iter().any(|output| output.id == id)
+    })
+}
+
+/// Tray uses the same physical-output and availability rules as the picker.
+#[cfg(target_os = "windows")]
+pub(crate) fn select_tray_audio_output(shell: &Rc<Shell>, id: Option<String>) {
+    let output = shell.products.playback.playback_output();
+    if !is_physical_output(&output) {
+        return;
+    }
+    let available = tray_output_allowed(
+        &output,
+        &shell.player_ui.controls.audio_outputs.borrow(),
+        id.as_deref(),
+    );
+    if available {
+        shell.player_ui.update_playback_settings(|settings| settings.audio_output = id);
+        update_local_output_button(shell);
+    }
+    // Refresh the shared cache on demand. A disconnected output must not be
+    // silently redirected to another choice, and casting must stay untouched.
+    request_audio_output_refresh(shell);
+    shell.refresh_tray_audio_outputs();
+}
+
 /// System default, then the listed devices.
 pub(crate) fn playback_output_options(discovered: &[AudioOutput]) -> AudioOutputOptions {
     let mut outputs = vec![(None, tr("System default"))];
@@ -675,6 +707,26 @@ fn adjacent_audio_output_index(
 #[cfg(test)]
 mod tests {
     use super::{adjacent_audio_output_index, audio_output_index, local_output_icon, local_output_options, playback_output_options};
+
+    #[test]
+    fn freequency_tray_output_guard_rejects_removed_devices_and_casting() {
+        use playback::{AudioOutput, PlaybackOutput, StreamKind, StreamOutput};
+        let devices = [
+            AudioOutput { id: "first".into(), name: "Same name".into(), holdable: false },
+            AudioOutput { id: "second".into(), name: "Same name".into(), holdable: true },
+        ];
+        let local = PlaybackOutput::Local;
+        assert!(super::tray_output_allowed(&local, &devices, None));
+        assert!(super::tray_output_allowed(&local, &devices, Some("first")));
+        assert!(super::tray_output_allowed(&local, &devices, Some("second")));
+        assert!(!super::tray_output_allowed(&local, &devices[1..], Some("first")));
+        assert!(!super::tray_output_allowed(&local, &devices, Some("")));
+        let cast = PlaybackOutput::Stream(StreamOutput {
+            id: "stream".into(), name: "Consumer".into(), kind: StreamKind::Renderer,
+        });
+        assert!(!super::tray_output_allowed(&cast, &devices, None));
+        assert!(!super::tray_output_allowed(&cast, &devices, Some("first")));
+    }
 
     #[test]
     fn hardware_selector_excludes_browser_and_renderer_streams() {

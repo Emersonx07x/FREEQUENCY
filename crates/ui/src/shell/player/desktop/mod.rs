@@ -483,6 +483,36 @@ impl Shell {
             tray.update_playback(&view);
             *previous = Some(view);
         }
+        self.refresh_tray_audio_outputs();
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_audio_outputs(&self) {
+        let tray = self.desktop.tray.borrow();
+        let Some(tray) = tray.as_ref() else { return };
+        let local = matches!(self.products.playback.playback_output(), playback::PlaybackOutput::Local);
+        let selected = self.settings.current.borrow().playback.audio_output.clone();
+        let choices = crate::player::outputs::local_output_options(
+            &self.player_ui.controls.audio_outputs.borrow(),
+            selected.as_deref(),
+        );
+        tray.update_audio_outputs(local, selected, choices);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn set_tray_rating(&self, rating: Option<u8>) {
+        if rating.is_some_and(|rating| !matches!(rating, 2 | 4 | 6 | 8 | 10)) {
+            return;
+        }
+        let private = self.settings.current.borrow().private();
+        let target = desktop_integration::TrayPlayback::favorite_target(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        )
+        .map(|(uri, _)| uri.to_owned());
+        if let Some(uri) = target {
+            self.set_rating(library::FavoriteTarget::Track(uri), rating);
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -525,6 +555,16 @@ impl Shell {
                     }
                     #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::ToggleFavorite => shell.toggle_tray_favorite(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::SetRating(rating) => shell.set_tray_rating(rating),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::SelectAudioOutput(id) => {
+                        crate::player::outputs::select_tray_audio_output(&shell, id);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::RefreshAudioOutputs => {
+                        crate::player::outputs::warm_audio_output_cache(&shell);
+                    }
                     #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::VolumeUp => {
                         crate::shell::shell::actions::adjust_volume(&shell, 1.0);

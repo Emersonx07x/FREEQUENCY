@@ -7,6 +7,8 @@ pub struct TrayPlayback {
     pub summary: String,
     pub playing: bool,
     pub favorite: Option<bool>,
+    // Outer None: unavailable (private, radio, empty); inner None: unrated.
+    pub rating: Option<Option<u8>>,
     pub volume_percent: Option<u8>,
     pub muted: bool,
 }
@@ -20,7 +22,7 @@ fn active_media(player: &PlaybackView) -> Option<&CurrentMedia> {
 
 /// Remove control characters (including tabs which Windows menus interpret as
 /// shortcut labels), normalize whitespace and keep untrusted tags bounded.
-fn compact_text(value: &str, limit: usize) -> String {
+pub(crate) fn compact_text(value: &str, limit: usize) -> String {
     let clean: String = value
         .chars()
         .take(512)
@@ -82,12 +84,30 @@ impl TrayPlayback {
                 TransportStatus::Resolving | TransportStatus::Buffering | TransportStatus::Playing
             )),
             favorite: Self::favorite_target(player, private).map(|(_, favorite)| favorite),
+            rating: Self::favorite_target(player, private).map(|_| {
+                current
+                    .and_then(|media| media.row.track.state.rating)
+                    .and_then(|rating| u8::try_from(rating).ok())
+                    .filter(|rating| (1..=10).contains(rating))
+            }),
             volume_percent: player.and_then(|player| {
                 let volume = player.controls.volume;
                 volume.is_finite().then(|| (volume.clamp(0.0, 1.0) * 100.0).round() as u8)
             }),
             muted: player.is_some_and(|player| player.controls.muted),
         }
+    }
+
+    /// Full stars are 2, 4, 6, 8, 10 in the existing library scale.
+    /// Half-star ratings already in the store remain accurately displayed.
+    pub(crate) fn rating_label(rating: Option<u8>) -> String {
+        let Some(rating) = rating else { return localization::tr("Rating") };
+        let stars = if rating % 2 == 0 {
+            (rating / 2).to_string()
+        } else {
+            format!("{}½", rating / 2)
+        };
+        format!("{}: {stars}/5", localization::tr("Rating"))
     }
 
     /// Use the same guard for the menu state and the eventual command. Radio
@@ -157,12 +177,14 @@ mod tests {
         let normal = TrayPlayback::from_view(Some(&playback), false);
         assert_eq!(normal.summary, "Music & words · Test artist · Test album");
         assert_eq!(normal.favorite, Some(false));
+        assert_eq!(normal.rating, Some(None));
         assert!(normal.playing);
         assert_eq!(normal.volume_percent, Some(70));
         assert_eq!(TrayPlayback::favorite_target(Some(&playback), false), Some(("test:track", false)));
         let private = TrayPlayback::from_view(Some(&playback), true);
         assert_eq!(private.summary, localization::tr("Private mode"));
         assert_eq!(private.favorite, None);
+        assert_eq!(private.rating, None);
         assert!(TrayPlayback::favorite_target(Some(&playback), true).is_none());
         assert!(private.playing);
         playback.transport.position_millis = 999;
@@ -190,6 +212,7 @@ mod tests {
         let radio = TrayPlayback::from_view(Some(&playback), false);
         assert_eq!(radio.summary, "Station");
         assert_eq!(radio.favorite, None);
+        assert_eq!(radio.rating, None);
         playback.transport.current.as_mut().unwrap().live.as_mut().unwrap().announced = true;
         let announcement = TrayPlayback::from_view(Some(&playback), false);
         assert_eq!(announcement.summary, "Music & words · Test artist · Station");
@@ -198,10 +221,24 @@ mod tests {
         let stopped = TrayPlayback::from_view(Some(&playback), false);
         assert_eq!(stopped.summary, localization::tr("Nothing playing"));
         assert!(stopped.favorite.is_none());
+        assert!(stopped.rating.is_none());
         let none = TrayPlayback::from_view(None, false);
         assert!(none.volume_percent.is_none());
         assert_eq!(none.summary, localization::tr("Nothing playing"));
         assert!(!none.playing);
+    }
+
+    #[test]
+    fn freequency_tray_playback_rating_uses_library_scale() {
+        let mut playback = view();
+        Arc::make_mut(&mut playback.transport.current.as_mut().unwrap().row).track.state.rating = Some(7);
+        let view = TrayPlayback::from_view(Some(&playback), false);
+        assert_eq!(view.rating, Some(Some(7)));
+        assert!(TrayPlayback::rating_label(Some(7)).ends_with("3½/5"));
+        assert!(TrayPlayback::rating_label(Some(10)).ends_with("5/5"));
+        assert_eq!(TrayPlayback::from_view(Some(&playback), true).rating, None);
+        Arc::make_mut(&mut playback.transport.current.as_mut().unwrap().row).track.state.rating = Some(11);
+        assert_eq!(TrayPlayback::from_view(Some(&playback), false).rating, Some(None));
     }
 
     #[test]

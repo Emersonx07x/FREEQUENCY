@@ -1554,6 +1554,9 @@ msgstr "Limpar prévias de vídeo"
 msgid "Clear"
 msgstr "Limpar"
 
+msgid "Clear rating"
+msgstr "Limpar avaliação"
+
 msgid "Clearing queue also clears the current song"
 msgstr "Limpar a fila também limpa a música atual"
 
@@ -4926,6 +4929,9 @@ msgstr "Atualizar automaticamente"
 
 msgid "Refresh"
 msgstr "Atualizar"
+
+msgid "Refresh devices"
+msgstr "Atualizar dispositivos"
 
 msgid "Regenerate access token"
 msgstr "Regenerar token de acesso"

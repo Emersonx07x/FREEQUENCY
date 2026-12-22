@@ -376,3 +376,37 @@ assert 'shell.refresh_tray_playback();' in tray_events
 assert pt[(None, "Unknown track")][1] == ["Faixa desconhecida"]
 assert "run_filter desktop-integration freequency_tray_playback_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows tray playback summary, private and radio guards, native action wiring, event-driven updates and PT-BR; compiled and interactive checks pending.")
+
+# Rating and hardware choice in the Windows tray, reusing the real source and
+# playback settings paths rather than new persistence or device enumeration.
+tray_outputs = read("crates/ui/src/player/outputs.rs")
+for token in [
+    'pub rating: Option<Option<u8>>',
+    'Self::favorite_target(player, private).map(|_|',
+    '.filter(|rating| (1..=10).contains(rating))',
+    'freequency_tray_playback_rating_uses_library_scale',
+]:
+    assert token in tray_playback, token
+for token in [
+    'let value = stars * 2;',
+    'self.rating.set_enabled(view.rating.is_some())',
+    'value @ (2 | 4 | 6 | 8 | 10)',
+    'id.strip_prefix(DEVICE_PREFIX)',
+    'self.quick.outputs.apply(local, selected, choices)',
+    'self.menu.set_enabled(*local)',
+    'REFRESH_OUTPUTS_ID => TrayIntent::RefreshAudioOutputs',
+]:
+    assert token in tray_native, token
+assert 'self.set_rating(library::FavoriteTarget::Track(uri), rating)' in tray_lifecycle
+assert 'crate::player::outputs::local_output_options(' in tray_lifecycle
+assert 'crate::player::outputs::select_tray_audio_output(&shell, id)' in tray_lifecycle
+assert 'tray_output_allowed(' in tray_outputs
+assert 'is_physical_output(output) && id.is_none_or' in tray_outputs
+assert 'discovered.iter().any(|output| output.id == id)' in tray_outputs
+assert 'update_playback_settings(|settings| settings.audio_output = id)' in tray_outputs
+assert 'shell.refresh_tray_audio_outputs();' in tray_outputs
+assert 'previous.playback.audio_output != current.playback.audio_output' in read("crates/ui/src/shell/shell/navigation.rs")
+assert pt[(None, "Clear rating")][1] == ["Limpar avaliação"]
+assert pt[(None, "Refresh devices")][1] == ["Atualizar dispositivos"]
+assert "run_filter ui freequency_tray_output_guard_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows tray ratings, stable audio device IDs, shared output cache and settings, physical-output guard and translations; hardware tests pending.")

@@ -364,6 +364,10 @@ impl Shell {
                 self.refresh_page_displays();
             }
         }
+        #[cfg(target_os = "windows")]
+        if previous.playback.audio_output != current.playback.audio_output {
+            self.refresh_tray_audio_outputs();
+        }
         // Private mode, offline, or the first run's setup ending.
         if previous.private() != current.private()
             || previous.no_third_parties() != current.no_third_parties()

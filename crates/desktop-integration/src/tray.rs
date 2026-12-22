@@ -1,4 +1,4 @@
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TrayIntent {
     Present,
     OpenSettings,
@@ -7,6 +7,12 @@ pub enum TrayIntent {
     NextTrack,
     #[cfg(target_os = "windows")]
     ToggleFavorite,
+    #[cfg(target_os = "windows")]
+    SetRating(Option<u8>),
+    #[cfg(target_os = "windows")]
+    SelectAudioOutput(Option<String>),
+    #[cfg(target_os = "windows")]
+    RefreshAudioOutputs,
     #[cfg(target_os = "windows")]
     VolumeUp,
     #[cfg(target_os = "windows")]
@@ -433,6 +439,8 @@ mod native {
     #[cfg(target_os = "windows")]
     use crate::TrayPlayback;
     #[cfg(target_os = "windows")]
+    use std::cell::RefCell;
+    #[cfg(target_os = "windows")]
     use tray_icon::{MouseButton, MouseButtonState};
     use tray_icon::{TrayIcon, TrayIconBuilder};
 
@@ -459,6 +467,14 @@ mod native {
     const VOLUME_DOWN_ID: &str = "rufin-tray-volume-down";
     #[cfg(target_os = "windows")]
     const MUTE_ID: &str = "rufin-tray-mute";
+    #[cfg(target_os = "windows")]
+    const RATING_PREFIX: &str = "rufin-tray-rating:";
+    #[cfg(target_os = "windows")]
+    const DEFAULT_OUTPUT_ID: &str = "rufin-tray-output-default";
+    #[cfg(target_os = "windows")]
+    const DEVICE_PREFIX: &str = "rufin-tray-device:";
+    #[cfg(target_os = "windows")]
+    const REFRESH_OUTPUTS_ID: &str = "rufin-tray-refresh-outputs";
     const PRIVATE_MODE_ID: &str = "rufin-tray-private-mode";
     const OFFLINE_ID: &str = "rufin-tray-offline";
     const SETTINGS_ID: &str = "rufin-tray-settings";
@@ -472,6 +488,9 @@ mod native {
         summary: MenuItem,
         play_pause: MenuItem,
         favorite: MenuItem,
+        rating: Submenu,
+        rating_items: Vec<(Option<u8>, MenuItem)>,
+        outputs: AudioOutputMenu,
         volume: Submenu,
         mute: MenuItem,
     }
@@ -481,13 +500,30 @@ mod native {
         fn new(play_pause: MenuItem, private: bool) -> Result<Self, String> {
             let summary = MenuItem::new(tr("Nothing playing"), false, None);
             let favorite = MenuItem::with_id(FAVORITE_ID, tr("Favorite"), false, None);
+            let rating = Submenu::new(tr("Rating"), false);
+            let mut rating_items = Vec::new();
+            for stars in 1..=5u8 {
+                let value = stars * 2;
+                let item = MenuItem::with_id(
+                    format!("{RATING_PREFIX}{value}"),
+                    format!("{}{}", "★".repeat(stars as usize), "☆".repeat((5 - stars) as usize)),
+                    true,
+                    None,
+                );
+                rating.append(&item).map_err(|error| error.to_string())?;
+                rating_items.push((Some(value), item));
+            }
+            let clear = MenuItem::with_id(format!("{RATING_PREFIX}0"), tr("Clear rating"), true, None);
+            rating.append(&clear).map_err(|error| error.to_string())?;
+            rating_items.push((None, clear));
+            let outputs = AudioOutputMenu::new()?;
             let volume = Submenu::new(tr("Volume"), false);
             let up = MenuItem::with_id(VOLUME_UP_ID, tr("Volume Up"), true, None);
             let down = MenuItem::with_id(VOLUME_DOWN_ID, tr("Volume Down"), true, None);
             let mute = MenuItem::with_id(MUTE_ID, tr("Mute"), true, None);
             volume.append_items(&[&up, &down, &mute])
                 .map_err(|error| format!("failed to build the tray volume menu: {error}"))?;
-            let items = Self { summary, play_pause, favorite, volume, mute };
+            let items = Self { summary, play_pause, favorite, rating, rating_items, outputs, volume, mute };
             items.apply(&TrayPlayback::from_view(None, private));
             Ok(items)
         }
@@ -503,12 +539,85 @@ mod native {
                 None => "Favorite",
             }));
             self.favorite.set_enabled(view.favorite.is_some());
+            self.rating.set_enabled(view.rating.is_some());
+            self.rating.set_text(TrayPlayback::rating_label(view.rating.flatten()));
+            for (value, item) in &self.rating_items {
+                let label = match value {
+                    Some(value) => {
+                        let stars = usize::from(*value / 2);
+                        format!("{}{}", "★".repeat(stars), "☆".repeat(5 - stars))
+                    }
+                    None => tr("Clear rating"),
+                };
+                item.set_text(if view.rating == Some(*value) { format!("✓ {label}") } else { label });
+            }
             self.volume.set_text(match view.volume_percent {
                 Some(percent) => format!("{}: {percent}%", tr("Volume")),
                 None => tr("Volume"),
             });
             self.volume.set_enabled(view.volume_percent.is_some());
             self.mute.set_text(tr(if view.muted { "Unmute" } else { "Mute" }));
+        }
+    }
+
+    // Actual device IDs are encoded in the event ID, never inferred from the
+    // label or current list index. A delayed click cannot select a different
+    // device after the available list has been reordered.
+    #[cfg(target_os = "windows")]
+    type OutputChoices = Vec<(Option<String>, String, bool)>;
+
+    #[cfg(target_os = "windows")]
+    struct AudioOutputMenu {
+        menu: Submenu,
+        items: RefCell<Vec<MenuItem>>,
+        previous: RefCell<Option<(bool, Option<String>, OutputChoices)>>,
+    }
+
+    #[cfg(target_os = "windows")]
+    impl AudioOutputMenu {
+        fn new() -> Result<Self, String> {
+            let menu = Submenu::new(tr("Audio output"), false);
+            let refresh = MenuItem::with_id(REFRESH_OUTPUTS_ID, tr("Refresh devices"), true, None);
+            menu.append(&refresh).map_err(|error| error.to_string())?;
+            Ok(Self { menu, items: RefCell::new(Vec::new()), previous: RefCell::new(None) })
+        }
+
+        fn apply(&self, local: bool, selected: Option<String>, choices: OutputChoices) {
+            let next = (local, selected, choices);
+            if self.previous.borrow().as_ref() == Some(&next) {
+                return;
+            }
+            // On a partial native-menu failure, never cache the old successful
+            // state: the next event must be able to retry it.
+            *self.previous.borrow_mut() = None;
+            let (local, selected, choices) = &next;
+            self.menu.set_enabled(*local);
+            // Keep refresh present. Rebuild choices only for a changed snapshot.
+            let mut items = self.items.borrow_mut();
+            while let Some(item) = items.last() {
+                if let Err(error) = self.menu.remove(item) {
+                    tracing::warn!(%error, "could not refresh tray audio outputs");
+                    self.menu.set_enabled(false);
+                    return;
+                }
+                items.pop();
+            }
+            for (index, (id, title, available)) in choices.iter().enumerate() {
+                let id_key = id.as_ref().map_or_else(
+                    || DEFAULT_OUTPUT_ID.to_owned(),
+                    |id| format!("{DEVICE_PREFIX}{id}"),
+                );
+                let title = crate::tray_playback::compact_text(title, 70).replace('&', "&&");
+                let title = if id == selected { format!("✓ {title}") } else { title };
+                let item = MenuItem::with_id(id_key, title, *local && *available, None);
+                if let Err(error) = self.menu.insert(&item, index) {
+                    tracing::warn!(%error, "could not add tray audio output");
+                    self.menu.set_enabled(false);
+                    return;
+                }
+                items.push(item);
+            }
+            *self.previous.borrow_mut() = Some(next);
         }
     }
 
@@ -559,7 +668,11 @@ mod native {
                 #[cfg(target_os = "windows")]
                 &quick.favorite,
                 #[cfg(target_os = "windows")]
+                &quick.rating,
+                #[cfg(target_os = "windows")]
                 &quick.volume,
+                #[cfg(target_os = "windows")]
+                &quick.outputs.menu,
                 &separator_two,
                 &private_mode_item,
                 &offline_item,
@@ -616,6 +729,16 @@ mod native {
         #[cfg(target_os = "windows")]
         pub fn update_playback(&self, view: &TrayPlayback) {
             self.quick.apply(view);
+        }
+
+        #[cfg(target_os = "windows")]
+        pub fn update_audio_outputs(
+            &self,
+            local: bool,
+            selected: Option<String>,
+            choices: Vec<(Option<String>, String, bool)>,
+        ) {
+            self.quick.outputs.apply(local, selected, choices);
         }
 
         pub fn shutdown(self) {
@@ -680,6 +803,19 @@ mod native {
     }
 
     fn menu_intent(id: &str) -> Option<TrayIntent> {
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(value) = id.strip_prefix(RATING_PREFIX) {
+                return match value.parse::<u8>().ok()? {
+                    0 => Some(TrayIntent::SetRating(None)),
+                    value @ (2 | 4 | 6 | 8 | 10) => Some(TrayIntent::SetRating(Some(value))),
+                    _ => None,
+                };
+            }
+            if let Some(device) = id.strip_prefix(DEVICE_PREFIX) {
+                return (!device.is_empty()).then(|| TrayIntent::SelectAudioOutput(Some(device.to_owned())));
+            }
+        }
         Some(match id {
             SHOW_ID => TrayIntent::Present,
             PLAY_PAUSE_ID => TrayIntent::PlayPause,
@@ -693,6 +829,10 @@ mod native {
             VOLUME_DOWN_ID => TrayIntent::VolumeDown,
             #[cfg(target_os = "windows")]
             MUTE_ID => TrayIntent::ToggleMute,
+            #[cfg(target_os = "windows")]
+            DEFAULT_OUTPUT_ID => TrayIntent::SelectAudioOutput(None),
+            #[cfg(target_os = "windows")]
+            REFRESH_OUTPUTS_ID => TrayIntent::RefreshAudioOutputs,
             PRIVATE_MODE_ID => TrayIntent::TogglePrivateMode,
             OFFLINE_ID => TrayIntent::ToggleOffline,
             SETTINGS_ID => TrayIntent::OpenSettings,
@@ -780,6 +920,14 @@ mod native {
                 assert_eq!(menu_intent("rufin-tray-volume-up"), Some(TrayIntent::VolumeUp));
                 assert_eq!(menu_intent("rufin-tray-volume-down"), Some(TrayIntent::VolumeDown));
                 assert_eq!(menu_intent("rufin-tray-mute"), Some(TrayIntent::ToggleMute));
+                assert_eq!(menu_intent("rufin-tray-rating:6"), Some(TrayIntent::SetRating(Some(6))));
+                assert_eq!(menu_intent("rufin-tray-rating:0"), Some(TrayIntent::SetRating(None)));
+                assert_eq!(menu_intent("rufin-tray-rating:11"), None);
+                assert_eq!(menu_intent("rufin-tray-rating:3"), None);
+                assert_eq!(menu_intent("rufin-tray-output-default"), Some(TrayIntent::SelectAudioOutput(None)));
+                assert_eq!(menu_intent("rufin-tray-device:gst-device:abc"), Some(TrayIntent::SelectAudioOutput(Some("gst-device:abc".into()))));
+                assert_eq!(menu_intent("rufin-tray-device:"), None);
+                assert_eq!(menu_intent("rufin-tray-refresh-outputs"), Some(TrayIntent::RefreshAudioOutputs));
             }
             assert_eq!(menu_intent("another-app"), None);
         }
