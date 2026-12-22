@@ -25,3 +25,5 @@
 - **Seletor de saída:** captura mostra lista Padrão do sistema, Alto-falantes (High Definition Audio Device) e Alto-falantes (Redragon Gaming Headset), Redragon marcado, e "Formato de saída não informado". Menu e enumeração visual aprovados; confirmar troca física, retorno ao dispositivo anterior e áudio. Medidor estéreo visível, -14,4 dB indicado na captura; resposta dinâmica e precisão não comprovadas. Fila do artista com 545 faixas visível.
 
 - **Troca de saída de áudio:** após o teste de alternância e retorno solicitado, usuário confirmou que a reprodução continua normalmente. Aprovado nesse cenário; sem medição de latência, resolução da saída ou modo exclusivo.
+
+- **Equalizador rápido — painel:** captura confirma popover, dez bandas 60 Hz a 16 kHz, seletor Plano com asterisco de modificação e 170 Hz em -0,5 dB, liga/desliga, ganho de saída, Redefinir bandas e Avançado, tradução PT-BR e níveis L/R visíveis. Menu aprovado visualmente; alterar preset/efeito audível e restaurar manualmente ainda pendentes.
