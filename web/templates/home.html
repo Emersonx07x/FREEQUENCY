@@ -1,0 +1,32 @@
+{% import "macros.html" as m %}
+<div data-page="{{ page }}" data-title="{{ title }}" data-section="Home" data-missed="{{ missed }}">
+{% for section in sections %}
+{% if let Some(head) = section.head %}
+  <div class="home-section" data-block="Showcase">{% call m::showcase(head) %}{% endcall %}</div>
+{% else if !section.tiles.is_empty() %}
+  <section class="home-section" data-block="{{ section.block }}" aria-label="{{ section.title }}">
+    <div class="quick-mix">
+{% for tile in section.tiles %}
+    <form method="post" action="/api/home/quick-mix" class="quick-mix-tile" data-row="{{ tile.data }}" data-enhanced-form>
+      <input type="hidden" name="csrf" value="{{ tile.form.csrf }}" />
+      <input type="hidden" name="return" value="{{ tile.form.return_to }}" />
+      <input type="hidden" name="payload" value="{{ tile.payload }}" />
+      <a class="quick-mix-open" href="{{ tile.href }}" data-page="{{ tile.page }}" title="{{ tile.title }}">
+        <span class="quick-mix-glyph">{% call m::icon(tile.icon) %}{% endcall %}</span><span class="quick-mix-title">{{ tile.title }}</span>
+      </a>
+      <button type="submit" name="mode" value="replace" class="quick-mix-play" title="{{ localization::tr("Play") }}" aria-label="{{ localization::tr("Play") }}: {{ tile.title }}">{% call m::icon("rufin-media-playback-start-symbolic") %}{% endcall %}</button>
+    </form>
+{% endfor %}
+    </div>
+  </section>
+{% else %}
+  <section class="home-section" data-block="{{ section.block }}">
+    <div class="home-heading"><h2>{{ section.title }}</h2></div>
+    <div class="home-body" style="{{ size }}" data-spacing="{{ spacing }}">
+      <div class="home-row" hx-sync="this:replace">{% if !section.columns.cards %}<div class="row-columns" data-rows="{{ section.columns.rows }}" style="grid-template-rows: repeat({{ section.columns.rows }}, auto)">{% for row in section.rows %}{% call m::column_row(row) %}{% endcall %}{% endfor %}</div>{% else %}<div class="album-grid">{% for row in section.rows %}{% call m::card(row) %}{% endcall %}{% endfor %}</div>{% endif %}</div>
+      {% call m::action(localization::tr("Previous"), "rufin-go-previous-symbolic", "previous-home", "home-edge home-edge-previous") %}{% endcall %}{% call m::action(localization::tr("Next"), "rufin-go-next-symbolic", "next-home", "home-edge home-edge-next") %}{% endcall %}
+    </div>
+  </section>
+{% endif %}
+{% endfor %}
+</div>

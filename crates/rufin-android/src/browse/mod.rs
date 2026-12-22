@@ -1,0 +1,876 @@
+use std::sync::Arc;
+mod commands;
+mod details;
+mod records;
+mod search;
+pub use records::{
+    AndroidArtistLink, AndroidArtistReleaseGroup, AndroidArtistTrackSection, AndroidBreadcrumb,
+    AndroidBrowseDisplay, AndroidBrowseRow, AndroidCollectionCategory, AndroidDetailLink,
+    AndroidDetailSummary, AndroidDiscHeading, AndroidFieldChoice, AndroidFieldValue,
+    AndroidHomeSection, AndroidHomeSectionKind, AndroidMusicFolder, AndroidMusicFolderState,
+    AndroidOpened, AndroidPageLayout, AndroidPinPage, AndroidPlaylistImport, AndroidQuickMixTile,
+    AndroidReading, AndroidRecentResult, AndroidRouteDescriptor, AndroidRouteSetting,
+    AndroidRowRange, AndroidRows, AndroidScrollSection, AndroidSortField,
+};
+
+use library::{MemberSelection, ReadCancellation, Row};
+use rufin_core::collection_context::CollectionTarget;
+use rufin_core::playback::QueuePlacement;
+use rufin_core::view::{
+    ArtistTrackSection, OpenOptions, PlayTarget, SelectionScope, View, library_list_key,
+};
+use rufin_core::{
+    route::{CollectionCategory, Route, sidebar_route_descriptor},
+    settings::{
+        LibraryField, LibraryLayout, LibraryListKey, LibraryListSettings, SidebarPin,
+        SidebarRouteItem, layout::DisplaySize,
+    },
+};
+
+use crate::{
+    host::{AndroidError, error},
+    library::AndroidLibrary,
+};
+
+struct CancelReadOnDrop {
+    cancel: ReadCancellation,
+    task: tokio::task::AbortHandle,
+}
+
+impl Drop for CancelReadOnDrop {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        self.task.abort();
+    }
+}
+
+pub(crate) async fn run_read<T, F>(
+    runtime: &tokio::runtime::Handle,
+    read: impl FnOnce(ReadCancellation) -> F,
+) -> Result<T, AndroidError>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, AndroidError>> + Send + 'static,
+{
+    let cancel = ReadCancellation::new();
+    let task = runtime.spawn(read(cancel.clone()));
+    let _guard = CancelReadOnDrop {
+        cancel,
+        task: task.abort_handle(),
+    };
+    task.await.map_err(error)?
+}
+
+/// The page `route` as a media browser's item id, which Android Auto hands back to browse or
+/// play it.
+#[uniffi::export]
+pub fn route_media_id(route: Route) -> String {
+    serde_json::to_string(&route).expect("a route serializes")
+}
+
+/// The page a media browser's item id names; None for an id of something else.
+#[uniffi::export]
+pub fn media_id_route(id: String) -> Option<Route> {
+    serde_json::from_str(&id).ok()
+}
+
+fn browse_display(key: LibraryListKey, settings: &LibraryListSettings) -> AndroidBrowseDisplay {
+    use rufin_core::settings::presentation::{library_field_title, library_fields_title};
+    let layout = settings.layout;
+    let shown = settings.fields(layout);
+    let hidden = rufin_core::settings::layout::available_fields(key, layout)
+        .iter()
+        .filter(|field| !shown.contains(field));
+    AndroidBrowseDisplay {
+        fields_title: localization::tr(library_fields_title(layout)),
+        field_choices: shown
+            .iter()
+            .chain(hidden)
+            .map(|field| AndroidFieldChoice {
+                id: *field,
+                title: localization::tr(library_field_title(*field)),
+                shown: shown.contains(field),
+                can_toggle: settings.can_toggle_field(layout, *field),
+                measured: field.measured(),
+            })
+            .collect(),
+        at_defaults: settings.display_is_default(key),
+        settings: settings.clone(),
+        layouts: [
+            LibraryLayout::Row,
+            LibraryLayout::Grid,
+            LibraryLayout::Detail,
+        ]
+        .into_iter()
+        .filter(|layout| key.supports_layout(*layout))
+        .collect(),
+    }
+}
+
+/// What a play names in the queue: `title`, of the collection `target` is.
+fn caption(
+    target: Option<CollectionTarget>,
+    title: Option<String>,
+) -> Option<Arc<library::QueueContextTitle>> {
+    title.map(|title| {
+        Arc::new(library::QueueContextTitle {
+            kind: target.map(|target| target.kind().into()),
+            title: title.into(),
+        })
+    })
+}
+
+/// The caption of a play of `row`: a collection by its name, a track of the Albums list in
+/// Detail layout by its album, another track by the page `view` shows, titled `page_title`.
+fn row_caption(
+    row: &AndroidBrowseRow,
+    view: Option<&AndroidView>,
+    page_title: Option<String>,
+) -> Option<Arc<library::QueueContextTitle>> {
+    use rufin_core::settings::presentation::row_field;
+    match &row.row {
+        Row::AlbumTrack { track, .. } => caption(
+            Some(CollectionTarget::Album(String::new())),
+            Some(track.album.clone()),
+        ),
+        Row::Track(_) => caption(
+            view.and_then(|view| CollectionTarget::for_route(view.view.route())),
+            page_title,
+        ),
+        library => caption(
+            row.route.as_ref().and_then(CollectionTarget::for_route),
+            row.display_title.clone().or_else(|| match library {
+                Row::Folder(_) => None,
+                library => Some(row_field(library, LibraryField::Title)),
+            }),
+        ),
+    }
+}
+
+/// The album or artist a detail route shows, and whether it is read as an album artist.
+fn detail_identity(route: &Route) -> Option<(&str, bool)> {
+    match route {
+        Route::AlbumDetail(uri)
+        | Route::ArtistDetail(uri)
+        | Route::ArtistDiscography(uri)
+        | Route::ArtistTracks(uri)
+        | Route::ArtistFavoriteTracks(uri)
+        | Route::ArtistOtherTracks(uri) => Some((uri, false)),
+        Route::AlbumArtistDetail(uri)
+        | Route::AlbumArtistDiscography(uri)
+        | Route::AlbumArtistTracks(uri)
+        | Route::AlbumArtistFavoriteTracks(uri)
+        | Route::AlbumArtistOtherTracks(uri) => Some((uri, true)),
+        _ => None,
+    }
+}
+
+/// `row` showing `fields`; `index` is its place among the page's rows of its kind.
+fn shown_row(row: Row, fields: &[LibraryField], index: usize) -> AndroidBrowseRow {
+    let fields = if matches!(row, Row::AlbumHeading(_)) {
+        Vec::new()
+    } else {
+        fields
+            .iter()
+            .map(|field| AndroidFieldValue {
+                id: *field,
+                text: if *field == LibraryField::RowIndex {
+                    (index + 1).to_string()
+                } else {
+                    rufin_core::settings::presentation::row_field(&row, *field)
+                },
+            })
+            .collect()
+    };
+    AndroidBrowseRow {
+        fields,
+        ..row.into()
+    }
+}
+
+/// A route a client shows, open: its rows on demand, its plays and what a change means for it.
+#[derive(uniffi::Object)]
+pub struct AndroidView {
+    view: Arc<View>,
+    runtime: tokio::runtime::Handle,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
+    settings: rufin_core::SettingsHandle,
+    source: rufin_core::runtime::SourceHandle,
+    /// The fields its rows show, and the fields an artist page's track sections show.
+    fields: Vec<LibraryField>,
+    section_fields: Vec<LibraryField>,
+    /// The committed changes its rows show.
+    changes: rufin_core::shown::ShownChanges,
+}
+
+impl AndroidView {
+    fn key(&self) -> LibraryListKey {
+        library_list_key(self.view.route(), self.view.options().category)
+    }
+
+    /// The rows of the view that start at `first`, of an artist page's track section when
+    /// `in_section`.
+    fn rows_from(&self, rows: Vec<Row>, first: usize, in_section: bool) -> Vec<AndroidBrowseRow> {
+        let fields = if in_section {
+            &self.section_fields
+        } else {
+            &self.fields
+        };
+        let folders = self.view.folder_len().unwrap_or(0);
+        rows.into_iter()
+            .zip(first..)
+            .map(|(row, position)| match row {
+                Row::Track(_) => shown_row(row, fields, position.saturating_sub(folders)),
+                Row::AlbumTrack { index, .. } => shown_row(row, fields, index as usize),
+                // A child folder opens the folder core names, and shows no fields.
+                row @ Row::Folder(_) => match self.view.row_route(&row) {
+                    Some(route) => AndroidBrowseRow::opening(row, route),
+                    None => AndroidBrowseRow::new(row),
+                },
+                row => shown_row(row, fields, position),
+            })
+            .collect()
+    }
+
+    /// Home's sections as rows, in core's order and with its titles.
+    fn home_sections(&self) -> Vec<AndroidHomeSection> {
+        use rufin_core::settings::layout::{
+            HOME_ARTIST_FIELDS, HOME_GENRE_FIELDS, HOME_TRACK_FIELDS,
+        };
+        use rufin_core::view::{HomeItem, HomeSection};
+        let album_card = home_album_card;
+        // Home cards show GTK's Home labels.
+        let track_card = |track: library::HomeTrackRow| AndroidBrowseRow {
+            display_title: Some(track.title),
+            ..shown_row(Row::Track(track.track), &HOME_TRACK_FIELDS, 0)
+        };
+        let home = self.view.home_settings();
+        self.view
+            .home_sections()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|section| {
+                let title = section.title();
+                let items = || {
+                    section
+                        .items()
+                        .into_iter()
+                        .map(|item| match item {
+                            HomeItem::Track(row) => track_card(*row),
+                            HomeItem::Album(row) => album_card(*row),
+                            HomeItem::Artist(row) => {
+                                shown_row(Row::Artist(*row), &HOME_ARTIST_FIELDS, 0)
+                            }
+                        })
+                        .collect()
+                };
+                let mut quick_mix = Vec::new();
+                let (kind, rows) = match &section {
+                    // The album before, the album shown and the album after, so a swipe can
+                    // show its next page before the step lands.
+                    HomeSection::Showcase(showcase) => (
+                        AndroidHomeSectionKind::Showcase,
+                        [&showcase.previous, &showcase.current, &showcase.next]
+                            .map(|album| album_card(album.clone()))
+                            .into(),
+                    ),
+                    HomeSection::QuickMix(tiles) => {
+                        quick_mix = tiles.iter().map(AndroidQuickMixTile::from).collect();
+                        (AndroidHomeSectionKind::QuickMix, Vec::new())
+                    }
+                    HomeSection::Rows { .. } | HomeSection::Provider(_) => {
+                        (AndroidHomeSectionKind::Rows, items())
+                    }
+                    HomeSection::Genres(genres) => (
+                        AndroidHomeSectionKind::Genres,
+                        genres
+                            .iter()
+                            .cloned()
+                            // Core's genre line: album and track counts.
+                            .map(|row| shown_row(Row::Tag(row), &HOME_GENRE_FIELDS, 0))
+                            .collect(),
+                    ),
+                };
+                // Core decides how each section's columns show, for every client.
+                let columns = section.columns(home);
+                AndroidHomeSection {
+                    title,
+                    kind,
+                    rows,
+                    quick_mix,
+                    column_rows: columns.rows as u32,
+                    cards: columns.cards,
+                    size: home.size,
+                    spacing: home.spacing,
+                }
+            })
+            .collect()
+    }
+}
+
+#[uniffi::export]
+impl AndroidView {
+    pub fn route(&self) -> Route {
+        self.view.route().clone()
+    }
+
+    /// The list an artist page's videos button opens, the artist's tracks that have a video,
+    /// and how many there are. None for an artist without one.
+    pub fn artist_videos(&self) -> Option<rufin_core::view::ArtistVideos> {
+        self.view.artist_videos()
+    }
+
+    /// The page's rows in `ranges`, as one selection of what it lists: what Select mode plays,
+    /// downloads, edits or removes. None when the page lists no members, as a list of albums.
+    pub fn rows_selection(&self, ranges: Vec<AndroidRowRange>) -> Option<Arc<MemberSelection>> {
+        let read = self.view.members()?.clone();
+        let ranges = ranges
+            .into_iter()
+            .map(|range| range.start as usize..range.end as usize)
+            .collect();
+        Some(Arc::new(MemberSelection::Members {
+            read,
+            ranges: Some(ranges),
+        }))
+    }
+
+    /// Rows `offset` onwards, at most `limit` and 256, of an artist page's track `section` when
+    /// one is given, and what committed while they read.
+    pub async fn rows(
+        self: Arc<Self>,
+        offset: u64,
+        limit: u32,
+        section: Option<ArtistTrackSection>,
+    ) -> Result<AndroidRows, AndroidError> {
+        let runtime = self.runtime.clone();
+        let reading = AndroidReading::new(self.source.reading());
+        run_read(&runtime, move |cancel| async move {
+            let offset = usize::try_from(offset).map_err(error)?;
+            let range = offset..offset + limit.min(256) as usize;
+            let rows = match section {
+                Some(section) => self.view.section_rows(section, range, &cancel).await,
+                None => self.view.rows(range, &cancel).await,
+            };
+            Ok(AndroidRows {
+                rows: self.rows_from(rows.map_err(error)?, offset, section.is_some()),
+                reading,
+            })
+        })
+        .await
+    }
+
+    /// What a committed change means for the page, in the library selected now. Rows show
+    /// favorites, ratings and downloads through `AndroidLibrary::show_changes`.
+    pub fn refresh(&self, changed: rufin_core::source::feed::Changed) -> rufin_core::view::Refresh {
+        self.view
+            .refresh(self.source.selected_library().as_ref(), &changed)
+    }
+
+    /// The row `current` shows at among the page's rows, as core places the playing track.
+    pub fn playing_position(&self, current: Arc<library::QueueRow>) -> Option<u64> {
+        let context = current.context_id();
+        self.view
+            .playing_position(
+                current.track.track_key,
+                context.as_deref().zip(current.source_rank()),
+            )
+            .map(|position| position as u64)
+    }
+
+    /// Whether the committed settings make the page read again: those its order, rows or Home
+    /// blocks were read with changed.
+    pub fn settings_reread(&self) -> bool {
+        self.view.settings_reread(&self.settings.load()).is_some()
+    }
+
+    /// Plays or queues the page whole, as its header does.
+    pub fn play_all(
+        &self,
+        placement: QueuePlacement,
+        shuffled: bool,
+        context_title: Option<String>,
+    ) -> Result<(), AndroidError> {
+        let target = CollectionTarget::for_route(self.view.route());
+        self.playback.play_selection(
+            self.view
+                .play_all(placement, shuffled)
+                .ok_or_else(|| error("Choose a collection"))?
+                .with_context_title(caption(target, context_title)),
+        );
+        Ok(())
+    }
+
+    /// Home's section titles, in their order.
+    pub fn home_titles(&self) -> Vec<String> {
+        self.view
+            .home_sections()
+            .unwrap_or_default()
+            .iter()
+            .map(rufin_core::view::HomeSection::title)
+            .collect()
+    }
+
+    /// The folder an album or artist page's folder link opens, resolved when it is chosen.
+    pub async fn folder_uri(&self) -> Result<String, AndroidError> {
+        let (uri, album_artist) =
+            detail_identity(self.view.route()).ok_or_else(|| error("Choose an album or artist"))?;
+        self.source
+            .collection_folder_uri(uri.to_owned(), album_artist)
+            .recv()
+            .await
+            .map_err(error)?
+            .map_err(error)
+    }
+
+    pub fn has_letter_sections(&self) -> bool {
+        self.view.has_letter_sections()
+    }
+
+    /// The disc headings of an album's tracks, `titles` beside their numbers.
+    pub fn disc_headings(&self, titles: Vec<library::DiscTitle>) -> Vec<AndroidDiscHeading> {
+        self.view
+            .disc_sections()
+            .iter()
+            .map(|(start, disc)| AndroidDiscHeading {
+                start: u64::from(*start),
+                title: rufin_core::settings::presentation::disc_heading(*disc, &titles),
+            })
+            .collect()
+    }
+
+    pub async fn sections(self: Arc<Self>) -> Result<Vec<AndroidScrollSection>, AndroidError> {
+        let runtime = self.runtime.clone();
+        run_read(&runtime, move |cancel| async move {
+            Ok(self
+                .view
+                .sections(&cancel)
+                .await
+                .map_err(error)?
+                .into_iter()
+                .map(|section| AndroidScrollSection {
+                    title: section.title,
+                    index: section.index,
+                })
+                .collect())
+        })
+        .await
+    }
+
+    /// The filters the page offers, the ones it has on and their chips.
+    pub fn filters(&self) -> AndroidFilters {
+        let (route, options) = (self.view.route(), self.view.options());
+        let set = options.filters.offered(route, options.category);
+        AndroidFilters {
+            support: rufin_core::filters::filter_support(route, options.category),
+            chips: set.chips(),
+            name: set.name(),
+            set,
+            saved: rufin_core::saved::SavedList::of(
+                self.view.selected().map(|selected| &selected.source_id),
+                route,
+                options,
+            ),
+        }
+    }
+
+    pub fn breadcrumbs(&self) -> Vec<AndroidBreadcrumb> {
+        let Route::Folders { path } = self.view.route() else {
+            return Vec::new();
+        };
+        let mut items = vec![AndroidBreadcrumb {
+            title: localization::tr("Folders"),
+            route: Route::Folders { path: Vec::new() },
+        }];
+        items.extend(
+            path.iter()
+                .enumerate()
+                .map(|(index, item)| AndroidBreadcrumb {
+                    title: item.name.clone(),
+                    route: Route::Folders {
+                        path: path[..=index].to_vec(),
+                    },
+                }),
+        );
+        items
+    }
+
+    pub fn sort_fields(&self) -> Vec<AndroidSortField> {
+        rufin_core::settings::available_sort_fields(self.key())
+            .iter()
+            .map(|field| AndroidSortField::of(*field))
+            .collect()
+    }
+
+    /// The list's display settings, in the order the page reads.
+    pub fn display_settings(&self) -> AndroidBrowseDisplay {
+        let key = self.key();
+        let mut display = self.settings.load().library_list(key);
+        (display.sort_key, display.descending) = self.view.order();
+        browse_display(key, &display)
+    }
+
+    /// The fields the page's rows show, by title.
+    pub fn fields(&self) -> Vec<AndroidSortField> {
+        self.fields
+            .iter()
+            .map(|field| AndroidSortField::of(*field))
+            .collect()
+    }
+
+    /// The fields an artist page's track sections show, by title.
+    pub fn section_fields(&self) -> Vec<AndroidSortField> {
+        self.section_fields
+            .iter()
+            .map(|field| AndroidSortField::of(*field))
+            .collect()
+    }
+
+    /// The display settings of an artist page's track sections, an artist's tracks list.
+    pub fn section_display(&self) -> AndroidBrowseDisplay {
+        let key = LibraryListKey::ArtistTracks;
+        browse_display(key, &self.settings.load().library_list(key))
+    }
+}
+
+impl AndroidLibrary {
+    /// The fields a page on `route` shows in its layout. An artist page's track sections show
+    /// as rows, on the artist's page and their own.
+    fn shown_fields(&self, route: &Route, key: LibraryListKey) -> Vec<LibraryField> {
+        if matches!(
+            route,
+            Route::ArtistFavoriteTracks(_)
+                | Route::AlbumArtistFavoriteTracks(_)
+                | Route::ArtistOtherTracks(_)
+                | Route::AlbumArtistOtherTracks(_)
+        ) {
+            return self.section_fields();
+        }
+        let display = self.settings.load().library_list(key);
+        display.fields(display.layout).to_vec()
+    }
+
+    /// `view` as the page Kotlin shows.
+    fn view_of(&self, view: Arc<View>) -> Arc<AndroidView> {
+        let key = library_list_key(view.route(), view.options().category);
+        Arc::new(AndroidView {
+            fields: self.shown_fields(view.route(), key),
+            section_fields: self.section_fields(),
+            view,
+            runtime: self.runtime.clone(),
+            playback: self.playback.clone(),
+            settings: self.settings.clone(),
+            source: self.source.clone(),
+            changes: Default::default(),
+        })
+    }
+
+    fn section_fields(&self) -> Vec<LibraryField> {
+        self.settings
+            .load()
+            .library_list(LibraryListKey::ArtistTracks)
+            .row_fields
+    }
+}
+
+#[uniffi::export]
+impl AndroidLibrary {
+    /// How a page on `route` lists `category` in `sort` order, or the order its settings keep,
+    /// for the shapes that hold its place while it reads.
+    pub fn page_layout(
+        &self,
+        route: Route,
+        category: CollectionCategory,
+        sort: Option<LibraryField>,
+    ) -> AndroidPageLayout {
+        let key = library_list_key(&route, category);
+        let display = self.settings.load().library_list(key);
+        AndroidPageLayout {
+            letters: display.layout != LibraryLayout::Detail
+                && rufin_core::view::letter_order(&route, sort.unwrap_or(display.sort_key)),
+            fields: self
+                .shown_fields(&route, key)
+                .into_iter()
+                .map(AndroidSortField::of)
+                .collect(),
+            display: browse_display(key, &display),
+        }
+    }
+
+    /// Opens `route` with these options and reads its first rows, its header unless it is
+    /// `embedded`, an artist's release groups and track sections, and Home's sections.
+    /// `previous`, the view this one replaces, reads again in place when it lists the same
+    /// route in the same library, so an open Smart Playlist keeps its members. History lists
+    /// `history_source`'s plays, or every source's. What committed while it read comes with it,
+    /// for the page to handle once it shows the rows.
+    pub async fn open(
+        self: Arc<Self>,
+        route: Route,
+        category: CollectionCategory,
+        filter: String,
+        sort: Option<LibraryField>,
+        descending: bool,
+        filters: rufin_core::filters::ListFilters,
+        history_source: Option<library::SourceId>,
+        previous: Option<Arc<AndroidView>>,
+        embedded: bool,
+    ) -> Result<AndroidOpened, AndroidError> {
+        let options = OpenOptions {
+            category,
+            filter,
+            sort,
+            descending: sort.map(|_| descending),
+            filters,
+            history_source,
+            ..Default::default()
+        };
+        let runtime = self.runtime.clone();
+        let reading = AndroidReading::new(self.source.opening());
+        run_read(&runtime, move |cancel| async move {
+            let seed = library::RouteSeedWindow::top();
+            let selected = self.source.selected_library();
+            let previous = previous.filter(|previous| {
+                *previous.view.route() == route && previous.view.reads_same_in(selected.as_ref())
+            });
+            let reread = previous.is_some();
+            let opened = match previous {
+                Some(previous) => previous.view.reread(options, seed, &cancel).await,
+                None => {
+                    self.source
+                        .open(route, selected, options, seed, true, &cancel)
+                        .await
+                }
+            }
+            .map_err(error)?;
+            let view = self.view_of(opened.view);
+            let rows = view.rows_from(opened.rows, opened.first, false);
+            let groups = view
+                .view
+                .release_counts()
+                .map(|(counts, _)| {
+                    let mut index = 0;
+                    rufin_core::settings::presentation::ARTIST_RELEASE_TITLES
+                        .iter()
+                        .zip(counts)
+                        .enumerate()
+                        .map(|(class, (title, total))| {
+                            let group = AndroidArtistReleaseGroup {
+                                id: class.to_string(),
+                                title: (*title).into(),
+                                total: total as u64,
+                                index,
+                            };
+                            index += total as u64;
+                            group
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let sections = match opened.sections {
+                Some(rows) => ArtistTrackSection::ALL
+                    .into_iter()
+                    .zip(rows)
+                    .map(|(section, rows)| AndroidArtistTrackSection {
+                        section,
+                        title: rufin_core::settings::presentation::artist_track_section_title(
+                            section,
+                        )
+                        .into(),
+                        rows: view.rows_from(rows, 0, true),
+                        count: view.view.section_len(section).unwrap_or(0) as u64,
+                    })
+                    .collect(),
+                None => Vec::new(),
+            };
+            let shown = !view.view.is_missing() && !embedded;
+            let header = opened.header.filter(|_| shown);
+            let summary = header
+                .map(|header| self.detail_summary(&view, header))
+                .transpose()?;
+            Ok(AndroidOpened {
+                count: view.view.len() as u64,
+                rows,
+                summary,
+                keeps_summary: reread && shown,
+                groups,
+                sections,
+                home: view.home_sections(),
+                view,
+                reading,
+            })
+        })
+        .await
+    }
+
+    /// Plays `row` at `placement` as core's row rule decides (decisions.md, "What a row plays
+    /// is one rule"): shown at `index` on `view`'s page, in its artist's track `section` when
+    /// one is given, or outside a page when `view` is None. A play of the page is captioned
+    /// `page_title`.
+    pub async fn play(
+        &self,
+        row: AndroidBrowseRow,
+        view: Option<Arc<AndroidView>>,
+        section: Option<ArtistTrackSection>,
+        index: u64,
+        placement: QueuePlacement,
+        shuffled: bool,
+        page_title: Option<String>,
+    ) -> Result<(), AndroidError> {
+        // A pinned station plays as the Radio page plays it, and a pinned channel as its chip.
+        if let Some(station) = &row.station {
+            let (source, playback) = (self.source.clone(), self.playback.clone());
+            let (key, channel) = (station.key, station.channel.clone());
+            return self
+                .runtime
+                .spawn(async move {
+                    rufin_core::stations::play(&source, &playback, key, None, channel).await
+                })
+                .await
+                .map_err(error)?
+                .map_err(error);
+        }
+        let index = usize::try_from(index).map_err(error)?;
+        let caption = row_caption(&row, view.as_deref(), page_title);
+        let source = self.source.clone();
+        let selected = source.selected_library();
+        let request = run_read(&self.runtime, move |cancel| async move {
+            let selected = selected.as_ref();
+            match (&view, PlayTarget::of_row(&row.row)) {
+                (Some(view), _) => match (section, &row.row) {
+                    (Some(section), Row::Track(track)) => Ok(view.view.play_section_track(
+                        section,
+                        track.track_key,
+                        index,
+                        placement,
+                        shuffled,
+                    )),
+                    (Some(_), _) => Ok(None),
+                    (None, row) => {
+                        view.view
+                            .play(row, index, placement, shuffled, &cancel)
+                            .await
+                    }
+                },
+                (None, Some(target)) => source
+                    .play_target(&target, selected, placement, shuffled, &cancel)
+                    .await
+                    .map(Some),
+                (None, None) => Ok(None),
+            }
+            .map_err(error)
+        })
+        .await?
+        .ok_or_else(|| error("Nothing to play here"))?;
+        self.playback
+            .play_selection(request.with_context_title(caption));
+        Ok(())
+    }
+
+    /// Plays the track, album or artist `media_uri` of a listening overview, captioned `title`.
+    pub async fn play_uri(
+        &self,
+        media_uri: String,
+        title: Option<String>,
+    ) -> Result<(), AndroidError> {
+        let source = self.source.clone();
+        let selected = source.selected_library();
+        let request = run_read(&self.runtime, move |cancel| async move {
+            source
+                .play_uri(
+                    &media_uri,
+                    selected.as_ref(),
+                    QueuePlacement::Now,
+                    false,
+                    &cancel,
+                )
+                .await
+                .map_err(error)
+        })
+        .await?;
+        self.playback
+            .play_selection(request.with_context_title(caption(None, title)));
+        Ok(())
+    }
+}
+
+/// A Home album card, with GTK's Home labels.
+fn home_album_card(album: library::HomeAlbumRow) -> AndroidBrowseRow {
+    AndroidBrowseRow {
+        display_title: Some(album.title),
+        ..shown_row(
+            Row::Album(album.album),
+            &rufin_core::settings::layout::HOME_ALBUM_FIELDS,
+            0,
+        )
+    }
+}
+
+/// A page's filters: the ones it offers, the ones it has on and a chip for each of those.
+#[derive(uniffi::Record)]
+pub struct AndroidFilters {
+    pub support: rufin_core::filters::FilterSupport,
+    pub set: rufin_core::filters::ListFilters,
+    pub chips: Vec<rufin_core::filters::FilterChip>,
+    /// The list the page is saved as, where it is one a pin can keep.
+    pub saved: Option<rufin_core::saved::SavedList>,
+    /// The name it is saved under unless another is typed.
+    pub name: String,
+}
+
+/// The filters with one turned off.
+#[uniffi::export]
+pub fn filters_without(
+    filters: rufin_core::filters::ListFilters,
+    kind: rufin_core::filters::ListFilter,
+) -> rufin_core::filters::ListFilters {
+    filters.without(kind)
+}
+
+/// What a filter shows as its value.
+#[uniffi::export]
+pub fn filter_value(
+    filters: rufin_core::filters::ListFilters,
+    kind: rufin_core::filters::ListFilter,
+) -> String {
+    filters.value(kind)
+}
+
+/// The days the Added filter offers.
+#[uniffi::export]
+pub fn filter_added_days() -> Vec<u32> {
+    rufin_core::filters::ADDED_DAYS.to_vec()
+}
+
+#[uniffi::export]
+pub fn filter_added_title(days: Option<u32>) -> String {
+    rufin_core::filters::added_title(days)
+}
+
+/// The ways the Rating filter compares, any rating first.
+#[uniffi::export]
+pub fn filter_rating_operators() -> Vec<String> {
+    rufin_core::filters::rating_operator_titles().into()
+}
+
+/// The Rating filter compared the way `operator` of [`filter_rating_operators`] does.
+#[uniffi::export]
+pub fn filter_rating_compared(
+    rating: Option<rufin_core::filters::RatingFilter>,
+    operator: u32,
+) -> Option<rufin_core::filters::RatingFilter> {
+    rufin_core::filters::RatingFilter::compared(rating, operator as usize)
+}
+
+/// The Rating filter with its rating, or the second one of a range, set.
+#[uniffi::export]
+pub fn filter_rating_rated(
+    rating: rufin_core::filters::RatingFilter,
+    halves: u8,
+    second: bool,
+) -> rufin_core::filters::RatingFilter {
+    rating.rated(halves, second)
+}
+
+#[uniffi::export]
+pub fn filter_fidelity_title(fidelity: Option<library::Fidelity>) -> String {
+    rufin_core::filters::fidelity_title(fidelity)
+}

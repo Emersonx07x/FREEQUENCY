@@ -1,0 +1,566 @@
+use std::io::{BufRead, Cursor, Seek};
+use std::sync::{Arc, Once};
+
+use fast_image_resize::FilterType;
+use image::{
+    DynamicImage, ImageDecoder, ImageFormat, ImageReader,
+    codecs::{jpeg::JpegEncoder, png::PngEncoder},
+    metadata::Orientation,
+};
+
+use crate::{ArtworkError, ArtworkKey};
+
+fn preview_dimensions(width: u32, height: u32) -> (u32, u32) {
+    let longest = width.max(height).max(32);
+    (
+        ((u64::from(width) * 32) / u64::from(longest)).max(1) as u32,
+        ((u64::from(height) * 32) / u64::from(longest)).max(1) as u32,
+    )
+}
+
+#[derive(Clone, Debug)]
+pub struct RgbaImage {
+    width: u32,
+    height: u32,
+    row_stride: u32,
+    rgba: Arc<Vec<u8>>,
+}
+
+impl AsRef<[u8]> for RgbaImage {
+    fn as_ref(&self) -> &[u8] {
+        self.rgba()
+    }
+}
+
+impl RgbaImage {
+    /// JPEG, or PNG when the picture is transparent.
+    pub fn encode(&self) -> Result<Vec<u8>, ArtworkError> {
+        encode_cover(&DynamicImage::ImageRgba8(self.image()?))
+    }
+
+    pub fn encode_png(&self) -> Result<Vec<u8>, ArtworkError> {
+        let mut bytes = Vec::new();
+        self.image()?
+            .write_with_encoder(PngEncoder::new(&mut bytes))
+            .map_err(decode_error)?;
+        Ok(bytes)
+    }
+
+    fn image(&self) -> Result<image::RgbaImage, ArtworkError> {
+        image::RgbaImage::from_raw(self.width, self.height, self.rgba().to_vec())
+            .ok_or_else(|| decode_error("artwork pixel data was truncated"))
+    }
+
+    /// The small picture a preview draws as. A preview is the picture's blur hash, then its
+    /// size, as `hash 200x100`; a server's hash comes without a size and draws as a square.
+    pub(crate) fn from_preview(preview: &str) -> Result<Self, ArtworkError> {
+        let (hash, size) = preview.split_once(' ').unzip();
+        let (width, height) = size
+            .and_then(|size: &str| {
+                let (width, height) = size.split_once('x')?;
+                Some(preview_dimensions(
+                    width.parse().ok()?,
+                    height.parse().ok()?,
+                ))
+            })
+            .unwrap_or((32, 32));
+        Ok(Self {
+            width,
+            height,
+            row_stride: width * 4,
+            rgba: Arc::new(
+                blurhash::decode(hash.unwrap_or(preview), width, height, 1.0)
+                    .map_err(decode_error)?,
+            ),
+        })
+    }
+
+    pub(crate) fn preview(&self) -> Result<String, ArtworkError> {
+        let resized;
+        let image = if self.width.max(self.height) > 32 {
+            let (width, height) = preview_dimensions(self.width, self.height);
+            resized = self.resized(width, height, FilterType::Bilinear)?;
+            &resized
+        } else {
+            self
+        };
+        let hash = blurhash::encode(4, 3, image.width, image.height, image.rgba())
+            .map_err(decode_error)?;
+        Ok(format!("{hash} {}x{}", self.width, self.height))
+    }
+
+    pub const fn width(&self) -> u32 {
+        self.width
+    }
+
+    pub const fn height(&self) -> u32 {
+        self.height
+    }
+
+    pub const fn row_stride(&self) -> u32 {
+        self.row_stride
+    }
+
+    pub fn rgba(&self) -> &[u8] {
+        &self.rgba
+    }
+
+    pub fn resized_to_cover(&self, size: u32) -> Result<Self, ArtworkError> {
+        match cover_dimensions(self.width, self.height, size)? {
+            Some((width, height)) => self.resized_exact(width, height),
+            None => Ok(self.clone()),
+        }
+    }
+
+    pub fn resized_exact(&self, width: u32, height: u32) -> Result<Self, ArtworkError> {
+        self.resized(width, height, FilterType::Lanczos3)
+    }
+
+    fn resized(&self, width: u32, height: u32, filter: FilterType) -> Result<Self, ArtworkError> {
+        let source = fast_image_resize::images::ImageRef::new(
+            self.width,
+            self.height,
+            self.rgba(),
+            fast_image_resize::PixelType::U8x4,
+        )
+        .map_err(decode_error)?;
+        let (width, height) = (width.max(1), height.max(1));
+        let row_stride = width
+            .checked_mul(4)
+            .ok_or_else(|| decode_error("artwork dimensions overflowed"))?;
+        let mut resized = fast_image_resize::images::Image::new(
+            width,
+            height,
+            fast_image_resize::PixelType::U8x4,
+        );
+        let options = fast_image_resize::ResizeOptions::new()
+            .resize_alg(fast_image_resize::ResizeAlg::Convolution(filter))
+            .use_alpha(false);
+        fast_image_resize::Resizer::new()
+            .resize(&source, &mut resized, &options)
+            .map_err(decode_error)?;
+        Ok(Self {
+            width,
+            height,
+            row_stride,
+            rgba: Arc::new(resized.into_vec()),
+        })
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct DecodedImage {
+    key: ArtworkKey,
+    pub(crate) pixels: RgbaImage,
+    animation_bytes: Option<Arc<[u8]>>,
+}
+
+impl DecodedImage {
+    pub fn pixels(&self) -> &RgbaImage {
+        &self.pixels
+    }
+
+    pub(crate) fn preview(&self) -> Result<String, ArtworkError> {
+        self.pixels.preview()
+    }
+
+    pub fn animation_bytes(&self) -> Option<&Arc<[u8]>> {
+        self.animation_bytes.as_ref()
+    }
+
+    pub fn key(&self) -> &ArtworkKey {
+        &self.key
+    }
+
+    pub const fn width(&self) -> u32 {
+        self.pixels.width()
+    }
+
+    pub const fn height(&self) -> u32 {
+        self.pixels.height()
+    }
+
+    pub const fn row_stride(&self) -> u32 {
+        self.pixels.row_stride()
+    }
+
+    pub fn rgba(&self) -> &[u8] {
+        self.pixels.rgba()
+    }
+}
+
+pub fn decode_rgba(bytes: &[u8], render_size: u32) -> Result<RgbaImage, ArtworkError> {
+    register_decoders();
+    let image = decode_reader(
+        ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(decode_error)?,
+    )?;
+    rgba_image(scale_to_cover(&image, render_size, FilterType::Lanczos3)?)
+}
+
+pub fn decode_cover(bytes: &[u8], render_size: u32) -> Result<RgbaImage, ArtworkError> {
+    register_decoders();
+    let image = decode_reader(
+        ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(decode_error)?,
+    )?;
+    rgba_image(scale_to_cover(&image, render_size, FilterType::Lanczos3)?)
+}
+
+pub fn square_thumbnail(bytes: &[u8], size: u32) -> Result<Vec<u8>, ArtworkError> {
+    encode_cover(&square_crop(bytes, size)?)
+}
+
+pub fn collage(images: &[Vec<u8>], size: u32) -> Result<Vec<u8>, ArtworkError> {
+    if images.is_empty() {
+        return Err(ArtworkError::Decode(
+            "No track artwork is available for this playlist".into(),
+        ));
+    }
+    if images.len() == 1 {
+        return square_thumbnail(&images[0], size);
+    }
+    let cell = size.max(2) / 2;
+    let tiles = images
+        .iter()
+        .take(4)
+        .map(|bytes| square_crop(bytes, cell))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut canvas = DynamicImage::new_rgba8(cell * 2, cell * 2);
+    for index in 0..4 {
+        image::imageops::overlay(
+            &mut canvas,
+            &tiles[index % tiles.len()],
+            (index % 2) as i64 * i64::from(cell),
+            (index / 2) as i64 * i64::from(cell),
+        );
+    }
+    encode_cover(&canvas)
+}
+
+fn square_crop(bytes: &[u8], size: u32) -> Result<DynamicImage, ArtworkError> {
+    register_decoders();
+    let image = decode_reader(
+        ImageReader::new(Cursor::new(bytes))
+            .with_guessed_format()
+            .map_err(decode_error)?,
+    )?;
+    let target = size.max(1);
+    let crop_size = image.width().min(image.height());
+    if crop_size == 0 {
+        return Err(ArtworkError::Decode(
+            "artwork dimensions were empty".to_string(),
+        ));
+    }
+    let crop_x = (image.width() - crop_size) / 2;
+    let crop_y = (image.height() - crop_size) / 2;
+    let cropped = image.crop_imm(crop_x, crop_y, crop_size, crop_size);
+    let thumbnail = if crop_size == target {
+        cropped
+    } else {
+        resize_exact(&cropped, target, target, FilterType::Bilinear)?
+    };
+    Ok(thumbnail)
+}
+
+fn decode_reader<R>(reader: ImageReader<R>) -> Result<DynamicImage, ArtworkError>
+where
+    R: BufRead + Seek,
+{
+    decode_image(reader.into_decoder().map_err(decode_error)?)
+}
+
+fn decode_image(mut decoder: impl ImageDecoder) -> Result<DynamicImage, ArtworkError> {
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder).map_err(decode_error)?;
+    image.apply_orientation(orientation);
+    if image.color().has_alpha() {
+        Ok(DynamicImage::ImageRgba8(image.into_rgba8()))
+    } else {
+        Ok(DynamicImage::ImageRgb8(image.into_rgb8()))
+    }
+}
+
+// Covers fill square frames, so the shortest side reaches the target and the
+// rest is cropped where it is drawn. Smaller images are never upscaled.
+fn cover_dimensions(
+    width: u32,
+    height: u32,
+    target: u32,
+) -> Result<Option<(u32, u32)>, ArtworkError> {
+    let shortest = width.min(height);
+    if shortest == 0 {
+        return Err(ArtworkError::Decode(
+            "artwork dimensions were empty".to_string(),
+        ));
+    }
+    let target = target.max(1);
+    if shortest <= target {
+        return Ok(None);
+    }
+    let scale = |side: u32| {
+        ((u64::from(side) * u64::from(target) + u64::from(shortest / 2)) / u64::from(shortest))
+            as u32
+    };
+    Ok(Some((scale(width).max(1), scale(height).max(1))))
+}
+
+pub(crate) fn scale_to_cover(
+    image: &DynamicImage,
+    target: u32,
+    filter: FilterType,
+) -> Result<DynamicImage, ArtworkError> {
+    match cover_dimensions(image.width(), image.height(), target)? {
+        Some((width, height)) => resize_exact(image, width, height, filter),
+        None => Ok(image.clone()),
+    }
+}
+
+fn resize_exact(
+    image: &DynamicImage,
+    width: u32,
+    height: u32,
+    filter: FilterType,
+) -> Result<DynamicImage, ArtworkError> {
+    let mut resized = if image.color().has_alpha() {
+        DynamicImage::new_rgba8(width, height)
+    } else {
+        DynamicImage::new_rgb8(width, height)
+    };
+    let options = fast_image_resize::ResizeOptions::new()
+        .resize_alg(fast_image_resize::ResizeAlg::Convolution(filter))
+        .use_alpha(false);
+    fast_image_resize::Resizer::new()
+        .resize(image, &mut resized, &options)
+        .map_err(decode_error)?;
+    Ok(resized)
+}
+
+pub(crate) fn rgba_image(image: DynamicImage) -> Result<RgbaImage, ArtworkError> {
+    rgba_buffer(image.into_rgba8())
+}
+
+fn rgba_buffer(image: image::RgbaImage) -> Result<RgbaImage, ArtworkError> {
+    let width = image.width();
+    let height = image.height();
+    let row_stride = width
+        .checked_mul(4)
+        .ok_or_else(|| ArtworkError::Decode("artwork dimensions overflowed".to_string()))?;
+    let expected = usize::try_from(row_stride)
+        .ok()
+        .and_then(|stride| stride.checked_mul(height as usize))
+        .ok_or_else(|| ArtworkError::Decode("artwork dimensions overflowed".to_string()))?;
+    let rgba = image.into_raw();
+    if rgba.len() != expected {
+        return Err(ArtworkError::Decode(
+            "artwork pixel data was truncated".to_string(),
+        ));
+    }
+    Ok(RgbaImage {
+        width,
+        height,
+        row_stride,
+        rgba: Arc::new(rgba),
+    })
+}
+
+/// A picture Rufin makes from covers: JPEG, or PNG when a pixel is transparent.
+fn encode_cover(image: &DynamicImage) -> Result<Vec<u8>, ArtworkError> {
+    let transparent = image.color().has_alpha()
+        && image
+            .as_rgba8()
+            .is_none_or(|pixels| pixels.pixels().any(|pixel| pixel.0[3] < u8::MAX));
+    let mut bytes = Vec::new();
+    if transparent {
+        image.write_with_encoder(PngEncoder::new(&mut bytes))
+    } else {
+        image.write_with_encoder(JpegEncoder::new_with_quality(&mut bytes, 90))
+    }
+    .map_err(decode_error)?;
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wide_cover() -> Vec<u8> {
+        let image = DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            400,
+            200,
+            image::Rgb([20, 40, 60]),
+        ));
+        encode_cover(&image).expect("encode fixture")
+    }
+
+    #[test]
+    fn decoding_preserves_aspect_ratio_and_preview_colors() {
+        let decoded = decode_rgba(&wide_cover(), 100).expect("decode image");
+        assert_eq!((decoded.width(), decoded.height()), (200, 100));
+        assert_eq!(decoded.row_stride(), 800);
+        let preview = RgbaImage::from_preview(&decoded.preview().unwrap()).unwrap();
+        assert_eq!(
+            (preview.width(), preview.height(), preview.row_stride()),
+            (32, 16, 128)
+        );
+        let square = RgbaImage::from_preview("LEHV6nWB2yk8pyo0adR*.7kCMdnj").unwrap();
+        assert_eq!((square.width(), square.height()), (32, 32));
+        assert!(RgbaImage::from_preview("invalid").is_err());
+    }
+
+    #[test]
+    fn square_thumbnail_crops_before_scaling() {
+        let thumbnail = square_thumbnail(&wide_cover(), 64).expect("make thumbnail");
+        let decoded = decode_rgba(&thumbnail, 64).expect("decode thumbnail");
+        assert_eq!((decoded.width(), decoded.height()), (64, 64));
+    }
+}
+
+pub(crate) fn decode_error(error: impl std::fmt::Display) -> ArtworkError {
+    ArtworkError::Decode(error.to_string())
+}
+
+fn register_decoders() {
+    static REGISTER: Once = Once::new();
+    REGISTER.call_once(|| {
+        jxl_image_rs_integration::register_image_decoding_hook();
+    });
+}
+
+pub(crate) fn decode_display<R: BufRead + Seek>(
+    reader: R,
+    key: ArtworkKey,
+    render_size: u32,
+    cache_size: Option<u32>,
+    decode: bool,
+) -> Result<(Option<DecodedImage>, Option<Vec<u8>>), ArtworkError> {
+    register_decoders();
+    let decoder = ImageReader::new(reader)
+        .with_guessed_format()
+        .map_err(decode_error)?
+        .into_decoder()
+        .map_err(decode_error)?;
+    let (width, height) = decoder.dimensions();
+    let normalize = cache_size.filter(|size| width.min(height) > *size);
+    if !decode && normalize.is_none() {
+        return Ok((None, None));
+    }
+    let source = decode_image(decoder)?;
+    let source = if let Some(size) = normalize {
+        scale_to_cover(&source, size, FilterType::Bilinear)?
+    } else {
+        source
+    };
+    let encoded = normalize.map(|_| encode_cover(&source)).transpose()?;
+    let image = if decode {
+        Some(DecodedImage {
+            key,
+            pixels: rgba_image(scale_to_cover(&source, render_size, FilterType::Lanczos3)?)?,
+            animation_bytes: None,
+        })
+    } else {
+        None
+    };
+    Ok((image, encoded))
+}
+
+pub(crate) fn cached_poster(
+    path: &std::path::Path,
+    render_size: u32,
+) -> Result<Option<RgbaImage>, ArtworkError> {
+    register_decoders();
+    let decoder = ImageReader::open(path)
+        .map_err(decode_error)?
+        .with_guessed_format()
+        .map_err(decode_error)?
+        .into_decoder()
+        .map_err(decode_error)?;
+    let (width, height) = decoder.dimensions();
+    if width.min(height) < render_size {
+        return Ok(None);
+    }
+    rgba_image(scale_to_cover(
+        &decode_image(decoder)?,
+        render_size,
+        FilterType::Lanczos3,
+    )?)
+    .map(Some)
+}
+
+pub(crate) fn decode_original(
+    bytes: Arc<[u8]>,
+    key: ArtworkKey,
+    render_size: u32,
+    poster: Option<RgbaImage>,
+    display_size: Option<u32>,
+) -> Result<(DecodedImage, Option<Vec<u8>>), ArtworkError> {
+    let (pixels, display) = if let Some(pixels) = poster {
+        (pixels, None)
+    } else {
+        register_decoders();
+        let source = decode_reader(
+            ImageReader::new(Cursor::new(bytes.as_ref()))
+                .with_guessed_format()
+                .map_err(decode_error)?,
+        )?;
+        let pixels = rgba_image(scale_to_cover(&source, render_size, FilterType::Lanczos3)?)?;
+        let display = display_size
+            .filter(|size| source.width().min(source.height()) > *size)
+            .map(|size| encode_cover(&scale_to_cover(&source, size, FilterType::Bilinear)?))
+            .transpose()?;
+        (pixels, display)
+    };
+    let animation_bytes = match crate::Animation::new(Arc::clone(&bytes), 1) {
+        Ok(animation) => animation.is_some().then_some(bytes),
+        Err(error) => {
+            tracing::warn!(%error, "cover animation could not be opened");
+            None
+        }
+    };
+    Ok((
+        DecodedImage {
+            key,
+            pixels,
+            animation_bytes,
+        },
+        display,
+    ))
+}
+
+pub(crate) fn original_extension(bytes: &[u8]) -> Result<&'static str, ArtworkError> {
+    if is_jxl(bytes) {
+        return Ok("jxl");
+    }
+    Ok(match image::guess_format(bytes).map_err(decode_error)? {
+        ImageFormat::Jpeg => "jpg",
+        ImageFormat::Png => "png",
+        ImageFormat::Gif => "gif",
+        ImageFormat::WebP => "webp",
+        ImageFormat::Tiff => "tiff",
+        ImageFormat::Bmp => "bmp",
+        format => {
+            return Err(decode_error(format!(
+                "unsupported artwork format {format:?}"
+            )));
+        }
+    })
+}
+
+pub(crate) fn is_jxl(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\xff\x0a") || bytes.starts_with(b"\x00\x00\x00\x0cJXL \x0d\x0a\x87\x0a")
+}
+
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    Some(match original_extension(bytes).ok()? {
+        "jpg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "tiff" => "image/tiff",
+        "bmp" => "image/bmp",
+        "jxl" => "image/jxl",
+        _ => return None,
+    })
+}

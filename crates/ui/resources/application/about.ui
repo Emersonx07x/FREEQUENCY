@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20"/>
+  <requires lib="libadwaita" version="1.9"/>
+
+  <object class="AdwAboutDialog" id="dialog">
+    <property name="developer-name">FREEQUENCY • baseado em Rufin (screwy)</property>
+    <property name="comments">FREEQUENCY é uma versão independente do Rufin, distribuída sob GPL-3.0-or-later. Os links levam ao projeto original.</property>
+  </object>
+</interface>

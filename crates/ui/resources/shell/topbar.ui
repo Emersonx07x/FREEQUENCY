@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20"/>
+  <requires lib="libadwaita" version="1.9"/>
+  <object class="AdwWindowTitle" id="mini_title"/>
+  <object class="GtkBox" id="window_content">
+    <property name="orientation">vertical</property>
+    <child><object class="GtkHeaderBar" id="header">
+    <property name="show-title-buttons">true</property>
+    <style><class name="shared-topbar"/></style>
+    <child type="start"><object class="GtkBox" id="navigation">
+      <property name="spacing">2</property>
+      <child><object class="GtkBox" id="player_host"/></child>
+      <child><object class="GtkButton" id="sidebar">
+        <property name="icon-name">rufin-sidebar-show-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Show sidebar</property>
+        <accessibility><property name="label" translatable="yes">Show sidebar</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
+      <child><object class="GtkButton" id="back">
+        <property name="icon-name">rufin-go-previous-symbolic</property>
+        <property name="action-name">win.go-back</property>
+        <property name="tooltip-text" translatable="yes">Back</property>
+        <accessibility><property name="label" translatable="yes">Back</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
+      <child><object class="GtkButton" id="forward">
+        <property name="icon-name">rufin-go-next-symbolic</property>
+        <property name="action-name">win.go-forward</property>
+        <property name="tooltip-text" translatable="yes">Forward</property>
+        <accessibility><property name="label" translatable="yes">Forward</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
+      <child><object class="GtkBox" id="playback_targets">
+        <property name="spacing">2</property>
+        <child><object class="GtkMenuButton" id="controller">
+          <property name="icon-name">rufin-phonelink-symbolic</property>
+          <property name="tooltip-text" translatable="yes">Controller</property>
+          <accessibility><property name="label" translatable="yes">Controller</property></accessibility>
+          <style><class name="flat"/><class name="topbar-button"/></style>
+        </object></child>
+        <child><object class="GtkBox" id="casting_host"/></child>
+        <child><object class="GtkMenuButton" id="rooms">
+          <property name="icon-name">rufin-people-symbolic</property>
+          <property name="tooltip-text" translatable="yes">Rooms</property>
+          <accessibility><property name="label" translatable="yes">Rooms</property></accessibility>
+          <style><class name="flat"/><class name="topbar-button"/></style>
+        </object></child>
+      </object></child>
+    </object></child>
+    <property name="title-widget"><object class="GtkOverlay" id="search_host">
+      <style><class name="topbar-search"/></style>
+      <property name="child"><object class="GtkButton" id="search_field">
+        <property name="focus-on-click">false</property>
+        <accessibility><property name="label" translatable="yes">Search</property></accessibility>
+        <style><class name="search-field"/></style>
+        <property name="child"><object class="GtkBox">
+          <property name="spacing">6</property>
+          <child><object class="GtkImage">
+            <property name="icon-name">rufin-search-symbolic</property>
+            <property name="accessible-role">presentation</property>
+          </object></child>
+          <child><object class="GtkLabel" id="search_label">
+            <property name="label" translatable="yes">Search</property>
+            <property name="xalign">0</property>
+            <property name="hexpand">true</property>
+            <property name="ellipsize">end</property>
+            <property name="width-chars">1</property>
+          </object></child>
+        </object></property>
+      </object></property>
+      <child type="overlay"><object class="AdwShortcutLabel" id="search_shortcut">
+        <property name="halign">end</property>
+        <property name="valign">center</property>
+        <property name="margin-end">12</property>
+        <property name="can-target">false</property>
+        <property name="accelerator">&lt;Control&gt;k</property>
+        <style><class name="search-shortcut"/></style>
+      </object></child>
+    </object></property>
+    <child type="end"><object class="GtkBox" id="actions">
+      <property name="spacing">2</property>
+      <child><object class="GtkMenuButton" id="source">
+        <property name="icon-name">rufin-library-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Select Source</property>
+        <accessibility><property name="label" translatable="yes">Select Source</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
+      <child><object class="GtkMenuButton" id="menu">
+        <property name="icon-name">rufin-open-menu-symbolic</property>
+        <property name="tooltip-text" translatable="yes">Menu</property>
+        <accessibility><property name="label" translatable="yes">Menu</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
+    </object></child>
+    </object></child>
+    <child><object class="AdwBin" id="content_host"><property name="vexpand">true</property></object></child>
+  </object>
+</interface>

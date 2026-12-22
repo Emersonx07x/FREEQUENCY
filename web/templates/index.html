@@ -1,0 +1,1276 @@
+{% import "macros.html" as m %}
+<!doctype html>
+<html lang="{{ localization::current_tag() }}" class="{{ page.root_classes() }}" data-theme="{{ page.theme() }}" data-appearance="{{ page.appearance }}" style="{{ page.color_style() }}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="rufin-csrf" content="{{ page.csrf }}" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Rufin</title>
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icons/rufin-512.png" />
+    <noscript><style>
+      [data-action="radio"], [data-action="create-playlist"], .station-tools, [data-action="station-add"], [data-action="station-search"], .home-paging, #mix, #new-playlist, #play-collection, #queue-lyrics-divider, [data-open-source], .queue-tabs, .queue-tool:not(#clear-queue) { display: none !important; }
+    </style></noscript>
+    <!-- A link that signs in with its token keeps the sign-in dialog hidden while it does. -->
+    <script>if (/(^#|&)token=/.test(location.hash)) document.documentElement.classList.add("signing-in");</script>
+    <script src="/htmx.min.js" defer></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    {% include "connect.html" %}
+    {% include "equalizer.html" %}
+    {% include "logs.html" %}
+    {% include "preferences.html" %}
+    {% include "metadata.html" %}
+    {% include "smart_playlist.html" %}
+    {% include "server_smart_playlist.html" %}
+    {% include "saved.html" %}
+    {% include "stations.html" %}
+    {% include "plugins.html" %}
+    <dialog id="login-dialog" aria-labelledby="login-title" {% if !page.connected %}open{% endif %}>
+      <div class="login-heading">
+        <img class="rufin-icon" src="/icons/rufin.svg" alt="" />
+        <h1 id="login-title">{{ localization::tr("Connect to Rufin") }}</h1>
+      </div>
+      {% if page.first_visit %}
+      <form class="first-visit" method="post" action="/session/first-visit">
+        <p>{{ localization::tr("No browser has signed in to this Rufin yet. The first one needs no access token.") }}</p>
+        <button class="primary" type="submit">{{ localization::tr("Continue") }}</button>
+      </form>
+      {% endif %}
+      <section class="quick-connect" aria-labelledby="quick-connect-code"{% if page.first_visit %} hidden{% endif %}>
+        {% if let Some((code, seconds)) = page.quick_connect %}
+        <p class="quick-connect-code" id="quick-connect-code">{{ code }}</p>
+        <p>{{ localization::tr("Enter this code in Rufin on a device that is already signed in.") }}</p>
+        <p class="quick-connect-expiry" id="quick-connect-expiry" data-seconds="{{ seconds }}"></p>
+        {% else %}
+        <p class="quick-connect-code" id="quick-connect-code"></p>
+        <p>{{ localization::tr("Enter this code in Rufin on a device that is already signed in.") }}</p>
+        <p class="quick-connect-expiry" id="quick-connect-expiry"></p>
+        {% endif %}
+        <noscript><a class="primary" href="/">{{ localization::tr("Continue") }}</a></noscript>
+      </section>
+      <details id="token-login" {% if !page.error.is_empty() %}open{% endif %}>
+        <summary>{{ localization::tr("Use access token instead") }}</summary>
+        <form id="login-form" method="post" action="/session">
+          <label for="token">{{ localization::tr("Access token") }}</label>
+          <input
+            id="token"
+            name="token"
+            type="password"
+            autocomplete="off"
+            required
+          />
+          <p id="login-error" class="error" role="alert">{{ page.error }}</p>
+          <button class="primary" type="submit">{{ localization::tr("Connect") }}</button>
+        </form>
+      </details>
+    </dialog>
+
+    <div id="app" {% if !page.connected %}inert hidden {% endif %}{% if page.live() %}data-live {% endif %}data-layout="{{ page.layout }}">
+      <header id="topbar">
+        <div class="topbar-start">
+          <!-- While the fullscreen player is open these take the slots of the sidebar, Back and Forward. -->
+          <button type="button" id="fullscreen-search" class="icon-button fullscreen-lead" title="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search") }}">{% call m::icon("rufin-search-symbolic") %}{% endcall %}</button>
+          <button type="button" id="fullscreen-customize" class="icon-button fullscreen-lead" title="{{ localization::tr("Customize display") }}" aria-label="{{ localization::tr("Customize display") }}" aria-haspopup="dialog">{% call m::icon("rufin-sliders-2-symbolic") %}{% endcall %}</button>
+          <a
+            class="icon-button"
+            id="sidebar-toggle"
+            title="{{ localization::tr("Show sidebar") }}"
+            aria-label="{{ localization::tr("Show sidebar") }}"
+            href="#navigation">
+            {% call m::icon("rufin-sidebar-show-symbolic") %}{% endcall %}
+          </a>
+          <a class="icon-button" id="back" href="{% if let Some(back) = page.back %}{{ back }}{% endif %}" title="{{ localization::tr("Back") }}" aria-label="{{ localization::tr("Back") }}" {% if page.back.is_none() %}aria-disabled="true"{% endif %}>
+            {% call m::icon("rufin-go-previous-symbolic") %}{% endcall %}
+          </a>
+          <button class="icon-button" id="forward" type="button" title="{{ localization::tr("Forward") }}" aria-label="{{ localization::tr("Forward") }}" disabled>
+            {% call m::icon("rufin-go-next-symbolic") %}{% endcall %}
+          </button>
+          <button id="open-connect" popovertarget="connect-popover" class="icon-button" type="button" title="{{ localization::tr("Rufin Connect") }}" aria-label="{{ localization::tr("Rufin Connect") }}" aria-haspopup="dialog">
+            {% call m::icon("rufin-phonelink-symbolic") %}{% endcall %}
+          </button>
+          <button id="playback-output-button" class="icon-button" type="button" popovertarget="playback-output" title="{{ localization::tr("This device") }}" aria-label="{{ localization::tr("Choose playback output") }}" aria-haspopup="dialog">
+            {% call m::icon("rufin-waves-and-screen-symbolic") %}{% endcall %}
+          </button>
+          <button id="rooms-button" popovertarget="rooms-popover" class="icon-button" type="button" title="{{ localization::tr("Rooms") }}" aria-label="{{ localization::tr("Rooms") }}" aria-haspopup="dialog">
+            {% call m::icon("rufin-people-symbolic") %}{% endcall %}<span id="rooms-count" hidden></span>
+          </button>
+        </div>
+        <div id="topbar-search" role="search">
+          <button type="button" id="command-open" aria-haspopup="dialog" aria-keyshortcuts="Control+K" aria-label="{{ localization::tr("Search") }}">
+            {% call m::icon("rufin-search-symbolic") %}{% endcall %}
+            <span id="command-query">{{ localization::tr("Search") }}</span>
+            <span id="search-shortcut" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>
+          </button>
+        </div>
+        <strong id="mini-title" hidden></strong>
+        <div class="topbar-end">
+          <button
+            id="source-menu-button"
+            popovertarget="source-menu"
+            class="icon-button"
+            title="{{ localization::tr("Select Source") }}"
+            aria-label="{{ localization::tr("Select Source") }}"
+            aria-haspopup="menu"
+          >
+            {% call m::icon("rufin-library-symbolic") %}{% endcall %}
+          </button>
+          <button
+            id="main-menu-button"
+            popovertarget="main-menu"
+            class="icon-button"
+            title="{{ localization::tr("Menu") }}"
+            aria-label="{{ localization::tr("Menu") }}"
+            aria-haspopup="menu"
+          >
+            {% call m::icon("rufin-open-menu-symbolic") %}{% endcall %}
+          </button>
+        </div>
+      </header>
+      <div id="command-scrim" hidden></div>
+      <div id="command-center" role="dialog" aria-label="{{ localization::tr("Search and commands") }}" hidden>
+        <div class="command-input">
+          {% call m::icon("rufin-search-symbolic") %}{% endcall %}
+          <span id="command-scope" hidden></span>
+          <input type="text" id="command-entry" placeholder="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search") }}" aria-controls="command-list" autocomplete="off" spellcheck="false" />
+          <div id="command-modes" role="group">
+            <button type="button" id="command-by-title" aria-pressed="true">{{ localization::tr("By Title") }}</button>
+            <button type="button" id="command-by-lyrics" aria-pressed="false">{{ localization::tr("By Lyrics") }}</button>
+          </div>
+        </div>
+        <div id="command-list" role="listbox"></div>
+        <div class="command-hints" aria-hidden="true">
+          <span><kbd>⏎</kbd><span id="command-enter-hint"></span></span>
+          <span id="command-shift-hint" hidden><kbd>Shift</kbd><kbd>⏎</kbd>{{ localization::tr("Open") }}</span>
+          <span id="command-actions-hint" hidden><kbd>Tab</kbd>{{ localization::tr("Actions") }}</span>
+          <span id="command-back-hint" hidden><kbd>Backspace</kbd>{{ localization::tr("Back") }}</span>
+          <span id="command-mode-hint"><kbd>Ctrl</kbd><kbd>Tab</kbd><span id="command-mode-label"></span></span>
+          <span id="command-commands-hint"><kbd>&gt;</kbd>{{ localization::tr("Commands") }}</span>
+          <span class="command-hints-end"><kbd>Esc</kbd>{{ localization::tr("Close") }}</span>
+        </div>
+      </div>
+      <!-- Connect, and what the other devices play: as GTK's Controller popover. -->
+      <div id="connect-popover" popover="auto" aria-label="{{ localization::tr("Rufin Connect") }}">
+        <div class="pref-group">
+          <div class="pref-row">
+            <span class="pref-label"><span>{{ localization::tr("Rufin Connect") }}</span></span>
+            <button id="connect-open" class="icon-button" type="button" title="{{ localization::tr("Open Rufin Connect") }}" aria-label="{{ localization::tr("Open Rufin Connect") }}">{% call m::icon("rufin-external-link-symbolic") %}{% endcall %}</button>
+            <input id="connect-switch" type="checkbox" role="switch" aria-label="{{ localization::tr("Rufin Connect") }}" />
+          </div>
+        </div>
+        <section id="connect-sessions-group" hidden>
+          <h3>{{ localization::tr("Devices") }}</h3>
+          <div id="connect-sessions" class="pref-group"></div>
+        </section>
+      </div>
+      <div id="rooms-popover" popover="auto" aria-label="{{ localization::tr("Rooms") }}">
+        <div id="rooms-start">
+          <header class="rooms-header">{% call m::icon("rufin-people-symbolic") %}{% endcall %}<h2>{{ localization::tr("Rooms") }}</h2></header>
+          <div class="pref-group">
+            <div class="pref-row">{% call m::icon("rufin-music-queue-symbolic") %}{% endcall %}<span class="pref-label"><span>{{ localization::tr("Shares your queue") }}</span><small>{{ localization::tr("Your music keeps playing") }}</small></span></div>
+            <div class="pref-row">{% call m::icon("rufin-globe-symbolic") %}{% endcall %}<span class="pref-label"><span id="rooms-reach"></span></span><button id="rooms-reach-change" class="text-button" type="button">{{ localization::tr("Change") }}</button></div>
+          </div>
+          <div class="rooms-join">
+            <button id="rooms-avatar" type="button"></button>
+            <label class="rooms-field"><span>{{ localization::tr("Your name") }}</span><input id="rooms-name" type="text" autocomplete="off" maxlength="40" /></label>
+          </div>
+          <div class="rooms-join">
+            <label class="rooms-field"><span>{{ localization::tr("Room name") }}</span><input id="rooms-title" type="text" autocomplete="off" maxlength="40" /></label>
+            <button id="rooms-create" class="primary" type="button">{{ localization::tr("Create a room") }}</button>
+          </div>
+          <h3>{{ localization::tr("Join a room") }}</h3>
+          <div class="rooms-join">
+            <input id="rooms-invite" type="text" autocomplete="off" placeholder="{{ localization::tr("Invite link") }}" aria-label="{{ localization::tr("Invite link") }}" />
+            <button id="rooms-join" type="button" disabled>{{ localization::tr("Join") }}</button>
+          </div>
+          <p id="rooms-failure" hidden></p>
+        </div>
+        <div id="rooms-room" hidden>
+          <strong id="rooms-room-name"></strong>
+          <input id="rooms-room-title" type="text" autocomplete="off" maxlength="40" aria-label="{{ localization::tr("Room name") }}" hidden />
+          <span id="rooms-room-count" class="rooms-caption"></span>
+          <div class="rooms-invite">
+            <button id="rooms-copy" type="button">{% call m::icon("rufin-edit-copy-symbolic") %}{% endcall %}{{ localization::tr("Copy invite") }}</button>
+            <button id="rooms-rename" class="icon-button" type="button" title="{{ localization::tr("Rename room") }}" aria-label="{{ localization::tr("Rename room") }}" hidden>{% call m::icon("rufin-document-edit-symbolic") %}{% endcall %}</button>
+            <button id="rooms-new-invite" class="icon-button" type="button" title="{{ localization::tr("New invite link") }}" aria-label="{{ localization::tr("New invite link") }}" hidden>{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}</button>
+          </div>
+          <ul id="rooms-members"></ul>
+          <div class="pref-group">
+            <label id="rooms-control-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Members can control playback") }}</span><small>{{ localization::tr("Off: they add up to 50 songs and vote to skip") }}</small></span><input id="rooms-control" type="checkbox" role="switch" /></label>
+            <label id="rooms-keep-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Keep room link persistent") }}</span><small>{{ localization::tr("Creating a room opens it at this link again") }}</small></span><input id="rooms-keep" type="checkbox" role="switch" /></label>
+            <label id="rooms-starts-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Open room when Rufin starts") }}</span></span><input id="rooms-starts" type="checkbox" role="switch" /></label>
+            <div id="rooms-controlled-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("The host controls playback") }}</span><small>{{ localization::tr("Add up to 50 songs at once and vote to skip. More asks the host.") }}</small></span></div>
+          </div>
+          <p class="rooms-caption"><span id="rooms-room-reach"></span></p>
+          <button id="rooms-leave" class="text-button" type="button">{% call m::icon("rufin-application-exit-symbolic") %}{% endcall %}<span></span></button>
+        </div>
+        <div id="rooms-avatar-picker" popover="auto" role="dialog" aria-label="{{ localization::tr("Choose avatar") }}"></div>
+      </div>
+      <div
+        id="source-menu"
+        popover="auto"
+        role="menu"
+        aria-label="{{ localization::tr("Select Source") }}"
+      >
+        <form method="post" action="/api/sources/select">
+          <input type="hidden" name="csrf" value="{{ page.csrf }}" />
+          {% for (id, name) in page.sources %}<button class="menu-item" name="id" value="{{ id }}">{{ name }}</button>{% endfor %}
+        </form>
+        {% if !page.folders.is_empty() %}
+        <form method="post" action="/api/sources/library">
+          <input type="hidden" name="csrf" value="{{ page.csrf }}" />
+          <input type="hidden" name="source" value="{{ page.source }}" />
+          <p class="menu-heading">{{ localization::tr("Server Library") }}</p>
+          <button class="menu-item" name="library" value="">{{ localization::tr("All Music") }}</button>
+          {% for (id, name) in page.folders %}<button class="menu-item" name="library" value="{{ id }}" aria-pressed="{{ id.as_str() == page.folder }}">{{ name }}</button>{% endfor %}
+        </form>
+        {% endif %}
+      </div>
+      <div id="main-menu" popover="auto" role="menu" aria-label="{{ localization::tr("Menu") }}">
+        <button class="menu-item" role="menuitem" type="button" id="open-preferences">{% call m::icon("rufin-preferences-system-symbolic") %}{% endcall %}{{ localization::tr("Preferences") }}</button>
+        <button class="menu-item" role="menuitem" id="refresh" form="transport-form" formaction="/api/sources/refresh">{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}{{ localization::tr("Resync Library") }}</button>
+        <button class="menu-item" role="menuitem" type="button" id="private-mode">{% call m::icon("rufin-system-lock-screen-symbolic") %}{% endcall %}<span>{% if page.private_mode %}{{ localization::tr("Turn off private mode") }}{% else %}{{ localization::tr("Turn on private mode") }}{% endif %}</span></button>
+        <hr />
+        <button class="menu-item" role="menuitem" type="button" id="toggle-fullscreen">{% call m::icon("rufin-view-fullscreen-symbolic") %}{% endcall %}{{ localization::tr("Toggle Fullscreen") }}</button>
+        <button class="menu-item" role="menuitem" type="button" id="menu-sidebar">{% call m::icon("rufin-sidebar-show-symbolic") %}{% endcall %}<span>{{ localization::tr("Collapse sidebar") }}</span></button>
+        <hr />
+        <button class="menu-item" role="menuitem" type="button" id="open-logs">{% call m::icon("rufin-rich-text-symbolic") %}{% endcall %}{{ localization::tr("Logs") }}</button>
+        <button class="menu-item" role="menuitem" type="button" id="open-about">{% call m::icon("rufin-help-about-symbolic") %}{% endcall %}{{ localization::tr("About Rufin") }}</button>
+        <form id="logout-form" data-enhanced-form method="post" action="/session/logout"><input type="hidden" name="csrf" value="{{ page.csrf }}" /></form>
+        <button class="menu-item" role="menuitem" form="logout-form" id="disconnect">{% call m::icon("rufin-application-exit-symbolic") %}{% endcall %}{{ localization::tr("Disconnect") }}</button>
+      </div>
+      <dialog id="about-dialog" aria-labelledby="about-title">
+        <form method="dialog" class="about">
+          <img class="rufin-icon" src="/icons/rufin.svg" alt="" />
+          <h2 id="about-title">Rufin</h2>
+          <p class="version">{{ version }}</p>
+          <section class="about-credits" aria-labelledby="about-icon">
+            <h3 id="about-icon">{{ localization::tr("Rufin icon") }}</h3>
+            <a class="metadata-link" href="mailto:{{ rufin_core::about::ICON_EMAIL }}">{{ rufin_core::about::ICON_CREDIT }}</a>
+          </section>
+          <section class="about-credits" aria-labelledby="about-avatars">
+            <h3 id="about-avatars">{{ localization::tr("Avatars") }}</h3>
+            {% for set in avatars %}<a class="metadata-link" href="{{ set.source }}" target="_blank" rel="noopener">{{ set.credit }}</a>{% endfor %}
+          </section>
+          <section class="about-credits" aria-labelledby="about-trademarks">
+            <h3 id="about-trademarks">{{ localization::tr("Trademarks") }}</h3>
+            <p>{{ rufin_core::about::TRADEMARKS }}</p>
+          </section>
+          <div class="dialog-actions"><button class="primary">{{ localization::tr("Close") }}</button></div>
+        </form>
+      </dialog>
+      <aside id="navigation" aria-label="{{ localization::tr("Navigation") }}">
+        <nav aria-label="{{ localization::tr("Library") }}">
+          {% for (route, title, icon, href, current, visible) in page.navigation() %}
+          <a data-route="{{ route }}" href="{{ href }}" title="{{ title }}" {% if current %}aria-current="page"{% endif %}{% if !visible %} hidden{% endif %}>
+            {% call m::icon(icon) %}{% endcall %}<span>{{ title }}</span></a>
+          {% endfor %}
+        </nav>
+        <section id="pins" aria-labelledby="pins-title" hidden>
+          <h2 id="pins-title">{{ localization::tr("Saved") }}</h2>
+          <div id="pin-new" class="pin-row" aria-hidden="true">
+            <span class="pin-cover">{% call m::icon("rufin-bookmark-symbolic") %}{% endcall %}</span>
+            <span class="pin-title">{{ localization::tr("Add to Saved") }}</span>
+          </div>
+          <div id="pin-list"></div>
+        </section>
+      </aside>
+
+      <main id="main">
+        <h1 id="title" class="visually-hidden">{{ page.title }}</h1>
+        <form class="toolbar" id="library-toolbar" data-enhanced-form method="get" action="/" {% if page.unlisted() %}hidden{% endif %}>
+          <input type="hidden" name="page" value="{{ page.page_json() }}" />
+          <label class="toolbar-filter">
+            {% call m::icon("rufin-search-symbolic") %}{% endcall %}
+            <input type="search" id="search" name="q" value="{{ page.query() }}" placeholder="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search") }}" autocomplete="off" />
+          </label>
+          <!-- The form's first submit button, so Enter searches rather than reversing the order. -->
+          <button class="without-js" type="submit">{{ localization::tr("Search") }}</button>
+          <button type="button" id="sort-button" popovertarget="sort-menu" title="{{ localization::tr("Sort by") }}" aria-haspopup="dialog" aria-expanded="false">
+            <span id="sort-title">{% for (name, title, selected) in page.sorts %}{% if selected %}{{ title }}{% endif %}{% endfor %}</span>{% call m::icon("rufin-pan-down-symbolic") %}{% endcall %}
+          </button>
+          <!-- The order's own button, in place of the menu's order row where the page offers no filter. -->
+          <button class="icon-button" type="button" id="descending" title="{{ localization::tr("Change sort order") }}" aria-label="{{ localization::tr("Change sort order") }}" aria-pressed="{{ page.descending }}" hidden>
+            {% call m::icon("rufin-sort-name-symbolic") %}{% endcall %}
+          </button>
+          <button class="icon-button" type="button" id="filter-button" title="{{ localization::tr("Filter") }}" aria-label="{{ localization::tr("Filter") }}" aria-haspopup="dialog" aria-expanded="false">
+            {% call m::icon("rufin-filter-symbolic") %}{% endcall %}
+          </button>
+          <span id="playlist-order" class="toolbar-note" hidden>{{ localization::tr("Playlist order") }}</span>
+          <button type="button" class="primary" id="play-collection" {% if !page.play %}hidden{% endif %}>
+            {% call m::icon("rufin-media-playback-start-symbolic") %}{% endcall %}{{ localization::tr("Play") }}</button>
+          <button type="button" id="new-playlist" {% if !page.playlists %}hidden{% endif %}>
+            {% call m::icon("rufin-list-add-symbolic") %}{% endcall %}{{ localization::tr("New Playlist") }}</button>
+          <button type="button" id="import-playlist" {% if !page.playlists %}hidden{% endif %}>{{ localization::tr("Import Playlist") }}</button>
+          <button type="button" id="new-smart-playlist" hidden>
+            {% call m::icon("rufin-list-add-symbolic") %}{% endcall %}{{ localization::tr("New Smart Playlist") }}</button>
+        </form>
+        <!-- A Search page's By Title and By Lyrics, and the tabs of the sections it shows. -->
+        <div id="search-bar" hidden>
+          <div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Search") }}">
+            <label><input type="radio" name="search-mode" value="title" />{{ localization::tr("By Title") }}</label>
+            <label><input type="radio" name="search-mode" value="lyrics" />{{ localization::tr("By Lyrics") }}</label>
+          </div>
+          <div id="search-tabs" class="segmented" role="tablist" aria-label="{{ localization::tr("Search") }}"></div>
+        </div>
+        <!-- The filters that are on, each a chip that opens or removes it. -->
+        <div id="filter-chips" role="group" aria-label="{{ localization::tr("Active filters") }}"><div id="filter-chip-list"></div></div>
+        <!-- What the list sorts by, with the order in a row of its own under the fields beside Filter. -->
+        <div id="sort-menu" class="media-menu" popover="auto" role="dialog" aria-label="{{ localization::tr("Sort by") }}">
+          <div id="sort-options" role="radiogroup" aria-label="{{ localization::tr("Sort by") }}">
+            {% for (name, title, selected) in page.sorts %}<label class="menu-item"><input type="radio" form="library-toolbar" name="sort" value="{{ name }}" {% if selected %}checked{% endif %} /><span>{{ title }}</span>{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}</label>{% endfor %}
+          </div>
+          <div id="sort-order" class="segmented" role="radiogroup" aria-label="{{ localization::tr("Sort order") }}" {% if page.sort == "definition" %}hidden{% endif %}><label><input type="radio" form="library-toolbar" name="descending" value="false" {% if !page.descending %}checked{% endif %} />{{ localization::tr("Ascending") }}</label><label><input type="radio" form="library-toolbar" name="descending" value="true" {% if page.descending %}checked{% endif %} />{{ localization::tr("Descending") }}</label></div>
+        </div>
+        <div id="filter-popover" popover="auto" role="dialog" aria-label="{{ localization::tr("Filter") }}">
+          <div class="pref-group" id="filter-switches">
+            <label class="pref-row" data-filter="Favorites">
+              <span class="pref-label"><span>{{ localization::tr("Favorites") }}</span></span>
+              <input id="filter-favorites" type="checkbox" role="switch" />
+            </label>
+            <label class="pref-row" data-filter="Downloaded">
+              <span class="pref-label"><span>{{ localization::tr("Downloaded") }}</span></span>
+              <input id="filter-downloaded" type="checkbox" role="switch" />
+            </label>
+            <label class="pref-row" data-filter="Videos">
+              <span class="pref-label"><span>{{ localization::tr("Videos") }}</span></span>
+              <input id="filter-videos" type="checkbox" role="switch" />
+            </label>
+          </div>
+          <div class="pref-group" id="filter-values">
+            <div class="pref-row" data-filter="Genre">
+              <span class="pref-label"><span id="filter-genre-label">{{ localization::tr("Genre") }}</span></span>
+              <button id="filter-genre" type="button" aria-haspopup="dialog" aria-expanded="false" aria-labelledby="filter-genre-label filter-genre"><span>{{ localization::tr("Any") }}</span></button>
+            </div>
+            <div class="pref-row" data-filter="Year">
+              <span class="pref-label"><span>{{ localization::tr("Year") }}</span></span>
+              <span class="pref-unit">
+                <input id="filter-year-from" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ localization::tr("Any") }}" aria-label="{{ localization::tr("Minimum year") }}" />–<input id="filter-year-to" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ localization::tr("Any") }}" aria-label="{{ localization::tr("Maximum year") }}" />
+              </span>
+            </div>
+            <div class="pref-row" data-filter="Rating">
+              <span class="pref-label"><span>{{ localization::tr("Rating") }}</span></span>
+              <button id="filter-rating" type="button" aria-haspopup="dialog"><span>{{ localization::tr("Any") }}</span></button>
+            </div>
+            <label class="pref-row" data-filter="Added">
+              <span class="pref-label"><span>{{ localization::tr("Added") }}</span></span>
+              <select id="filter-added">
+                <option value="">{{ rufin_core::filters::added_title(None) }}</option>
+                {% for days in rufin_core::filters::ADDED_DAYS %}<option value="{{ days }}">{{ rufin_core::filters::added_title(Some(*days)) }}</option>{% endfor %}
+              </select>
+            </label>
+            <label class="pref-row" data-filter="Fidelity">
+              <span class="pref-label"><span>{{ localization::tr("Quality") }}</span></span>
+              <select id="filter-fidelity">
+                <option value="">{{ rufin_core::filters::fidelity_title(None) }}</option>
+                <option value="Lossless">{{ rufin_core::filters::fidelity_title(Some(library::Fidelity::Lossless)) }}</option>
+                <option value="HiRes">{{ rufin_core::filters::fidelity_title(Some(library::Fidelity::HiRes)) }}</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" id="filter-save" hidden>{% call m::icon("rufin-bookmark-symbolic") %}{% endcall %}{{ localization::tr("Add to Saved") }}</button>
+        </div>
+        <div id="filter-genre-menu" popover="auto" role="dialog" aria-label="{{ localization::tr("Genres") }}">
+          <input id="filter-genre-search" type="search" aria-label="{{ localization::tr("Search genres") }}" placeholder="{{ localization::tr("Search...") }}" />
+          <div id="filter-genre-options" role="group" aria-label="{{ localization::tr("Genres") }}"></div>
+        </div>
+        <!-- One filter's own picker, which its chip opens. -->
+        <div id="filter-chip-menu" popover="auto" role="dialog"></div>
+        <div id="page-loading" data-cards="{{ page::CARD_ROUTES.join(" ") }}" aria-hidden="true" hidden></div>
+        <div id="content" data-rendered="{{ page.connected && page.error.is_empty() }}" data-source="{{ page.source }}" data-folder="{{ page.folder }}" tabindex="-1" aria-busy="false" hx-sync="this:replace">
+          {% if !page.error.is_empty() %}<p class="empty-note" role="alert">{{ page.error }}</p>{% endif %}
+          {% if page.connected && page.needs_source() %}
+          <div class="empty">
+            {% call m::icon("rufin-home-symbolic") %}{% endcall %}
+            <h2>{{ localization::tr("Your music belongs here") }}</h2>
+            <p>{{ localization::tr("Add a music source to start listening.") }}</p>
+            <button type="button" class="primary" data-open-source>{{ localization::tr("Add Source") }}</button>
+          </div>
+          {% else %}{{ page.content|safe }}{% endif %}
+          <noscript><nav class="page-navigation without-js" aria-label="{{ localization::tr("Navigation") }}">
+            {% if let Some(url) = page.previous %}<a href="{{ url }}">{{ localization::tr("Previous") }}</a>{% endif %}
+            {% if let Some(url) = page.next %}<a href="{{ url }}">{{ localization::tr("Next") }}</a>{% endif %}
+          </nav></noscript>
+        </div>
+        <!-- A playlist page's bar while it is edited, on one line: a pill of Select All, Cancel and
+             Save, which grows as wide as the page while tracks are picked to show them and what
+             moves or removes them, or where Move to… puts them. -->
+        <div id="edit-bar" class="edit-bar">
+          <div class="edit-middle">
+            <strong id="edit-picked" role="status"></strong>
+            <!-- Where the bar has no room for its words, Clear is the count with a cross. -->
+            <button type="button" id="edit-clear" class="edit-flat" title="{{ localization::tr("Clear selection") }}"><span>{{ localization::tr("Clear") }}</span><b></b>{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+            <button type="button" id="edit-select-all" class="edit-flat">{{ localization::tr("Select All") }}</button>
+            <div id="edit-picks" class="edit-picks" hidden>
+              <div class="edit-moves" role="group">
+                <button type="button" data-move="start" title="{{ localization::tr("Move to top") }}" aria-label="{{ localization::tr("Move to top") }}">{% call m::icon("rufin-go-top-symbolic") %}{% endcall %}</button>
+                <button type="button" data-move="up" title="{{ localization::tr("Move up") }}" aria-label="{{ localization::tr("Move up") }}">{% call m::icon("rufin-go-up-symbolic") %}{% endcall %}</button>
+                <button type="button" data-move="down" title="{{ localization::tr("Move down") }}" aria-label="{{ localization::tr("Move down") }}">{% call m::icon("rufin-go-down-symbolic") %}{% endcall %}</button>
+                <button type="button" data-move="end" title="{{ localization::tr("Move to bottom") }}" aria-label="{{ localization::tr("Move to bottom") }}">{% call m::icon("rufin-go-bottom-symbolic") %}{% endcall %}</button>
+              </div>
+              <button type="button" id="edit-place" aria-pressed="false" title="{{ localization::tr("Move to...") }}" aria-label="{{ localization::tr("Move to...") }}">{% call m::icon("rufin-reorder-symbolic") %}{% endcall %}<span>{{ localization::tr("Move to...") }}</span></button>
+              <button type="button" id="edit-remove" class="destructive" title="{{ localization::tr("Remove") }}" aria-label="{{ localization::tr("Remove") }}">{% call m::icon("rufin-list-remove-symbolic") %}{% endcall %}<span>{{ localization::tr("Remove") }}</span></button>
+              <button type="button" id="edit-menu" title="{{ localization::tr("More") }}" aria-label="{{ localization::tr("More") }}" aria-haspopup="menu">{% call m::icon("rufin-view-more-symbolic") %}{% endcall %}</button>
+            </div>
+          </div>
+          <button type="button" id="edit-cancel" title="{{ localization::tr("Cancel") }}" aria-label="{{ localization::tr("Cancel") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}<span>{{ localization::tr("Cancel") }}</span></button>
+          <button type="button" id="edit-done" class="primary" title="{{ localization::tr("Save") }}" aria-label="{{ localization::tr("Save") }}">{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}<span>{{ localization::tr("Save") }}</span></button>
+        </div>
+        <div id="edit-line" aria-hidden="true" hidden></div>
+      </main>
+
+      <aside id="right-panel" aria-label="{{ localization::tr("Queue") }}">
+        <!-- The queue panel, as GTK's: its tabs, Up next's row with the count and its tools, and the rows. -->
+        <section id="queue-panel" data-tab="upnext">
+        <div id="queue-tabs" class="queue-tabs" role="tablist" aria-label="{{ localization::tr("Queue") }}">
+          <button type="button" role="tab" data-tab="upnext" aria-selected="true" title="{{ localization::tr("Up next") }}">{% call m::icon("rufin-queue-symbolic") %}{% endcall %}<span class="tab-name">{{ localization::tr("Up next") }}</span></button>
+          <button type="button" role="tab" data-tab="chat" aria-selected="false" title="{{ localization::tr("Chat") }}" hidden>{% call m::icon("rufin-chat-bubble-symbolic") %}{% endcall %}<span class="tab-name">{{ localization::tr("Chat") }}</span><span id="queue-room-unread" hidden></span></button>
+          <button type="button" role="tab" data-tab="queues" aria-selected="false" title="{{ localization::tr("Queues") }}">{% call m::icon("rufin-history-symbolic") %}{% endcall %}<span class="tab-name">{{ localization::tr("Queues") }}</span></button>
+          <a id="close-right" class="icon-button mobile" aria-label="{{ localization::tr("Collapse sidebar") }}" href="#main">{% call m::icon("rufin-sidebar-collapse-right-symbolic") %}{% endcall %}</a>
+        </div>
+        <div id="queue-page" role="tabpanel">
+          <div id="queue-head" class="queue-head">
+            <div class="queue-lead">
+              <strong id="queue-count">{{ page.queue_count_text() }}</strong>
+              <strong id="queue-room-name" hidden></strong><span id="queue-room-songs" hidden></span>
+            </div>
+            <button id="queue-room-undo" class="icon-button" type="button" title="{{ localization::tr("Undo") }}" aria-label="{{ localization::tr("Undo") }}" hidden>{% call m::icon("rufin-edit-undo-symbolic") %}{% endcall %}</button>
+            <span id="queue-loading" class="loading" role="status" aria-label="{{ localization::tr("Loading...") }}" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" pathLength="100"/><circle cx="8" cy="8" pathLength="100"/></svg></span>
+            <label id="queue-search-field" class="queue-search" hidden>{% call m::icon("rufin-search-symbolic") %}{% endcall %}<input id="queue-search" type="search" autocomplete="off" placeholder="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search queue") }}" /></label>
+            <span class="queue-tools">
+              <button id="clear-queue" form="transport-form" formaction="/api/queue/clear" class="icon-button queue-tool" title="{{ localization::tr("Clear queue") }}" aria-label="{{ localization::tr("Clear queue") }}">{% call m::icon("rufin-user-trash-symbolic") %}{% endcall %}</button>
+              <button id="queue-more" type="button" class="icon-button queue-tool" aria-haspopup="menu" title="{{ localization::tr("More") }}" aria-label="{{ localization::tr("More") }}">{% call m::icon("rufin-view-more-symbolic") %}{% endcall %}</button>
+              <button id="queue-search-open" type="button" class="icon-button queue-tool" title="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search") }}" aria-pressed="false">{% call m::icon("rufin-search-symbolic") %}{% endcall %}</button>
+            </span>
+            <label class="queue-limit" for="queue-limit"
+              ><span>{{ localization::tr("Show") }}</span><select id="queue-limit" aria-label="{{ localization::tr("Queue tracks to show") }}">
+                <option selected>5</option>
+                <option>10</option>
+                <option>25</option>
+                <option>50</option>
+                <option>100</option>
+              </select></label
+            >
+          </div>
+          <div id="queue-select-head" class="queue-head" hidden>
+            <button id="queue-select-leave" type="button" class="icon-button queue-tool" title="{{ localization::tr("Cancel") }}" aria-label="{{ localization::tr("Cancel") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+            <strong id="queue-selected" role="status"></strong>
+            <button id="queue-select-all" type="button" class="queue-text-button">{{ localization::tr("Select All") }}</button>
+          </div>
+          <ol id="queue" style="{{ page.queue_size }}" aria-label="{{ localization::tr("Queue") }}">
+            {% for row in page.queue %}
+            <li class="queue-row" data-position="{{ row.position }}">
+              <span class="number">{{ loop.index }}</span>
+              <form class="queue-track" method="post" action="/api/queue/activate">
+                <input type="hidden" name="csrf" value="{{ page.csrf }}" />
+                <input type="hidden" name="return" value="{{ page.here }}" />
+                <input type="hidden" name="position" value="{{ row.position }}" />
+                <button class="queue-select" formaction="/api/queue/activate"><strong>{{ row.title }}</strong></button>
+                {% if row.video %}{% call m::video_mark() %}{% endcall %}{% endif %}<span class="metadata-link queue-artist">{{ row.artist }}</span>
+              </form>
+            </li>
+            {% endfor %}
+          </ol>
+          <!-- Select mode's bar, with the playlist edit bar's parts, over the list's end. -->
+          <div id="queue-select-bar" class="queue-select-bar" hidden>
+            <div class="edit-moves" role="group">
+              <button type="button" data-queue-move="up" title="{{ localization::tr("Move up") }}" aria-label="{{ localization::tr("Move up") }}">{% call m::icon("rufin-go-up-symbolic") %}{% endcall %}</button>
+              <button type="button" data-queue-move="down" title="{{ localization::tr("Move down") }}" aria-label="{{ localization::tr("Move down") }}">{% call m::icon("rufin-go-down-symbolic") %}{% endcall %}</button>
+            </div>
+            <button type="button" id="queue-add-to" aria-haspopup="menu">{% call m::icon("rufin-list-add-symbolic") %}{% endcall %}<span>{{ localization::tr("Add to...") }}</span></button>
+            <span class="queue-select-gap"></span>
+            <button type="button" id="queue-remove" class="destructive">{% call m::icon("rufin-list-remove-symbolic") %}{% endcall %}<span>{{ localization::tr("Remove") }}</span></button>
+          </div>
+        </div>
+        <section id="room-chat" role="tabpanel" aria-label="{{ localization::tr("Chat") }}" hidden>
+          <ol id="room-feed"></ol>
+          <form id="room-composer">
+            <input id="room-message" type="text" autocomplete="off" enterkeyhint="send" placeholder="{{ localization::tr("Message") }}" aria-label="{{ localization::tr("Message") }}" />
+            <button type="submit">{{ localization::tr("Send") }}</button>
+          </form>
+        </section>
+        <section id="queue-history" role="tabpanel" aria-label="{{ localization::tr("Queues") }}" hidden>
+          <div id="queue-history-list"></div>
+        </section>
+        </section>
+        <div id="queue-lyrics-divider" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="{{ localization::tr("Queue") }}" aria-valuemin="10" aria-valuemax="90" aria-valuenow="50"></div>
+        <section id="visualizer-panel" aria-label="{{ localization::tr("Visualizer") }}" hidden>
+          <canvas id="sidebar-visualizer" class="visualizer-canvas" aria-hidden="true"></canvas>
+        </section>
+        <section id="lyrics-panel">
+          <div id="lyrics" class="lyrics-view" aria-label="{{ localization::tr("Lyrics") }}">
+            <p class="empty-note">{{ localization::tr("Lyrics will appear here.") }}</p>
+          </div>
+          <div id="lyrics-top-controls">
+            <button type="button" id="lyrics-edit" class="icon-button" title="{{ localization::tr("Edit lyrics") }}" aria-label="{{ localization::tr("Edit lyrics") }}" hidden>{% call m::icon("rufin-document-edit-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-settings" class="icon-button" title="{{ localization::tr("Settings") }}" aria-label="{{ localization::tr("Settings") }}">{% call m::icon("rufin-applications-system-symbolic") %}{% endcall %}</button>
+          </div>
+          <div id="lyrics-controls" hidden>
+            <button type="button" id="lyrics-offset" title="{{ localization::tr("Lyrics offset (ms)") }}" aria-label="{{ localization::tr("Lyrics offset (ms)") }}">{% call m::icon("rufin-preferences-system-time-symbolic") %}{% endcall %}<span id="lyrics-offset-value">0 ms</span></button>
+          </div>
+          <div id="lyrics-sync-dock" hidden>
+            <div class="lyrics-sync-readout">
+              <button type="button" id="lyrics-sync-cancel" class="icon-button" title="{{ localization::tr("Cancel") }}" aria-label="{{ localization::tr("Cancel") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+              <input id="lyrics-offset-entry" value="0 ms" maxlength="24" autocomplete="off" aria-label="{{ localization::tr("Lyrics offset (ms)") }}" />
+              <button type="button" id="lyrics-sync-done" class="icon-button" title="{{ localization::tr("Done") }}" aria-label="{{ localization::tr("Done") }}">{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}</button>
+            </div>
+            <div class="lyrics-sync-ends">
+              <span>{{ localization::tr("Later") }}</span>
+              <p class="lyrics-sync-hint" id="lyrics-sync-hint">{{ localization::tr("Drag the ruler, or pick a line as it starts") }}</p>
+              <p class="lyrics-sync-hint" id="lyrics-sync-picked" hidden>{{ localization::tr("Set from the line you picked") }}</p>
+              <span>{{ localization::tr("Earlier") }}</span>
+            </div>
+            <div id="lyrics-offset-ruler" class="lyrics-offset-ruler" role="slider" tabindex="0" aria-label="{{ localization::tr("Lyrics offset (ms)") }}"><div class="ruler-tape"></div><div class="ruler-needle"></div></div>
+            <div class="lyrics-sync-actions">
+              <button type="button" id="lyrics-offset-reset">{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}{{ localization::tr("Reset") }}</button>
+              <button type="button" id="lyrics-save" class="primary">{% call m::icon("rufin-download-symbolic") %}{% endcall %}{{ localization::tr("Save Lyrics") }}</button>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- The fullscreen player, as GTK's: the page's header and bar stay, and the stage between
+           them holds the cover and its names, the lyrics and the queue panel, which move in while
+           it shows. Under the bar's narrow width a row above the bar holds Close and the toggles. -->
+      <section id="fullscreen-player" aria-label="{{ localization::tr("Now Playing") }}" data-form="bar" data-shape="cover" data-background="image" hidden>
+        <div id="fullscreen-backdrop" aria-hidden="true"></div>
+        <canvas id="fullscreen-visualizer" class="visualizer-canvas" aria-hidden="true" hidden></canvas>
+        <div id="fullscreen-stage">
+          <div id="fullscreen-main">
+            <!-- Where the cover and the lyrics don't fit side by side: the small cover and names above the lyrics. -->
+            <div id="fullscreen-strip">
+              <span class="cover" id="fullscreen-strip-cover"></span>
+              <span class="fullscreen-strip-text"><strong id="fullscreen-strip-title"></strong><span id="fullscreen-strip-byline"></span></span>
+            </div>
+            <div id="fullscreen-block">
+              <div id="fullscreen-cover-box">
+                <div class="cover" id="fullscreen-cover"></div>
+              </div>
+              <div class="fullscreen-details">
+                <strong id="fullscreen-title"></strong>
+                <button class="metadata-link" id="fullscreen-artist"></button>
+                <button class="metadata-link" id="fullscreen-album"></button>
+                <div id="fullscreen-meta"></div>
+              </div>
+              <!-- Customize display's "Under the cover": the lyrics in a short block under the names. -->
+              <div id="fullscreen-under" class="fullscreen-card"></div>
+            </div>
+            <div id="fullscreen-lyrics" class="fullscreen-card"></div>
+          </div>
+          <div id="fullscreen-queue"></div>
+        </div>
+        <div id="fullscreen-row">
+          <button type="button" id="close-fullscreen" class="icon-button" title="{{ localization::tr("Close fullscreen player") }}" aria-label="{{ localization::tr("Close fullscreen player") }}">{% call m::icon("rufin-go-down-symbolic") %}{% endcall %}</button>
+          <!-- Video comes and goes at More's outer side, so More keeps its place: before it here, after it in the bar's seat. -->
+          <button type="button" id="fullscreen-video" class="icon-button" aria-pressed="false" title="{{ localization::tr("Switch to video") }}" aria-label="{{ localization::tr("Switch to video") }}" hidden>{% call m::icon("rufin-video-x-generic-symbolic") %}{% endcall %}</button>
+          <button type="button" id="fullscreen-more" class="icon-button" aria-haspopup="menu" title="{{ localization::tr("More actions") }}" aria-label="{{ localization::tr("More actions") }}">{% call m::icon("rufin-view-more-symbolic") %}{% endcall %}</button>
+          <button type="button" id="fullscreen-lyrics-toggle" class="icon-button" data-pane="lyrics" aria-pressed="false" title="{{ localization::tr("Lyrics") }}" aria-label="{{ localization::tr("Lyrics") }}">{% call m::icon("rufin-text-center-symbolic") %}{% endcall %}</button>
+          <button type="button" id="fullscreen-queue-toggle" class="icon-button" data-pane="queue" aria-pressed="false" title="{{ localization::tr("Queue") }}" aria-label="{{ localization::tr("Queue") }}">{% call m::icon("rufin-queue-symbolic") %}{% endcall %}</button>
+        </div>
+      </section>
+      <!-- The fullscreen player's Customize display, the Layout rows Preferences has too. -->
+      <div id="fullscreen-settings-popover" class="settings-popover" popover="auto" role="dialog" aria-label="{{ localization::tr("Customize display") }}">
+        <div class="pref-group-header"><h4>{{ localization::tr("Layout") }}</h4>{% call m::reset_section("fullscreen_layout") %}{% endcall %}</div>
+        <div class="pref-group">
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Lyrics") }}</span></span><div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Lyrics") }}"><label><input type="radio" name="fullscreen-lyrics-placement" value="false" data-setting="/fullscreen_lyrics_under_cover" />{{ localization::tr("Beside the cover") }}</label><label><input type="radio" name="fullscreen-lyrics-placement" value="true" data-setting="/fullscreen_lyrics_under_cover" />{{ localization::tr("Under the cover") }}</label></div></div>
+          {% call m::switch("/fullscreen_lyrics_visible", localization::tr("Show lyrics"), "") %}{% endcall %}
+          {% call m::switch("/fullscreen_hide_lyrics_controls", localization::tr("Hide lyrics controls"), localization::tr("Hovering the lyrics shows only the scrollbar")) %}{% endcall %}
+          {% call m::switch("/fullscreen_visualizer_visible", localization::tr("Show visualizer"), "") %}{% endcall %}
+          {% call m::switch("/fullscreen_dynamic_background", localization::tr("Dynamic background"), "") %}{% endcall %}
+          {% call m::switch("/fullscreen_background_image", localization::tr("Enable background image"), "") %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Background blur") }}</span></span><span class="pref-range"><input type="range" min="0" max="20" step="1" data-factor="100" data-unit="%" data-setting="/fullscreen_background_blur" /><output></output></span></label>
+          {% call m::switch("/fullscreen_pane_boxes", localization::tr("Boxes around views"), "") %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Box opacity") }}</span></span><span class="pref-range"><input type="range" min="0" max="100" step="1" data-factor="100" data-unit="%" data-setting="/fullscreen_pane_box_opacity" /><output></output></span></label>
+          {% call m::switch("/fullscreen_auto_hide", localization::tr("Hide controls when idle"), "") %}{% endcall %}
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Hide after") }}</span></span><span class="pref-range"><input type="range" min="1" max="30" step="1" data-unit=" s" data-setting="/fullscreen_auto_hide_seconds" /><output></output></span></label>
+          {% call m::switch("/video_click_toggles_playback", localization::tr("Click to play or pause"), "") %}{% endcall %}
+        </div>
+      </div>
+
+      <form id="transport-form" data-enhanced-form method="post" action="/api/queue/activate">
+        <input type="hidden" name="id" value="{{ page.source }}" />
+        <input type="hidden" name="csrf" value="{{ page.csrf }}" />
+        <input type="hidden" name="return" value="{{ page.here }}" />
+      </form>
+      <form id="current-track-form" data-enhanced-form method="post" action="/api/queue/activate" hidden>
+        <input type="hidden" name="csrf" value="{{ page.csrf }}" />
+        <input type="hidden" name="return" value="{{ page.here }}" />
+        <input type="hidden" name="position" value="{{ page.current_position() }}" />
+        <input type="hidden" name="payload" value="{{ page.current_selection() }}" />
+      </form>
+      <footer class="player" aria-label="{{ localization::tr("Playback controls") }}">
+        <div class="player-track">
+          <button type="button" class="cover mini" id="mini-cover" title="{{ localization::tr("Open fullscreen player") }}" aria-label="{{ localization::tr("Open fullscreen player") }}">
+            {% if page.preview.is_empty() %}{% call m::icon("rufin-symbolic") %}{% endcall %}{% else %}<img src="{{ page.preview }}" alt="" />{% endif %}
+          </button>
+          <div>
+            <div class="player-title-row">
+              <strong id="player-title">{% if page.playing.is_empty() %}{{ localization::tr("Nothing playing") }}{% else %}{{ page.playing }}{% endif %}</strong>
+              <button type="button" id="player-menu" class="icon-button" popovertarget="track-menu" aria-haspopup="menu" aria-label="{{ localization::tr("More actions") }}" title="{{ localization::tr("More actions") }}" {% if !page.has_current() %}disabled{% endif %}>
+                {% call m::icon("rufin-view-more-symbolic") %}{% endcall %}
+              </button>
+              <button type="button" id="player-video" class="icon-button" aria-pressed="false" title="{{ localization::tr("Switch to video") }}" aria-label="{{ localization::tr("Switch to video") }}" hidden>{% call m::icon("rufin-video-x-generic-symbolic") %}{% endcall %}</button>
+            </div>
+            <button class="metadata-link" id="player-artist">{{ page.artist }}</button>
+            <div class="player-album-row">
+              <button class="metadata-link" id="player-album">{{ page.album }}</button>
+              <span class="live-mark" id="player-live"><span class="live-dot"></span>{{ localization::tr("LIVE") }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="transport">
+          <div class="transport-buttons">
+            <button
+              id="auto-dj" form="transport-form" formaction="/api/playback/auto-dj"
+              class="icon-button"
+              aria-label="{{ localization::tr("Auto DJ") }}"
+              aria-pressed="{{ page.enabled("auto_dj") }}"
+              title="{{ localization::tr("Auto DJ") }}"
+            >
+              {% call m::icon("rufin-auto-dj-symbolic") %}{% endcall %}
+            </button>
+            <button
+              id="shuffle" form="transport-form" formaction="/api/playback/shuffle" name="payload" value='{"enabled":{{ !page.enabled("shuffle") }}}'
+              class="icon-button"
+              aria-label="{{ localization::tr("Shuffle") }}"
+              aria-pressed="{{ page.enabled("shuffle") }}"
+              title="{{ localization::tr("Shuffle") }}"
+            >
+              {% call m::icon("rufin-shuffle-symbolic") %}{% endcall %}
+            </button>
+            <button
+              id="previous" form="transport-form" formaction="/api/playback/previous"
+              class="icon-button"
+              aria-label="{{ localization::tr("Previous") }}"
+              {% if page.live() %}disabled{% endif %}
+            >
+              {% call m::icon("rufin-media-skip-backward-symbolic") %}{% endcall %}
+            </button>
+            <button id="play-pause" form="transport-form" formaction="/api/playback/{% if page.paused %}play{% else %}pause{% endif %}" class="play-button" aria-label="{% if page.paused %}{{ localization::tr("Play") }}{% else %}{{ localization::tr("Pause") }}{% endif %}">
+              {% if page.paused %}{% call m::icon("rufin-media-playback-start-symbolic") %}{% endcall %}{% else %}{% call m::icon("rufin-media-playback-pause-symbolic") %}{% endcall %}{% endif %}
+              <span class="loading" role="status" aria-label="{{ localization::tr("Loading...") }}" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" pathLength="100"/><circle cx="8" cy="8" pathLength="100"/></svg></span>
+            </button>
+            <button id="next" form="transport-form" formaction="/api/playback/next" class="icon-button" aria-label="{{ localization::tr("Next") }}" {% if page.live() %}disabled{% endif %}>
+              {% call m::icon("rufin-media-skip-forward-symbolic") %}{% endcall %}
+              <span id="next-votes" hidden></span>
+            </button>
+            <button
+              id="repeat" form="transport-form" formaction="/api/playback/repeat" name="payload" value='{"mode":"{% if page.controls["repeat"] == "off" %}all{% else if page.controls["repeat"] == "all" %}one{% else %}off{% endif %}"}'
+              class="icon-button"
+              aria-label="{{ page.repeat_title() }}"
+              aria-pressed="false"
+              title="{{ page.repeat_title() }}"
+            >
+              {% call m::icon("rufin-repeat-symbolic") %}{% endcall %}
+            </button>
+            <div class="mix-buttons" id="mix-buttons">
+              <button
+                id="mix"
+                class="icon-button"
+                aria-label="{{ localization::tr("Mix") }}"
+                title="{{ localization::tr("Mix") }}"
+                aria-haspopup="dialog"
+              >
+                {% call m::icon("rufin-mix-symbolic") %}{% endcall %}
+              </button>
+            </div>
+          </div>
+          <div class="seek-row">
+            <time id="position">{{ page.position_time() }}</time
+            ><input
+              id="seek" form="transport-form" name="position_ms"
+              type="range"
+              min="0"
+              max="{{ page.duration }}"
+              step="1000"
+              value="{{ page.position }}"
+              aria-label="{{ localization::tr("Playback position") }}"
+            /><time id="duration">{{ page.duration_time() }}</time><span class="live-mark" id="seek-live"><span class="live-dot"></span>{{ localization::tr("LIVE") }}</span><noscript><button class="without-js" form="transport-form" formaction="/api/playback/seek">{{ localization::tr("Save") }}</button></noscript>
+          </div>
+        </div>
+        <div class="player-actions">
+          <button id="sleep-timer-button" class="icon-button" type="button" title="{{ localization::tr("Sleep timer") }}" aria-label="{{ localization::tr("Sleep timer") }}" aria-haspopup="dialog">
+            {% call m::icon("rufin-sleep-timer-symbolic") %}{% endcall %}<span id="sleep-timer-short" hidden></span>
+          </button>
+          <button id="playback-settings-button" class="icon-button" type="button" popovertarget="playback-settings" title="{{ localization::tr("Settings") }}" aria-label="{{ localization::tr("Settings") }}" aria-haspopup="menu">
+            {% call m::icon("rufin-mixer-sliders-symbolic") %}{% endcall %}
+          </button>
+          <div class="volume">
+            <button
+              id="current-favorite" form="current-track-form" formaction="/api/favorite"
+              class="icon-button"
+              title="{{ localization::tr("Favorite") }}"
+              aria-label="{{ localization::tr("Favorite current track") }}"
+              aria-pressed="{{ page.current_favorite }}"
+              {% if !page.has_current() || page.live() %}disabled{% endif %}
+            >
+              {% call m::icon("rufin-heart-outline-symbolic") %}{% endcall %}
+            </button>
+            <a
+              class="icon-button"
+              id="toggle-right"
+              title="{{ localization::tr("Hide sidebar") }}"
+              aria-label="{{ localization::tr("Hide sidebar") }}"
+              aria-expanded="true"
+             href="#right-panel">
+              {% call m::icon("rufin-sidebar-collapse-right-symbolic") %}{% endcall %}
+            </a>
+            <button
+              id="mute" form="transport-form" formaction="/api/playback/mute" name="payload" value='{"muted":{{ !page.enabled("muted") }}}'
+              class="icon-button"
+              aria-label="{{ localization::tr("Mute") }}"
+              aria-pressed="{{ page.enabled("muted") }}"
+            >
+              {% call m::icon("rufin-audio-volume-high-symbolic") %}{% endcall %}</button
+            ><input
+              id="volume" form="transport-form" name="volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value="{{ page.volume }}"
+              data-step="{{ page.volume_step }}"
+              aria-label="{{ localization::tr("Volume") }}"
+            /><noscript><button class="without-js" form="transport-form" formaction="/api/playback/volume">{{ localization::tr("Save") }}</button></noscript>
+          </div>
+        </div>
+      </footer>
+      <dialog id="renderer-dialog" aria-labelledby="renderer-dialog-title">
+        <form method="dialog">
+          <h2 id="renderer-dialog-title"></h2>
+          <p id="renderer-dialog-prompt"></p>
+          <label class="pref-row"><span class="pref-label"><span id="renderer-dialog-label"></span></span><input id="renderer-address" type="text" autocomplete="off" spellcheck="false" /></label>
+          <p id="renderer-dialog-note" class="pref-note" hidden></p>
+          <div class="connect-actions">
+            <button value="cancel">{{ localization::tr("Cancel") }}</button>
+            <button id="renderer-dialog-confirm" value="confirm" class="primary"></button>
+          </div>
+        </form>
+      </dialog>
+      <div id="playback-output" popover="auto" role="dialog" aria-labelledby="playback-output-title">
+        <div class="playback-output-heading">
+          <div class="menu-heading" id="playback-output-title">{{ localization::tr("Casting") }}</div>
+          <span id="playback-output-status" class="playback-output-status" hidden><span class="spinner" aria-hidden="true"></span><span id="playback-output-status-text"></span></span>
+        </div>
+        <div id="playback-output-list" class="playback-output-list"></div>
+      </div>
+      <div id="sleep-timer" popover="auto" role="dialog" aria-label="{{ localization::tr("Sleep timer") }}" data-minutes="{{ page.sleep_minutes() }}" data-tracks="{{ page.sleep_tracks() }}" data-most-minutes="{{ page.sleep_most_minutes() }}" data-most-tracks="{{ page.sleep_most_tracks() }}">
+        <div class="menu-heading" id="sleep-timer-title">{{ localization::tr("Sleep timer") }}</div>
+        <div id="sleep-timer-running" hidden>
+          <div id="sleep-timer-countdown"></div>
+          <div id="sleep-timer-caption"></div>
+          <div class="sleep-timer-actions">
+            <button id="sleep-timer-extend" class="pill" type="button"></button>
+            <button id="sleep-timer-off" class="pill flat destructive" type="button">{{ localization::tr("Turn off") }}</button>
+          </div>
+          <hr />
+        </div>
+        <div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Sleep timer") }}">
+          <label><input type="radio" name="sleep-timer-kind" value="minutes" checked />{{ localization::tr("Time") }}</label>
+          <label><input type="radio" name="sleep-timer-kind" value="tracks" />{{ localization::tr("Tracks") }}</label>
+        </div>
+        <div id="sleep-timer-presets" class="chips"></div>
+        <div class="sleep-timer-custom">
+          <label for="sleep-timer-value" id="sleep-timer-value-label">{{ localization::tr("Minutes") }}</label>
+          <input id="sleep-timer-value" type="number" min="1" value="25" inputmode="numeric" />
+          <button id="sleep-timer-start" class="pill suggested" type="button">{{ localization::tr("Start") }}</button>
+        </div>
+        <label class="menu-switch" id="sleep-timer-finish">{{ localization::tr("Finish the last track") }}<input id="sleep-timer-finish-track" type="checkbox" role="switch" /></label>
+      </div>
+      <div id="playback-settings" popover="auto" role="menu" aria-label="{{ localization::tr("Settings") }}">
+        <div id="playback-settings-main">
+        <p class="pref-note" id="playback-processing-off" data-casting="{{ localization::tr("Audio processing is unavailable while casting") }}" hidden></p>
+        <label class="menu-switch">{{ localization::tr("Audio output") }}<select class="audio-output" aria-label="{{ localization::tr("Audio output") }}"></select></label>
+        <label class="menu-switch" id="playback-bit-perfect" hidden><span class="pref-label"><span>{{ localization::tr("Bit-perfect playback") }}</span><small id="playback-bit-perfect-status" data-choose-device="{{ localization::tr("Choose a device for bit-perfect playback") }}"></small></span><button type="button" class="icon-button" id="playback-bit-perfect-tip-button" popovertarget="playback-bit-perfect-tip" title="{{ localization::tr("About bit-perfect playback") }}" aria-label="{{ localization::tr("About bit-perfect playback") }}">{% call m::icon("rufin-dialog-information-symbolic") %}{% endcall %}</button><input type="checkbox" role="switch" id="playback-bit-perfect-switch" aria-label="{{ localization::tr("Bit-perfect playback") }}" /></label>
+        <div id="playback-bit-perfect-tip" class="menu-tip" popover="auto"><p>{{ rufin_core::settings::presentation::bit_perfect_tip() }}</p><a href="#" id="playback-bit-perfect-settings">{{ localization::tr("Bit-perfect settings") }}</a></div>
+        <button class="menu-item" role="menuitem" type="button" id="playback-equalizer"><span>{{ localization::tr("Equalizer") }}</span><span class="menu-state"><span id="playback-equalizer-state"></span>{% call m::icon("rufin-go-next-symbolic") %}{% endcall %}</span></button>
+        <div id="playback-transition">
+          <div class="menu-switch">{% call m::transition_mode("transition-mode") %}{% endcall %}</div>
+          <label class="menu-switch" data-playback-row="crossfade">{% call m::crossfade_seconds_title() %}{% endcall %}<span class="pref-range"><input type="range" step="1" data-setting="/playback/crossfade_seconds" /><output></output></span></label>
+          {% call m::skip_silence("menu-switch") %}{% endcall %}
+        </div>
+        <div id="playback-processing">
+          <label class="menu-switch">{{ localization::tr("Playback speed") }}<span class="pref-range"><input type="range" step="0.05" data-setting="/playback/playback_rate" /><output></output></span></label>
+          <label class="menu-switch">{{ localization::tr("Preserve pitch") }}<input type="checkbox" role="switch" data-setting="/playback/preserve_pitch" /></label>
+        </div>
+        <label class="menu-switch">{{ localization::tr("Show playback queue") }}<input type="checkbox" role="switch" data-setting="/right_panel/queue_visible" /></label>
+        <label class="menu-switch">{{ localization::tr("Show lyrics") }}<input type="checkbox" role="switch" data-setting="/lyrics_panel_visible" /></label>
+        </div>
+        <div id="playback-equalizer-page" hidden><button type="button" class="icon-button" id="eq-back" title="{{ localization::tr("Back") }}" aria-label="{{ localization::tr("Back") }}">{% call m::icon("rufin-go-previous-symbolic") %}{% endcall %}</button></div>
+      </div>
+      <div id="toast" role="status" hidden></div>
+      <!-- A Rufin playlist's linked file, from its page's pill while it is edited. -->
+      <div id="playlist-file" class="playlist-file" popover="auto" role="dialog" aria-label="{{ localization::tr("Linked file") }}">
+        <div class="pref-group">
+          <div class="pref-row playlist-link">
+            <span class="pref-label"><span>{{ localization::tr("Linked file") }}</span><small id="playlist-file-display" data-unlinked="{{ localization::tr("No file linked") }}"></small></span>
+            <div class="playlist-link-fields">
+              <input id="playlist-file-path" aria-label="{{ localization::tr("Path") }}" placeholder="{{ localization::tr("Path") }}" />
+              <select id="playlist-file-source" aria-label="{{ localization::tr("Source") }}"></select>
+            </div>
+            <div class="playlist-link-actions">
+              <button type="button" data-playlist-file="link">{{ localization::tr("Load file contents") }}</button>
+              <button type="button" data-playlist-file="link" data-force="true">{{ localization::tr("Replace file contents") }}</button>
+            </div>
+          </div>
+          <div class="pref-rows" data-linked>
+            <div class="pref-row"><label class="pref-label" for="playlist-file-name"><span>{{ localization::tr("Filename") }}</span></label>
+              <span class="playlist-filename-field"><input id="playlist-file-name" /><button type="button" data-playlist-file="rename">{{ localization::tr("Rename file") }}</button></span></div>
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Refresh automatically") }}</span></span><input type="checkbox" role="switch" id="playlist-file-refresh" /></label>
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Save changes automatically") }}</span></span>
+              <select id="playlist-file-save"><option value="inherit">{{ localization::tr("Use source setting") }}</option><option value="off">{{ localization::tr("Off") }}</option><option value="on">{{ localization::tr("On") }}</option></select></label>
+            <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Path format") }}</span></span>
+              <select id="playlist-file-mode"><option value="automatic">{{ localization::tr("Automatic") }}</option><option value="relative">{{ localization::tr("Relative") }}</option><option value="absolute">{{ localization::tr("Absolute") }}</option></select></label>
+          </div>
+        </div>
+        <p id="playlist-file-error" class="error" role="status"></p>
+        <div class="playlist-file-actions" data-linked>
+          <button type="button" data-playlist-file="save">{{ localization::tr("Save") }}</button>
+          <button type="button" data-playlist-file="reload">{{ localization::tr("Reload") }}</button>
+          <button type="button" data-playlist-file="unlink">{{ localization::tr("Unlink") }}</button>
+          <button type="button" data-playlist-file="delete" class="destructive">{{ localization::tr("Delete") }}</button>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="mix-dialog"
+      popover="auto"
+      role="dialog"
+      aria-labelledby="mix-title"
+    >
+      <form id="mix-form">
+        <div class="mix-heading">
+          <h2 id="mix-title">{{ localization::tr("Quick Mix") }}</h2>
+          <span id="mix-dots" aria-hidden="true"></span>
+          <button type="button" class="icon-button" id="mix-previous" aria-label="{{ localization::tr("Previous page") }}" title="{{ localization::tr("Previous page") }}">{% call m::icon("rufin-go-previous-symbolic") %}{% endcall %}</button>
+          <button type="button" class="icon-button" id="mix-next" aria-label="{{ localization::tr("Next page") }}" title="{{ localization::tr("Next page") }}">{% call m::icon("rufin-go-next-symbolic") %}{% endcall %}</button>
+        </div>
+        <div class="segmented" role="radiogroup" aria-labelledby="mix-title">
+          <label><input type="radio" name="mix-unit" value="0" checked />{{ localization::tr("Tracks") }}</label>
+          <label><input type="radio" name="mix-unit" value="1" />{{ localization::tr("Albums") }}</label>
+        </div>
+        <!-- Pages of three-column kind tiles, which mix.js builds from core's kinds. -->
+        <div id="mix-played" role="group" aria-labelledby="mix-title"></div>
+        <div class="pref-group">
+          <div class="pref-row">
+            <span class="pref-label"><span id="mix-genre-label">{{ localization::tr("Genre") }}</span></span>
+            <button
+              id="mix-genre"
+              type="button"
+              aria-haspopup="listbox"
+              aria-expanded="false"
+              aria-labelledby="mix-genre-label mix-genre"
+            ><span>{{ localization::tr("Any") }}</span></button>
+          </div>
+          <div class="pref-row">
+            <span class="pref-label"><span>{{ localization::tr("Years") }}</span></span>
+            <span class="pref-unit">
+              <input id="mix-min-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ localization::tr("Any") }}" aria-label="{{ localization::tr("Minimum year") }}" />–<input id="mix-max-year" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="{{ localization::tr("Any") }}" aria-label="{{ localization::tr("Maximum year") }}" />
+            </span>
+          </div>
+          <label class="pref-row">
+            <span class="pref-label"><span>{{ localization::tr("Favorites only") }}</span></span>
+            <input id="mix-favorites" type="checkbox" role="switch" />
+          </label>
+          <div class="pref-row">
+            <span class="pref-label" id="mix-count-label"><span>{{ localization::tr("Tracks") }}</span><span hidden>{{ localization::tr("Albums") }}</span><small hidden>{{ localization::tr("Each plays whole") }}</small></span>
+            <div class="spin" role="group" aria-labelledby="mix-count-label">
+              <button type="button" data-step="-1" aria-label="{{ localization::tr("Decrease") }}">{% call m::icon("rufin-list-remove-symbolic") %}{% endcall %}</button>
+              <input id="mix-count" type="number" min="1" max="500" value="100" required aria-labelledby="mix-count-label" />
+              <button type="button" data-step="1" aria-label="{{ localization::tr("Increase") }}">{% call m::icon("rufin-list-add-symbolic") %}{% endcall %}</button>
+            </div>
+          </div>
+        </div>
+        <div id="genre-menu" popover="auto">
+          <input
+            id="genre-search"
+            type="search"
+            aria-label="{{ localization::tr("Search genres") }}"
+            placeholder="{{ localization::tr("Search...") }}"
+          />
+          <button id="any-genre" type="button" role="option">{{ localization::tr("Any") }}</button>
+          <div id="genre-options" role="listbox" aria-label="{{ localization::tr("Genres") }}">
+            <div id="genre-window"></div>
+          </div>
+        </div>
+        <div class="dialog-actions">
+          <button type="submit" value="replace" class="primary">
+            {% call m::icon("rufin-media-playback-start-symbolic") %}{% endcall %}{{ localization::tr("Play") }}</button>
+          <button type="submit" value="next">
+            {% call m::icon("rufin-mail-forward-symbolic") %}{% endcall %}{{ localization::tr("Play Next") }}</button>
+          <button type="submit" value="append">
+            {% call m::icon("rufin-go-last-symbolic") %}{% endcall %}{{ localization::tr("Play Later") }}</button>
+        </div>
+      </form>
+    </div>
+    <dialog id="integration-reuse-dialog" aria-labelledby="integration-reuse-title">
+      <form method="dialog">
+        <h2 id="integration-reuse-title">{{ localization::tr("Use an existing connection?") }}</h2>
+        <p>{{ localization::tr("Do you want to use the existing configuration?") }}</p>
+        <label for="integration-reuse">{{ localization::tr("Connection") }}</label><select id="integration-reuse"></select>
+        <div class="dialog-actions">
+          <button value="cancel">{{ localization::tr("Cancel") }}</button>
+          <button value="new">{{ localization::tr("Configure another") }}</button>
+          <button value="use" class="primary">{{ localization::tr("Use existing") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="source-dialog" aria-labelledby="source-title">
+      <form id="source-form" hx-post="/api/sources" hx-ext="source-form" hx-swap="none" hx-disabled-elt="find button[type='submit']" hx-sync="this:drop">
+        <h2 id="source-title">{{ localization::tr("Add Source") }}</h2>
+        <label for="source-kind">{{ localization::tr("Source type") }}</label
+        ><select id="source-kind">
+          <option value="local">{{ localization::tr("Local Folders") }}</option>
+          <option value="jellyfin">Jellyfin</option>
+          <option value="emby">Emby</option>
+          <option value="navidrome">Navidrome</option>
+          <option value="open_subsonic">OpenSubsonic</option>
+          <option value="web_dav">{{ localization::tr("WebDAV") }}</option>
+          <option value="smb">{{ localization::tr("SMB / Samba") }}</option>
+        </select>
+        <label for="source-label">{{ localization::tr("Name") }}</label
+        ><input id="source-label" placeholder="{{ localization::tr("My music") }}" />
+        <label id="source-playlist-save-row" hidden><input id="source-playlist-save" type="checkbox" />{{ localization::tr("Save playlist changes automatically") }}</label>
+        <div id="local-fields">
+          <ul id="source-device-folders" hidden></ul>
+          <label for="source-paths">{{ localization::tr("Music folders on the Rufin machine") }}</label
+          ><textarea
+            id="source-paths"
+            rows="3"
+            placeholder="{{ localization::tr("One path per line") }}"
+          ></textarea>
+          <button id="browse-paths" class="text-button browse-folders" type="button" data-target="source-paths">{{ localization::tr("Browse...") }}</button>
+        </div>
+        <div id="source-exclusions" hidden>
+          <label for="excluded-folders">{{ localization::tr("Excluded folders") }}</label>
+          <textarea id="excluded-folders" rows="3" placeholder="{{ localization::tr("One path per line") }}"></textarea>
+          <button id="browse-exclusions" class="text-button browse-folders" type="button" data-target="excluded-folders" hidden>{{ localization::tr("Browse...") }}</button>
+          <p>{{ localization::tr("Relative paths start at the music folder or source URL. Local paths can also be absolute.") }}</p>
+        </div>
+        <div id="remote-fields" hidden>
+          <label for="server-url">{{ localization::tr("Server Address") }}</label
+          ><input
+            id="server-url"
+            placeholder="https://music.example.com"
+          /><label for="local-url">{{ localization::tr("Local Address") }}</label
+          ><input
+            id="local-url"
+            placeholder="http://192.168.1.10:8096"
+          /><label for="username">{{ localization::tr("Username") }}</label
+          ><input id="username" autocomplete="username" /><label for="password"
+            >{{ localization::tr("Password or token") }}</label
+          ><input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+          /><label for="authentication">{{ localization::tr("Authentication") }}</label
+          ><select id="authentication">
+            <option value="password">{{ localization::tr("Password") }}</option>
+            <option value="legacy_password">{{ localization::tr("Legacy password (Subsonic)") }}</option>
+            <option value="api_key">{{ localization::tr("API key (Subsonic)") }}</option>
+            <option value="anonymous">{{ localization::tr("Anonymous (WebDAV / SMB)") }}</option>
+            <option value="bearer">{{ localization::tr("Bearer token (WebDAV)") }}</option></select
+          ><label class="checkbox"
+            ><input id="trust-certificate" type="checkbox" />{{ localization::tr("Trust self-signed certificate") }}</label
+          >
+        </div>
+        <section id="source-local-access" hidden></section>
+        <p id="source-error" class="error" role="alert"></p>
+        <div class="dialog-actions">
+          <button type="button" id="source-remove" class="destructive" hidden>{{ localization::tr("Remove") }}</button
+          ><button type="button" data-close="source-dialog">{{ localization::tr("Cancel") }}</button
+          ><button id="source-submit" type="submit" class="primary">{{ localization::tr("Add Source") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="local-access-dialog" aria-labelledby="local-access-title">
+      <button type="button" class="icon-button dialog-close" data-close="local-access-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+      <h2 id="local-access-title">{{ localization::tr("Edit metadata") }}</h2>
+      <section id="local-access-content"></section>
+    </dialog>
+    <dialog id="folder-dialog" aria-labelledby="folder-dialog-title">
+      <form method="dialog">
+        <h2 id="folder-dialog-title">{{ localization::tr("Choose a Folder") }}</h2>
+        <div class="folder-place">
+          <button id="folder-up" class="icon-button" type="button" title="{{ localization::tr("Parent Folder") }}" aria-label="{{ localization::tr("Parent Folder") }}">{% call m::icon("rufin-go-up-symbolic") %}{% endcall %}</button>
+          <span id="folder-path"></span>
+        </div>
+        <div id="folder-list" class="folder-list" role="list"></div>
+        <div class="connect-actions">
+          <button value="cancel">{{ localization::tr("Cancel") }}</button>
+          <button id="folder-choose" value="choose" class="primary">{{ localization::tr("Add This Folder") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="welcome-dialog" aria-labelledby="welcome-title">
+      <button type="button" class="icon-button dialog-close" data-close="welcome-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button>
+      <div id="welcome-choices">
+        <header class="welcome-header">
+          <img class="welcome-icon" src="/icons/rufin.svg" alt="" />
+          <h2 id="welcome-title">{{ localization::tr("Welcome to Rufin") }}</h2>
+          <p>{{ localization::tr("Choose where your music is. Add more places later in Preferences.") }}</p>
+        </header>
+        <div class="pref-group-header"><h4>{{ localization::tr("Found") }}</h4><span id="welcome-found-status" role="status"></span></div>
+        <div class="pref-group" id="welcome-found"></div>
+        <div class="pref-group-header"><h4>{{ localization::tr("Add Manually") }}</h4></div>
+        <div id="welcome-kinds"></div>
+      </div>
+      <div id="welcome-setup" hidden>
+        <div id="welcome-pages">
+          <section>
+            <h4>{{ localization::tr("Online Lookups") }}</h4>
+            <p class="pref-note">{{ localization::tr("Rufin asks these services about the music you play. All of this can be changed later in Preferences.") }}</p>
+            <div class="pref-group">
+              {% call m::switch("/external_metadata_enabled", localization::tr("External metadata lookup"), localization::tr("Artist pictures, covers and tags from MusicBrainz, Last.fm and Wikidata")) %}{% endcall %}
+              {% call m::switch("/external_lyrics_enabled", localization::tr("External lyrics lookup"), localization::tr("Lyrics from LRCLIB when a track has none")) %}{% endcall %}
+              {% call m::switch("/karaoke_mode", localization::tr("Karaoke mode"), localization::tr("Uses available karaoke lyrics or fetches them from the internet")) %}{% endcall %}
+              {% call m::update_interval(localization::tr(release_check_subtitle.as_str())) %}{% endcall %}
+              {% call m::switch("/discord_presence_enabled", localization::tr("Discord Rich Presence"), localization::tr("Shows what you are playing on your Discord profile")) %}{% endcall %}
+              {% call m::switch("/private_mode", localization::tr("Private mode"), localization::tr("Turns off lookups, scrobbling, play reporting and update checks")) %}{% endcall %}
+            </div>
+            <h4>{{ localization::tr("Scrobbling") }}</h4>
+            <div class="pref-group" id="welcome-scrobbling">
+              {% call m::integration_row("lastfm", "Last.fm", "pref-row pref-link") %}{% endcall %}
+              {% call m::integration_row("listenbrainz", "ListenBrainz", "pref-row pref-link") %}{% endcall %}
+              {% call m::integration_row("librefm", "Libre.fm", "pref-row pref-link") %}{% endcall %}
+            </div>
+          </section>
+          <section hidden>
+            <h4>{{ localization::tr("Playback") }}</h4>
+            <div class="pref-group">
+              <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Auto DJ") }}</span></span><input type="checkbox" role="switch" id="welcome-auto-dj" /></label>
+              {% call m::switch("/auto_dj_similar_artists", localization::tr("Similar artists from ListenBrainz"), localization::tr("Look up the artists that listeners play alongside the current one")) %}{% endcall %}
+              <div class="pref-row">{% call m::transition_mode("welcome-transition") %}{% endcall %}</div>
+              {% call m::loudness_normalization() %}{% endcall %}
+            </div>
+            <h4>{{ localization::tr("Rufin Connect") }}</h4>
+            <div id="welcome-connect">{% call m::connect_start("welcome-connect") %}{% endcall %}</div>
+          </section>
+          <section hidden>
+            <h4>{{ localization::tr("Theme") }}</h4>
+            {% call m::theme_picker() %}{% endcall %}
+          </section>
+        </div>
+        <footer id="welcome-footer">
+          <p id="welcome-library" role="status">{% call m::icon("rufin-object-select-symbolic") %}{% endcall %}<span id="welcome-progress"></span></p>
+          <progress id="welcome-bar" max="1" aria-labelledby="welcome-progress"></progress>
+          <div id="welcome-steps">
+            <button type="button" id="welcome-back">{{ localization::tr("Back") }}</button>
+            <span id="welcome-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <button type="button" class="primary" id="welcome-next"></button>
+          </div>
+        </footer>
+      </div>
+    </dialog>
+    <dialog id="playlist-transfer-dialog" aria-labelledby="playlist-transfer-title">
+      <form id="playlist-transfer-form">
+        <h2 id="playlist-transfer-title"></h2>
+        <label for="playlist-transfer-path">{{ localization::tr("Path") }}</label><textarea id="playlist-transfer-path" placeholder="{{ localization::tr("One path per line") }}" required></textarea>
+        <label for="playlist-transfer-source">{{ localization::tr("Source") }}</label><select id="playlist-transfer-source"></select>
+        <label id="playlist-transfer-link-row"><input type="checkbox" id="playlist-transfer-link" />{{ localization::tr("Link exported file") }}</label>
+        <label id="playlist-transfer-mode-row">{{ localization::tr("Path format") }}<select id="playlist-transfer-mode"><option value="automatic">{{ localization::tr("Automatic") }}</option><option value="relative">{{ localization::tr("Relative") }}</option><option value="absolute">{{ localization::tr("Absolute") }}</option></select></label>
+        <label id="playlist-transfer-format-row">{{ localization::tr("Format") }}<select id="playlist-transfer-format"><option value="m3u8">M3U8</option><option value="m3u">M3U</option><option value="pls">PLS</option><option value="xspf">XSPF</option></select></label>
+        <div class="dialog-actions"><button type="button" data-close="playlist-transfer-dialog">{{ localization::tr("Cancel") }}</button><button type="submit" class="primary">{{ localization::tr("Continue") }}</button></div>
+      </form>
+    </dialog>
+    <dialog id="share-dialog" aria-labelledby="share-title">
+      <form id="share-form">
+        <h2 id="share-title">{{ localization::tr("Share") }}</h2>
+        <label for="share-expiry">{{ localization::tr("Expires") }}</label>
+        <select id="share-expiry"><option value="ServerDefault">{{ localization::tr("Server default") }}</option><option value="Day">{{ localization::tr("1 day") }}</option><option value="Week">{{ localization::tr("1 week") }}</option><option value="Month">{{ localization::tr("1 month") }}</option><option value="Year">{{ localization::tr("1 year") }}</option></select>
+        <label for="share-description">{{ localization::tr("Description") }}</label><input id="share-description" autocomplete="off" />
+        <label id="share-downloadable-row"><input type="checkbox" role="switch" id="share-downloadable" />{{ localization::tr("Allow downloading") }}</label>
+        <div class="dialog-actions"><button type="button" data-close="share-dialog">{{ localization::tr("Cancel") }}</button><button type="submit" class="primary">{{ localization::tr("Share") }}</button></div>
+      </form>
+    </dialog>
+    <dialog id="details-dialog" aria-labelledby="details-title">
+      <header><h2 id="details-title">{{ localization::tr("Details") }}</h2><button type="button" id="details-edit" class="icon-button" title="{{ localization::tr("Edit metadata") }}" aria-label="{{ localization::tr("Edit metadata") }}" hidden>{% call m::icon("rufin-document-edit-symbolic") %}{% endcall %}</button><button type="button" class="icon-button" data-close="details-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button></header>
+      <div class="details-body">
+        <div class="details-identity">
+          <span id="details-cover" class="cover"></span>
+          <div><strong id="details-name"></strong><span id="details-subtitle"></span></div>
+        </div>
+        <div id="details-summary"></div>
+        <div id="details-sections"></div>
+      </div>
+    </dialog>
+    <dialog id="lyrics-settings-dialog" class="pref-dialog" aria-labelledby="lyrics-settings-title">
+      <header class="pref-header"><span></span><h3 id="lyrics-settings-title">{{ localization::tr("Settings") }}</h3><button type="button" class="icon-button" data-close="lyrics-settings-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button></header>
+      <div id="lyrics-stage" class="lyrics-view" aria-hidden="true"></div>
+      <div class="lyrics-settings-body">
+        <div class="pref-group-header"><span><h4>{{ localization::tr("Language and readings") }}</h4><span title="{{ localization::tr("A Japanese dictionary is downloaded for furigana and romaji readings. This setting also increases resource usage.") }}">{% call m::icon("rufin-help-about-symbolic") %}{% endcall %}</span></span></div>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Translations") }}</span></span><select data-setting="/translations"><option value='"off"'>{{ localization::tr("Off") }}</option><option value='"instead"'>{{ localization::tr("In place of the lyrics") }}</option><option value='"below"'>{{ localization::tr("Below each line") }}</option></select></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Translation language") }}</span></span><select id="lyrics-translation-language" data-setting="/preferred_translation_language"></select></label>
+          {% call m::switch("/show_furigana", localization::tr("Furigana"), "") %}{% endcall %}
+          {% call m::switch("/show_romanization", localization::tr("Romanization"), "") %}{% endcall %}
+        </div>
+        <h4>{{ localization::tr("Karaoke Playback") }}</h4>
+        <div class="pref-group">
+          {% call m::switch("/karaoke_mode", localization::tr("Karaoke mode"), localization::tr("Uses available karaoke lyrics or fetches them from the internet")) %}{% endcall %}
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Karaoke highlight color") }}</span><small>{{ localization::tr("Color for the active word during playback") }}</small></span><button type="button" id="lyrics-highlight-reset" class="icon-button pref-reset" title="{{ localization::tr("Reset") }}" aria-label="{{ localization::tr("Reset") }}">{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}</button><input type="color" id="lyrics-highlight-color" aria-label="{{ localization::tr("Karaoke highlight color") }}" /></div>
+        </div>
+        <div class="pref-group-header"><span><h4>{{ localization::tr("Typography") }}</h4><span title="{{ localization::tr("Applies to sidebar and fullscreen separately") }}">{% call m::icon("rufin-help-about-symbolic") %}{% endcall %}</span></span></div>
+        <div class="pref-group">
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Font family") }}</span></span><input id="lyrics-font-family" list="lyrics-font-families" placeholder="{{ localization::tr("Default") }}" autocomplete="off" /><datalist id="lyrics-font-families"></datalist></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Font size (px)") }}</span></span><input type="number" id="lyrics-font-size" step="1" /></label>
+        </div>
+        <h4>{{ localization::tr("Layout") }}</h4>
+        <div class="pref-group">
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Alignment") }}</span></span><div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Alignment") }}">{% for (value, title) in [("start", "Start"), ("center", "Center"), ("end", "End")] %}<label><input type="radio" name="/lyrics_alignment" value='"{{ value }}"' data-setting="/lyrics_alignment" />{{ localization::tr(title) }}</label>{% endfor %}</div></div>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Other lines opacity (%)") }}</span></span><span class="pref-range"><input type="range" min="0" max="100" step="1" data-factor="100" data-setting="/inactive_lyrics_opacity" data-preview="inactive_opacity" /><output></output></span></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Other lines size (%)") }}</span></span><span class="pref-range"><input type="range" step="1" data-factor="100" data-setting="/inactive_lyrics_scale" data-preview="inactive_scale" /><output></output></span></label>
+          <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Line spacing (px)") }}</span></span><span class="pref-range"><input type="range" step="1" data-setting="/lyrics_line_spacing" data-preview="line_spacing" /><output></output></span></label>
+        </div>
+        <div class="pref-group">
+          <div class="pref-row"><span class="pref-label"><span>{{ localization::tr("Reset lyrics display") }}</span><small>{{ localization::tr("Restore readings, karaoke, fonts and layout; storage stays") }}</small></span><button type="button" data-reset-section="lyrics_display" hidden>{{ localization::tr("Reset") }}</button></div>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="lyrics-edit-dialog" aria-label="{{ localization::tr("Edit Lyrics") }}">
+      <header class="lyrics-edit-header">
+        <button type="button" id="lyrics-edit-cancel">{{ localization::tr("Cancel") }}</button>
+        <div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Edit Lyrics") }}">
+          <label><input type="radio" name="lyrics-edit-view" value="timing" checked />{{ localization::tr("Timing") }}</label>
+          <label><input type="radio" name="lyrics-edit-view" value="text" />{{ localization::tr("Text") }}</label>
+        </div>
+        <button type="button" id="lyrics-edit-save" class="primary">{{ localization::tr("Save") }}</button>
+      </header>
+      <section id="lyrics-edit-text" class="lyrics-edit-text" hidden>
+        <div class="lyrics-edit-code">
+          <pre id="lyrics-edit-highlight" aria-hidden="true"></pre>
+          <textarea id="lyrics-edit-textarea" spellcheck="false" aria-label="{{ localization::tr("Lyrics") }}"></textarea>
+        </div>
+        <p id="lyrics-edit-text-untimed" class="lyrics-edit-foot" hidden></p>
+        <div class="lyrics-edit-dock lyrics-edit-offset-dock">
+          <div class="lyrics-sync-ends">
+            <span>{{ localization::tr("Later") }}</span>
+            <span class="lyrics-edit-offset-entry"><input id="lyrics-edit-offset" autocomplete="off" aria-label="{{ localization::tr("Lyrics offset (ms)") }}" /><button type="button" id="lyrics-edit-offset-reset" class="icon-button" title="{{ localization::tr("Reset") }}" aria-label="{{ localization::tr("Reset") }}">{% call m::icon("rufin-view-refresh-symbolic") %}{% endcall %}</button></span>
+            <span>{{ localization::tr("Earlier") }}</span>
+          </div>
+          <div class="lyrics-offset-ruler" role="slider" tabindex="0" aria-label="{{ localization::tr("Lyrics offset (ms)") }}"><div class="ruler-tape"></div><div class="ruler-needle"></div></div>
+        </div>
+      </section>
+      <section id="lyrics-edit-timing" class="lyrics-edit-timing">
+        <div id="lyrics-edit-wave" class="lyrics-edit-wave" aria-label="{{ localization::tr("Waveform") }}">
+          <canvas></canvas>
+          <div id="lyrics-edit-markers"></div>
+          <div class="lyrics-edit-playhead"></div>
+          <span id="lyrics-edit-clock" class="lyrics-edit-clock"></span>
+          <div class="lyrics-edit-zoom">
+            <button type="button" id="lyrics-edit-zoom-out" class="icon-button" title="{{ localization::tr("Zoom out") }}" aria-label="{{ localization::tr("Zoom out") }}">{% call m::icon("rufin-zoom-out-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-zoom-in" class="icon-button" title="{{ localization::tr("Zoom in") }}" aria-label="{{ localization::tr("Zoom in") }}">{% call m::icon("rufin-zoom-in-symbolic") %}{% endcall %}</button>
+          </div>
+        </div>
+        <div id="lyrics-edit-lines" class="lyrics-edit-lines" role="list" aria-label="{{ localization::tr("Lines") }}"></div>
+        <p class="lyrics-edit-foot lyrics-edit-tips">{% call m::icon("rufin-info-symbolic") %}{% endcall %}<span id="lyrics-edit-tip"></span><span id="lyrics-edit-untimed" hidden></span></p>
+        <div class="lyrics-edit-dock">
+          <div class="lyrics-edit-transport">
+            <button type="button" id="lyrics-edit-back" class="icon-button round" title="{{ localization::tr("Back 2 s") }}" aria-label="{{ localization::tr("Back 2 s") }}">{% call m::icon("rufin-media-skip-backward-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-play" class="icon-button round big" title="{{ localization::tr("Play") }}" aria-label="{{ localization::tr("Play") }}">{% call m::icon("rufin-media-playback-start-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-forward" class="icon-button round" title="{{ localization::tr("Forward 2 s") }}" aria-label="{{ localization::tr("Forward 2 s") }}">{% call m::icon("rufin-media-skip-forward-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-speed" class="lyrics-edit-speed" popovertarget="lyrics-edit-speed-popover" title="{{ localization::tr("Playback speed") }}" aria-label="{{ localization::tr("Playback speed") }}">1×</button>
+          </div>
+          <button type="button" id="lyrics-edit-time" class="primary lyrics-edit-stamp">{% call m::icon("rufin-keyboard-enter-symbolic") %}{% endcall %}<span>{{ localization::tr("Time line") }}</span></button>
+          <div class="lyrics-edit-side">
+            <button type="button" id="lyrics-edit-undo" class="icon-button" title="{{ localization::tr("Undo") }}" aria-label="{{ localization::tr("Undo") }}" disabled>{% call m::icon("rufin-edit-undo-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-redo" class="icon-button" title="{{ localization::tr("Redo") }}" aria-label="{{ localization::tr("Redo") }}" disabled>{% call m::icon("rufin-edit-redo-symbolic") %}{% endcall %}</button>
+            <button type="button" id="lyrics-edit-keys" class="icon-button" popovertarget="lyrics-edit-keys-popover" title="{{ localization::tr("Keyboard shortcuts") }}" aria-label="{{ localization::tr("Keyboard shortcuts") }}">{% call m::icon("rufin-preferences-desktop-keyboard-shortcuts-symbolic") %}{% endcall %}</button>
+          </div>
+        </div>
+      </section>
+      <div id="lyrics-edit-speed-popover" class="lyrics-edit-popover" popover="auto" aria-label="{{ localization::tr("Playback speed") }}">
+        <div class="segmented" role="radiogroup" aria-label="{{ localization::tr("Playback speed") }}">{% for rate in ["0.5", "0.75", "1"] %}<label><input type="radio" name="lyrics-edit-rate" value="{{ rate }}" data-setting="/playback/playback_rate" />{{ rate }}×</label>{% endfor %}</div>
+      </div>
+      <div id="lyrics-edit-keys-popover" class="lyrics-edit-popover lyrics-edit-keys" popover="auto" aria-label="{{ localization::tr("Keyboard shortcuts") }}">
+        <kbd>Enter</kbd><span>{{ localization::tr("Time the next line or word") }}</span>
+        <kbd>Space</kbd><span>{{ localization::tr("Play or pause") }}</span>
+        <kbd>Ctrl+Z</kbd><span>{{ localization::tr("Undo") }}</span>
+        <span><kbd>Ctrl+Shift+Z</kbd> <kbd>Ctrl+Y</kbd></span><span>{{ localization::tr("Redo") }}</span>
+      </div>
+    </dialog>
+    <dialog id="room-end-dialog" aria-labelledby="room-end-title">
+      <form method="dialog">
+        <h2 id="room-end-title">{{ localization::tr("End the room?") }}</h2>
+        <p>{{ localization::tr("Everyone stops listening together") }}</p>
+        <div class="dialog-actions">
+          <button value="">{{ localization::tr("Cancel") }}</button>
+          <button id="room-end-handover" hidden></button>
+          <button value="end" class="destructive">{{ localization::tr("End room") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="room-request-dialog" aria-labelledby="room-request-title">
+      <form method="dialog">
+        <h2 id="room-request-title"></h2>
+        <p id="room-request-body"></p>
+        <p id="room-request-more" hidden></p>
+        <div class="dialog-actions">
+          <button value="decline">{{ localization::tr("Decline") }}</button>
+          <button value="allow" class="primary" autofocus>{{ localization::tr("Allow") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="video-pair-dialog" aria-labelledby="video-pair-title">
+      <header><h2 id="video-pair-title"></h2><button type="button" class="icon-button" data-close="video-pair-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button></header>
+      <input id="video-pair-search" type="search" placeholder="{{ localization::tr("Search") }}" aria-label="{{ localization::tr("Search") }}" />
+      <ul id="video-pair-list" class="video-pair-list"></ul>
+      <p id="video-pair-empty" class="pref-note" hidden></p>
+    </dialog>
+    <dialog id="now-playing-text-dialog" aria-labelledby="now-playing-text-title">
+      <form id="now-playing-text-form">
+        <header><h2 id="now-playing-text-title">{{ localization::tr("Text file") }}</h2><button type="button" class="icon-button" data-close="now-playing-text-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button></header>
+        <label for="now-playing-text-name">{{ localization::tr("File name") }}</label>
+        <input id="now-playing-text-name" required autocomplete="off" />
+        <label for="now-playing-text-template">{{ localization::tr("Contents") }}</label>
+        <input id="now-playing-text-template" autocomplete="off" />
+        <h3>{{ localization::tr("Insert") }}</h3>
+        <div id="now-playing-text-fields" class="chips"></div>
+        <h3>{{ localization::tr("Now") }}</h3>
+        <p id="now-playing-text-preview"></p>
+        <div class="dialog-actions">
+          <button type="button" data-close="now-playing-text-dialog">{{ localization::tr("Cancel") }}</button>
+          <button class="primary">{{ localization::tr("Save") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="name-dialog" aria-labelledby="name-title">
+      <form id="name-form">
+        <header><h2 id="name-title">{{ localization::tr("New Playlist") }}</h2><button type="button" class="icon-button" data-close="name-dialog" aria-label="{{ localization::tr("Close") }}">{% call m::icon("rufin-window-close-symbolic") %}{% endcall %}</button></header>
+        <label for="playlist-name">{{ localization::tr("Name") }}</label>
+        <div class="playlist-name-field">
+          <input id="playlist-name" required />
+          <button type="button" id="playlist-owner" class="icon-button" aria-pressed="false"></button>
+        </div>
+        <div class="dialog-actions">
+          <label id="playlist-public-row" hidden><input type="checkbox" role="switch" id="playlist-public" />{{ localization::tr("Public") }}</label>
+          <label id="playlist-smart-row" hidden><input type="checkbox" role="switch" id="playlist-smart" />{{ localization::tr("Smart playlist") }}</label>
+          <button class="primary" id="playlist-create">{{ localization::tr("Save") }}</button>
+        </div>
+      </form>
+    </dialog>
+    <div
+      id="track-menu"
+      popover="auto"
+      role="menu"
+      aria-label="{{ localization::tr("More actions") }}"
+    >
+      <button class="menu-item" role="menuitem" form="current-track-form" formaction="/api/queue/activate">{{ localization::tr("Play") }}</button>
+      <button class="menu-item" role="menuitem" form="current-track-form" formaction="/api/queue/next">{{ localization::tr("Play Next") }}</button>
+      <button class="menu-item" role="menuitem" form="current-track-form" formaction="/api/queue/reorder" name="payload" value='{"positions":[{{ page.current_position() }}]}'>{{ localization::tr("Play Later") }}</button>
+      <button class="menu-item" role="menuitem" form="current-track-form" formaction="/api/favorite">{% if page.current_favorite %}{{ localization::tr("Remove from Favorites") }}{% else %}{{ localization::tr("Add to Favorites") }}{% endif %}</button>
+      <button class="menu-item" role="menuitem" form="current-track-form" formaction="/api/queue/item">{{ localization::tr("Remove from Queue") }}</button>
+    </div>
+    <div
+      id="context-submenu"
+      popover="manual"
+      role="menu"
+      aria-label="{{ localization::tr("More actions") }}"
+    ></div>
+  </body>
+</html>

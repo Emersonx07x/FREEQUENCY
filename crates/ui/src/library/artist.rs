@@ -1,0 +1,679 @@
+use rufin_core::view::{ArtistTrackSection, OpenOptions};
+use std::{cell::RefCell, rc::Rc};
+
+use adw::prelude::*;
+use library::ArtistView;
+use localization::{album_count_text, msgid, tr, track_count_text, video_count_text};
+use rufin_core::artwork::ArtworkBinding;
+
+use crate::library::CatalogUi;
+use crate::library::LibraryListKey;
+use crate::library::routes::PageReads;
+use crate::widgets::localization::localized_label;
+use crate::widgets::mounted_route::MountedRoute;
+use crate::widgets::view_model::Rows;
+use rufin_core::view::Opened;
+
+use super::artist_releases::{ArtistReleaseProjections, ArtistReleaseRoutePreamble};
+use super::detail_showcase::{
+    DetailShowcaseView, MediaCoverProjection, ShowcaseCover, ShowcaseMount, ShowcaseShape,
+    ShowcaseSubject, media_cover_projection,
+};
+use super::routes::SearchableTrackOptions;
+use crate::library::route_layout::PRIMARY_ROUTE_MARGIN_START;
+use crate::menus::media_menus::present_row_menu;
+use rufin_core::route::Route;
+use rufin_core::settings::presentation::{ARTIST_RELEASE_TITLES, artist_track_section_title};
+
+fn artist_discography_route(artist: String, album_artist: bool) -> Route {
+    if album_artist {
+        Route::AlbumArtistDiscography(artist)
+    } else {
+        Route::ArtistDiscography(artist)
+    }
+}
+
+fn artist_tracks_route(artist: String, album_artist: bool) -> Route {
+    if album_artist {
+        Route::AlbumArtistTracks(artist)
+    } else {
+        Route::ArtistTracks(artist)
+    }
+}
+
+/// An artist page's track section: its heading, then the toolbar when it has one, over a list
+/// at most four rows tall.
+fn artist_track_section(
+    section: ArtistTrackSection,
+    toolbar: Option<gtk::Widget>,
+    list: &super::routes::TrackListProjection,
+    count: usize,
+) -> (gtk::Box, gtk::ScrolledWindow) {
+    let widget = gtk::Box::new(gtk::Orientation::Vertical, 10);
+    let heading = localized_label(artist_track_section_title(section));
+    heading.add_css_class("section-heading");
+    heading.set_xalign(0.0);
+    widget.append(&heading);
+    if let Some(toolbar) = toolbar {
+        widget.append(&toolbar);
+    }
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.add_css_class("non-propagating-width-clip");
+    crate::widgets::layout::configure_fill_width_clip(&scroller, gtk::PolicyType::Automatic);
+    scroller.set_overlay_scrolling(true);
+    scroller.set_width_request(1);
+    scroller.set_propagate_natural_height(false);
+    set_track_section_height(&scroller, count);
+    widget.append(&list.mount_in_scroller(&scroller));
+    (widget, scroller)
+}
+
+/// Fits a track section's list to `count` rows, at most four.
+fn set_track_section_height(scroller: &gtk::ScrolledWindow, count: usize) {
+    let height = 30 + count.min(4) as i32 * 64;
+    scroller.set_max_content_height(-1);
+    scroller.set_min_content_height(height);
+    scroller.set_max_content_height(height);
+}
+
+/// An artist page's header, when the read has one and the artist is there.
+fn artist_header(read: &mut Opened) -> Option<ArtistView> {
+    match (read.view.is_missing(), read.header.take()) {
+        (false, Some(library::Header::Artist(artist))) => Some(*artist),
+        _ => None,
+    }
+}
+
+impl CatalogUi {
+    pub fn artist_detail_view(
+        self: &Rc<Self>,
+        album_artist: bool,
+        mut read: Opened,
+    ) -> MountedRoute {
+        let (Some(summary), Some([favorite_rows, other_rows]), true) = (
+            artist_header(&mut read),
+            read.sections.take(),
+            read.view
+                .section_read(ArtistTrackSection::Favorites)
+                .is_some(),
+        ) else {
+            return MountedRoute::static_widget(crate::library::route_layout::placeholder_view(
+                "Artist",
+                msgid("No music from this artist yet"),
+            ));
+        };
+        let page = Rc::new(std::cell::OnceCell::new());
+        let header = artist_detail_header_restored(
+            self,
+            &summary,
+            album_artist,
+            read.view.artist_videos(),
+            Rc::clone(&page),
+        );
+        let section_list = |model: &Rows<library::Row>| {
+            self.track_projection(
+                model.clone(),
+                LibraryListKey::ArtistTracks,
+                SearchableTrackOptions {
+                    content_inset: 0,
+                    fixed_layout: Some(crate::library::LibraryLayout::Row),
+                    search: None,
+                },
+            )
+        };
+        let runtime = self.products.runtime.clone();
+        let favorite_model = Rows::artist_section(
+            runtime.clone(),
+            &read.view,
+            ArtistTrackSection::Favorites,
+            favorite_rows,
+        );
+        let favorite = section_list(&favorite_model);
+        let favorite_present = !favorite.source_is_empty();
+        let favorite_toolbar = favorite.toolbar(self);
+        favorite_toolbar.set_layout_control_visible(false);
+        let (favorite_section, favorite_scroller) = artist_track_section(
+            ArtistTrackSection::Favorites,
+            Some(favorite_toolbar.widget()),
+            &favorite,
+            favorite_model.len(),
+        );
+        // The artist's tracks on no album, which no release lists.
+        let other_model =
+            Rows::artist_section(runtime, &read.view, ArtistTrackSection::Other, other_rows);
+        let other = section_list(&other_model);
+        let (other_section, other_scroller) =
+            artist_track_section(ArtistTrackSection::Other, None, &other, other_model.len());
+        let releases = Rc::new(ArtistReleaseProjections::new(
+            self,
+            ArtistReleaseRoutePreamble {
+                header: header.widget(),
+                favorite: Some((favorite_section.upcast(), favorite.search())),
+                favorite_present,
+                other: Some(other_section.upcast()),
+                other_present: !other.source_is_empty(),
+                empty: crate::library::route_layout::route_empty_view(msgid(
+                    "No music from this artist yet",
+                )),
+            },
+            ARTIST_RELEASE_TITLES,
+            &mut read,
+        ));
+        let _ = page.set(releases.sparse.clone());
+        // The releases take each read; a whole-page read also has the header and the favorite
+        // tracks, which a release reread leaves as they are.
+        let apply = {
+            let shell = Rc::downgrade(self);
+            let favorite_model = favorite_model.clone();
+            let other_model = other_model.clone();
+            let releases = Rc::downgrade(&releases);
+            let header = header.clone();
+            move |mut read: Opened| {
+                let (Some(shell), Some(releases)) = (shell.upgrade(), releases.upgrade()) else {
+                    return;
+                };
+                releases.take(&read);
+                if read.sections.is_some()
+                    && let Some(summary) = artist_header(&mut read).filter(|_| {
+                        read.view
+                            .section_read(ArtistTrackSection::Favorites)
+                            .is_some()
+                    })
+                {
+                    favorite_model.take(&mut read);
+                    other_model.take(&mut read);
+                    header.replace(&shell, summary);
+                    // A search that matches nothing keeps the section and its search.
+                    releases.set_favorite_present(
+                        !favorite_model.is_empty() || !read.view.options().filter.is_empty(),
+                    );
+                    releases.set_other_present(!other_model.is_empty());
+                    set_track_section_height(&favorite_scroller, favorite_model.len());
+                    set_track_section_height(&other_scroller, other_model.len());
+                }
+                releases.apply_library_list_settings(
+                    &shell
+                        .settings
+                        .current
+                        .borrow()
+                        .library_list(LibraryListKey::ArtistAlbums),
+                );
+                shell.reapply_current_track();
+            }
+        };
+        let favorite_search = favorite.search();
+        let filters = Rc::downgrade(&releases);
+        let reads = PageReads::new(
+            &releases.sparse,
+            move |options| OpenOptions {
+                filter: favorite_search.text().trim().to_string(),
+                release_filters: filters.upgrade().map(|releases| releases.filters()),
+                ..options.clone()
+            },
+            apply,
+        );
+        crate::library::routes::connect_list_search(&favorite.search(), &reads);
+        connect_artist_release_requests(self, &releases, &reads);
+        let resume = {
+            let shell = Rc::downgrade(self);
+            let favorite = favorite.clone();
+            let other = other.clone();
+            let releases = Rc::clone(&releases);
+            let reads = reads.clone();
+            Rc::new(move || {
+                let Some(shell) = shell.upgrade() else { return };
+                let track_settings = shell
+                    .settings
+                    .current
+                    .borrow()
+                    .library_list(LibraryListKey::ArtistTracks);
+                favorite.apply_library_list_settings(LibraryListKey::ArtistTracks, &track_settings);
+                other.apply_library_list_settings(LibraryListKey::ArtistTracks, &track_settings);
+                let album_settings = shell
+                    .settings
+                    .current
+                    .borrow()
+                    .library_list(LibraryListKey::ArtistAlbums);
+                releases.apply_library_list_settings(&album_settings);
+                reads.resume(&shell.settings.current.borrow());
+            })
+        };
+        MountedRoute::new(releases.widget(), resume)
+            .with_rows(&releases.sparse)
+            .with_rows(&favorite_model)
+            .with_rows(&other_model)
+            .with_header(header.current(), header.shown(self))
+            .with_item_scroll({
+                let releases = Rc::downgrade(&releases);
+                Rc::new(move || releases.upgrade().map(|releases| releases.item_scroll()))
+            })
+            .with_search_provider({
+                let releases = Rc::downgrade(&releases);
+                Rc::new(move || {
+                    releases
+                        .upgrade()
+                        .and_then(|releases| releases.primary_search())
+                })
+            })
+            .with_layout_cycle(releases.layout_cycle())
+            .with_initial_demand({
+                let releases = Rc::clone(&releases);
+                Rc::new(move || releases.sparse.resume_initial_demand())
+            })
+            .with_catalog_refresh(Rc::new(move || reads.refresh()))
+    }
+
+    pub fn artist_tracks_view(
+        self: &Rc<Self>,
+        album_artist: bool,
+        mut read: Opened,
+    ) -> MountedRoute {
+        let Some(summary) = artist_header(&mut read) else {
+            return MountedRoute::static_widget(crate::library::route_layout::placeholder_view(
+                msgid("Tracks"),
+                msgid("This isn't available"),
+            ));
+        };
+        self.artist_track_surface_restored(summary, read, album_artist, None)
+    }
+
+    pub fn artist_section_view(
+        self: &Rc<Self>,
+        section: ArtistTrackSection,
+        album_artist: bool,
+        mut read: Opened,
+    ) -> MountedRoute {
+        let Some(summary) = artist_header(&mut read) else {
+            return MountedRoute::static_widget(crate::library::route_layout::placeholder_view(
+                artist_track_section_title(section),
+                match section {
+                    ArtistTrackSection::Favorites => msgid("No favorites yet"),
+                    ArtistTrackSection::Other => msgid("This isn't available"),
+                },
+            ));
+        };
+        self.artist_track_surface_restored(summary, read, album_artist, Some(section))
+    }
+
+    pub fn artist_discography_view(self: &Rc<Self>, mut read: Opened) -> MountedRoute {
+        let Some(summary) = artist_header(&mut read) else {
+            return MountedRoute::static_widget(crate::library::route_layout::placeholder_view(
+                msgid("Discography"),
+                msgid("No albums from this artist yet"),
+            ));
+        };
+        let releases = Rc::new(ArtistReleaseProjections::new(
+            self,
+            ArtistReleaseRoutePreamble {
+                header: artist_subroute_header(self, &summary, msgid("Discography")).1,
+                favorite: None,
+                favorite_present: false,
+                other: None,
+                other_present: false,
+                empty: crate::library::route_layout::route_empty_view(msgid(
+                    "No albums from this artist yet",
+                )),
+            },
+            ARTIST_RELEASE_TITLES,
+            &mut read,
+        ));
+        let apply = {
+            let shell = Rc::downgrade(self);
+            let releases = Rc::downgrade(&releases);
+            move |read: Opened| {
+                let (Some(shell), Some(releases)) = (shell.upgrade(), releases.upgrade()) else {
+                    return;
+                };
+                releases.take(&read);
+                shell.reapply_current_track();
+            }
+        };
+        let filters = Rc::downgrade(&releases);
+        let reads = PageReads::new(
+            &releases.sparse,
+            move |options| OpenOptions {
+                release_filters: filters.upgrade().map(|releases| releases.filters()),
+                ..options.clone()
+            },
+            apply,
+        );
+        connect_artist_release_requests(self, &releases, &reads);
+        let resume = {
+            let releases = Rc::clone(&releases);
+            let shell = Rc::downgrade(self);
+            let reads = reads.clone();
+            Rc::new(move || {
+                let Some(shell) = shell.upgrade() else {
+                    return;
+                };
+                let settings = shell
+                    .settings
+                    .current
+                    .borrow()
+                    .library_list(LibraryListKey::ArtistAlbums);
+                releases.apply_library_list_settings(&settings);
+                reads.resume(&shell.settings.current.borrow());
+            })
+        };
+        let refresh = {
+            let releases = Rc::clone(&releases);
+            let shell = Rc::downgrade(self);
+            Rc::new(move || {
+                let Some(shell) = shell.upgrade() else { return };
+                releases.apply_library_list_settings(
+                    &shell
+                        .settings
+                        .current
+                        .borrow()
+                        .library_list(LibraryListKey::ArtistAlbums),
+                );
+                reads.refresh();
+            }) as Rc<dyn Fn()>
+        };
+        MountedRoute::new(releases.widget(), resume)
+            .with_rows(&releases.sparse)
+            .with_item_scroll({
+                let releases = Rc::downgrade(&releases);
+                Rc::new(move || releases.upgrade().map(|releases| releases.item_scroll()))
+            })
+            .with_search_provider({
+                let releases = Rc::downgrade(&releases);
+                Rc::new(move || {
+                    releases
+                        .upgrade()
+                        .and_then(|releases| releases.primary_search())
+                })
+            })
+            .with_layout_cycle(releases.layout_cycle())
+            .with_initial_demand({
+                let releases = Rc::clone(&releases);
+                Rc::new(move || releases.sparse.resume_initial_demand())
+            })
+            .with_catalog_refresh(refresh)
+    }
+
+    fn artist_track_surface_restored(
+        self: &Rc<Self>,
+        summary: ArtistView,
+        mut read: Opened,
+        album_artist: bool,
+        section: Option<ArtistTrackSection>,
+    ) -> MountedRoute {
+        let key = LibraryListKey::ArtistTracks;
+        let context = match (section, album_artist) {
+            (Some(ArtistTrackSection::Favorites), true) => "album-artist-favorite-tracks",
+            (Some(ArtistTrackSection::Favorites), false) => "artist-favorite-tracks",
+            (Some(ArtistTrackSection::Other), true) => "album-artist-other-tracks",
+            (Some(ArtistTrackSection::Other), false) => "artist-other-tracks",
+            (None, true) => "album-artist-tracks",
+            (None, false) => "artist-tracks",
+        };
+        let rows = Rows::over_view(self.products.runtime.clone(), &mut read);
+        let (tracks_widget, tracks, toolbar) =
+            self.scrolling_track_projection(rows.clone(), key, context);
+        let root = crate::library::route_layout::detail_route_wrapper(18);
+        root.set_margin_top(crate::library::route_layout::ROUTE_TOP_MARGIN);
+        let (header, header_widget) = artist_subroute_header(
+            self,
+            &summary,
+            section.map_or(msgid("Tracks"), artist_track_section_title),
+        );
+        root.append(&super::collections::library_route_inset(header_widget));
+        root.append(&tracks_widget);
+        let layout_cycle = toolbar.layout_cycle();
+        let reads = tracks.page_reads(|_| {}, |_| {});
+        let resume = {
+            let shell = Rc::downgrade(self);
+            let projection = tracks.clone();
+            let reads = reads.clone();
+            Rc::new(move || {
+                let Some(shell) = shell.upgrade() else { return };
+                let settings = shell.settings.current.borrow().library_list(key);
+                projection.apply_library_list_settings(key, &settings);
+                reads.resume(&shell.settings.current.borrow());
+            })
+        };
+        MountedRoute::new(header.scrolling_page(&root, tracks.scroll_parts()), resume)
+            .with_rows(&rows)
+            .with_catalog_refresh(Rc::new(move || reads.refresh()))
+            .with_search(tracks.search())
+            .with_layout_cycle(layout_cycle)
+            .with_item_navigation(tracks.item_navigation())
+            .with_initial_demand(Rc::new(move || rows.resume_initial_demand()))
+    }
+}
+
+/// Release searches read the releases again.
+fn connect_artist_release_requests(
+    shell: &Rc<CatalogUi>,
+    releases: &Rc<ArtistReleaseProjections>,
+    reads: &PageReads,
+) {
+    for index in 0..ARTIST_RELEASE_TITLES.len() {
+        let Some(search) = releases.section_search(index) else {
+            continue;
+        };
+        let weak_shell = Rc::downgrade(shell);
+        let releases = Rc::downgrade(releases);
+        let reread = reads.weak(PageReads::reread_releases);
+        search.connect_search_changed(move |_| {
+            let (Some(shell), Some(releases)) = (weak_shell.upgrade(), releases.upgrade()) else {
+                return;
+            };
+            releases.apply_library_list_settings(
+                &shell
+                    .settings
+                    .current
+                    .borrow()
+                    .library_list(LibraryListKey::ArtistAlbums),
+            );
+            reread();
+        });
+    }
+}
+
+#[derive(Clone)]
+struct ArtistDetailHeaderProjection {
+    album_artist: bool,
+    root: gtk::Widget,
+    current: Rc<RefCell<ArtistView>>,
+    showcase: DetailShowcaseView,
+    album_count: gtk::Label,
+    track_count: gtk::Label,
+    cover: MediaCoverProjection,
+}
+
+impl ArtistDetailHeaderProjection {
+    fn widget(&self) -> gtk::Widget {
+        self.root.clone()
+    }
+
+    fn replace(&self, shell: &Rc<CatalogUi>, artist: ArtistView) {
+        self.showcase.set_title(&artist.row.name);
+        self.album_count.set_text(&album_count_text(
+            artist.row.summary.album_count.max(0) as u64
+        ));
+        self.track_count.set_text(&track_count_text(
+            artist.row.summary.track_count.max(0) as u64
+        ));
+        self.cover.replace(
+            shell,
+            artist
+                .row
+                .artwork_binding
+                .as_deref()
+                .map(ArtworkBinding::opaque)
+                .unwrap_or_default(),
+        );
+        self.showcase
+            .replace_external_links(super::detail_showcase::artist_external_links(
+                shell,
+                &artist,
+                self.album_artist,
+            ));
+        self.showcase
+            .show_row(library::Row::Artist(artist.row.clone()));
+        self.current.replace(artist);
+    }
+
+    /// The artist the header shows now.
+    fn current(&self) -> impl Fn() -> Option<library::Header> + 'static {
+        let current = Rc::clone(&self.current);
+        move || Some(library::Header::Artist(Box::new(current.borrow().clone())))
+    }
+
+    /// Shows the artist as a header read again shows it.
+    fn shown(&self, shell: &Rc<CatalogUi>) -> crate::widgets::mounted_route::MountedHeader {
+        let header = self.clone();
+        let shell = Rc::downgrade(shell);
+        Rc::new(move |read| {
+            if let (Some(shell), Some(library::Header::Artist(artist))) = (shell.upgrade(), read) {
+                header.replace(&shell, *artist);
+            }
+        })
+    }
+}
+
+fn artist_detail_header_restored(
+    shell: &Rc<CatalogUi>,
+    artist: &ArtistView,
+    album_artist: bool,
+    videos: Option<rufin_core::view::ArtistVideos>,
+    page: Rc<std::cell::OnceCell<Rows<library::Row>>>,
+) -> ArtistDetailHeaderProjection {
+    let current = Rc::new(RefCell::new(artist.clone()));
+    let width = crate::library::route_layout::detail_route_inner_width_for_viewport(
+        shell.route_width(),
+        PRIMARY_ROUTE_MARGIN_START,
+    );
+    let cover = media_cover_projection(
+        shell,
+        artist
+            .row
+            .artwork_binding
+            .as_deref()
+            .map(ArtworkBinding::opaque)
+            .unwrap_or_default(),
+        ShowcaseShape::Detail.cover_size(width),
+        "artist-detail-cover",
+    );
+    let showcase = DetailShowcaseView::new(&artist.row.name);
+    let (albums, album_count) = artist_count_button(
+        "rufin-albums-symbolic",
+        &album_count_text(artist.row.summary.album_count.max(0) as u64),
+    );
+    let album_shell = Rc::clone(shell);
+    let album_uri = artist.row.media_uri.clone();
+    albums.connect_clicked(move |_| {
+        album_shell.open_route(artist_discography_route(album_uri.clone(), album_artist))
+    });
+    showcase.append_fact(&albums);
+    let (tracks, track_count) = artist_count_button(
+        "rufin-tracks-symbolic",
+        &track_count_text(artist.row.summary.track_count.max(0) as u64),
+    );
+    let track_shell = Rc::clone(shell);
+    let track_uri = artist.row.media_uri.clone();
+    tracks.connect_clicked(move |_| {
+        track_shell.open_route(artist_tracks_route(track_uri.clone(), album_artist))
+    });
+    showcase.append_fact(&tracks);
+    // An artist with videos has their tracks with one a press away.
+    if let Some(videos) = videos {
+        let (button, _) = artist_count_button(
+            crate::widgets::controls::VIDEO_ICON,
+            &video_count_text(videos.count),
+        );
+        let video_shell = Rc::clone(shell);
+        button.connect_clicked(move |_| video_shell.shell().open_list(&videos.list));
+        showcase.append_fact(&button);
+    }
+
+    // Header Play plays the artist's tracks on the releases the page shows.
+    let playback = shell.products.playback.clone();
+    let play: CollectionPlay = Rc::new(move |placement, shuffled| {
+        if let Some(rows) = page.get() {
+            rows.play_all(&playback, placement, shuffled);
+        }
+    });
+    let menu_shell = Rc::clone(shell);
+    let menu_artist = Rc::clone(&current);
+    let menu_play = Rc::clone(&play);
+    let menu = Rc::new(move |target: &gtk::Widget, position| {
+        let artist = menu_artist.borrow().row.clone();
+        present_row_menu(
+            target,
+            menu_shell.shell(),
+            library::Row::Artist(artist),
+            Some(Rc::clone(&menu_play)),
+            position,
+        );
+    });
+    showcase.replace_external_links(super::detail_showcase::artist_external_links(
+        shell,
+        artist,
+        album_artist,
+    ));
+    let root = showcase.mount(
+        shell,
+        ShowcaseSubject::Row(library::Row::Artist(artist.row.clone())),
+        ShowcaseMount {
+            shape: ShowcaseShape::Detail,
+            initial_width: width,
+            cover: ShowcaseCover::Single(cover.clone()),
+            play,
+            menu,
+            download: true,
+        },
+    );
+    ArtistDetailHeaderProjection {
+        album_artist,
+        root,
+        current,
+        showcase,
+        album_count,
+        track_count,
+        cover,
+    }
+}
+
+/// An artist sub-page's band, and the band mounted: the artist and the page under the name.
+fn artist_subroute_header(
+    shell: &Rc<CatalogUi>,
+    artist: &ArtistView,
+    kind_text: &'static str,
+) -> (DetailShowcaseView, gtk::Widget) {
+    let width = crate::library::route_layout::detail_route_inner_width_for_viewport(
+        shell.route_width(),
+        PRIMARY_ROUTE_MARGIN_START,
+    );
+    let header = DetailShowcaseView::new(&artist.row.name);
+    header.set_detail(&tr(kind_text));
+    header.take_band_colours_from(
+        shell,
+        artist
+            .row
+            .artwork_binding
+            .as_deref()
+            .map(ArtworkBinding::opaque)
+            .unwrap_or_default(),
+    );
+    let mounted = header.mount_plain(width);
+    (header, mounted)
+}
+
+fn artist_count_button(icon_name: &str, text: &str) -> (gtk::Button, gtk::Label) {
+    let button = gtk::Button::new();
+    // The counts are pills like Radio's: they open the albums and the tracks.
+    button.add_css_class("detail-pill");
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    let icon = gtk::Image::from_icon_name(icon_name);
+    icon.set_pixel_size(16);
+    content.append(&icon);
+    let label = gtk::Label::new(Some(text));
+    content.append(&label);
+    button.set_child(Some(&content));
+    (button, label)
+}
+
+use crate::menus::media_menus::CollectionPlay;

@@ -1,0 +1,27 @@
+[package]
+name = "xtask"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+app-identity.workspace = true
+directories.workspace = true
+proc-macro2 = "1.0.107"
+roxmltree.workspace = true
+resvg.workspace = true
+serde_json.workspace = true
+syn = { version = "3.0.0", features = ["full", "visit"] }
+tempfile.workspace = true
+toml_edit.workspace = true
+
+[features]
+# The packaged playback check writes its settings where a Nightly build reads them.
+nightly = ["app-identity/nightly"]
+
+[lints]
+workspace = true

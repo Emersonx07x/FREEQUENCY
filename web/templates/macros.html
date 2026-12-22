@@ -1,0 +1,220 @@
+{% macro icon(name) %}<span class="icon" data-icon="{{ name }}" style="--icon:url(&quot;/icons/{{ name }}.svg&quot;)" aria-hidden="true"></span>{% endmacro %}
+{% macro video_mark() %}<span class="icon video-mark" data-icon="rufin-video-x-generic-symbolic" style="--icon:url(&quot;/icons/rufin-video-x-generic-symbolic.svg&quot;)" role="img" aria-label="{{ localization::tr("Video") }}" title="{{ localization::tr("Video") }}"></span>{% endmacro %}
+{% macro action(label, name, action, class) %}<button type="button" class="{{ class }}" data-action="{{ action }}" title="{{ label }}" aria-label="{{ label }}"{% if action == "menu" %} aria-haspopup="menu"{% endif %}>{% call icon(name) %}{% endcall %}</button>{% endmacro %}
+{% macro favorite(row, class, embedded) %}{% if !embedded %}<form method="post" action="/api/queue" data-enhanced-form><input type="hidden" name="csrf" value="{{ row.form.csrf }}" /><input type="hidden" name="return" value="{{ row.form.return_to }}" />{% endif %}<button type="submit" formaction="/api/favorite" name="payload" value="{{ row.favorite_payload() }}" class="{{ class }}" data-action="favorite" data-favorite-uri="{{ row.uri() }}" title="{{ localization::tr("Favorite") }}" aria-label="{{ localization::tr("Favorite") }}" aria-pressed="{{ row.favorite() }}">{% if row.favorite() %}{% call icon("rufin-heart-filled-symbolic") %}{% endcall %}{% else %}{% call icon("rufin-heart-outline-symbolic") %}{% endcall %}{% endif %}</button>{% if !embedded %}</form>{% endif %}{% endmacro %}
+{% macro menu_button(row, class) %}
+<button type="button" class="{{ class }}" data-action="menu" popovertarget="{{ row.menu_id }}" aria-haspopup="menu" aria-label="{{ localization::tr("More actions") }}" title="{{ localization::tr("More actions") }}">{% call icon("rufin-view-more-symbolic") %}{% endcall %}</button>
+{% endmacro %}
+{% macro media_menu(row) %}
+<div id="{{ row.menu_id }}" class="media-menu" popover="auto" role="menu" aria-label="{{ localization::tr("More actions") }}">
+  {% if row.menu.play %}
+  <button class="menu-item" role="menuitem" name="mode" value="replace">{% call icon("rufin-media-playback-start-symbolic") %}{% endcall %}{{ localization::tr("Play") }}</button>
+  <button class="menu-item" role="menuitem" name="mode" value="next">{% call icon("rufin-mail-forward-symbolic") %}{% endcall %}{{ localization::tr("Play Next") }}</button>
+  <button class="menu-item" role="menuitem" name="mode" value="append">{% call icon("rufin-go-last-symbolic") %}{% endcall %}{{ localization::tr("Play Later") }}</button>
+  {% endif %}
+  {% if row.menu.favorite %}
+  <button class="menu-item" role="menuitem" formaction="/api/favorite" name="payload" value="{{ row.favorite_payload() }}">{% if row.favorite() %}{% call icon("rufin-heart-filled-symbolic") %}{% endcall %}{{ localization::tr("Remove from Favorites") }}{% else %}{% call icon("rufin-heart-outline-symbolic") %}{% endcall %}{{ localization::tr("Add to Favorites") }}{% endif %}</button>
+  {% endif %}
+</div>
+{% endmacro %}
+{% macro card(row) %}
+<article class="album-card" data-row="{{ row.data }}" data-kind="{{ row.kind() }}">
+  <form method="post" action="/api/queue" data-enhanced-form>
+    <input type="hidden" name="csrf" value="{{ row.form.csrf }}" />
+    <input type="hidden" name="return" value="{{ row.form.return_to }}" />
+    <input type="hidden" name="payload" value="{{ row.play }}" />
+
+  <div class="cover-wrap">
+    {% if row.href.is_empty() %}<button type="submit" name="mode" value="replace" class="cover-open" data-action="open" aria-label="{{ row.title }}">{% else %}<a href="{{ row.href }}" class="cover-open" data-action="open" aria-label="{{ row.title }}">{% endif %}<div class="cover{% if row.mosaic() %} cover-mosaic{% endif %}">{% for preview in row.preview_tiles() %}{% if row.mosaic() %}<span class="cover-quadrant">{% endif %}{% if preview != "" %}<img src="{{ preview }}" alt="" />{% else %}{% call icon("rufin-symbolic") %}{% endcall %}{% endif %}{% if row.mosaic() %}</span>{% endif %}{% endfor %}<noscript><img src="{{ row.artwork() }}" loading="lazy" alt="" /></noscript></div>{% if row.href.is_empty() %}</button>{% else %}</a>{% endif %}
+    <div class="cover-controls">
+      {% if row.menu.play %}<div class="cover-morph">
+        <button type="submit" name="mode" value="next" data-action="next" class="cover-side" title="{{ localization::tr("Play Next") }}" aria-label="{{ localization::tr("Play Next") }}">{% call icon("rufin-mail-forward-symbolic") %}{% endcall %}</button>
+        <button type="submit" name="mode" value="replace" data-action="replace" class="cover-play" title="{{ localization::tr("Play") }}" aria-label="{{ localization::tr("Play") }}">{% call icon("rufin-media-playback-start-symbolic") %}{% endcall %}</button>
+        <button type="submit" name="mode" value="append" data-action="append" class="cover-side" title="{{ localization::tr("Play Later") }}" aria-label="{{ localization::tr("Play Later") }}">{% call icon("rufin-go-last-symbolic") %}{% endcall %}</button>
+      </div>{% endif %}
+      {% if row.rating.is_some() %}<div class="cover-rating" data-rating-chip="{{ row.uri() }}" data-rating="{{ row.rating_value() }}" data-half="{{ row.half_stars }}" role="group" aria-label="{{ localization::tr("Rating") }}">{% for star in 0..5 %}<button type="button" data-action="rate" data-star="{{ star }}" aria-label="{{ star + 1 }}/5">{% call icon("rufin-star-outline-symbolic") %}{% endcall %}</button>{% endfor %}</div>{% endif %}
+      {% call menu_button(row, "cover-menu") %}{% endcall %}
+    </div>
+    <span class="cover-playing cover-glass" role="img" aria-label="{{ localization::tr("Playing") }}"><span class="cover-bars"><i></i><i></i><i></i></span></span>
+    {% if row.rating.is_some() %}{% call favorite(row, "cover-corner", true) %}{% endcall %}{% endif %}
+  </div>
+  {% if row.href.is_empty() %}<button type="submit" name="mode" value="replace" class="collection-title" data-action="open">{{ row.title }}</button>{% else %}<a class="collection-title" href="{{ row.href }}" data-action="open">{% if row.kind() == "playlist-folder" %}{% call icon("rufin-folders-symbolic") %}{% endcall %}{% endif %}{{ row.title }}</a>{% endif %}
+  {% for (field, text) in row.labels() %}{% if field == LibraryField::Artist || field == LibraryField::AlbumArtist %}<button type="button" class="metadata-link" data-action="link" data-field="{% if field == LibraryField::AlbumArtist %}album_artist{% else %}artist{% endif %}">{{ text }}</button>{% else if field == LibraryField::Album %}<button type="button" class="metadata-link" data-action="link" data-field="album">{{ text }}</button>{% else if field == LibraryField::UserRating %}<p data-rating-uri="{{ row.uri() }}">{{ text }}</p>{% else %}<p>{{ text }}</p>{% endif %}{% endfor %}
+  {% call media_menu(row) %}{% endcall %}
+  </form>
+</article>
+{% endmacro %}
+{# The words of a track's lyrics a lyrics search matched, the matching ones marked. #}
+{% macro lyrics_snippet(row) %}{% if !row.lyrics.is_empty() %}<span class="lyrics-snippet">{% for (text, matched) in row.lyrics %}{% if matched %}<mark>{{ text }}</mark>{% else %}{{ text }}{% endif %}{% endfor %}</span>{% endif %}{% endmacro %}
+{% macro tracks(rows, columns, album_tracks) %}
+  <table class="track-list" role="presentation">
+    <thead role="rowgroup"><tr role="row">{% for column in columns %}{% if column.field == LibraryField::Tools %}<th role="columnheader" class="actions" aria-label="{{ localization::tr("Actions") }}"></th>{% else %}<th role="columnheader"{% if column.class != "" %} class="{{ column.class }}"{% endif %}{% if column.icon != "" %} aria-label="{{ column.title }}" title="{{ column.title }}"{% endif %}{% if let Some(sort) = column.sort %} data-sort="{{ sort.name }}" data-descending="{{ sort.descending }}" aria-sort="{{ sort.aria() }}"{% endif %}>{% if column.icon != "" %}{% call icon(column.icon) %}{% endcall %}{% else %}{{ column.title }}{% endif %}</th>{% endif %}{% endfor %}</tr></thead>
+    <tbody role="rowgroup">{% for row in rows %}
+      {% if let Some(heading) = row.heading %}
+      <tr role="row" class="disc-header"><th role="rowheader" colspan="{{ columns.len() }}">{{ heading }}</th></tr>
+      {% endif %}
+      <tr role="row" data-row="{{ row.data }}" data-index="{{ row.index }}" data-uri="{{ row.uri() }}" tabindex="0" aria-selected="false">
+        {% for column in columns %}{% if column.field == LibraryField::RowIndex %}<td role="gridcell" class="number">{% if album_tracks && row.track_number() > 0 %}{{ row.track_number() }}{% else %}{{ row.index + 1 }}{% endif %}</td>
+        {% else if column.field == LibraryField::TitleMerged %}<td role="gridcell"><span class="track-title">{{ row.title }}</span>{% if row.video() %}{% call video_mark() %}{% endcall %}{% endif %}<button type="button" class="metadata-link track-artist" data-action="link" data-field="artist">{{ row.artist() }}</button>{% call lyrics_snippet(row) %}{% endcall %}</td>
+        {% else if column.field == LibraryField::Title %}<td role="gridcell"><span class="track-title">{{ row.title }}</span>{% call lyrics_snippet(row) %}{% endcall %}</td>
+        {% else if column.field == LibraryField::Album %}<td role="gridcell" class="album"><button type="button" class="metadata-link" data-action="link" data-field="album">{{ row.cell(column.field) }}</button></td>
+        {% else if column.field == LibraryField::Artist || column.field == LibraryField::AlbumArtist %}<td role="gridcell"><button type="button" class="metadata-link" data-action="link" data-field="{% if column.field == LibraryField::AlbumArtist %}album_artist{% else %}artist{% endif %}">{{ row.cell(column.field) }}</button></td>
+        {% else if column.field == LibraryField::Duration %}<td role="gridcell" class="duration">{{ row.cell(column.field) }}</td>
+        {% else if column.field == LibraryField::Favorite %}<td role="gridcell" class="favorite">{% call favorite(row, "icon-button", false) %}{% endcall %}</td>
+        {% else if column.field == LibraryField::Tools %}<td role="gridcell" class="actions"><form method="post" action="/api/queue" data-enhanced-form>
+          <input type="hidden" name="csrf" value="{{ row.form.csrf }}" />
+          <input type="hidden" name="return" value="{{ row.form.return_to }}" />
+          <input type="hidden" name="payload" value="{{ row.play }}" />
+
+          {% if row.menu.play %}<button name="mode" value="replace" data-action="replace" class="icon-button" aria-label="{{ localization::tr("Play") }}">{% call icon("rufin-media-playback-start-symbolic") %}{% endcall %}</button>{% endif %}
+          {% call menu_button(row, "icon-button") %}{% endcall %}
+          {% call media_menu(row) %}{% endcall %}
+        </form></td>
+        {% else if column.field == LibraryField::UserRating %}<td role="gridcell" data-rating-uri="{{ row.uri() }}">{{ row.cell(column.field) }}</td>
+        {% else %}<td role="gridcell">{{ row.cell(column.field) }}</td>{% endif %}{% endfor %}
+      </tr>
+    {% endfor %}</tbody>
+  </table>
+{% endmacro %}
+{% macro column_row(row) %}
+<article class="album-card column-row" data-row="{{ row.data }}" data-kind="{{ row.kind() }}">
+  <form method="post" action="/api/queue" data-enhanced-form>
+    <input type="hidden" name="csrf" value="{{ row.form.csrf }}" />
+    <input type="hidden" name="return" value="{{ row.form.return_to }}" />
+    <input type="hidden" name="payload" value="{{ row.play }}" />
+    {% if row.href.is_empty() %}<button type="submit" name="mode" value="replace" class="cover-open" data-action="open">{% else %}<a href="{{ row.href }}" class="cover-open" data-action="open">{% endif %}<div class="cover{% if row.mosaic() %} cover-mosaic{% endif %}">{% for preview in row.preview_tiles() %}{% if row.mosaic() %}<span class="cover-quadrant">{% endif %}{% if preview != "" %}<img src="{{ preview }}" alt="" />{% else %}{% call icon("rufin-symbolic") %}{% endcall %}{% endif %}{% if row.mosaic() %}</span>{% endif %}{% endfor %}<noscript><img src="{{ row.artwork() }}" loading="lazy" alt="" /></noscript></div><span><b>{{ row.title }}</b><span>{% for (_, text) in row.labels() %}{% if !loop.first %} · {% endif %}{{ text }}{% endfor %}</span></span>{% if row.href.is_empty() %}</button>{% else %}</a>{% endif %}
+    {% if row.menu.play %}<div class="pin-controls"><div class="cover-morph">
+      <button type="submit" name="mode" value="next" data-action="next" class="cover-side" title="{{ localization::tr("Play Next") }}" aria-label="{{ localization::tr("Play Next") }}">{% call icon("rufin-mail-forward-symbolic") %}{% endcall %}</button>
+      <button type="submit" name="mode" value="replace" data-action="replace" class="cover-play" title="{{ localization::tr("Play") }}" aria-label="{{ localization::tr("Play") }}">{% call icon("rufin-media-playback-start-symbolic") %}{% endcall %}</button>
+      <button type="submit" name="mode" value="append" data-action="append" class="cover-side" title="{{ localization::tr("Play Later") }}" aria-label="{{ localization::tr("Play Later") }}">{% call icon("rufin-go-last-symbolic") %}{% endcall %}</button>
+    </div></div>{% endif %}
+  </form>
+</article>
+{% endmacro %}
+{% macro showcase(head) %}
+<section class="detail-showcase{% if head.home %} home-showcase{% endif %}{% if head.section.is_some() %} detail-plain{% endif %}" data-row="{{ head.data }}" data-kind="{{ head.kind }}">
+  <form method="post" action="/api/queue" data-enhanced-form>
+    <input type="hidden" name="csrf" value="{{ head.form.csrf }}" />
+    <input type="hidden" name="return" value="{{ head.form.return_to }}" />
+    <input type="hidden" name="payload" value="{{ head.play }}" />
+  {% if !head.links.is_empty() %}<div class="detail-links">{% for link in head.links %}{% if let Some(url) = link.url %}<a href="{{ url }}" target="_blank" rel="noopener noreferrer" title="{{ link.title }}" aria-label="{{ link.title }}">{% if link.image.is_empty() %}{% call icon("rufin-external-link-symbolic") %}{% endcall %}{% else %}<img src="{{ link.image }}" alt="" />{% endif %}</a>{% else %}<span title="{{ link.title }}"><img src="{{ link.image }}" alt="{{ link.title }}" /></span>{% endif %}{% endfor %}</div>{% endif %}
+  <div class="detail-body">
+    <div class="detail-band" style="{{ head.band }}"></div>
+    {% if head.section.is_none() %}<div class="detail-cover">{% if head.home %}<button type="button" class="cover-open" data-action="menu" aria-label="{{ head.title }}">{% endif %}<div class="cover{% if head.mosaic %} cover-mosaic{% endif %}">{% for preview in head.tiles %}{% if head.mosaic %}<span class="cover-quadrant">{% endif %}{% if preview != "" %}<img src="{{ preview }}" alt="" />{% else %}{% call icon("rufin-symbolic") %}{% endcall %}{% endif %}{% if head.mosaic %}</span>{% endif %}{% endfor %}{% if !head.artwork.is_empty() %}<noscript><img src="{{ head.artwork }}" loading="lazy" alt="" /></noscript>{% endif %}</div>{% if head.home %}</button>{% endif %}</div>{% endif %}
+    <div class="detail-text">
+      <div class="detail-heading">
+        <h2 class="detail-title">{{ head.title }}</h2>
+        {% if let Some(artist) = head.artist %}<button type="button" class="metadata-link detail-artist" data-action="link" data-field="artist">{{ artist }}</button>{% endif %}
+        {% if let Some(section) = head.section %}<span class="detail-artist">{{ section }}</span>{% endif %}
+      </div>
+      {% let playlist = head.kind == "playlist" || head.kind == "smart-playlist" %}
+      <div class="detail-meta">
+        <div class="detail-facts">{% for (icon, text) in head.facts %}<span>{% call icon(icon) %}{% endcall %}{{ text }}</span>{% endfor %}</div>
+        {% for (icon, text, page) in head.counts %}<button type="button" class="detail-genre-chip" data-action="genre" data-page="{{ page }}">{% call icon(icon) %}{% endcall %}{{ text }}</button>{% endfor %}
+      {# A playlist's genres take a row of their own under its facts, kept without them for its edit. #}
+      {% if playlist %}</div><div class="detail-meta detail-genres">{% endif %}
+        {% if !head.home && !head.genres.is_empty() %}{% for (name, page) in head.genres %}<button type="button" class="detail-genre-chip" data-action="genre" data-page="{{ page }}" title="{{ name }}">{{ name }}</button>{% endfor %}<button type="button" class="detail-genre-chip detail-genre-more" title="{{ localization::tr("Genres") }}" aria-label="{{ localization::tr("Genres") }}" hidden></button>{% endif %}
+      </div>
+      {% if head.section.is_none() %}<div class="detail-actions">
+        {% if head.menu.play %}<button type="submit" name="mode" value="replace" data-action="replace" class="detail-pill detail-pill-primary" title="{{ localization::tr("Play") }}">{% call icon("rufin-media-playback-start-symbolic") %}{% endcall %}<span class="pill-label">{{ localization::tr("Play") }}</span></button>{% endif %}
+        {% if head.menu.radio.is_some() %}<button type="button" data-action="radio" class="detail-pill" title="{{ localization::tr("Play radio") }}">{% call icon("rufin-audio-only-symbolic") %}{% endcall %}<span class="pill-label">{{ localization::tr("Radio") }}</span></button>{% endif %}
+        {% if let Some(row) = head.row %}
+        {% if row.menu.favorite %}{% call favorite(row, "detail-round", true) %}{% endcall %}{% endif %}
+        {% if row.menu.edit && (head.kind == "playlist" || head.kind == "smart-playlist") %}<button type="button" data-action="edit" class="detail-round" title="{{ localization::tr("Edit") }}" aria-label="{{ localization::tr("Edit") }}">{% call icon("rufin-document-edit-symbolic") %}{% endcall %}</button>{% endif %}
+        {% call menu_button(row, "detail-round") %}{% endcall %}
+        {% else %}
+        {% if head.menu.create_playlist %}<button type="button" data-action="create-playlist" class="detail-round" title="{{ localization::tr("Create a playlist") }}" aria-label="{{ localization::tr("Create a playlist") }}">{% call icon("rufin-playlists-compact-symbolic") %}{% endcall %}</button>{% endif %}
+        {% if head.menu.download %}<button type="submit" formaction="/api/downloads" data-action="download" class="detail-round" title="{{ localization::tr("Download") }}" aria-label="{{ localization::tr("Download") }}">{% call icon("rufin-download-symbolic") %}{% endcall %}</button>{% else if head.menu.remove_download %}<button type="button" data-action="remove-download" class="detail-round" aria-pressed="true" title="{{ localization::tr("Remove Downloads") }}" aria-label="{{ localization::tr("Remove Downloads") }}">{% call icon("rufin-download-symbolic") %}{% endcall %}</button>{% endif %}
+        <button type="button" class="detail-round" data-action="menu" aria-haspopup="menu" aria-label="{{ localization::tr("More actions") }}" title="{{ localization::tr("More actions") }}">{% call icon("rufin-view-more-symbolic") %}{% endcall %}</button>
+        {% endif %}
+      </div>{% endif %}
+    </div>
+  </div>
+  {% if head.home %}
+  <button type="button" class="detail-step detail-step-previous" data-action="step-showcase" data-forward="false" title="{{ localization::tr("Previous album") }}" aria-label="{{ localization::tr("Previous album") }}">{% call icon("rufin-go-previous-symbolic") %}{% endcall %}</button>
+  <button type="button" class="detail-step detail-step-next" data-action="step-showcase" data-forward="true" title="{{ localization::tr("Next album") }}" aria-label="{{ localization::tr("Next album") }}">{% call icon("rufin-go-next-symbolic") %}{% endcall %}</button>
+  {% endif %}
+  {% if let Some(row) = head.row %}{% call media_menu(row) %}{% endcall %}{% endif %}
+  </form>
+</section>
+{% endmacro %}
+{% macro reset_section(section) %}<button type="button" class="destructive" data-reset-section="{{ section }}" title="{{ localization::tr("Reset to defaults") }}" hidden>{% call icon("rufin-view-refresh-symbolic") %}{% endcall %}{{ localization::tr("Reset") }}</button>{% endmacro %}
+{% macro switch(path, label, subtitle) %}<label class="pref-row"><span class="pref-label"><span>{{ label }}</span>{% if subtitle != "" %}<small>{{ subtitle }}</small>{% endif %}</span><input type="checkbox" role="switch" data-setting="{{ path }}" /></label>{% endmacro %}
+{% macro pref_page(id, label, icon_name) %}<button type="button" role="tab" class="pref-tab" data-page="{{ id }}" aria-controls="pref-{{ id }}">{% call icon(icon_name) %}{% endcall %}<span>{{ label }}</span></button>{% endmacro %}
+{% macro sidebar_mode(path, label, left) %}<div class="pref-row"><span class="pref-label"><span>{{ label }}</span></span><div class="segmented" role="radiogroup" aria-label="{{ label }}">{% if left %}{% for (value, title) in [("Full", "Full"), ("Compact", "Compact"), ("Hidden", "Hidden")] %}<label><input type="radio" name="{{ path }}" value='"{{ value }}"' data-setting="{{ path }}" />{{ localization::tr(title) }}</label>{% endfor %}{% else %}{% for (value, title) in [("Visible", "Visible"), ("Hidden", "Hidden")] %}<label><input type="radio" name="{{ path }}" value='"{{ value }}"' data-setting="{{ path }}" />{{ localization::tr(title) }}</label>{% endfor %}{% endif %}</div></div>{% endmacro %}
+{% macro integration_row(id, name, class) %}<button type="button" class="{{ class }}" data-integration="{{ id }}"><span class="pref-label"><span>{{ name }}</span><small data-integration-status></small></span><span class="integration-active" title="{{ localization::tr("Active") }}" hidden></span>{% call icon("rufin-go-next-symbolic") %}{% endcall %}</button>{% endmacro %}
+{% macro integration_hero(name, status, action) %}<div class="integration-hero"><span class="pref-label"><strong data-hero-name>{{ name }}</strong><small data-hero-status>{{ status }}</small></span>{% if action != "" %}<button type="button" class="primary" data-hero-action>{{ action }}</button>{% endif %}</div>{% endmacro %}
+{% macro scrobbling_switches() %}<label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Scrobble plays") }}</span></span><input type="checkbox" role="switch" data-scrobbling-switch="enabled" /></label><label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Now playing updates") }}</span></span><input type="checkbox" role="switch" data-scrobbling-switch="now_playing" /></label>{% endmacro %}
+{% macro link_row(href, title, subtitle) %}<a class="pref-row pref-link" href="{{ href }}" target="_blank" rel="noopener noreferrer"><span class="pref-label"><span>{{ title }}</span>{% if subtitle != "" %}<small>{{ subtitle }}</small>{% endif %}</span>{% call icon("rufin-external-link-symbolic") %}{% endcall %}</a>{% endmacro %}
+{% macro update_interval(subtitle) %}<label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Update check interval") }}</span>{% if subtitle != "" %}<small>{{ subtitle }}</small>{% endif %}</span><select data-setting="/release_check_interval_hours"><option value="0">{{ localization::tr("Off") }}</option><option value="1">{{ localization::tr("1 hour") }}</option><option value="6">{{ localization::tr("6 hours") }}</option><option value="12">{{ localization::tr("12 hours") }}</option><option value="24">{{ localization::tr("24 hours") }}</option></select></label>{% endmacro %}
+{# The crossfade behavior choice in core's words. The row's subtitle says what the chosen behavior does. #}
+{% macro transition_mode(name) %}{% let texts = rufin_core::settings::transition_texts(playback::PlaybackTransitionMode::Off) %}<span class="pref-label"><span>{{ texts.title }}</span></span><button type="button" class="icon-button" data-tip="{{ name }}-tip" popovertarget="{{ name }}-tip" title="{{ texts.tip_label }}" aria-label="{{ texts.tip_label }}">{% call icon("rufin-dialog-information-symbolic") %}{% endcall %}</button><div id="{{ name }}-tip" class="menu-tip" popover="auto">{% for behavior in texts.tip %}<p><strong>{{ behavior.name }}</strong><br />{{ behavior.text }}</p>{% endfor %}<p>{{ texts.tip_note }}</p></div><div class="segmented" role="radiogroup" aria-label="{{ texts.title }}">
+  <label><input type="radio" name="{{ name }}" value='"Off"' data-setting="/playback/transition_mode" />{{ texts.off }}</label>
+  <label><input type="radio" name="{{ name }}" value='"Fixed"' data-setting="/playback/transition_mode" />{{ texts.fixed }}</label>
+  <label><input type="radio" name="{{ name }}" value='"Adaptive"' data-setting="/playback/transition_mode" />{{ texts.adaptive }}</label>
+</div>{% endmacro %}
+{# The switch that leaves out the silence around each track, hidden while the behavior does that itself. `row` is the class of the rows around it. #}
+{% macro skip_silence(row) %}{% let texts = rufin_core::settings::transition_texts(playback::PlaybackTransitionMode::Off) %}<label class="{{ row }}" data-playback-row="skip_silence"><span class="pref-label"><span>{{ texts.skip_silence_title }}</span><small>{{ texts.skip_silence_subtitle }}</small></span><input type="checkbox" role="switch" data-setting="/playback/skip_silence_between_tracks" /></label>{% endmacro %}
+{# The seconds setting's title, which follows the behavior. #}
+{% macro crossfade_seconds_title() %}<span data-transition-seconds>{{ rufin_core::settings::transition_texts(playback::PlaybackTransitionMode::Off).seconds_title }}</span>{% endmacro %}
+{% macro loudness_normalization() %}<label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Loudness normalization") }}</span></span><select data-setting="/playback/loudness_normalization"><option value='"Off"'>{{ localization::tr("Off") }}</option><option value='"ReplayGain"'>ReplayGain</option><option value='"EbuR128"'>EBU R128</option></select></label>{% endmacro %}
+{% macro theme_picker() %}<div class="theme-options">
+  <div class="theme-grid" role="radiogroup" aria-label="{{ localization::tr("Theme") }}"></div>
+  <p class="theme-errors" hidden></p>
+</div>{% endmacro %}
+{# The start of Rufin Connect: this device's name with Join or Invite, how to connect a device, how far it reaches, and the devices nearby. `scope` names the page that shows it. #}
+{% macro connect_start(scope) %}
+<section data-connect-section="start" class="pref-group">
+  <div class="pref-row"><label class="pref-label" for="{{ scope }}-name">{{ localization::tr("Device name") }}</label><input id="{{ scope }}-name" data-connect="name" /><button data-connect="rename">{{ localization::tr("Save") }}</button><div data-connect="choices" class="segmented" role="group" aria-label="{{ localization::tr("Connect a device") }}"><button data-connect-mode="join" aria-pressed="false">{{ localization::tr("Join") }}</button><button data-connect-mode="invite" aria-pressed="true">{{ localization::tr("Invite") }}</button></div><button data-connect="leave" class="icon-button" title="{{ localization::tr("Disconnect this device") }}" aria-label="{{ localization::tr("Disconnect this device") }}">{% call icon("rufin-application-exit-symbolic") %}{% endcall %}</button></div>
+  <div data-connect-section="invite" class="pref-row" hidden>
+    <span class="pref-label"><span>{{ localization::tr("Connect a device") }}</span><small>{{ localization::tr("Open Rufin Connect on another device, connect via Join button or by copying invitation code") }}</small></span><button data-connect="copy" class="icon-button" title="{{ localization::tr("Copy invitation") }}" aria-label="{{ localization::tr("Copy invitation") }}">{% call icon("rufin-edit-copy-symbolic") %}{% endcall %}</button>
+    <input data-connect="invitation" aria-label="{{ localization::tr("Device invitation") }}" readonly hidden />
+  </div>
+  <div class="pref-row">{% call icon("rufin-globe-symbolic") %}{% endcall %}<span class="pref-label" data-connect="reach"></span><button data-connect="reach-change" class="text-button">{{ localization::tr("Change") }}</button></div>
+</section>
+<section data-connect-section="nearby" hidden>
+  <h3>{{ localization::tr("Nearby devices") }}</h3>
+  <div data-connect="nearby-devices" class="connect-card-list"></div>
+  <article class="connect-card" data-connect="nearby-empty"><h4>{{ localization::tr("No network devices found") }}</h4><p>{{ localization::tr("A device on another network needs a relay and an invitation") }}</p></article>
+</section>
+<section data-connect-section="join" class="pref-group" hidden>
+  <div class="pref-row"><input data-connect="peer" placeholder="{{ localization::tr("Device invitation") }}" aria-label="{{ localization::tr("Device invitation") }}" /><button data-connect="join">{{ localization::tr("Join profile") }}</button></div>
+</section>
+{% endmacro %}
+{# A result a plugin found. Its first action is the row's own and has a button; its menu lists them all. #}
+{% macro found_row(row, form) %}
+      <form class="found-row" role="listitem" method="post" action="/api/plugins" data-enhanced-form data-picture="{{ row.picture }}">
+        <input type="hidden" name="csrf" value="{{ form.csrf }}" />
+        <input type="hidden" name="return" value="{{ form.return_to }}" />
+        <div class="cover mini">{% if row.preview != "" %}<img src="{{ row.preview }}" alt="" />{% else %}{% call icon("rufin-insert-object-symbolic") %}{% endcall %}{% endif %}</div>
+        <div class="found-text">
+          {% if let Some((_, post)) = row.actions.first() %}<button type="submit" name="payload" value="{{ post }}" class="found-title" data-action="found"><span>{{ row.found.title }}</span></button>{% else %}<span class="found-title"><span>{{ row.found.title }}</span></span>{% endif %}
+          <span class="found-sub">{% if row.found.subtitle != "" %}{{ row.found.subtitle }} · {% endif %}{{ row.found.from }}</span>
+        </div>
+        {% if row.duration != "" %}<span class="found-duration">{{ row.duration }}</span>{% endif %}
+        {% if let Some((title, post)) = row.actions.first() %}<button type="submit" name="payload" value="{{ post }}" class="found-action" data-action="found">{{ title }}</button>{% endif %}
+        {% if row.actions.len() > 1 %}<button type="button" class="icon-button" data-action="found-menu" data-actions="{{ row.menu }}" aria-haspopup="menu" aria-label="{{ localization::tr("More actions") }}" title="{{ localization::tr("More actions") }}">{% call icon("rufin-view-more-symbolic") %}{% endcall %}</button>{% endif %}
+      </form>
+{% endmacro %}
+
+{# A station as the Radio page shows it; `movable` shows the grip that reorders the stations. #}
+{% macro station_card(card, form, add, compact, movable) %}
+      <article class="station-card{% if card.station.playing %} playing{% endif %}" data-station="{{ card.data }}">
+        <form method="post" action="/api/queue/station" data-enhanced-form>
+          <input type="hidden" name="csrf" value="{{ form.csrf }}" />
+          <input type="hidden" name="return" value="{{ form.return_to }}" />
+          <input type="hidden" name="payload" value="{{ card.play }}" />
+          <div class="cover">{% if card.preview != "" %}<img src="{{ card.preview }}" alt="" />{% else %}{% call icon("rufin-radio-station-symbolic") %}{% endcall %}{% endif %}</div>
+          <div class="station-text">
+            <div class="station-title">
+              <button type="submit" class="station-name" data-action="play">{{ card.station.name }}</button>
+              {% if card.station.key.is_some() %}<div class="station-tools">{% if movable %}<button type="button" class="station-end station-grip" data-action="station-move" title="{{ localization::tr("Drag to reorder") }}" aria-label="{{ localization::tr("Drag to reorder") }}">{% call icon("rufin-list-drag-handle-symbolic") %}{% endcall %}</button>{% endif %}{% if card.station.pin.is_some() %}<button type="button" class="station-end" data-action="station-pin" aria-pressed="{{ card.saved }}"{% if !card.channels.is_empty() %} aria-haspopup="menu"{% endif %} title="{{ card.pin }}" aria-label="{{ card.pin }}">{% if card.saved %}{% call icon("rufin-bookmark-filled-symbolic") %}{% endcall %}{% else %}{% call icon("rufin-bookmark-symbolic") %}{% endcall %}{% endif %}</button>{% endif %}<button type="button" class="station-end" data-action="station-edit" aria-haspopup="dialog" title="{{ localization::tr("Edit") }}" aria-label="{{ localization::tr("Edit") }}">{% call icon("rufin-document-edit-symbolic") %}{% endcall %}</button><button type="button" class="station-end" data-action="station-delete" title="{{ localization::tr("Delete") }}" aria-label="{{ localization::tr("Delete") }}">{% call icon("rufin-user-trash-symbolic") %}{% endcall %}</button></div>
+              {% else %}<button type="submit" formaction="/api/stations/listed" name="payload" value="{{ card.add }}" class="station-end" data-action="add" title="{{ add }}" aria-label="{{ add }}">{% call icon("rufin-list-add-symbolic") %}{% endcall %}</button>{% endif %}
+            </div>
+            {% if !compact && card.genres != "" %}<span class="station-genres">{% call icon("rufin-tag-outline-symbolic") %}{% endcall %}<span>{{ card.genres }}</span></span>{% endif %}
+            {% if !compact && card.station.description != "" %}<p class="station-description">{{ card.station.description }}</p>{% endif %}
+            {% if !card.channels.is_empty() %}<div class="station-channels">{% for (name, payload, playing) in card.channels %}<button type="submit" name="payload" value="{{ payload }}" class="station-channel" data-action="channel" data-channel="{{ name }}"{% if playing %} aria-current="true"{% endif %}>{{ name }}</button>{% endfor %}</div>{% endif %}
+          </div>
+        </form>
+      </article>
+{% endmacro %}

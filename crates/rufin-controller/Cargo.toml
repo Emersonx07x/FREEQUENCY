@@ -1,0 +1,30 @@
+[package]
+name = "rufin-controller"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[features]
+development = ["app-identity/development"]
+nightly = ["app-identity/nightly"]
+
+[dependencies]
+app-identity.workspace = true
+build-info.workspace = true
+cli.workspace = true
+localization.workspace = true
+rufin-core.workspace = true
+web.workspace = true
+sources.workspace = true
+playback-gstreamer.workspace = true
+process-memory.workspace = true
+tokio = { workspace = true, features = ["signal"] }
+
+[lints]
+workspace = true

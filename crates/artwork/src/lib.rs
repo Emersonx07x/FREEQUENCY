@@ -1,0 +1,1005 @@
+//! Selects, fetches, caches, and decodes artwork.
+//!
+//! The caller owns final decoded results. This crate chooses the image source,
+//! avoids duplicate work, prioritizes requests, and caches original files.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::Ordering;
+
+use md5_digest::{Digest, Md5};
+use sources::{ImageSize, Source, SourceId};
+use thiserror::Error;
+use tokio::runtime::Handle;
+use tokio::sync::oneshot;
+
+mod animation;
+mod band;
+mod cache;
+mod decode;
+mod fetch;
+mod pipeline;
+mod selection;
+
+pub use animation::{Animation, AnimationFrame};
+pub use band::showcase_band;
+pub use cache::{ArtworkCacheEntries, ArtworkCacheEntry};
+pub use decode::{
+    DecodedImage, RgbaImage, collage, decode_cover, decode_rgba, image_mime, square_thumbnail,
+};
+pub use selection::ArtworkBinding;
+
+/// Gives a source's current client to fetch its pictures.
+pub type SourceResolver = dyn Fn(&SourceId) -> Option<Arc<Source>> + Send + Sync;
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct ExternalPolicy {
+    pub allow_cached: bool,
+    pub allow_network: bool,
+    /// The providers online covers and artist images are looked up at.
+    pub lookups: metadata_lookup::LookupPolicy,
+}
+
+impl ExternalPolicy {
+    pub fn new(
+        allow_cached: bool,
+        allow_network: bool,
+        lookups: metadata_lookup::LookupPolicy,
+    ) -> Self {
+        Self {
+            allow_cached,
+            allow_network,
+            lookups,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ArtworkRequest {
+    pub binding: ArtworkBinding,
+    pub fetch_size: ImageSize,
+    pub render_size: u32,
+    pub external: ExternalPolicy,
+    pub cache_only: bool,
+}
+
+impl ArtworkRequest {
+    pub fn new(binding: ArtworkBinding, render_size: u32) -> Self {
+        Self {
+            binding,
+            fetch_size: ImageSize::Thumbnail(render_size.max(1)),
+            render_size: render_size.max(1),
+            external: ExternalPolicy::default(),
+            cache_only: false,
+        }
+    }
+
+    pub fn original(binding: ArtworkBinding, render_size: u32) -> Self {
+        Self {
+            fetch_size: ImageSize::Original,
+            ..Self::new(binding, render_size)
+        }
+    }
+
+    pub fn cache_only(mut self) -> Self {
+        self.cache_only = true;
+        self
+    }
+
+    pub fn with_external(mut self, external: ExternalPolicy) -> Self {
+        self.external = external;
+        self
+    }
+}
+
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct ArtworkKey {
+    asset: String,
+    binding: String,
+    variant: String,
+    fetch_size: ImageSize,
+    render_size: u32,
+}
+
+impl ArtworkKey {
+    fn derive(
+        binding: &ArtworkBinding,
+        sizes: (ImageSize, u32),
+        external: Option<&ExternalPolicy>,
+        allow_fetch: bool,
+        epochs: (u64, u64),
+    ) -> Self {
+        let policy = external
+            .map(|policy| format!("{policy:?}\0{}", epochs.1))
+            .unwrap_or_default();
+        Self {
+            asset: Self::binding_digest(binding.asset_identity()),
+            binding: Self::binding_digest(binding.stable_identity()),
+            variant: Self::binding_digest(&format!("{policy}\0{allow_fetch}\0{}", epochs.0)),
+            fetch_size: sizes.0,
+            render_size: sizes.1,
+        }
+    }
+
+    fn binding_digest(identity: &str) -> String {
+        format!(
+            "{:032x}",
+            u128::from_be_bytes(Md5::digest(identity.as_bytes()).into())
+        )
+    }
+
+    /// The same revision and source policy, independent of display size.
+    pub fn same_image(&self, other: &Self) -> bool {
+        self.binding == other.binding
+            && self.variant == other.variant
+            && (self.fetch_size == ImageSize::Original) == (other.fetch_size == ImageSize::Original)
+    }
+
+    /// The image this key names at every display size: its revision and source policy.
+    pub fn image(&self) -> String {
+        format!("{}\0{}", self.binding, self.variant)
+    }
+
+    /// Whether both name one picture, whatever its revision, source policy and size.
+    pub fn same_picture(&self, other: &Self) -> bool {
+        self.asset == other.asset
+    }
+
+    /// Whether an existing image can stay visible while this request refreshes it.
+    pub fn same_asset(&self, other: &Self) -> bool {
+        self.asset == other.asset && self.variant == other.variant
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct RequestId(u64);
+
+pub enum ArtworkLoad {
+    Ready(Arc<DecodedImage>),
+    Missing,
+    Pending(PendingArtwork),
+}
+
+impl ArtworkLoad {
+    pub async fn finish(self) -> ArtworkOutcome {
+        match self {
+            Self::Ready(image) => ArtworkOutcome::Ready(image),
+            Self::Missing => ArtworkOutcome::Missing,
+            Self::Pending(pending) => pending.finish().await,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub enum ArtworkOutcome {
+    Ready(Arc<DecodedImage>),
+    Missing,
+    Failed(Arc<str>),
+}
+
+pub struct PendingArtwork {
+    job: ArtworkKey,
+    request_id: RequestId,
+    completion: Option<oneshot::Receiver<pipeline::Resolution>>,
+    pipeline: Arc<pipeline::Pipeline>,
+    /// What it asks for, asked again when the cache drops the image while it loads.
+    resubmit: Arc<pipeline::Resubmit>,
+}
+
+impl PendingArtwork {
+    pub async fn finish(self) -> ArtworkOutcome {
+        match self.finish_resolution().await {
+            pipeline::Resolution::Ready {
+                image: Some(image), ..
+            } => ArtworkOutcome::Ready(image),
+            pipeline::Resolution::Missing => ArtworkOutcome::Missing,
+            pipeline::Resolution::Failed(error) => ArtworkOutcome::Failed(error),
+            pipeline::Resolution::Invalidated => unreachable!("an invalidated load asks again"),
+            pipeline::Resolution::Ready { image: None, .. } => {
+                unreachable!("foreground requests finish after decoding")
+            }
+        }
+    }
+
+    /// Waits for the image. One the cache drops while it loads, as saving a new picture over
+    /// it does, is asked for again, so it arrives as it is now.
+    async fn finish_resolution(mut self) -> pipeline::Resolution {
+        loop {
+            let completion = self.completion.take().expect("pending artwork receiver");
+            let resolution = completion.await.unwrap_or_else(|_| {
+                pipeline::Resolution::Failed("artwork request ended unexpectedly".into())
+            });
+            if !matches!(resolution, pipeline::Resolution::Invalidated) {
+                return resolution;
+            }
+            match self.pipeline.resubmit(&self.resubmit) {
+                Some(again) => self = again,
+                None => return pipeline::Resolution::Missing,
+            }
+        }
+    }
+}
+
+impl Drop for PendingArtwork {
+    fn drop(&mut self) {
+        self.pipeline.cancel(&self.job, self.request_id);
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct ArtworkPreview {
+    pub image: RgbaImage,
+    pub bytes: Arc<Vec<u8>>,
+}
+
+#[derive(Debug, Error)]
+pub enum ArtworkError {
+    #[error("artwork cache failed: {0}")]
+    Cache(#[from] std::io::Error),
+    #[error("artwork decode failed: {0}")]
+    Decode(String),
+    #[error("artwork fetch setup failed: {0}")]
+    FetchSetup(String),
+    #[error("artwork source operation failed: {0}")]
+    Source(#[from] sources::SourceError),
+    #[error("artwork retention failed: {0}")]
+    Library(#[from] library::LibraryError),
+}
+
+#[derive(Clone)]
+pub struct Artwork {
+    pipeline: Arc<pipeline::Pipeline>,
+}
+
+impl Artwork {
+    pub fn preview(
+        &self,
+        binding: ArtworkBinding,
+        allow_cached_external: bool,
+    ) -> Option<Arc<ArtworkPreview>> {
+        self.pipeline.preview(&binding, allow_cached_external)
+    }
+
+    pub async fn cache_usage(&self) -> Result<library::CacheUsage, ArtworkError> {
+        let cache = self.pipeline.cache().clone();
+        Ok(tokio::task::spawn_blocking(move || {
+            let mut usage = library::CacheUsage::default();
+            for entry in cache.entries()? {
+                match entry?.path.metadata() {
+                    Ok(metadata) => {
+                        usage.entries += 1;
+                        usage.bytes += metadata.len();
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            Ok::<_, std::io::Error>(usage)
+        })
+        .await
+        .map_err(|error| std::io::Error::other(error.to_string()))??)
+    }
+
+    pub async fn clear_cache(
+        &self,
+        catalog: &library::Catalog,
+        active_media_uris: &[String],
+    ) -> Result<(), ArtworkError> {
+        let mut retention = catalog.artwork_cache_retention(active_media_uris).await?;
+        while let Some(bindings) = retention.next_bindings().await? {
+            let families: Vec<_> = bindings
+                .iter()
+                .flat_map(|binding| {
+                    ArtworkBinding::opaque(binding)
+                        .candidates
+                        .into_iter()
+                        .map(|candidate| cache::FilesystemCache::candidate_family(&candidate))
+                })
+                .collect();
+            for page in families.chunks(128) {
+                retention.retain(page).await?;
+            }
+        }
+        let cache = self.pipeline.cache().clone();
+        let mut entries = tokio::task::spawn_blocking(move || cache.entries())
+            .await
+            .map_err(|error| std::io::Error::other(error.to_string()))??;
+        loop {
+            let (next, page) = tokio::task::spawn_blocking(move || {
+                let page = entries
+                    .by_ref()
+                    .take(128)
+                    .collect::<std::io::Result<Vec<_>>>();
+                (entries, page)
+            })
+            .await
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+            entries = next;
+            let page = page?;
+            if page.is_empty() {
+                break;
+            }
+            let families: Vec<_> = page.iter().map(|entry| entry.family().to_owned()).collect();
+            let remove = retention.unretained(&families).await?;
+            let discarded: Vec<_> = page
+                .into_iter()
+                .zip(remove)
+                .filter_map(|(entry, remove)| remove.then_some(entry))
+                .collect();
+            let pipeline = self.pipeline.clone();
+            tokio::task::spawn_blocking(move || pipeline.remove_cache_entries(&discarded))
+                .await
+                .map_err(|error| std::io::Error::other(error.to_string()))??;
+        }
+        retention.finish().await?;
+        let pipeline = self.pipeline.clone();
+        tokio::task::spawn_blocking(move || pipeline.finish_cache_clear())
+            .await
+            .map_err(|error| std::io::Error::other(error.to_string()))?
+    }
+
+    /// Opens the cache in `cache_root`, creating its directories.
+    pub fn new(
+        cache_root: impl AsRef<Path>,
+        runtime: Handle,
+        catalog: Arc<library::Catalog>,
+        sources: impl Fn(&SourceId) -> Option<Arc<Source>> + Send + Sync + 'static,
+    ) -> Result<Self, ArtworkError> {
+        let cache_root = cache::current_layout(cache_root.as_ref())?;
+        let pipeline = pipeline::Pipeline::new(&cache_root, runtime, Arc::new(sources), catalog)?;
+        Ok(Self {
+            pipeline: Arc::new(pipeline),
+        })
+    }
+
+    /// Hands over the picture providers there are besides Rufin's own, which a lookup asks
+    /// when the person's provider order names them.
+    pub fn add_lookups(
+        &self,
+        added: impl Fn(&str) -> Option<Arc<dyn metadata_lookup::PictureLookup>> + Send + Sync + 'static,
+    ) {
+        self.pipeline.add_lookups(Box::new(added));
+    }
+
+    pub fn key(&self, request: &ArtworkRequest) -> ArtworkKey {
+        self.pipeline.key(request)
+    }
+
+    /// What a key reads besides its request's binding and sizes: `external` and the
+    /// invalidations that ran. A key changes only with it.
+    pub fn generation(&self, external: &ExternalPolicy) -> String {
+        self.pipeline.generation(external)
+    }
+
+    pub fn load(&self, request: ArtworkRequest) -> ArtworkLoad {
+        self.pipeline.load(request)
+    }
+
+    /// Keeps the picture as its source has it, looked up as `external` allows when the
+    /// source has none. Returns whether there is one.
+    pub async fn cache_source(
+        &self,
+        binding: &[u8],
+        external: ExternalPolicy,
+    ) -> Result<bool, ArtworkError> {
+        match self
+            .pipeline
+            .cache_image(
+                ArtworkRequest::original(ArtworkBinding::opaque(binding), 512)
+                    .with_external(external),
+                true,
+            )
+            .await
+        {
+            pipeline::Resolution::Ready { .. } => Ok(true),
+            pipeline::Resolution::Missing => Ok(false),
+            pipeline::Resolution::Failed(error) => Err(ArtworkError::FetchSetup(error.to_string())),
+            pipeline::Resolution::Invalidated => unreachable!("an invalidated load asks again"),
+        }
+    }
+
+    pub fn cache_only_file(&self, request: &ArtworkRequest) -> Option<PathBuf> {
+        self.pipeline.cache_only_file(request)
+    }
+
+    /// Return the selected encoded image.
+    pub async fn image_bytes(&self, request: ArtworkRequest) -> Result<Option<Vec<u8>>, String> {
+        let path = match self.pipeline.cache_image(request, false).await {
+            pipeline::Resolution::Ready { path, .. } => path,
+            pipeline::Resolution::Missing => return Ok(None),
+            pipeline::Resolution::Invalidated => unreachable!("an invalidated load asks again"),
+            pipeline::Resolution::Failed(error) => return Err(error.to_string()),
+        };
+        tokio::task::spawn_blocking(move || std::fs::read(path).map(Some))
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
+    }
+
+    pub fn retry_external(&self) -> Result<(), ArtworkError> {
+        self.pipeline.retry_external()
+    }
+
+    /// Asks a source's server again for the pictures it said it does not have: a server
+    /// that was starting or behind a proxy may have said so by mistake.
+    pub fn retry_source(&self, source_id: &SourceId) -> Result<(), ArtworkError> {
+        self.pipeline.retry_source(source_id)
+    }
+
+    pub fn invalidate_source(&self, source_id: &SourceId) -> Result<(), ArtworkError> {
+        self.pipeline.invalidate_source(source_id)
+    }
+
+    pub fn invalidate_image(&self, binding: &ArtworkBinding) -> Result<bool, ArtworkError> {
+        self.pipeline.invalidate_image(binding)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    async fn catalog(directory: &tempfile::TempDir) -> Arc<library::Catalog> {
+        Arc::new(
+            library::Catalog::open(directory.path().join("library.sqlite3"))
+                .await
+                .unwrap(),
+        )
+    }
+
+    #[test]
+    fn refreshed_artwork_keeps_its_asset_but_requests_the_new_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            runtime.handle().clone(),
+            runtime.block_on(catalog(&directory)),
+            |_| None,
+        )
+        .unwrap();
+        let key = |encoded: Vec<u8>| {
+            artwork.key(&ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 64))
+        };
+        let native = |source: &str, image: &str, revision: &str| {
+            sources::native_artwork_binding(
+                source,
+                &sources::NativeImageRef::new(image, Some(revision.into())),
+            )
+            .unwrap()
+        };
+        let first = key(native("source", "cover", "one"));
+        let revised = key(native("source", "cover", "two"));
+        assert_ne!(first, revised);
+        assert!(first.same_asset(&revised));
+        assert!(!first.same_asset(&key(native("source", "other-cover", "one"))));
+        assert!(!first.same_asset(&key(native("other-source", "cover", "one"))));
+        let binding = ArtworkBinding::opaque(&native("source", "cover", "one"));
+        let larger = artwork.key(&ArtworkRequest::new(binding.clone(), 256));
+        let original = artwork.key(&ArtworkRequest::original(binding, 64));
+        assert!(first.same_image(&larger));
+        assert!(!first.same_image(&original));
+        assert!(first.same_asset(&original));
+
+        let local = |source: &str, revision: &str, picture_index: Option<u32>| {
+            let source_id = SourceId::new(source);
+            let path = directory
+                .path()
+                .join("track.flac")
+                .to_string_lossy()
+                .into_owned();
+            let revision = revision.to_owned();
+            match picture_index {
+                Some(picture_index) => sources::LocalImageRef::Embedded {
+                    source_id,
+                    path,
+                    revision,
+                    picture_index,
+                },
+                None => sources::LocalImageRef::File {
+                    source_id,
+                    path,
+                    revision,
+                },
+            }
+            .artwork_binding()
+        };
+        for picture_index in [None, Some(0)] {
+            let first = key(local("source", "one", picture_index));
+            let revised = key(local("source", "two", picture_index));
+            assert_ne!(first, revised);
+            assert!(first.same_asset(&revised));
+            assert!(!first.same_asset(&key(local("other-source", "one", picture_index))));
+            assert!(!first.same_asset(&key(local("source", "one", Some(1)))));
+        }
+
+        artwork.invalidate_source(&SourceId::new("source")).unwrap();
+        assert!(!first.same_asset(&key(native("source", "cover", "one"))));
+    }
+
+    #[test]
+    fn identifying_a_binding_does_not_construct_its_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let catalog = runtime.block_on(catalog(&directory));
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            runtime.handle().clone(),
+            Arc::clone(&catalog),
+            |_| None,
+        )
+        .unwrap();
+        let encoded =
+            sources::native_artwork_binding("source", &sources::NativeImageRef::new("cover", None))
+                .unwrap();
+        let request = ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 64);
+        let identity_without_resolver = artwork.key(&request);
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&resolutions);
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            runtime.handle().clone(),
+            catalog,
+            move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                None
+            },
+        )
+        .unwrap();
+
+        let identity_with_resolver = artwork.key(&request);
+        let _cache_only = artwork.key(&request.clone().cache_only());
+        let _cached_file = artwork.cache_only_file(&request);
+
+        assert_eq!(identity_without_resolver, identity_with_resolver);
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+        let mut native = sources::NativeImageRef::new("cover", None);
+        native.blur_hash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".into());
+        let prepared = sources::native_artwork_binding("source", &native).unwrap();
+        let binding = ArtworkBinding::opaque(&prepared);
+        assert_eq!(
+            artwork.key(&ArtworkRequest::new(binding.clone(), 64)),
+            identity_without_resolver
+        );
+        let preview = artwork.preview(binding.clone(), false).unwrap();
+        assert!(Arc::ptr_eq(
+            &preview,
+            &artwork.preview(binding, false).unwrap()
+        ));
+        assert_eq!(image_mime(&preview.bytes), Some("image/jpeg"));
+        assert!(Arc::ptr_eq(
+            &preview,
+            &artwork
+                .preview(ArtworkBinding::opaque(&encoded), false)
+                .unwrap()
+        ));
+        native.blur_hash = Some(blurhash::encode(4, 3, 1, 1, &[0, 0, 255, 255]).unwrap());
+        let changed =
+            ArtworkBinding::opaque(&sources::native_artwork_binding("source", &native).unwrap());
+        let changed_preview = artwork.preview(changed, false).unwrap();
+        assert!(!Arc::ptr_eq(&preview, &changed_preview));
+        assert!(Arc::ptr_eq(
+            &changed_preview,
+            &artwork
+                .preview(ArtworkBinding::opaque(&encoded), false)
+                .unwrap()
+        ));
+        let new_revision = sources::native_artwork_binding(
+            "source",
+            &sources::NativeImageRef::new("cover", Some("new".into())),
+        )
+        .unwrap();
+        assert!(
+            artwork
+                .preview(ArtworkBinding::opaque(&new_revision), false)
+                .is_none()
+        );
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn cached_native_artwork_reuses_pixels_without_resolving_a_provider() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("covers");
+        let catalog = catalog(&directory).await;
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&resolutions);
+        let artwork = Artwork::new(&root, Handle::current(), Arc::clone(&catalog), move |_| {
+            observed.fetch_add(1, Ordering::Relaxed);
+            None
+        })
+        .unwrap();
+        let encoded = sources::native_artwork_binding(
+            "source",
+            &sources::NativeImageRef::new("cover", Some("revision".into())),
+        )
+        .unwrap();
+        let binding = ArtworkBinding::opaque(&encoded);
+        let cache = cache::FilesystemCache::new(root.join("v1")).unwrap();
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            32,
+            32,
+            image::Rgba([40, 80, 120, 255]),
+        ))
+        .write_to(&mut png, image::ImageFormat::Png)
+        .unwrap();
+        cache
+            .write_ready(
+                binding.candidates.first().unwrap(),
+                ImageSize::Original,
+                png.get_ref(),
+            )
+            .unwrap();
+
+        let mut fallback = vec![library::ArtworkCandidate::new(
+            library::ArtworkImage::Artist {
+                name: "Artist without a cached portrait".into(),
+                musicbrainz_id: None,
+            },
+            None,
+        )];
+        fallback.extend(binding.candidates.clone());
+        let fallback_bytes = serde_json::to_vec(&fallback).unwrap();
+        assert!(
+            artwork
+                .preview(ArtworkBinding::opaque(&fallback_bytes), true)
+                .is_none()
+        );
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+
+        let request = ArtworkRequest::new(binding.clone(), 128);
+        let key = artwork.key(&request);
+        let ArtworkLoad::Pending(pending) = artwork.load(request.clone()) else {
+            panic!("disk cache requires worker decoding");
+        };
+        let ArtworkOutcome::Ready(image) = pending.finish().await else {
+            panic!("cached image must decode");
+        };
+        assert_eq!(image.key(), &key);
+        let ArtworkLoad::Ready(smaller) = artwork.load(ArtworkRequest::new(binding.clone(), 64))
+        else {
+            panic!("live pixels must be reused");
+        };
+        assert!(Arc::ptr_eq(&smaller, &image));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+        assert_eq!(artwork.key(&ArtworkRequest::new(binding.clone(), 128)), key);
+        let preview = artwork.preview(binding.clone(), false).unwrap();
+        assert_eq!((preview.image.width(), preview.image.height()), (32, 32));
+        assert!(Arc::ptr_eq(
+            &preview,
+            &artwork.preview(binding.clone(), false).unwrap()
+        ));
+        fallback[0].blur_hash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".into());
+        let fallback = ArtworkBinding::opaque(&serde_json::to_vec(&fallback).unwrap());
+        let external_preview = artwork.preview(fallback.clone(), true).unwrap();
+        let source_preview = artwork.preview(fallback, false).unwrap();
+        assert_ne!(external_preview.image.rgba(), source_preview.image.rgba());
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+        assert!(
+            artwork
+                .image_bytes(ArtworkRequest::new(binding.clone(), 512))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(
+            resolutions.load(Ordering::Relaxed),
+            0,
+            "display size does not trigger another source request"
+        );
+
+        catalog
+            .reconcile_source(&library::SourceId::new("source"), "server", "Source")
+            .await
+            .unwrap();
+        catalog
+            .observe("source")
+            .await
+            .unwrap()
+            .apply_catalog(
+                &library::CatalogBatch {
+                    tracks: vec![library::TrackObservation {
+                        object_id: "track".into(),
+                        artwork_binding: Some(encoded.clone()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                true,
+            )
+            .await
+            .unwrap();
+        let uri = library::source_entity_uri(&SourceId::new("source"), "track", "track");
+        let before = catalog
+            .artwork_bindings(
+                std::slice::from_ref(&uri),
+                &library::ReadCancellation::new(),
+            )
+            .await
+            .unwrap()
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert!(
+            ArtworkBinding::opaque(&before).candidates[0]
+                .blur_hash
+                .is_some()
+        );
+        let mut changes = catalog.changes();
+        while changes.try_recv().is_ok() {}
+        {
+            let mut observation = catalog.observe("source").await.unwrap();
+            observation
+                .apply_catalog(
+                    &library::CatalogBatch {
+                        tracks: vec![library::TrackObservation {
+                            object_id: "track".into(),
+                            artwork_binding: Some(encoded.clone()),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    },
+                    true,
+                )
+                .await
+                .unwrap();
+        }
+        let scopes = std::iter::from_fn(|| changes.try_recv().ok())
+            .flat_map(|change| change.scopes.clone())
+            .collect::<Vec<_>>();
+        assert!(
+            scopes.is_empty(),
+            "unchanged artwork must not invalidate catalog rows: {scopes:?}"
+        );
+        assert_eq!(
+            catalog
+                .artwork_bindings(
+                    std::slice::from_ref(&uri),
+                    &library::ReadCancellation::new()
+                )
+                .await
+                .unwrap()[0]
+                .as_ref(),
+            Some(&before)
+        );
+        let candidate = binding.candidates.first().unwrap();
+        let original = cache
+            .write_ready(candidate, ImageSize::Original, png.get_ref())
+            .unwrap();
+        let ordinary = ArtworkBinding::opaque(
+            &sources::native_artwork_binding(
+                "source",
+                &sources::NativeImageRef::new("ordinary", None),
+            )
+            .unwrap(),
+        );
+        let discarded = cache
+            .write_ready(&ordinary.candidates[0], ImageSize::Original, png.get_ref())
+            .unwrap();
+        cache.mark_missing(candidate).unwrap();
+        artwork
+            .clear_cache(
+                &catalog,
+                &[library::source_entity_uri(
+                    &SourceId::new("source"),
+                    "track",
+                    "track",
+                )],
+            )
+            .await
+            .unwrap();
+        assert!(original.is_file());
+        assert!(!discarded.exists());
+        assert!(!cache.is_missing(candidate));
+        assert_eq!(artwork.key(&request), key);
+        artwork.clear_cache(&catalog, &[]).await.unwrap();
+        assert!(!original.exists());
+        let reopened =
+            Artwork::new(&root, Handle::current(), Arc::clone(&catalog), |_| None).unwrap();
+        let restored = catalog
+            .artwork_bindings(
+                &[library::source_entity_uri(
+                    &SourceId::new("source"),
+                    "track",
+                    "track",
+                )],
+                &library::ReadCancellation::new(),
+            )
+            .await
+            .unwrap()
+            .pop()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            reopened
+                .preview(ArtworkBinding::opaque(&restored), false)
+                .unwrap()
+                .image
+                .rgba(),
+            preview.image.rgba()
+        );
+
+        artwork.invalidate_source(&SourceId::new("source")).unwrap();
+        let invalidated = ArtworkRequest::new(binding, 128);
+        assert_ne!(artwork.key(&invalidated), key);
+        assert!(matches!(artwork.load(invalidated), ArtworkLoad::Pending(_)));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_native_cache_miss_resolves_its_source_in_the_worker() {
+        let directory = tempfile::tempdir().unwrap();
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&resolutions);
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            Handle::current(),
+            catalog(&directory).await,
+            move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                None
+            },
+        )
+        .unwrap();
+        let mut native = sources::NativeImageRef::new("cover", None);
+        native.blur_hash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".into());
+        let encoded = sources::native_artwork_binding("source", &native).unwrap();
+        assert!(
+            artwork
+                .preview(ArtworkBinding::opaque(&encoded), false)
+                .is_some()
+        );
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+        let request = ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 64);
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+
+        let ArtworkLoad::Pending(pending) = artwork.load(request.clone()) else {
+            panic!("uncached native artwork should enter the worker");
+        };
+        assert!(matches!(pending.finish().await, ArtworkOutcome::Failed(_)));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_cache_only_miss_never_resolves_a_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&resolutions);
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            Handle::current(),
+            catalog(&directory).await,
+            move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                None
+            },
+        )
+        .unwrap();
+        let encoded =
+            sources::native_artwork_binding("source", &sources::NativeImageRef::new("cover", None))
+                .unwrap();
+        let request = ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 64).cache_only();
+
+        let ArtworkLoad::Pending(pending) = artwork.load(request.clone()) else {
+            panic!("uncached artwork should check the cache worker");
+        };
+        assert!(matches!(pending.finish().await, ArtworkOutcome::Missing));
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_local_binding_reads_its_locator_without_a_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let image = directory.path().join("cover.jpg");
+        let mut encoded_image = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            64,
+            64,
+            image::Rgb([255, 0, 0]),
+        ))
+        .write_to(&mut encoded_image, image::ImageFormat::Jpeg)
+        .unwrap();
+        std::fs::write(&image, encoded_image.into_inner()).unwrap();
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let observed = Arc::clone(&resolutions);
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            Handle::current(),
+            catalog(&directory).await,
+            move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                None
+            },
+        )
+        .unwrap();
+        let encoded = sources::LocalImageRef::File {
+            source_id: SourceId::new("configured-local"),
+            path: image.to_string_lossy().into_owned(),
+            revision: "fixture".to_string(),
+        }
+        .artwork_binding();
+        let request = ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 64);
+        let key = artwork.key(&request);
+
+        let ArtworkLoad::Pending(pending) = artwork.load(request.clone()) else {
+            panic!("uncached Local artwork should enter the worker");
+        };
+        let ArtworkOutcome::Ready(decoded) = pending.finish().await else {
+            panic!("Local image must decode");
+        };
+        let ArtworkLoad::Ready(reused) = artwork.load(request.clone()) else {
+            panic!("live pixels must be reused");
+        };
+        assert!(Arc::ptr_eq(&reused, &decoded));
+        let cached = artwork.cache_only_file(&request).unwrap();
+        assert!(cached.is_file());
+        assert_eq!(
+            std::fs::read(&cached).unwrap(),
+            std::fs::read(&image).unwrap()
+        );
+        let prepared = encoded.clone();
+        let preview = artwork
+            .preview(ArtworkBinding::opaque(&prepared), false)
+            .unwrap();
+        let mut updated = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+            64,
+            64,
+            image::Rgb([0, 0, 255]),
+        ))
+        .write_to(&mut updated, image::ImageFormat::Jpeg)
+        .unwrap();
+        std::fs::write(&image, updated.into_inner()).unwrap();
+        artwork.invalidate_image(&request.binding).unwrap();
+        let ArtworkLoad::Pending(pending) = artwork.load(request.clone()) else {
+            panic!("changed image must be read again");
+        };
+        assert!(matches!(pending.finish().await, ArtworkOutcome::Ready(_)));
+        // A changed file comes back from the scan with a new revision, and so a new preview.
+        let changed = sources::LocalImageRef::File {
+            source_id: SourceId::new("configured-local"),
+            path: image.to_string_lossy().into_owned(),
+            revision: "changed".to_string(),
+        }
+        .artwork_binding();
+        let ArtworkLoad::Pending(pending) =
+            artwork.load(ArtworkRequest::new(ArtworkBinding::opaque(&changed), 64))
+        else {
+            panic!("a new revision must be read");
+        };
+        assert!(matches!(pending.finish().await, ArtworkOutcome::Ready(_)));
+        assert_ne!(
+            artwork
+                .preview(ArtworkBinding::opaque(&changed), false)
+                .unwrap()
+                .image
+                .rgba(),
+            preview.image.rgba()
+        );
+        assert!(
+            artwork
+                .cache_source(&encoded, ExternalPolicy::default())
+                .await
+                .unwrap()
+        );
+        std::fs::remove_file(&image).unwrap();
+        let offline = ArtworkRequest::new(ArtworkBinding::opaque(&encoded), 512).cache_only();
+        assert!(artwork.cache_only_file(&offline).is_some());
+        let ArtworkLoad::Pending(pending) = artwork.load(offline) else {
+            panic!("offline artwork must read the downloaded rendition");
+        };
+        assert!(matches!(pending.finish().await, ArtworkOutcome::Ready(_)));
+
+        artwork
+            .invalidate_source(&SourceId::new("configured-local"))
+            .unwrap();
+        assert!(!cached.exists());
+        assert_ne!(artwork.key(&request), key);
+        assert!(
+            matches!(artwork.load(request), ArtworkLoad::Pending(_)),
+            "Forget must remove even a still-live decoded binding"
+        );
+        assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+    }
+}

@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20" />
+  <requires lib="libadwaita" version="1.9" />
+  <object class="GtkBox" id="playback_page">
+    <property name="orientation">vertical</property>
+    <child>
+      <object class="AdwClamp">
+        <property name="maximum-size">600</property>
+        <property name="tightening-threshold">400</property>
+        <property name="margin-top">12</property>
+        <property name="margin-start">12</property>
+        <property name="margin-end">12</property>
+        <property name="child">
+          <object class="AdwInlineViewSwitcher">
+            <property name="stack">playback_tabs</property>
+            <property name="homogeneous">true</property>
+            <property name="hexpand">true</property>
+          </object>
+        </property>
+      </object>
+    </child>
+    <child>
+      <object class="AdwViewStack" id="playback_tabs">
+        <property name="vexpand">true</property>
+        <child>
+          <object class="AdwViewStackPage">
+            <property name="name">queue</property>
+            <property name="title" translatable="yes">Queue</property>
+            <property name="child">
+              <object class="AdwPreferencesPage">
+                <child>
+                  <object class="AdwPreferencesGroup" id="transition_group">
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="start_group">
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="stream_quality_group">
+                    <property name="title" translatable="yes">Stream quality</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <property name="title" translatable="yes">Stream cache</property>
+                    <child>
+                      <object class="AdwSwitchRow" id="stream_cache_enabled">
+                        <property name="title" translatable="yes">Cache streamed tracks</property>
+                        <property name="subtitle" translatable="yes">Fetches the next tracks before they play and keeps played ones</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwActionRow" id="stream_cache_size_row">
+                        <property name="title" translatable="yes">Size in gigabytes</property>
+                        <property name="activatable-widget">stream_cache_size</property>
+                        <child type="suffix">
+                          <object class="GtkSpinButton" id="stream_cache_size">
+                            <property name="valign">center</property>
+                            <property name="adjustment"><object class="GtkAdjustment">
+                          <property name="lower">1</property><property name="upper">4000000</property>
+                          <property name="step-increment">1</property><property name="page-increment">10</property>
+                        </object></property>
+                            <property name="numeric">true</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="stream_cache_skips_local">
+                        <property name="title" translatable="yes">Skip on the local network</property>
+                        <property name="subtitle" translatable="yes">A server or share on the local network is not cached</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwViewStackPage">
+            <property name="name">auto-dj</property>
+            <property name="title" translatable="yes">Auto DJ</property>
+            <property name="child">
+              <object class="AdwPreferencesPage">
+                <child>
+                  <object class="AdwPreferencesGroup" id="auto_dj_group">
+                    <property name="description" translatable="yes">What Auto DJ and radio pick</property>
+                    <property name="header-suffix">
+                      <object class="GtkButton" id="auto_dj_reset">
+                        <property name="label" translatable="yes">Reset</property>
+                        <property name="tooltip-text" translatable="yes">Reset to defaults</property>
+                        <property name="valign">end</property>
+                        <style><class name="destructive-action"/></style>
+                      </object>
+                    </property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwViewStackPage">
+            <property name="name">audio</property>
+            <property name="title" translatable="yes">Audio</property>
+            <property name="child">
+              <object class="AdwPreferencesPage">
+                <child>
+                  <object class="AdwPreferencesGroup" id="audio_group">
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="bit_perfect_group">
+                    <property name="title" translatable="yes">Bit-perfect playback</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwPreferencesGroup" id="speed_group">
+                    <property name="title" translatable="yes">Speed</property>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwViewStackPage">
+            <property name="name">video</property>
+            <property name="title" translatable="yes">Video</property>
+            <property name="child">
+              <object class="AdwPreferencesPage">
+                <child>
+                  <object class="AdwPreferencesGroup">
+                    <child>
+                      <object class="AdwSwitchRow" id="show_video_row">
+                        <property name="title" translatable="yes">Show video</property>
+                        <property name="subtitle" translatable="yes">Off plays videos as audio and hides the pairing entries</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="video_in_sidebar_row">
+                        <property name="title" translatable="yes">Show in right sidebar</property>
+                        <property name="subtitle" translatable="yes">Replaces the visualizer</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSwitchRow" id="lyrics_on_video_row">
+                        <property name="title" translatable="yes">Lyrics on the picture</property>
+                        <property name="subtitle" translatable="yes">A track's synced lyrics show as the subtitle on its video</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwEntryRow" id="subtitle_language_row">
+                        <property name="title" translatable="yes">Preferred subtitle language</property>
+                        <property name="show-apply-button">true</property>
+                        <property name="tooltip-text" translatable="yes">A video plays its subtitles in this language, as its file names it: en, eng, ja</property>
+                      </object>
+                    </child>
+                  </object>
+                </child>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </object>
+  <object class="AdwPreferencesPage" id="equalizer_page">
+    <property name="title" translatable="yes">Equalizer</property>
+    <child>
+      <object class="AdwPreferencesGroup" id="equalizer_group" />
+    </child>
+  </object>
+  <object class="AdwSwitchRow" id="audio_fade_row">
+    <property name="title" translatable="yes">Audio fade on play/pause</property>
+    <property name="subtitle" translatable="yes">Fade audio when playback is paused or resumed</property>
+  </object>
+  <object class="AdwSwitchRow" id="skip_unplayable_row">
+    <property name="title" translatable="yes">Skip unplayable tracks</property>
+  </object>
+  <object class="AdwActionRow" id="refill_row">
+    <property name="title" translatable="yes">Auto DJ refill threshold</property>
+    <property name="subtitle" translatable="yes">Add tracks when fewer than this many remain</property>
+    <child type="suffix">
+      <object class="GtkSpinButton" id="refill">
+        <property name="valign">center</property>
+      </object>
+    </child>
+  </object>
+  <object class="AdwActionRow" id="volume_step_row">
+    <property name="title" translatable="yes">Volume step</property>
+    <property name="subtitle" translatable="yes">Percent the volume changes per scroll or volume shortcut</property>
+    <child type="suffix">
+      <object class="GtkSpinButton" id="volume_step">
+        <property name="valign">center</property>
+      </object>
+    </child>
+  </object>
+  <object class="AdwActionRow" id="server_recommendations_row">
+    <property name="title" translatable="yes">Server recommendations</property>
+    <property name="subtitle" translatable="yes">Share of the picks that come from the server; Rufin picks the rest</property>
+    <child type="suffix">
+      <object class="GtkScale" id="server_share">
+        <property name="orientation">horizontal</property>
+        <property name="width-request">240</property>
+        <property name="valign">center</property>
+        <style>
+          <class name="playback-setting-scale" />
+        </style>
+      </object>
+    </child>
+  </object>
+  <object class="AdwSwitchRow" id="similar_artists_row">
+    <property name="title" translatable="yes">Similar artists from ListenBrainz</property>
+    <property name="subtitle" translatable="yes">Look up the artists that listeners play alongside the current one</property>
+  </object>
+  <object class="AdwActionRow" id="refill_count_row">
+    <property name="title" translatable="yes">Tracks per refill</property>
+    <child type="suffix">
+      <object class="GtkSpinButton" id="refill_count">
+        <property name="valign">center</property>
+      </object>
+    </child>
+  </object>
+  <object class="AdwSwitchRow" id="skip_low_rated_row">
+    <property name="title" translatable="yes">Skip low-rated tracks</property>
+    <property name="subtitle" translatable="yes">Leave out tracks rated two stars or lower</property>
+  </object>
+  <object class="AdwSwitchRow" id="steady_tempo_row">
+    <property name="title" translatable="yes">Keep a steady tempo</property>
+    <property name="subtitle" translatable="yes">Prefer tracks near the tempo of the one before; tracks without a tempo are unaffected</property>
+  </object>
+  <object class="AdwSwitchRow" id="clear_queue_row">
+    <property name="title" translatable="yes">Clearing queue also clears the current song</property>
+  </object>
+  <object class="AdwActionRow" id="ebu_target_row">
+    <property name="title" translatable="yes">Target loudness</property>
+    <property name="subtitle" translatable="yes">EBU R128 reference level</property>
+    <child type="suffix">
+      <object class="GtkScale" id="ebu_target">
+        <property name="orientation">horizontal</property>
+        <property name="width-request">240</property>
+        <property name="valign">center</property>
+        <style>
+          <class name="playback-setting-scale" />
+        </style>
+      </object>
+    </child>
+  </object>
+  <object class="AdwActionRow" id="output_row">
+    <property name="title" translatable="yes">Audio output</property>
+  </object>
+</interface>

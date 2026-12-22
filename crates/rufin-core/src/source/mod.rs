@@ -1,0 +1,5295 @@
+//! Source configuration, browsing selection, and source work.
+pub mod authorization;
+mod availability;
+mod delete;
+mod download;
+pub mod feed;
+pub mod folders;
+mod integrations;
+mod mosaics;
+mod offline;
+mod outbox;
+mod pins;
+pub mod search;
+pub use integrations::FileIntegration;
+pub use pins::Pinned;
+
+use crate::string_error;
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use crate::downloads::Downloads;
+use crate::runtime::source::{
+    ConfiguredSources, DiscoveryStatus, DiscoveryUpdate, EditableSource, LocalAccessStatus,
+    LocalFolder, LocalFolderPair, LocalFolderPairStatus, ServerFolder, SourceLocalAccessSummary,
+    SourceOperation, SourceSummary,
+};
+use crate::runtime::{SelectedLibrary, SourceEvent};
+use crate::settings::SecretStorageMode;
+use artwork::Artwork;
+use async_channel::{Receiver, Sender};
+use library::{Catalog, FavoriteTarget, ReadCancellation, SourceKey};
+use secrets::SwitchableSecretStore;
+use sources::{
+    CredentialPreset, LiveFolderPage, SelectedFeed, Source, SourceConfiguration, SourceError,
+    SourceId, SourceProgress, SourceProgressStage, SourceSettingsChange, SourceSetup,
+};
+use tracing::{info, warn};
+
+use crate::settings::{
+    ApplicationPreferences, ConfiguredSource, SettingsFile, StoredSettings, fresh_source_id,
+    load_provider_secret, platform_secret_store, seal_credential,
+};
+
+const SOURCE_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Server controls that wait for playback; a burst past it drops the newest.
+const SERVER_CONTROL_LIMIT: usize = 32;
+
+#[derive(Clone)]
+pub(crate) struct SourceOutputs {
+    pub(crate) events: Sender<SourceEvent>,
+    pub(crate) downloads: Sender<crate::downloads::DownloadEvent>,
+}
+
+#[derive(Clone)]
+#[cfg_attr(feature = "bindings", derive(uniffi::Object))]
+pub struct SourceOwner {
+    pub(crate) shared: Arc<Shared>,
+}
+
+struct CachedSource {
+    configuration: SourceConfiguration,
+    credential: Option<crate::settings::Credential>,
+    jellyfin_device_id: String,
+    source: Arc<Source>,
+    refresh: Option<Refresh>,
+    observer: Option<(Arc<SelectedFeed>, tokio::task::AbortHandle)>,
+}
+
+struct Refresh {
+    cancelled: Arc<AtomicBool>,
+    progress: SourceProgress,
+    visible: bool,
+}
+
+impl Drop for CachedSource {
+    fn drop(&mut self) {
+        self.source.retire();
+        if let Some((observer, task)) = &self.observer {
+            observer.cancel();
+            task.abort();
+        }
+        if let Some(refresh) = &self.refresh {
+            refresh.cancelled.store(true, Ordering::Release);
+        }
+    }
+}
+
+impl CachedSource {
+    fn matches(&self, configured: &ConfiguredSource, device: &str) -> bool {
+        same_native_input(&self.configuration, &configured.configuration)
+            && self.credential == configured.credential
+            && self.jellyfin_device_id == device
+    }
+}
+
+fn same_native_input(left: &SourceConfiguration, right: &SourceConfiguration) -> bool {
+    left.source_id == right.source_id
+        && left.kind == right.kind
+        && left.provider_payload == right.provider_payload
+}
+
+pub(crate) struct Shared {
+    /// Where the pictures of saved lists are kept.
+    pub(crate) saved_dir: std::path::PathBuf,
+    /// Where Home's showcase walk stands: the position its last step landed on.
+    home_showcase_position: std::sync::atomic::AtomicI64,
+    home_explore_variation: std::sync::atomic::AtomicI64,
+    /// Where Quick mix's shuffles start, and how many times each entry's rules were pressed
+    /// since: an entry's next press plays the shuffle of both, which its page lists.
+    quick_mix_seed: i64,
+    quick_mix_presses: parking_lot::Mutex<std::collections::HashMap<u64, i64>>,
+    pub(crate) artwork: Artwork,
+    pub(crate) catalog: Arc<Catalog>,
+    downloads: Downloads,
+    pub(crate) settings: SettingsFile,
+    pub(crate) plugins: Arc<crate::plugins::PluginOwner>,
+    pub(crate) secrets: Arc<SwitchableSecretStore>,
+    clients: Mutex<HashMap<SourceId, CachedSource>>,
+    plex_logins: Mutex<HashMap<String, Arc<tokio::sync::Mutex<sources::PlexLogin>>>>,
+    pub(crate) runtime: tokio::runtime::Handle,
+    outputs: SourceOutputs,
+    operation: tokio::sync::watch::Sender<SourceOperation>,
+    feed: feed::Feed,
+    configuration_changed: tokio::sync::watch::Sender<()>,
+    /// Marked each time the device joins a network.
+    network_joined: tokio::sync::watch::Sender<()>,
+    offline: parking_lot::Mutex<offline::Memo>,
+    /// The last lyrics an edit saved: the track's URI and the text.
+    lyrics_edited: tokio::sync::watch::Sender<Option<EditedLyrics>>,
+    discovery: tokio::sync::watch::Sender<Option<DiscoveryUpdate>>,
+    selected: Mutex<Option<SelectedLibrary>>,
+    catalog_counts: Mutex<HashMap<SourceId, (usize, usize)>>,
+    /// How many ratings wait to be written to the files of each source.
+    ratings_waiting: Mutex<HashMap<SourceId, u64>>,
+    /// What the last look at each Local folder found: its place on the host, and whether it
+    /// could not be read.
+    local_folders: Mutex<HashMap<String, (String, bool)>>,
+    /// What the last look at each mapped folder found.
+    mapped_folders: Mutex<availability::MappedFolders>,
+    selection_intent: Mutex<Weak<AtomicBool>>,
+    connection: Mutex<Option<tokio::task::AbortHandle>>,
+    album_release: Mutex<Option<tokio::task::AbortHandle>>,
+    /// The edits of each playlist, which run one at a time.
+    playlist_edits: Mutex<HashMap<library::PlaylistKey, Arc<tokio::sync::Mutex<()>>>>,
+    /// What the music services found for the last queries Search asked them.
+    pub(crate) service_found: Mutex<search::ServiceFound>,
+    connect: Mutex<Weak<crate::connect::ConnectOwner>>,
+    /// What the selected library's server asks of playback, which the playback owner takes.
+    server_controls: (
+        async_channel::Sender<(SourceId, sources::ServerControl)>,
+        async_channel::Receiver<(SourceId, sources::ServerControl)>,
+    ),
+    /// The tracks Delete permanently deleted, which the queue drops.
+    deleted: (
+        async_channel::Sender<Vec<library::TrackKey>>,
+        async_channel::Receiver<Vec<library::TrackKey>>,
+    ),
+    pub(crate) started: AtomicBool,
+    pub(crate) analysis: crate::analysis::Analysis,
+}
+
+impl Shared {
+    pub(crate) fn cached_source_counts(&self, source: &SourceId) -> Option<(usize, usize)> {
+        self.catalog_counts.lock().get(source).copied()
+    }
+
+    async fn load_source_counts(&self) -> Result<(), String> {
+        let counts = self
+            .catalog
+            .all_source_counts()
+            .await
+            .map_err(string_error)?;
+        *self.catalog_counts.lock() = counts;
+        Ok(())
+    }
+
+    pub(crate) fn configured_sources(
+        &self,
+        selected: Option<&SelectedLibrary>,
+    ) -> ConfiguredSources {
+        let clients = self.clients.lock();
+        let unreachable = clients
+            .iter()
+            .filter(|(_, cached)| cached.source.is_unreachable())
+            .map(|(source_id, _)| source_id.clone())
+            .collect();
+        let unwatched = clients
+            .values()
+            .filter_map(|cached| cached.source.unwatched_folders())
+            .flat_map(|folders| folders.borrow().clone())
+            .collect();
+        drop(clients);
+        let stored = self.settings.load();
+        configured_sources(
+            &stored,
+            selected,
+            &self.catalog_counts.lock(),
+            &unreachable,
+            &self.ratings_waiting.lock(),
+            &self.local_folders.lock(),
+            &unwatched,
+        )
+    }
+
+    /// Counts the ratings that wait to be written to files, and publishes the sources again
+    /// when a count changed.
+    pub(crate) async fn count_waiting_ratings(&self) {
+        let waiting = match self.catalog.waiting_file_ratings().await {
+            Ok(waiting) => waiting.into_iter().collect::<HashMap<_, _>>(),
+            Err(error) => return self.warn_nonfatal(&error.to_string()),
+        };
+        let changed = {
+            let mut held = self.ratings_waiting.lock();
+            let changed = *held != waiting;
+            *held = waiting;
+            changed
+        };
+        if changed {
+            self.configured();
+        }
+    }
+
+    pub(crate) fn selected(&self) -> Option<SelectedLibrary> {
+        self.selected.lock().clone()
+    }
+
+    pub(crate) async fn send(&self, event: SourceEvent) {
+        let _ = self.outputs.events.send(event).await;
+    }
+
+    /// The configured sources, the selection or the folder mappings changed.
+    pub(crate) fn configured(&self) {
+        self.configuration_changed.send_replace(());
+    }
+
+    fn publish_operation(&self, operation: SourceOperation) {
+        if matches!(
+            operation,
+            SourceOperation::Idle | SourceOperation::Refreshing { .. }
+        ) && self.settings.load().automatic_downloads() != (false, false)
+            && matches!(
+                *self.operation.borrow(),
+                SourceOperation::Downloading { .. }
+            )
+        {
+            return;
+        }
+        self.operation.send_replace(operation);
+    }
+
+    pub(crate) fn warn_nonfatal(&self, message: &str) {
+        warn!(message, "source operation was ignored");
+    }
+
+    async fn retire_changed_clients(&self, credentials_replaced: bool) -> Result<(), String> {
+        let current = self.settings.load();
+        let retired = {
+            let mut clients = self.clients.lock();
+            let ids = clients
+                .iter()
+                .filter(|(id, cached)| {
+                    (credentials_replaced && cached.credential.is_some())
+                        || !current
+                            .sources
+                            .configured
+                            .iter()
+                            .chain(&current.sources.integrations)
+                            .any(|configured| {
+                                &configured.configuration.source_id == *id
+                                    && cached.matches(configured, &current.jellyfin_device_id)
+                            })
+                })
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>();
+            for id in &ids {
+                clients.remove(id);
+            }
+            ids
+        };
+        for id in retired {
+            self.catalog
+                .invalidate_source_observation(&id)
+                .await
+                .map_err(string_error)?;
+        }
+        Ok(())
+    }
+
+    fn begin_selection(&self) -> Arc<AtomicBool> {
+        self.cancel_selection();
+        let cancelled = Arc::new(AtomicBool::new(false));
+        *self.selection_intent.lock() = Arc::downgrade(&cancelled);
+        cancelled
+    }
+
+    fn selection_is_current(&self, cancelled: &Arc<AtomicBool>) -> bool {
+        !cancelled.load(Ordering::Acquire)
+            && self
+                .selection_intent
+                .lock()
+                .upgrade()
+                .is_some_and(|active| Arc::ptr_eq(&active, cancelled))
+    }
+
+    fn cancel_selection(&self) {
+        if let Some(cancelled) = self.selection_intent.lock().upgrade() {
+            cancelled.store(true, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn begin_refresh(
+        &self,
+        source_id: &SourceId,
+        replace: bool,
+        visible: bool,
+    ) -> Option<Arc<AtomicBool>> {
+        let mut clients = self.clients.lock();
+        let cached = clients.get_mut(source_id)?;
+        if let Some(previous) = &cached.refresh {
+            if !replace && !previous.cancelled.load(Ordering::Acquire) {
+                return None;
+            }
+            previous.cancelled.store(true, Ordering::Release);
+        }
+        let cancelled = Arc::new(AtomicBool::new(false));
+        cached.refresh = Some(Refresh {
+            cancelled: cancelled.clone(),
+            progress: initial_progress(),
+            visible,
+        });
+        Some(cancelled)
+    }
+
+    fn refresh_is_current(&self, source_id: &SourceId, token: &Arc<AtomicBool>) -> bool {
+        !token.load(Ordering::Acquire)
+            && self
+                .clients
+                .lock()
+                .get(source_id)
+                .and_then(|cached| cached.refresh.as_ref())
+                .is_some_and(|refresh| Arc::ptr_eq(&refresh.cancelled, token))
+    }
+
+    fn is_refreshing(&self, source_id: &SourceId) -> bool {
+        self.clients
+            .lock()
+            .get(source_id)
+            .and_then(|cached| cached.refresh.as_ref())
+            .is_some_and(|refresh| !refresh.cancelled.load(Ordering::Acquire))
+    }
+
+    pub(crate) fn present_refresh(&self, source_id: &SourceId) {
+        let progress = self
+            .clients
+            .lock()
+            .get(source_id)
+            .and_then(|cached| cached.refresh.as_ref())
+            .filter(|refresh| refresh.visible)
+            .map(|refresh| refresh.progress.clone());
+        if let Some(progress) = progress
+            && !self.operation.borrow().blocks_library()
+        {
+            self.publish_operation(SourceOperation::Refreshing {
+                source_id: source_id.clone(),
+                progress,
+            });
+        }
+    }
+
+    pub(crate) fn refresh_progress(
+        &self,
+        source_id: &SourceId,
+        token: &Arc<AtomicBool>,
+        progress: SourceProgress,
+    ) {
+        {
+            let mut clients = self.clients.lock();
+            let Some(refresh) = clients
+                .get_mut(source_id)
+                .and_then(|cached| cached.refresh.as_mut())
+            else {
+                return;
+            };
+            if !Arc::ptr_eq(&refresh.cancelled, token) || token.load(Ordering::Acquire) {
+                return;
+            }
+            if refresh.progress == progress {
+                return;
+            }
+            refresh.progress = progress.clone();
+            if !refresh.visible {
+                return;
+            }
+        }
+        if matches!(&*self.operation.borrow(), SourceOperation::Refreshing { source_id: current, .. } if current == source_id)
+        {
+            self.publish_operation(SourceOperation::Refreshing {
+                source_id: source_id.clone(),
+                progress,
+            });
+        }
+    }
+}
+
+impl SourceOwner {
+    pub(crate) fn open_dormant(
+        artwork_dir: std::path::PathBuf,
+        catalog: Arc<Catalog>,
+        downloads_root: std::path::PathBuf,
+        settings: SettingsFile,
+        secrets: Arc<SwitchableSecretStore>,
+        runtime: tokio::runtime::Handle,
+        outputs: SourceOutputs,
+    ) -> Result<Arc<Self>, String> {
+        let stored = settings.load();
+        let operation =
+            stored
+                .sources
+                .selected_source_id
+                .clone()
+                .map_or(SourceOperation::Idle, |target| SourceOperation::Switching {
+                    target,
+                    progress: initial_progress(),
+                });
+        let home_variation = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos() as i64);
+        let (feed, notices) = feed::Feed::open();
+        // Artwork fetches and each download ask this owner for a source's current client.
+        let resolver = Arc::new(std::sync::OnceLock::<Weak<Self>>::new());
+        let open_artwork = |folder: &std::path::Path| {
+            let resolver = Arc::clone(&resolver);
+            Artwork::new(
+                folder,
+                runtime.clone(),
+                Arc::clone(&catalog),
+                move |source_id| {
+                    resolver
+                        .get()?
+                        .upgrade()
+                        .and_then(|owner| owner.client(source_id).ok())
+                },
+            )
+        };
+        // A cache that cannot be used where it belongs is kept in a temporary folder.
+        let artwork = match open_artwork(&artwork_dir) {
+            Ok(artwork) => artwork,
+            Err(error) => {
+                warn!(%error, "could not use the artwork cache; startup will continue with a temporary cache");
+                let started = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |duration| duration.as_nanos());
+                open_artwork(
+                    &std::env::temp_dir()
+                        .join(format!("rufin-artwork-{}-{started}", std::process::id())),
+                )
+                .map_err(string_error)?
+            }
+        };
+        // Beside the downloads, in Rufin's data folder.
+        let saved_dir = downloads_root.with_file_name("saved");
+        let plugins = crate::plugins::PluginOwner::new(
+            settings.clone(),
+            Arc::clone(&secrets),
+            &downloads_root.with_file_name("plugins"),
+            crate::plugins::REPOSITORY_CATALOG,
+        );
+        Ok(Arc::new_cyclic(|owner| {
+            let _ = resolver.set(owner.clone());
+            plugins.opened(owner.clone());
+            plugins.picture_lookups(&artwork);
+            let downloads = Downloads::new(
+                artwork.clone(),
+                downloads_root,
+                catalog.as_ref().clone(),
+                runtime.clone(),
+                outputs.downloads.clone(),
+                settings.clone(),
+                owner.clone(),
+            );
+            let shared = Arc::new(Shared {
+                saved_dir,
+                feed,
+                configuration_changed: tokio::sync::watch::channel(()).0,
+                network_joined: tokio::sync::watch::channel(()).0,
+                offline: parking_lot::Mutex::default(),
+                lyrics_edited: tokio::sync::watch::channel(None).0,
+                home_showcase_position: std::sync::atomic::AtomicI64::new(home_variation),
+                home_explore_variation: std::sync::atomic::AtomicI64::new(home_variation),
+                quick_mix_seed: home_variation,
+                quick_mix_presses: parking_lot::Mutex::default(),
+                artwork,
+                catalog,
+                downloads,
+                plugins,
+                settings,
+                secrets,
+                clients: Mutex::new(HashMap::new()),
+                plex_logins: Mutex::new(HashMap::new()),
+                runtime,
+                outputs,
+                operation: tokio::sync::watch::channel(operation).0,
+                discovery: tokio::sync::watch::channel(None).0,
+                selected: Mutex::new(None),
+                catalog_counts: Mutex::new(HashMap::new()),
+                ratings_waiting: Mutex::new(HashMap::new()),
+                local_folders: Mutex::new(HashMap::new()),
+                mapped_folders: Mutex::default(),
+                selection_intent: Mutex::new(Weak::new()),
+                connection: Mutex::new(None),
+                album_release: Mutex::new(None),
+                playlist_edits: Mutex::new(HashMap::new()),
+                service_found: Mutex::default(),
+                connect: Mutex::new(Weak::new()),
+                server_controls: async_channel::bounded(SERVER_CONTROL_LIMIT),
+                deleted: async_channel::unbounded(),
+                started: AtomicBool::new(false),
+                analysis: crate::analysis::Analysis::default(),
+            });
+            shared.runtime.spawn(feed::run(
+                Arc::downgrade(&shared),
+                shared.catalog.changes(),
+                notices,
+            ));
+            Self { shared }
+        }))
+    }
+
+    pub(crate) fn artwork(&self) -> &Artwork {
+        &self.shared.artwork
+    }
+
+    pub(crate) fn downloads(&self) -> &Downloads {
+        &self.shared.downloads
+    }
+
+    /// The source features that run while they are wanted.
+    pub(crate) fn features(&self) -> Vec<Arc<dyn crate::features::Feature>> {
+        let shared = Arc::downgrade(&self.shared);
+        vec![
+            Arc::new(mosaics::Mosaics::new(shared.clone())),
+            Arc::new(crate::playlist_files::Links(shared.clone())),
+            Arc::new(crate::analysis::LibraryPass(shared.clone())),
+            Arc::new(outbox::Outbox::new(shared.clone())),
+            Arc::new(download::AutomaticDownloads(shared)),
+            self.shared.downloads.rules(),
+        ]
+    }
+
+    pub(crate) fn start(&self) -> Result<(), String> {
+        if self.shared.started.swap(true, Ordering::AcqRel) {
+            return Err("the source owner is already running".to_string());
+        }
+        // The Catalog resolves tracks through the saved folder mappings, whichever writer
+        // saved them: an edit here, a restore or a Connect join.
+        self.publish_local_access();
+        let mappings = |stored: &crate::settings::StoredSettings| {
+            stored
+                .sources
+                .configured
+                .iter()
+                .map(|configured| configured.local_access.clone())
+                .collect::<Vec<_>>()
+        };
+        // Files read from now on group as the settings say; the tracks the Store holds follow
+        // when a setting changes.
+        let grouping = |stored: &crate::settings::StoredSettings| sources::FileGrouping {
+            folder_albums: stored.ui.application.folder_albums,
+            split_featured: stored.ui.application.split_featured_artists,
+        };
+        sources::set_file_grouping(grouping(&self.shared.settings.load()));
+        let offline = self.shared.settings.load().ui.application.offline;
+        sources::offline::set_offline(offline);
+        self.shared.downloads.set_offline(offline);
+        crate::settings::follow(
+            &self.shared.runtime,
+            &self.shared.settings,
+            Arc::downgrade(&self.shared),
+            move |shared, previous, current| {
+                let owner = SourceOwner { shared };
+                owner.offline_settings_changed(&previous.ui.application, &current.ui.application);
+                let remapped = mappings(previous) != mappings(current);
+                if remapped {
+                    owner.publish_local_access();
+                    owner.shared.configured();
+                }
+                let regroup = grouping(previous) != grouping(current);
+                if regroup {
+                    sources::set_file_grouping(grouping(current));
+                }
+                async move {
+                    if remapped {
+                        owner.check_mapped_folders().await;
+                    }
+                    if regroup {
+                        owner.regroup_file_sources().await;
+                    }
+                }
+            },
+        );
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            // A setting changed while the app was closed, as an edit of the settings file is.
+            owner.regroup_file_sources().await;
+            owner.absorb_extra_local_sources().await;
+            // Where each Local folder is and whether it can be read shows before a scan does,
+            // and whether the mapped folders are here before the selected server is asked.
+            owner.check_local_folders().await;
+            owner.check_mapped_folders().await;
+            let selected = owner
+                .shared
+                .settings
+                .load()
+                .sources
+                .selected_source_id
+                .clone();
+            if let Some(source_id) = selected {
+                let _ = owner.select_source(source_id).await;
+            }
+        });
+        Ok(())
+    }
+
+    /// Groups the tracks of every file source again, from the tags the Store keeps of them,
+    /// when they group another way than the settings say.
+    async fn regroup_file_sources(&self) {
+        let stored = self.shared.settings.load();
+        let application = &stored.ui.application;
+        let wanted = [
+            application.folder_albums,
+            application.split_featured_artists,
+        ];
+        if stored.sources.file_grouping.unwrap_or([false, true]) == wanted {
+            return;
+        }
+        for configured in &stored.sources.configured {
+            let configuration = &configured.configuration;
+            if !(configuration.source_kind()).is_some_and(library::SourceKind::file_library) {
+                continue;
+            }
+            let regrouped =
+                sources::regroup_file_source(&self.shared.catalog, &configuration.source_id).await;
+            if let Err(error) = regrouped {
+                self.shared.warn_nonfatal(&error.to_string());
+            }
+        }
+        let saved = self.shared.settings.update(|stored| {
+            stored.sources.file_grouping = Some(wanted);
+            Ok(())
+        });
+        if let Err(error) = saved {
+            self.shared.warn_nonfatal(&error.to_string());
+        }
+    }
+
+    /// Local setup once added a Local source each time; the later ones move into the first.
+    async fn absorb_extra_local_sources(&self) {
+        loop {
+            let stored = self.shared.settings.load();
+            let mut locals = stored
+                .sources
+                .configured
+                .iter()
+                .filter(|source| source.configuration.is_local());
+            let (Some(kept), Some(extra)) = (locals.next(), locals.next()) else {
+                return;
+            };
+            if let Err(error) = self
+                .absorb_local_source(&kept.configuration, &extra.configuration)
+                .await
+            {
+                self.shared.warn_nonfatal(&error);
+                return;
+            }
+        }
+    }
+
+    async fn absorb_local_source(
+        &self,
+        kept: &SourceConfiguration,
+        extra: &SourceConfiguration,
+    ) -> Result<(), String> {
+        let (merged, ordinals) = kept.absorb_local(extra).map_err(string_error)?;
+        let (kept, extra) = (&kept.source_id, &extra.source_id);
+        // The Store goes first: a start that stops before the settings follow absorbs again.
+        self.shared
+            .catalog
+            .absorb_source(extra, kept, &ordinals)
+            .await
+            .map_err(string_error)?;
+        self.shared.settings.update(|stored| {
+            stored
+                .sources
+                .configured
+                .retain(|item| &item.configuration.source_id != extra);
+            if let Some(item) = stored
+                .sources
+                .configured
+                .iter_mut()
+                .find(|item| &item.configuration.source_id == kept)
+            {
+                item.configuration = merged.clone();
+            }
+            if stored.sources.selected_source_id.as_ref() == Some(extra) {
+                stored.sources.selected_source_id = Some(kept.clone());
+            }
+            stored.ui.sidebar.move_source(extra, kept);
+            stored
+                .ui
+                .downloads
+                .retain(|entry| &entry.source_id != extra);
+            Ok(())
+        })?;
+        self.shared.clients.lock().remove(kept);
+        self.remove_source_resources(extra, None).await;
+        self.shared.configured();
+        Ok(())
+    }
+
+    pub(crate) async fn close_storage(&self) {
+        self.shared.started.store(false, Ordering::Release);
+        self.release_selected().await;
+        self.shared.clients.lock().clear();
+    }
+
+    pub(crate) async fn restore_user_state<F, Work, T>(
+        &self,
+        setup: bool,
+        credentials_replaced: bool,
+        restore: F,
+    ) -> Result<T, String>
+    where
+        F: FnOnce() -> Work,
+        Work: Future<Output = Result<T, String>>,
+    {
+        if setup {
+            self.release_selected().await;
+        }
+        let before = setup.then(|| self.shared.settings.load().sources.configured.clone());
+        let result = restore().await;
+        if setup
+            && let Err(error) = self
+                .shared
+                .retire_changed_clients(credentials_replaced)
+                .await
+        {
+            self.shared.warn_nonfatal(&error);
+        }
+        // A source the restored settings no longer have is forgotten, as Forget Source does,
+        // so its tracks don't stay listed beside the restored ones.
+        if result.is_ok()
+            && let Some(before) = before
+        {
+            let current = self.shared.settings.load();
+            for gone in before.into_iter().filter(|old| {
+                !current
+                    .sources
+                    .configured
+                    .iter()
+                    .any(|new| new.configuration.source_id == old.configuration.source_id)
+            }) {
+                let source_id = gone.configuration.source_id;
+                if let Err(error) = self.shared.catalog.remove_source(&source_id).await {
+                    self.shared.warn_nonfatal(&error.to_string());
+                }
+                self.remove_source_resources(&source_id, gone.credential)
+                    .await;
+            }
+        }
+        if result.is_ok() {
+            if let Err(error) = self.shared.load_source_counts().await {
+                self.shared.warn_nonfatal(&error);
+            }
+        }
+        if setup && self.shared.started.load(Ordering::Acquire) {
+            let current = self.shared.settings.load();
+            if let Some(source) = current.sources.selected_source_id.clone().filter(|id| {
+                current
+                    .sources
+                    .configured
+                    .iter()
+                    .any(|source| source.configuration.source_id == *id)
+            }) {
+                let owner = self.clone();
+                self.shared.runtime.spawn(async move {
+                    let _ = owner.select_source(source).await;
+                });
+            }
+        }
+        self.shared.configured();
+        self.publish_operation(SourceOperation::Idle).await;
+        result
+    }
+
+    async fn remove_source_resources(
+        &self,
+        source_id: &SourceId,
+        credential: Option<crate::settings::Credential>,
+    ) {
+        self.shared.clients.lock().remove(source_id);
+        self.shared.catalog_counts.lock().remove(source_id);
+        self.shared.downloads.clear(source_id.clone(), false);
+        if let Err(error) = self.shared.artwork.invalidate_source(source_id) {
+            self.shared.warn_nonfatal(&error.to_string());
+        }
+        if let Some(reference) = credential
+            && !self
+                .shared
+                .settings
+                .load()
+                .sources
+                .configured
+                .iter()
+                .any(|source| {
+                    &source.configuration.source_id != source_id
+                        && source.credential.as_ref() == Some(&reference)
+                })
+        {
+            let mut logins = self.shared.plex_logins.lock();
+            logins.remove(reference.as_str());
+            drop(logins);
+            if let crate::settings::Credential::Legacy(reference) = reference {
+                let secrets = Arc::clone(&self.shared.secrets);
+                self.shared.runtime.spawn_blocking(move || {
+                    let _ = secrets::SecretStore::delete_secret(
+                        secrets.as_ref(),
+                        &secrets::SecretKey::provider_token(&reference),
+                    );
+                });
+            }
+        }
+    }
+
+    /// Waits until earlier edits of the playlist are done. A server names entries by position,
+    /// so an edit reads them only after the previous edit's result is in the Store. No Store
+    /// lock is held meanwhile.
+    pub(crate) async fn edit_playlist(
+        &self,
+        playlist: library::PlaylistKey,
+    ) -> tokio::sync::OwnedMutexGuard<()> {
+        let edit = {
+            let mut edits = self.shared.playlist_edits.lock();
+            edits.retain(|_, edit| Arc::strong_count(edit) > 1);
+            Arc::clone(edits.entry(playlist).or_default())
+        };
+        edit.lock_owned().await
+    }
+
+    async fn publish_operation(&self, operation: SourceOperation) {
+        self.shared.publish_operation(operation);
+    }
+
+    async fn select_now(
+        &self,
+        source_id: SourceId,
+        cancelled: Arc<AtomicBool>,
+        refresh: bool,
+    ) -> Result<(), String> {
+        if cancelled.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        let configured = configured_source(&self.shared.settings.load().sources, &source_id)?;
+        self.shared.catalog.loaded().await;
+        let publication = match self.shared.catalog.cached_source(source_id.as_str()) {
+            Some(cached) => cached,
+            None => self
+                .shared
+                .catalog
+                .reconcile_source(
+                    &source_id,
+                    &configured.configuration.kind,
+                    &configured.configuration.name,
+                )
+                .await
+                .map_err(string_error)?,
+        };
+        let cached_start = publication.catalog_complete;
+        self.install_selected(
+            configured.clone(),
+            None,
+            publication,
+            Arc::clone(&cancelled),
+        )
+        .await?;
+        if !self.shared.selection_is_current(&cancelled) {
+            return Ok(());
+        }
+        if self
+            .shared
+            .clients
+            .lock()
+            .get(&source_id)
+            .is_some_and(|cached| cached.observer.is_some())
+        {
+            return Ok(());
+        }
+        let Some(selected) = self.selected_library() else {
+            return Ok(());
+        };
+        let owner = self.clone();
+        let task = self.shared.runtime.spawn(async move {
+            let source = owner.open_client(source_id.clone()).await;
+            if !owner.shared.selection_is_current(&cancelled) {
+                return;
+            }
+            let Some(selected) = owner
+                .selected_library()
+                .filter(|current| current.source_key == selected.source_key)
+            else {
+                return;
+            };
+            let source = match source {
+                Ok(source) => source,
+                Err(error) => {
+                    owner.shared.warn_nonfatal(&error);
+                    return;
+                }
+            };
+            let activated =
+                owner.start_observer(selected.clone(), source.clone(), refresh && !cached_start);
+            owner.shared.present_refresh(&source_id);
+            if refresh && activated && (!cached_start || configured.configuration.is_local()) {
+                let refresh_owner = owner.clone();
+                let refresh_source = source.clone();
+                owner.shared.runtime.spawn(async move {
+                    if !cached_start {
+                        let _ = refresh_owner
+                            .refresh_now(
+                                &source_id,
+                                &refresh_source,
+                                false,
+                                sources::Refresh::Changed,
+                            )
+                            .await;
+                    } else if let Some(token) =
+                        refresh_owner.shared.begin_refresh(&source_id, false, false)
+                    {
+                        let progress = |value| {
+                            refresh_owner
+                                .shared
+                                .refresh_progress(&source_id, &token, value)
+                        };
+                        let result = refresh_source
+                            .acquire_catalog(
+                                &refresh_owner.shared.catalog,
+                                &progress,
+                                token.clone(),
+                                sources::Refresh::Changed,
+                            )
+                            .await;
+                        refresh_owner
+                            .finish_source_refresh(&source_id, &token, result)
+                            .await;
+                    }
+                });
+            }
+        });
+        *self.shared.connection.lock() = Some(task.abort_handle());
+        Ok(())
+    }
+
+    /// The library a source and one of its music folders make, without selecting it. The folder
+    /// key is None while the Store holds no such folder.
+    async fn library(
+        &self,
+        source_id: SourceId,
+        source_key: SourceKey,
+        music_folder_object_id: Option<String>,
+    ) -> Result<SelectedLibrary, String> {
+        let catalog = &self.shared.catalog;
+        let folder = music_folder_object_id.as_deref();
+        let music_folder_key =
+            folders::folder_key(catalog, source_key, folder, &ReadCancellation::new())
+                .await
+                .map_err(string_error)?;
+        let music_folders = catalog.music_folders(source_key);
+        Ok(SelectedLibrary {
+            here_only: self.here_only(&source_id),
+            source_id,
+            source_key,
+            music_folder_key,
+            music_folder_object_id,
+            music_folders: music_folders.into(),
+        })
+    }
+
+    async fn install_selected(
+        &self,
+        configured: ConfiguredSource,
+        mut source: Option<Arc<Source>>,
+        source_state: library::CachedSource,
+        acquisition: Arc<AtomicBool>,
+    ) -> Result<(), String> {
+        let selected = self
+            .library(
+                configured.configuration.source_id.clone(),
+                source_state.source,
+                configured.music_folder_id.clone(),
+            )
+            .await?;
+        if !self.shared.selection_is_current(&acquisition) {
+            return Ok(());
+        }
+        self.cancel_selected_jobs();
+        source = source.map(|source| self.cache_connected(&configured, source));
+        *self.shared.selected.lock() = Some(selected.clone());
+        self.shared.settings.update(|stored| {
+            stored.sources.selected_source_id = Some(selected.source_id.clone());
+            Ok(())
+        })?;
+        self.shared.configured();
+        self.notice(feed::Notice::Scope);
+        self.ask_selected();
+        self.publish_operation(SourceOperation::Idle).await;
+        self.shared.present_refresh(&selected.source_id);
+        if let Some(source) = source {
+            self.start_observer(selected.clone(), source.clone(), true);
+        }
+        Ok(())
+    }
+
+    async fn release_selected(&self) {
+        self.shared.cancel_selection();
+        self.cancel_selected_jobs();
+        let released = self.shared.selected.lock().take().is_some();
+        if released {
+            self.shared.configured();
+            self.notice(feed::Notice::Scope);
+        }
+    }
+
+    fn cancel_selected_jobs(&self) {
+        let job = &self.shared.connection;
+        if let Some(job) = job.lock().take() {
+            job.abort();
+        }
+    }
+
+    /// Asks MusicBrainz for the release types of the albums no source typed, unless that
+    /// runs: it asks until none is left.
+    fn fill_release_types(&self) {
+        let mut active = self.shared.album_release.lock();
+        if active.as_ref().is_none_or(|task| task.is_finished()) {
+            let task = self
+                .shared
+                .runtime
+                .spawn(crate::album_release::fill_release_types(
+                    self.shared.catalog.clone(),
+                    self.shared.settings.clone(),
+                ));
+            *active = Some(task.abort_handle());
+        }
+    }
+
+    fn start_observer(
+        &self,
+        selected: SelectedLibrary,
+        source: Arc<Source>,
+        initial_scan_pending: bool,
+    ) -> bool {
+        let mut clients = self.shared.clients.lock();
+        let Some(cached) = clients.get_mut(&selected.source_id) else {
+            return false;
+        };
+        if cached.observer.is_some() {
+            return false;
+        }
+        let observer = source.start_selected_feed(
+            &self.shared.runtime,
+            Arc::clone(&self.shared.catalog),
+            initial_scan_pending,
+            self.shared.server_controls.0.clone(),
+        );
+        let shared = Arc::downgrade(&self.shared);
+        let task = self.shared.runtime.spawn(Self::consume_selected_feed(
+            shared,
+            selected.source_id,
+            source,
+            observer.clone(),
+        ));
+        cached.observer = Some((observer, task.abort_handle()));
+        true
+    }
+
+    async fn consume_selected_feed(
+        shared: Weak<Shared>,
+        source_id: SourceId,
+        source: Arc<Source>,
+        observer: Arc<SelectedFeed>,
+    ) {
+        let mut interval = tokio::time::interval(SOURCE_CHECK_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        interval.tick().await;
+        loop {
+            let event = tokio::select! {
+                changed = observer.wait_for_change() => { if !changed { return; } true },
+                _ = interval.tick() => false,
+            };
+            if observer.cancellation().load(Ordering::Acquire) {
+                return;
+            }
+            let Some(shared) = shared.upgrade() else {
+                observer.cancel();
+                return;
+            };
+            let owner = Self { shared };
+            // Live changes apply while a refresh runs; a check or a whole listing waits for
+            // it, and finishing it wakes this loop. A listing that ran and failed is not asked
+            // for again: its own end would wake this loop to repeat it without a pause, and
+            // the feed asks once its folders or server are back.
+            if !event && !observer.pending_listing() {
+                if !owner.shared.is_refreshing(&source_id) {
+                    owner.check_remote_freshness(&source_id, &source).await;
+                }
+                continue;
+            }
+            let list = async |refresh| {
+                if owner.shared.is_refreshing(&source_id) {
+                    return false;
+                }
+                let _ = owner.refresh_now(&source_id, &source, true, refresh).await;
+                true
+            };
+            if let Err(error) = observer.apply_pending(&owner.shared.catalog, list).await {
+                if source_error_is_cancelled(&error) {
+                    return;
+                }
+                warn!(%error, "source change failed; a listing catches up");
+            }
+        }
+    }
+
+    async fn refresh_now(
+        &self,
+        source_id: &SourceId,
+        source: &Arc<Source>,
+        automatic: bool,
+        refresh: sources::Refresh,
+    ) -> Result<(), String> {
+        if source.is_retired() {
+            return Err(SourceError::Cancelled.to_string());
+        }
+        let Some(token) = self.shared.begin_refresh(source_id, !automatic, !automatic) else {
+            return Ok(());
+        };
+        if !automatic {
+            self.shared.present_refresh(source_id);
+        }
+        let progress = |value| self.shared.refresh_progress(source_id, &token, value);
+        let outcome = source
+            .acquire_catalog(&self.shared.catalog, &progress, token.clone(), refresh)
+            .await;
+        let result = outcome
+            .as_ref()
+            .map(|_| ())
+            .map_err(source_refresh_error_text);
+        self.finish_source_refresh(source_id, &token, outcome).await;
+        result
+    }
+
+    /// Walks the folders an edit took out of a file source or added to it.
+    async fn refresh_folders(
+        &self,
+        source_id: &SourceId,
+        source: &Arc<Source>,
+        folders: &[String],
+    ) {
+        if folders.is_empty() {
+            self.publish_operation(SourceOperation::Idle).await;
+            return;
+        }
+        let Some(token) = self.shared.begin_refresh(source_id, true, true) else {
+            return;
+        };
+        self.shared.present_refresh(source_id);
+        let progress = |value| self.shared.refresh_progress(source_id, &token, value);
+        let outcome = source
+            .acquire_folders(&self.shared.catalog, folders, &progress, token.clone())
+            .await;
+        self.finish_source_refresh(source_id, &token, outcome).await;
+    }
+
+    /// Ends a refresh. `result` says whether it stored, moved or removed a playlist file.
+    pub(crate) async fn finish_source_refresh(
+        &self,
+        source_id: &SourceId,
+        token: &Arc<AtomicBool>,
+        result: sources::SourceResult<bool>,
+    ) {
+        if !self.shared.refresh_is_current(source_id, token) {
+            return;
+        }
+        if result.is_ok() {
+            self.fill_release_types();
+            self.import_playlist_pins_once(source_id).await;
+        }
+        // A refresh that could not reach every folder still stored what it found elsewhere.
+        if !matches!(result, Err(sources::SourceError::Cancelled)) {
+            crate::playlist_files::discover(self, source_id, matches!(result, Ok(true))).await;
+        }
+        let result = result.map(drop);
+        if self
+            .configuration(source_id)
+            .is_some_and(|source| source.is_local())
+        {
+            self.check_local_folders().await;
+        }
+        {
+            let mut clients = self.shared.clients.lock();
+            if let Some(cached) = clients.get_mut(source_id)
+                && cached
+                    .refresh
+                    .as_ref()
+                    .is_some_and(|refresh| Arc::ptr_eq(&refresh.cancelled, token))
+            {
+                cached.refresh = None;
+            }
+        }
+        let observer = self
+            .shared
+            .clients
+            .lock()
+            .get(source_id)
+            .and_then(|cached| {
+                cached
+                    .observer
+                    .as_ref()
+                    .map(|(observer, _)| observer.clone())
+            });
+        if let Some(observer) = observer {
+            observer.wake_pending();
+        }
+        let presented = matches!(&*self.shared.operation.borrow(),
+            SourceOperation::Refreshing { source_id: current, .. } if current == source_id);
+        if presented {
+            self.finish_refresh(source_id, result).await;
+        } else if let Err(error) = result
+            && !source_error_is_cancelled(&error)
+        {
+            warn!(%error, "background source refresh failed");
+        }
+    }
+
+    pub(crate) async fn finish_refresh(
+        &self,
+        source_id: &SourceId,
+        result: sources::SourceResult<()>,
+    ) {
+        let operation = match result {
+            Ok(_) => SourceOperation::Idle,
+            Err(error) if source_error_is_cancelled(&error) => SourceOperation::Idle,
+            Err(error) => SourceOperation::Failed {
+                source_id: Some(source_id.clone()),
+                message: {
+                    warn!(%error, "source refresh failed");
+                    source_refresh_error_text(&error)
+                },
+                add_form: false,
+            },
+        };
+        self.publish_operation(operation).await;
+    }
+
+    async fn install_connected_edit(
+        &self,
+        configured: ConfiguredSource,
+        connected: Box<sources::ConnectedSource>,
+        saved_login: Option<String>,
+    ) -> Result<(), String> {
+        let (configuration, mut source, mut credential) = (*connected).into_parts();
+        let result = async {
+            let current = configured_source(
+                &self.shared.settings.load().sources,
+                &configured.configuration.source_id,
+            )?;
+            if current.configuration != configured.configuration
+                || current.credential != configured.credential
+            {
+                return Err(SourceError::Cancelled.to_string());
+            }
+            let previous = configured.clone();
+            let mut replacement = configured;
+            replacement.configuration = configuration;
+            if let Some(fresh) = source.plex_login() {
+                let existing = replacement.credential.as_ref().and_then(|reference| {
+                    self.shared
+                        .plex_logins
+                        .lock()
+                        .get(reference.as_str())
+                        .cloned()
+                });
+                if let Some(existing) = existing {
+                    let fresh = fresh.lock().await.for_setup();
+                    let mut existing = existing.lock().await;
+                    existing.merge_authorization(&fresh).map_err(string_error)?;
+                    credential = Some(existing.encode().map_err(string_error)?);
+                }
+            }
+            let exclusions_changed = match (
+                previous.configuration.editable().map_err(string_error)?,
+                replacement.configuration.editable().map_err(string_error)?,
+            ) {
+                (
+                    sources::EditableSource::Local {
+                        excluded_folders: old,
+                        ..
+                    },
+                    sources::EditableSource::Local {
+                        excluded_folders: new,
+                        ..
+                    },
+                ) => old != new,
+                (
+                    sources::EditableSource::Files { settings: old, .. },
+                    sources::EditableSource::Files { settings: new, .. },
+                ) => old.excluded_folders != new.excluded_folders,
+                _ => false,
+            };
+            // An edit of a file source's folders walks those folders; the rest stays observed,
+            // once a whole walk completed the library.
+            let complete = self
+                .shared
+                .catalog
+                .cached_source(previous.configuration.source_id.as_str())
+                .is_some_and(|source| source.catalog_complete);
+            let folders = source
+                .folder_changes(&previous.configuration, &replacement.configuration)
+                .await
+                .ok()
+                .flatten()
+                .filter(|_| complete && (credential.is_none() || credential == saved_login));
+            // The client this one replaces stops its walk, which this one takes up after.
+            let id = &previous.configuration.source_id;
+            let interrupted = self.shared.is_refreshing(id);
+            if let Some(previous) = self.cached_client(id) {
+                source.continue_walks(&previous);
+            }
+            if folders.is_none()
+                && (!same_native_input(&previous.configuration, &replacement.configuration)
+                    || credential.is_some())
+            {
+                self.shared
+                    .catalog
+                    .invalidate_source_observation(&replacement.configuration.source_id)
+                    .await
+                    .map_err(string_error)?;
+            }
+            replacement = self.persist_connected_source(&replacement, credential)?;
+            if let (Ok(old), Ok(new)) = (
+                local_roots(&previous.configuration),
+                local_roots(&replacement.configuration),
+            ) && new.len() < old.len()
+                && new.iter().all(|root| old.contains(root))
+            {
+                let removed = old
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, root)| !new.contains(root))
+                    .collect::<Vec<_>>();
+                if let Err(error) = self
+                    .shared
+                    .catalog
+                    .remove_playlist_file_roots(&replacement.configuration.source_id, &removed)
+                    .await
+                {
+                    self.persist_connected_source(&previous, None)?;
+                    return Err(string_error(error));
+                }
+            }
+            let documents = |configuration: &SourceConfiguration| match configuration.editable() {
+                Ok(sources::EditableSource::Local { document_roots, .. }) => document_roots,
+                _ => Vec::new(),
+            };
+            let (old, new) = (
+                documents(&previous.configuration),
+                documents(&replacement.configuration),
+            );
+            if new.len() < old.len() && new.iter().all(|root| old.contains(root)) {
+                let removed = old
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, root)| !new.contains(root))
+                    .map(|(index, _)| index)
+                    .collect::<Vec<_>>();
+                if let Err(error) = self
+                    .shared
+                    .catalog
+                    .remove_playlist_document_roots(&replacement.configuration.source_id, &removed)
+                    .await
+                {
+                    self.persist_connected_source(&previous, None)?;
+                    return Err(string_error(error));
+                }
+            }
+            self.bind_plex_login(&replacement, &mut source)?;
+            let source = self.cache_connected(&replacement, Arc::new(source));
+            let publication = self
+                .shared
+                .catalog
+                .reconcile_source(
+                    &replacement.configuration.source_id,
+                    &replacement.configuration.kind,
+                    &replacement.configuration.name,
+                )
+                .await
+                .map_err(string_error)?;
+            let selected = self
+                .shared
+                .selected()
+                .is_some_and(|selected| selected.source_id == replacement.configuration.source_id);
+            let refresh = selected || replacement.configuration.is_local() || exclusions_changed;
+            if selected && !self.shared.operation.borrow().blocks_library() {
+                let intent = self.shared.begin_selection();
+                self.install_selected(replacement, Some(Arc::clone(&source)), publication, intent)
+                    .await?;
+            }
+            if refresh {
+                let id = source.source_id().clone();
+                let owner = self.clone();
+                self.shared.runtime.spawn(async move {
+                    if owner.configuration(&id).is_none() {
+                        return;
+                    }
+                    let Some(folders) = folders else {
+                        let _ = owner
+                            .refresh_now(&id, &source, false, sources::Refresh::Changed)
+                            .await;
+                        return;
+                    };
+                    owner.refresh_folders(&id, &source, &folders).await;
+                    if interrupted {
+                        let _ = owner
+                            .refresh_now(&id, &source, true, sources::Refresh::Changed)
+                            .await;
+                    }
+                });
+            } else {
+                self.publish_operation(SourceOperation::Idle).await;
+            }
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            self.publish_operation(SourceOperation::Idle).await;
+        }
+        result
+    }
+
+    fn cache_connected(&self, configured: &ConfiguredSource, source: Arc<Source>) -> Arc<Source> {
+        let device = self.shared.settings.load().jellyfin_device_id.clone();
+        let mut clients = self.shared.clients.lock();
+        if let Some(cached) = clients.get(&configured.configuration.source_id)
+            && cached.matches(configured, &device)
+        {
+            return cached.source.clone();
+        }
+        clients.insert(
+            configured.configuration.source_id.clone(),
+            CachedSource {
+                configuration: configured.configuration.clone(),
+                credential: configured.credential.clone(),
+                jellyfin_device_id: device,
+                source: source.clone(),
+                refresh: None,
+                observer: None,
+            },
+        );
+        self.select_address(&source);
+        source
+    }
+
+    /// Lets a newly cached client choose between its server's local and public addresses, and
+    /// publishes the sources again each time its server becomes unreachable or answers again,
+    /// or the file watch limit keeps other Local folders from being watched.
+    fn select_address(&self, source: &Arc<Source>) {
+        if let Some(mut unwatched) = source.unwatched_folders() {
+            let shared = Arc::downgrade(&self.shared);
+            self.shared.runtime.spawn(async move {
+                while unwatched.changed().await.is_ok() {
+                    let Some(shared) = shared.upgrade() else {
+                        return;
+                    };
+                    let folders = unwatched.borrow().len();
+                    info!(
+                        folders,
+                        "Local folders the file watch limit keeps unwatched"
+                    );
+                    shared.configured();
+                }
+            });
+        }
+        let mut reachability = source.reachability();
+        let shared = Arc::downgrade(&self.shared);
+        // Ends with the client, which holds the other end.
+        self.shared.runtime.spawn(async move {
+            while reachability.changed().await.is_ok() {
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let unreachable = reachability.borrow_and_update().is_some();
+                info!(unreachable, "source reachability changed");
+                shared.configured();
+            }
+        });
+        let source = Arc::clone(source);
+        self.shared
+            .runtime
+            .spawn(async move { source.select_address().await });
+    }
+
+    pub(crate) fn persist_connected_source(
+        &self,
+        configured: &ConfiguredSource,
+        credential: Option<String>,
+    ) -> Result<ConfiguredSource, String> {
+        let mut configured = configured.clone();
+        if let Some(secret) = credential {
+            // A saved login that no longer opens is replaced like any other.
+            if configured
+                .credential
+                .as_ref()
+                .and_then(|credential| {
+                    load_provider_secret(self.shared.secrets.as_ref(), credential)
+                        .ok()
+                        .flatten()
+                })
+                .as_deref()
+                != Some(secret.as_str())
+            {
+                configured.credential =
+                    Some(seal_credential(self.shared.secrets.as_ref(), &secret)?);
+            }
+        }
+        self.shared.settings.update(|stored| {
+            stored
+                .sources
+                .configured
+                .retain(|item| item.configuration.source_id != configured.configuration.source_id);
+            stored.sources.configured.push(configured.clone());
+            Ok(())
+        })?;
+        let device = self.shared.settings.load().jellyfin_device_id.clone();
+        self.shared.clients.lock().retain(|id, cached| {
+            id != &configured.configuration.source_id || cached.matches(&configured, &device)
+        });
+        Ok(configured)
+    }
+
+    async fn edit_configured_source(&self, input: SourceSettingsChange) -> Result<(), String> {
+        let source_id = input.source_id().clone();
+        let configured = configured_source(&self.shared.settings.load().sources, &source_id)?;
+        // A saved login that no longer opens counts as none, so the password can be entered again.
+        let credential = configured.credential.as_ref().and_then(|reference| {
+            load_provider_secret(self.shared.secrets.as_ref(), reference)
+                .ok()
+                .flatten()
+        });
+        let saved_login = credential.clone();
+        let edit = Source::edit(
+            configured.configuration.clone(),
+            credential,
+            input,
+            Some(self.shared.settings.load().jellyfin_device_id.clone()),
+        )
+        .await
+        .map_err(string_error)?;
+        match edit {
+            sources::SourceEditResult::Unchanged => return Ok(()),
+            sources::SourceEditResult::ConfigurationOnly(configuration) => {
+                let current = configured_source(&self.shared.settings.load().sources, &source_id)?;
+                if current.configuration != configured.configuration
+                    || current.credential != configured.credential
+                {
+                    return Err(SourceError::Cancelled.to_string());
+                }
+                if !same_native_input(&configured.configuration, &configuration) {
+                    self.shared
+                        .catalog
+                        .invalidate_source_observation(&source_id)
+                        .await
+                        .map_err(string_error)?;
+                    self.shared.clients.lock().remove(&source_id);
+                }
+                self.shared.settings.update(|stored| {
+                    if let Some(item) = stored
+                        .sources
+                        .configured
+                        .iter_mut()
+                        .find(|item| item.configuration.source_id == source_id)
+                    {
+                        item.configuration = configuration.clone();
+                    }
+                    Ok(())
+                })?;
+                self.shared
+                    .catalog
+                    .reconcile_source(&source_id, &configuration.kind, &configuration.name)
+                    .await
+                    .map_err(string_error)?;
+                Ok(())
+            }
+            sources::SourceEditResult::Connected(connected) => {
+                self.install_connected_edit(configured, connected, saved_login)
+                    .await
+            }
+        }?;
+        self.shared.configured();
+        Ok(())
+    }
+
+    async fn check_remote_freshness(&self, source_id: &SourceId, source: &Arc<Source>) {
+        if source.needs_periodic_refresh() {
+            let _ = self
+                .refresh_now(source_id, source, true, sources::Refresh::Check)
+                .await;
+        }
+    }
+}
+
+/// Quick mix rules by a hash of what they hold.
+fn quick_mix_rules(definition: &library::SmartPlaylistDefinition) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    serde_json::to_string(definition)
+        .unwrap_or_default()
+        .hash(&mut hasher);
+    hasher.finish()
+}
+
+impl SourceOwner {
+    /// The shuffle these Quick mix rules' next press plays, which their page lists.
+    pub(crate) fn quick_mix_seed(&self, definition: &library::SmartPlaylistDefinition) -> i64 {
+        let rules = quick_mix_rules(definition);
+        let presses = self.shared.quick_mix_presses.lock();
+        (self.shared.quick_mix_seed ^ rules as i64)
+            .wrapping_add(presses.get(&rules).copied().unwrap_or_default())
+    }
+
+    /// Moves these rules to their next shuffle.
+    pub(crate) fn next_quick_mix(&self, definition: &library::SmartPlaylistDefinition) {
+        *self
+            .shared
+            .quick_mix_presses
+            .lock()
+            .entry(quick_mix_rules(definition))
+            .or_default() += 1;
+    }
+
+    pub fn home_variations(&self) -> (i64, i64) {
+        (
+            self.shared.home_showcase_position.load(Ordering::Relaxed),
+            self.shared.home_explore_variation.load(Ordering::Relaxed),
+        )
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub async fn smb_shares(
+        &self,
+        settings: sources::FileSourceSettings,
+        credentials: sources::FileCredentials,
+    ) -> sources::SourceResult<Vec<authorization::SourceChoice>> {
+        self.shared
+            .runtime
+            .spawn(async move {
+                sources::list_smb_shares(settings, credentials)
+                    .await
+                    .map(|shares| {
+                        shares
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, (title, address))| authorization::SourceChoice {
+                                index: index as u32,
+                                title,
+                                address: Some(address),
+                                pin_required: false,
+                            })
+                            .collect()
+                    })
+            })
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+    }
+}
+
+impl SourceOwner {
+    fn login_events<E: Send + 'static>(
+        &self,
+        method: authorization::SourceAuthorizationMethod,
+        project: impl Fn(authorization::LoginEvent) -> E + Send + Sync + 'static,
+    ) -> Receiver<Result<E, String>> {
+        use crate::runtime::source::{EmbyConnectLoginMethod, PlexLoginMethod};
+        use authorization::{Authorization, LoginEvent, SourceAuthorizationMethod};
+        let (send, receive) = async_channel::bounded(2);
+        let device_id = self.shared.settings.load().jellyfin_device_id.clone();
+        self.shared.runtime.spawn(async move {
+            let authorization = async {
+                Ok::<_, SourceError>(match method {
+                    SourceAuthorizationMethod::Nextcloud { settings, credentials } => {
+                        let (settings, credentials) = sources::authorize_nextcloud(settings, credentials, |url| {
+                            let _ = send.try_send(Ok(project(LoginEvent::OpenBrowser(url.to_owned()))));
+                        }).await?;
+                        Authorization::Files { settings, credentials }
+                    }
+                    SourceAuthorizationMethod::Emby { method } => {
+                        let login = match method {
+                            EmbyConnectLoginMethod::Password { username, password } => sources::EmbyConnectLogin::password(&username, &password).await?,
+                            EmbyConnectLoginMethod::Pin => {
+                                let pin = sources::EmbyConnectPin::start(device_id).await?;
+                                send.send(Ok(project(LoginEvent::Code { code: pin.code.clone(), url: pin.approval_url().into() }))).await.map_err(|_| SourceError::Cancelled)?;
+                                loop {
+                                    if let Some(login) = pin.poll().await? { break login; }
+                                    tokio::time::sleep(Duration::from_secs(2)).await;
+                                }
+                            }
+                        };
+                        Authorization::Emby(login.servers().await?)
+                    }
+                    SourceAuthorizationMethod::Jellyfin { url, trust_invalid_cert } => {
+                        let quick = sources::JellyfinQuickConnect::start(url, trust_invalid_cert, device_id).await?;
+                        send.send(Ok(project(LoginEvent::Code { code: quick.code.clone(), url: quick.approval_url.clone() }))).await.map_err(|_| SourceError::Cancelled)?;
+                        let login = loop {
+                            if let Some(login) = quick.poll().await? { break login; }
+                            tokio::time::sleep(Duration::from_secs(2)).await;
+                        };
+                        Authorization::Jellyfin(login)
+                    }
+                    SourceAuthorizationMethod::Plex { method } => {
+                        let client_id = fresh_source_id().map_err(SourceError::Other)?.as_str().to_owned();
+                        let login = match method {
+                            PlexLoginMethod::Password { username, password, verification_code } => sources::PlexLogin::password(client_id, &username, &password, verification_code.as_deref()).await?,
+                            PlexLoginMethod::Browser => {
+                                let mut login = sources::PlexLogin::browser(client_id).await?;
+                                send.send(Ok(project(LoginEvent::OpenBrowser(login.url().to_owned())))).await.map_err(|_| SourceError::Cancelled)?;
+                                let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+                                loop {
+                                    if let Some(login) = login.poll().await? { break login; }
+                                    if tokio::time::Instant::now() >= deadline { return Err(SourceError::Auth("Plex browser login expired".into())); }
+                                    tokio::time::sleep(Duration::from_secs(1)).await;
+                                }
+                            }
+                        };
+                        Authorization::Plex { login, profiles: Vec::new(), profile: None, servers: Vec::new() }
+                    }
+                })
+            };
+            tokio::select! {
+                _ = send.closed() => {},
+                result = authorization => { let _ = send.send(result.map(|authorized| project(LoginEvent::Authorized(Box::new(authorized)))).map_err(string_error)).await; }
+            }
+        });
+        receive
+    }
+
+    pub fn login(
+        &self,
+        method: authorization::SourceAuthorizationMethod,
+    ) -> Receiver<Result<crate::runtime::source::SourceLoginEvent, String>> {
+        use crate::runtime::source::SourceLoginEvent;
+        use authorization::{Authorization, LoginEvent};
+        self.login_events(method, |event| match event {
+            LoginEvent::Code { code, url } => SourceLoginEvent::Code { code, url },
+            LoginEvent::OpenBrowser(url) => SourceLoginEvent::OpenBrowser(url),
+            LoginEvent::Authorized(authorization) => match *authorization {
+                Authorization::Emby(servers) => SourceLoginEvent::Servers(servers),
+                Authorization::Jellyfin(login) => SourceLoginEvent::Jellyfin(login),
+                Authorization::Plex { login, .. } => SourceLoginEvent::Plex(Box::new(login)),
+                Authorization::Files {
+                    settings,
+                    credentials,
+                } => SourceLoginEvent::Files {
+                    settings,
+                    credentials,
+                },
+                _ => unreachable!(),
+            },
+        })
+    }
+
+    pub fn plex_profiles(
+        &self,
+        mut login: sources::PlexLogin,
+    ) -> Receiver<Result<(sources::PlexLogin, Vec<sources::PlexProfile>), String>> {
+        let (send, receive) = async_channel::bounded(1);
+        self.shared.runtime.spawn(async move {
+            tokio::select! {
+                _ = send.closed() => {},
+                result = login.profiles() => { let _ = send.send(result.map(|profiles| (login, profiles)).map_err(string_error)).await; }
+            }
+        });
+        receive
+    }
+
+    pub fn plex_servers(
+        &self,
+        mut login: sources::PlexLogin,
+        profile: sources::PlexProfile,
+        pin: Option<String>,
+        lan: Vec<sources::DiscoveredServer>,
+    ) -> Receiver<Result<(sources::PlexLogin, Vec<sources::PlexServer>), String>> {
+        let (send, receive) = async_channel::bounded(1);
+        self.shared.runtime.spawn(async move {
+            let operation = async {
+                login.authorize_profile(&profile, pin.as_deref()).await?;
+                login.servers(&profile.id, &lan).await
+            };
+            tokio::select! {
+                _ = send.closed() => {},
+                result = operation => { let _ = send.send(result.map(|servers| (login, servers)).map_err(string_error)).await; }
+            }
+        });
+        receive
+    }
+
+    pub fn plex_saved_logins(&self) -> Receiver<Result<Vec<(String, sources::PlexLogin)>, String>> {
+        self.reply(move |owner, _| async move {
+            let mut seen = std::collections::HashSet::new();
+            let mut logins = Vec::new();
+            for configured in &owner.shared.settings.load().sources.configured {
+                if !configured
+                    .configuration
+                    .is(|kind| kind == library::SourceKind::Plex)
+                {
+                    continue;
+                }
+                let Some(reference) = configured.credential.as_ref() else {
+                    continue;
+                };
+                if !seen.insert(reference.as_str().to_owned()) {
+                    continue;
+                }
+                let source = owner.client(&configured.configuration.source_id)?;
+                if let Some(login) = source.plex_login() {
+                    logins.push((
+                        configured.configuration.name.clone(),
+                        login.lock().await.for_setup(),
+                    ));
+                }
+            }
+            Ok(logins)
+        })
+    }
+
+    async fn reuse_plex_login(
+        &self,
+        input: &mut SourceSetup,
+    ) -> Result<Option<crate::settings::Credential>, String> {
+        let SourceSetup::Plex(input) = input else {
+            return Ok(None);
+        };
+        for configured in &self.shared.settings.load().sources.configured {
+            if !configured
+                .configuration
+                .is(|kind| kind == library::SourceKind::Plex)
+            {
+                continue;
+            }
+            let source = self.client(&configured.configuration.source_id)?;
+            let Some(login) = source.plex_login() else {
+                continue;
+            };
+            let mut login = login.lock().await;
+            if login.same_device(&input.login) {
+                login
+                    .merge_authorization(&input.login)
+                    .map_err(string_error)?;
+                input.login = login.for_setup();
+                return Ok(configured.credential.clone());
+            }
+        }
+        Ok(None)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub fn list_sources(&self) -> ConfiguredSources {
+        let selected = self.shared.selected();
+        let mut sources = self.shared.configured_sources(selected.as_ref());
+        sources.offline = self.offline_state(selected.as_ref().map(|selected| &selected.source_id));
+        sources
+    }
+
+    /// Ends the first run's setup: what it kept from going online starts now.
+    pub fn finish_setup(&self) {
+        let ended = self
+            .shared
+            .settings
+            .edit(|stored| Ok(std::mem::take(&mut stored.ui.setup_pending)));
+        if ended == Ok(true) {
+            self.fill_release_types();
+        }
+    }
+}
+
+impl SourceOwner {
+    pub fn operation(&self) -> tokio::sync::watch::Receiver<SourceOperation> {
+        self.shared.operation.subscribe()
+    }
+
+    /// The lyrics edits save.
+    pub(crate) fn lyrics_edits(&self) -> tokio::sync::watch::Receiver<Option<EditedLyrics>> {
+        self.shared.lyrics_edited.subscribe()
+    }
+
+    pub(crate) fn lyrics_edited(&self, edited: EditedLyrics) {
+        self.shared.lyrics_edited.send_replace(Some(edited));
+    }
+
+    pub fn configuration_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.shared.configuration_changed.subscribe()
+    }
+
+    pub fn cached_source_counts(&self, source: &SourceId) -> Option<(usize, usize)> {
+        self.shared.cached_source_counts(source)
+    }
+
+    /// Browse a configured source without changing the selected library.
+    pub async fn browse_folder(
+        &self,
+        source_id: SourceId,
+        folder_object_id: Option<String>,
+        music_folder_object_id: Option<String>,
+    ) -> Result<LiveFolderPage, String> {
+        let mut page = self
+            .open_client(source_id)
+            .await?
+            .browse_folder(
+                &self.shared.catalog,
+                folder_object_id.as_deref(),
+                music_folder_object_id.as_deref(),
+            )
+            .await
+            .map_err(string_error)?;
+        self.tell_folders_apart(&mut page.folders);
+        Ok(page)
+    }
+
+    /// The plugins, which add to what sources show: links, providers and searches.
+    pub fn plugins(&self) -> &Arc<crate::plugins::PluginOwner> {
+        &self.shared.plugins
+    }
+
+    pub fn selected_library(&self) -> Option<SelectedLibrary> {
+        self.shared.selected()
+    }
+
+    /// The folder holding a track's, an album's or an artist's files, read as the collection's
+    /// page reads it: an artist in the selected music folder, an album or a track whole.
+    pub fn collection_folder_uri(
+        &self,
+        media_uri: String,
+        album_artist: bool,
+    ) -> Receiver<Result<String, String>> {
+        self.reply(move |owner, catalog| async move {
+            let Some(source_id) = owner.media_source_id(&media_uri).await? else {
+                let path = url::Url::parse(&media_uri)
+                    .ok()
+                    .and_then(|uri| uri.to_file_path().ok())
+                    .ok_or_else(source_access_unavailable)?;
+                return path
+                    .parent()
+                    .and_then(|parent| url::Url::from_directory_path(parent).ok())
+                    .map(String::from)
+                    .ok_or_else(source_access_unavailable);
+            };
+            let configuration = owner
+                .configuration(&source_id)
+                .ok_or_else(source_access_unavailable)?;
+            // Both artist roles read in one scope; a track reads with no folder.
+            let selected = owner.selected_library();
+            let folder = crate::route::Route::of_uri(&media_uri)
+                .and_then(|page| crate::view::Scope::of(&page).folder(selected.as_ref()));
+            let (first, last) = catalog
+                .collection_source_path_bounds(&media_uri, album_artist, folder)
+                .await
+                .map_err(string_error)?
+                .ok_or_else(source_access_unavailable)?;
+            // A document folder's link may be asked of the device.
+            tokio::task::spawn_blocking(move || configuration.detail_folder_uri(&first, &last))
+                .await
+                .map_err(string_error)?
+                .map_err(string_error)?
+                .ok_or_else(|| SourceError::NotFound.to_string())
+        })
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub fn discover_servers(&self, provider: sources::DiscoveryProvider) {
+        let owner = self.clone();
+        let publish = move |update: DiscoveryUpdate| {
+            owner.shared.discovery.send_replace(Some(update.clone()));
+        };
+        publish(DiscoveryUpdate {
+            provider,
+            servers: Vec::new(),
+            status: DiscoveryStatus::Searching,
+        });
+        self.shared.runtime.spawn(async move {
+            let update =
+                match sources::discover_servers(provider, Duration::from_millis(1_500)).await {
+                    Ok(servers) if servers.is_empty() => DiscoveryUpdate {
+                        provider,
+                        servers: Vec::new(),
+                        status: DiscoveryStatus::Empty,
+                    },
+                    Ok(servers) => DiscoveryUpdate {
+                        provider,
+                        status: DiscoveryStatus::Found(servers.len() as u64),
+                        servers: servers.into(),
+                    },
+                    Err(error) => DiscoveryUpdate {
+                        provider,
+                        servers: Vec::new(),
+                        status: DiscoveryStatus::Failed(error.to_string()),
+                    },
+                };
+            publish(update);
+        });
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    /// Every Jellyfin, Emby and Plex server that answers on the local network.
+    pub async fn find_servers(&self) -> Vec<crate::runtime::source::FoundServer> {
+        self.shared
+            .runtime
+            .spawn(async {
+                let find = |provider, kind: &'static str| async move {
+                    let mut servers =
+                        sources::discover_servers(provider, Duration::from_millis(1_500))
+                            .await
+                            .unwrap_or_default();
+                    // A server answers once per network it shares with this device. One row
+                    // each: this machine's own address when it runs here, else the first.
+                    servers.sort_by_key(|server| !server.address.contains("://127.0.0.1"));
+                    let mut seen = std::collections::HashSet::new();
+                    servers.retain(|server| {
+                        server.id.as_ref().is_none_or(|id| seen.insert(id.clone()))
+                    });
+                    servers
+                        .into_iter()
+                        .map(move |server| crate::runtime::source::FoundServer {
+                            kind: kind.to_owned(),
+                            name: server.name,
+                            address: server.address,
+                        })
+                };
+                let (jellyfin, emby, plex) = tokio::join!(
+                    find(sources::DiscoveryProvider::Jellyfin, "jellyfin"),
+                    find(sources::DiscoveryProvider::Emby, "emby"),
+                    find(sources::DiscoveryProvider::Plex, "plex"),
+                );
+                jellyfin.chain(emby).chain(plex).collect()
+            })
+            .await
+            .unwrap_or_default()
+    }
+}
+
+impl SourceOwner {
+    pub fn configure_source(
+        &self,
+        mut input: SourceSetup,
+    ) -> Receiver<Result<SelectedLibrary, String>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let cancelled = self.shared.begin_selection();
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            if cancelled.load(Ordering::Acquire) {
+                let _ = sender.try_send(Err(SourceError::Cancelled.to_string()));
+                return;
+            }
+            owner
+                .publish_operation(SourceOperation::Adding {
+                    progress: initial_progress(),
+                })
+                .await;
+            let mut persisted_source_id = None;
+            let result = async {
+                // Local is one source: a Local setup adds its folders to it.
+                if let SourceSetup::Local { roots } = &mut input {
+                    let source_id = owner.add_local_roots(std::mem::take(roots)).await?;
+                    owner
+                        .select_now(source_id.clone(), Arc::clone(&cancelled), false)
+                        .await?;
+                    return owner.client(&source_id);
+                }
+                let reused_credential = owner.reuse_plex_login(&mut input).await?;
+                let device_id = owner.shared.settings.load().jellyfin_device_id.clone();
+                let drives = Some(owner.drives());
+                let connected = Source::connect(fresh_source_id()?, input, &device_id, drives)
+                    .await
+                    .map_err(string_error)?;
+                let (configuration, mut source, credential) = connected.into_parts();
+                if !owner.shared.selection_is_current(&cancelled) {
+                    return Err(SourceError::Cancelled.to_string());
+                }
+                let configured = ConfiguredSource {
+                    configuration: configuration.clone(),
+                    credential: reused_credential,
+                    music_folder_id: None,
+                    local_access: Vec::new(),
+                };
+                let configured = owner.persist_connected_source(&configured, credential)?;
+                persisted_source_id = Some(configuration.source_id.clone());
+                let source_state = owner
+                    .shared
+                    .catalog
+                    .reconcile_source(
+                        &configuration.source_id,
+                        &configuration.kind,
+                        &configuration.name,
+                    )
+                    .await
+                    .map_err(string_error)?;
+                owner.bind_plex_login(&configured, &mut source)?;
+                let source = Arc::new(source);
+                owner
+                    .install_selected(
+                        configured,
+                        Some(Arc::clone(&source)),
+                        source_state,
+                        Arc::clone(&cancelled),
+                    )
+                    .await?;
+                Ok(source)
+            }
+            .await;
+            if !owner.shared.selection_is_current(&cancelled) {
+                let _ = sender.try_send(Err(SourceError::Cancelled.to_string()));
+                return;
+            }
+            match result {
+                Ok(source) => {
+                    let Some(selected) = owner.selected_library() else {
+                        let _ = sender.try_send(Err(SourceError::Cancelled.to_string()));
+                        return;
+                    };
+                    let _ = sender.try_send(Ok(selected));
+                    let _ = owner
+                        .refresh_now(
+                            source.source_id(),
+                            &source,
+                            false,
+                            sources::Refresh::Changed,
+                        )
+                        .await;
+                }
+                Err(error) => {
+                    if let Some(selected) = owner.shared.selected()
+                        && let Some(source) = owner.cached_client(&selected.source_id)
+                    {
+                        owner.start_observer(selected, source, false);
+                    }
+                    owner
+                        .publish_operation(SourceOperation::Failed {
+                            source_id: persisted_source_id,
+                            message: error.clone(),
+                            add_form: true,
+                        })
+                        .await;
+                    let _ = sender.try_send(Err(error));
+                }
+            }
+        });
+        receiver
+    }
+
+    pub fn update_source(&self, input: SourceSettingsChange) -> Receiver<Result<(), String>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let result = owner.edit_configured_source(input).await;
+            if let Err(error) = &result {
+                owner.shared.warn_nonfatal(&error);
+            }
+            let _ = sender.try_send(result);
+        });
+        receiver
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    /// The device joined a network, where each open server may answer again and checks whether
+    /// it answers at its local address, or left its last one, where no server answers.
+    pub fn network_changed(&self, available: bool) {
+        if available {
+            self.shared.network_joined.send_replace(());
+        }
+        let clients = self
+            .shared
+            .clients
+            .lock()
+            .iter()
+            .map(|(source_id, cached)| (source_id.clone(), Arc::clone(&cached.source)))
+            .collect::<Vec<_>>();
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let asked = futures_util::future::join_all(clients.into_iter().map(
+                async |(source_id, source)| {
+                    source.network_changed(available).await;
+                    (source_id, !source.is_unreachable())
+                },
+            ));
+            // A mapped share often comes and goes with the network.
+            let (asked, ()) = futures_util::future::join(asked, owner.check_mapped_folders()).await;
+            owner.offline_network_changed(available, asked);
+        });
+    }
+
+    /// Turns a download rule on or off. A rule turned off gives up its downloads, which are
+    /// deleted when asked. Returns whether the rule changed.
+    pub fn set_download_rule(
+        &self,
+        source_id: SourceId,
+        rule: crate::downloads::DownloadRule,
+        enabled: bool,
+        delete_downloads: bool,
+    ) -> sources::SourceResult<bool> {
+        let changed = self
+            .shared
+            .settings
+            .edit(|stored| {
+                let mut rules = stored.ui.download_rules(&source_id);
+                rules.set(rule, enabled);
+                Ok(stored.ui.set_download_rules(source_id.clone(), rules))
+            })
+            .map_err(SourceError::Other)?;
+        if changed && !enabled {
+            self.shared
+                .downloads
+                .remove_rule(source_id, rule, delete_downloads);
+        }
+        Ok(changed)
+    }
+
+    /// Turns every download rule off and deletes the source's downloads.
+    pub fn clear_download_rules(&self, source_id: SourceId) -> sources::SourceResult<()> {
+        self.shared
+            .settings
+            .edit(|stored| {
+                stored.ui.set_download_rules(
+                    source_id.clone(),
+                    crate::downloads::DownloadRules::default(),
+                );
+                Ok(())
+            })
+            .map_err(SourceError::Other)?;
+        self.shared.downloads.clear(source_id, true);
+        Ok(())
+    }
+
+    /// Sets whether sources that keep whole stars rate in half stars too.
+    pub fn set_half_stars(&self, enabled: bool) {
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            if let Err(error) = owner.shared.settings.update(|stored| {
+                stored.ui.application.half_stars = enabled;
+                Ok(())
+            }) {
+                owner.shared.warn_nonfatal(&error);
+                return;
+            }
+            owner.shared.configured();
+        });
+    }
+
+    /// Sets whether a rating or a measured value is written into its file's tags when it
+    /// changes, on the sources that keep such values in files. What Rufin already holds is
+    /// left as it is (`write_stored_tags` writes that). Turning it off drops the ratings
+    /// still waiting and leaves the tags that were written.
+    pub fn set_tag_writes(&self, enabled: bool) {
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let files = match owner.shared.settings.update(|stored| {
+                stored.ui.application.write_tags = enabled;
+                Ok(file_sources(stored))
+            }) {
+                Ok(files) => files,
+                Err(error) => return owner.shared.warn_nonfatal(&error.to_string()),
+            };
+            if !enabled {
+                for source_id in files {
+                    if let Err(error) = owner.shared.catalog.drop_file_deliveries(&source_id).await
+                    {
+                        owner.shared.warn_nonfatal(&error.to_string());
+                    }
+                }
+            }
+            owner.shared.configured();
+            owner.shared.count_waiting_ratings().await;
+        });
+    }
+
+    /// Writes what Rufin holds into the files of the sources that keep such values in files:
+    /// every rating that differs from its file's, and the loudness and tempo measured for
+    /// a track whose file states none.
+    pub fn write_stored_tags(&self) {
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let catalog = &owner.shared.catalog;
+            let mut completed = true;
+            for source_id in file_sources(&owner.shared.settings.load()) {
+                if let Err(error) = catalog.queue_file_ratings(&source_id).await {
+                    completed = false;
+                    owner.shared.warn_nonfatal(&error.to_string());
+                }
+            }
+            owner.shared.count_waiting_ratings().await;
+            for source_id in file_sources(&owner.shared.settings.load()) {
+                let Some(source_key) = catalog.source_key(&source_id) else {
+                    continue;
+                };
+                let written = async {
+                    let source = owner.open_client(source_id).await?;
+                    source
+                        .write_stored_measured_tags(catalog, source_key)
+                        .await
+                        .map_err(|error| error.to_string())
+                };
+                if let Err(error) = written.await {
+                    completed = false;
+                    warn!(%error, "could not write stored measured tags");
+                }
+            }
+            // The row that started the run says how it ended.
+            let run = crate::settings::StoredTagsRun {
+                ended_unix_seconds: time::OffsetDateTime::now_utc().unix_timestamp(),
+                completed,
+            };
+            match owner.shared.settings.update(|stored| {
+                stored.sources.stored_tags_run = Some(run);
+                Ok(())
+            }) {
+                Ok(()) => owner.shared.configured(),
+                Err(error) => owner.shared.warn_nonfatal(&error.to_string()),
+            }
+        });
+    }
+}
+
+/// The sources that keep ratings and measured values in their files' tags.
+fn file_sources(stored: &StoredSettings) -> Vec<SourceId> {
+    (stored.sources.configured.iter())
+        .filter(|source| tags_in_files(source))
+        .map(|source| source.configuration.source_id.clone())
+        .collect()
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    /// Completes when the source's stored catalog is selected. Connection and refresh
+    /// continue in the background, including while credentials are being unlocked.
+    pub async fn select_source(&self, source_id: SourceId) -> sources::SourceResult<SourceId> {
+        let cancelled = self.shared.begin_selection();
+        let owner = self.clone();
+        self.shared
+            .runtime
+            .spawn(async move {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(SourceError::Cancelled.to_string());
+                }
+                owner.shared.publish_operation(SourceOperation::Switching {
+                    target: source_id.clone(),
+                    progress: initial_progress(),
+                });
+                let result = owner
+                    .select_now(source_id.clone(), Arc::clone(&cancelled), true)
+                    .await;
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(SourceError::Cancelled.to_string());
+                }
+                if let Err(error) = &result {
+                    if let Some(selected) = owner.shared.selected()
+                        && let Some(source) = owner.cached_client(&selected.source_id)
+                    {
+                        owner.start_observer(selected, source, false);
+                    }
+                    owner.shared.publish_operation(SourceOperation::Failed {
+                        source_id: Some(source_id),
+                        message: error.clone(),
+                        add_form: false,
+                    });
+                }
+                result?;
+                owner
+                    .selected_library()
+                    .map(|selected| selected.source_id)
+                    .ok_or_else(|| SourceError::Cancelled.to_string())
+            })
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub async fn change_secret_storage(
+        &self,
+        mode: SecretStorageMode,
+    ) -> sources::SourceResult<()> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let previous = owner.shared.settings.load();
+            let changing = previous.ui.application.secret_storage_mode != mode;
+            let result = async {
+                if !changing {
+                    return Ok(());
+                }
+                if let Some(connect) = owner.connect() {
+                    connect.turn_off().await?;
+                }
+                let settings = owner.shared.settings.clone();
+                let secrets = Arc::clone(&owner.shared.secrets);
+                tokio::task::spawn_blocking(move || {
+                    for name in ["secrets.json", "backup-password.json"] {
+                        if let Err(error) = std::fs::remove_file(settings.config_dir().join(name))
+                            && error.kind() != std::io::ErrorKind::NotFound
+                        {
+                            warn!(%error, "could not remove old credential file");
+                        }
+                    }
+                    let scope = fresh_source_id()?.to_string();
+                    settings.update(|stored| {
+                        stored.ui.application.secret_storage_mode = mode;
+                        // Reset as confirmed in Preferences; never unlock the old keyring.
+                        stored.secret_scope_id = scope;
+                        stored.ui.lastfm_api_key.clear();
+                        stored.scrobbling.lastfm.username.clear();
+                        stored.scrobbling.librefm.username.clear();
+                        for server in &mut stored.scrobbling.servers {
+                            server.username.clear();
+                        }
+                        for descriptor in crate::scrobbling::secret_descriptors(&stored.scrobbling)
+                        {
+                            descriptor.set(&mut stored.scrobbling, String::new());
+                        }
+                        stored.scrobbling_secrets_present = false;
+                        stored.scrobbling_credentials.clear();
+                        for source in stored
+                            .sources
+                            .configured
+                            .iter_mut()
+                            .chain(&mut stored.sources.integrations)
+                        {
+                            source.credential = None;
+                        }
+                        Ok(())
+                    })?;
+                    secrets.replace(platform_secret_store(&settings));
+                    settings.web_controller_token_replaced()?;
+                    Ok(())
+                })
+                .await
+                .map_err(string_error)
+                .and_then(|result| result)
+            }
+            .await;
+            let changed = result.is_ok() && changing;
+            let _ = sender.send(result).await;
+            if changed {
+                if let Err(error) = owner.shared.retire_changed_clients(true).await {
+                    owner.shared.warn_nonfatal(&error);
+                }
+                owner.shared.plex_logins.lock().clear();
+                owner.release_selected().await;
+                if let Some(selected) = owner
+                    .shared
+                    .settings
+                    .load()
+                    .sources
+                    .selected_source_id
+                    .clone()
+                {
+                    let selected_owner = owner.clone();
+                    owner.shared.runtime.spawn(async move {
+                        let _ = selected_owner.select_source(selected).await;
+                    });
+                }
+                owner.shared.configured();
+            }
+        });
+        receiver
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+    }
+}
+
+impl SourceOwner {
+    pub(crate) async fn ensure_local_source(&self) -> Result<Arc<Source>, String> {
+        let (configuration, created) = if let Some(configuration) =
+            self.shared.settings.local_configuration()
+        {
+            (configuration, false)
+        } else {
+            let configuration = SourceConfiguration::local(fresh_source_id()?, "Local", Vec::new())
+                .map_err(string_error)?;
+            self.shared.settings.update(|stored| {
+                if let Some(local) = stored
+                    .sources
+                    .configured
+                    .iter()
+                    .find(|item| item.configuration.is_local())
+                {
+                    return Ok((local.configuration.clone(), false));
+                }
+                stored.sources.configured.push(ConfiguredSource {
+                    configuration: configuration.clone(),
+                    credential: None,
+                    music_folder_id: None,
+                    local_access: Vec::new(),
+                });
+                stored.ui.set_download_quality(
+                    configuration.source_id.clone(),
+                    sources::AudioQuality::Transcoded(library::AudioEncoding {
+                        codec: library::AudioCodec::Opus,
+                        bitrate_kbps: Some(128),
+                        channels: library::AudioChannels::Preserve,
+                    }),
+                );
+                Ok((configuration.clone(), true))
+            })?
+        };
+        self.shared
+            .catalog
+            .reconcile_source(
+                &configuration.source_id,
+                &configuration.kind,
+                &configuration.name,
+            )
+            .await
+            .map_err(string_error)?;
+        if created {
+            self.shared.configured();
+        }
+        self.client(&configuration.source_id)
+    }
+
+    pub fn add_local_paths(&self, paths: Vec<PathBuf>) -> Receiver<Result<(), String>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let result = async {
+                let before = owner.shared.settings.local_configuration();
+                let source_id = owner.add_local_roots(paths).await?;
+                if owner.shared.selected().is_none() {
+                    let unchanged = before.is_some() && owner.configuration(&source_id) == before;
+                    owner
+                        .select_now(source_id, owner.shared.begin_selection(), unchanged)
+                        .await?;
+                }
+                Ok(())
+            }
+            .await;
+            let _ = sender.send(result).await;
+        });
+        receiver
+    }
+
+    /// Adds folders to the Local source, which this creates when there is none.
+    async fn add_local_roots(&self, paths: Vec<PathBuf>) -> Result<SourceId, String> {
+        let source = self.ensure_local_source().await?;
+        let source_id = source.source_id().clone();
+        let configuration = self
+            .configuration(&source_id)
+            .ok_or_else(source_access_unavailable)?;
+        let previous = local_roots(&configuration)?;
+        let mut roots = previous.clone();
+        for path in paths {
+            if !roots.contains(&path) {
+                place_root(&mut roots, path, |outer, inner| {
+                    Ok(path_holds(outer, inner))
+                })
+                .map_err(string_error)?;
+            }
+        }
+        if roots == previous {
+            return Err(localization::tr("Already in your library"));
+        }
+        self.edit_configured_source(SourceSettingsChange::Local {
+            source_id: source_id.clone(),
+            roots,
+            excluded_folders: None,
+        })
+        .await?;
+        Ok(source_id)
+    }
+
+    pub fn document_roots(&self) -> Result<Vec<sources::DocumentRoot>, String> {
+        let stored = self.shared.settings.load();
+        let Some(local) = stored
+            .sources
+            .configured
+            .iter()
+            .find(|source| source.configuration.is_local())
+        else {
+            return Ok(Vec::new());
+        };
+        match local.configuration.editable().map_err(string_error)? {
+            sources::EditableSource::Local { document_roots, .. } => Ok(document_roots),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Adds document folders to the Local source and answers the folders they replaced.
+    pub fn add_document_roots(
+        &self,
+        added: Vec<sources::DocumentRoot>,
+    ) -> Receiver<Result<Vec<sources::DocumentRoot>, String>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let result = async {
+                let source = owner.ensure_local_source().await?;
+                let previous = owner.document_roots()?;
+                let (roots, replaced, unchanged) = tokio::task::spawn_blocking(move || {
+                    let mut roots = previous.clone();
+                    let (mut replaced, mut held) = (Vec::new(), false);
+                    for mut root in added {
+                        if let Some(current) =
+                            roots.iter_mut().find(|current| current.uri == root.uri)
+                        {
+                            root.id = current.id.clone();
+                            *current = root;
+                            continue;
+                        }
+                        match place_root(&mut roots, root, |outer, inner| {
+                            sources::document_holds(&outer.uri, &inner.uri)
+                        })? {
+                            Some(gone) => replaced.extend(gone),
+                            None => held = true,
+                        }
+                    }
+                    let unchanged = roots == previous;
+                    if held && unchanged {
+                        return Ok(Err(localization::tr("Already in your library")));
+                    }
+                    Ok::<_, sources::SourceError>(Ok((roots, replaced, unchanged)))
+                })
+                .await
+                .map_err(string_error)?
+                .map_err(string_error)??;
+                owner
+                    .edit_configured_source(SourceSettingsChange::LocalDocuments {
+                        source_id: source.source_id().clone(),
+                        roots,
+                    })
+                    .await?;
+                if owner
+                    .shared
+                    .selected()
+                    .is_none_or(|selected| selected.source_id != *source.source_id())
+                {
+                    owner
+                        .select_now(
+                            source.source_id().clone(),
+                            owner.shared.begin_selection(),
+                            unchanged,
+                        )
+                        .await?;
+                }
+                Ok(replaced)
+            }
+            .await;
+            let _ = sender.send(result).await;
+        });
+        receiver
+    }
+
+    pub fn replace_local_folder(&self, current: String, replacement: PathBuf) {
+        // The same folder picked again is back within reach, as a sandbox's folder grant comes
+        // back at the same path; reading it again brings its tracks back.
+        if replacement.to_string_lossy() == current {
+            let Some(source_id) = self
+                .shared
+                .settings
+                .load()
+                .sources
+                .configured
+                .iter()
+                .find(|item| item.configuration.is_local())
+                .map(|item| item.configuration.source_id.clone())
+            else {
+                return;
+            };
+            let owner = self.clone();
+            self.shared.runtime.spawn(async move {
+                let refresh = async {
+                    let source = owner.open_client(source_id.clone()).await?;
+                    owner
+                        .refresh_now(&source_id, &source, false, sources::Refresh::Changed)
+                        .await
+                };
+                if let Err(error) = refresh.await {
+                    owner.shared.warn_nonfatal(&error);
+                }
+            });
+            return;
+        }
+        edit_local_roots(self, move |roots| {
+            if let Some(root) = roots
+                .iter_mut()
+                .find(|root| root.to_string_lossy() == current)
+            {
+                *root = replacement;
+            }
+        });
+    }
+
+    /// Saves the folders the Local source leaves out.
+    pub fn set_local_excluded_folders(
+        &self,
+        folders: Vec<PathBuf>,
+    ) -> Receiver<Result<(), String>> {
+        self.reply(move |owner, _| async move {
+            let local = owner
+                .shared
+                .settings
+                .local_configuration()
+                .ok_or_else(|| "Local is not configured".to_owned())?;
+            owner
+                .edit_configured_source(SourceSettingsChange::Local {
+                    roots: local_roots(&local)?,
+                    source_id: local.source_id,
+                    excluded_folders: Some(folders),
+                })
+                .await
+        })
+    }
+
+    /// Leaves the folder at document `uri`, one inside a library folder, out of the Local
+    /// source.
+    pub fn exclude_document_folder(&self, uri: String) -> Receiver<Result<(), String>> {
+        self.reply(move |owner, _| async move {
+            let roots = owner.document_roots()?;
+            let folder = tokio::task::spawn_blocking(move || {
+                sources::document_excluded_folder(&roots, &uri)
+            })
+            .await
+            .map_err(string_error)?
+            .map_err(string_error)?
+            .ok_or_else(|| localization::tr("Choose a folder inside a music folder"))?;
+            let mut excluded = owner.list_sources().local_excluded_folders;
+            let folder = PathBuf::from(folder);
+            if excluded.contains(&folder) {
+                return Ok(());
+            }
+            excluded.push(folder);
+            owner
+                .set_local_excluded_folders(excluded)
+                .recv()
+                .await
+                .map_err(string_error)?
+        })
+    }
+
+    /// Takes a folder out of the Local source: `path` as its [`LocalFolder`] names it.
+    pub fn remove_local_folder(&self, path: String) -> Receiver<Result<(), String>> {
+        self.reply(move |owner, _| async move {
+            let removed = async {
+                let local = owner
+                    .shared
+                    .settings
+                    .local_configuration()
+                    .ok_or_else(|| "Local is not configured".to_owned())?;
+                let documents = owner.document_roots()?;
+                let input = if let Some(removed) = documents.iter().find(|root| root.uri == path) {
+                    // The folders left out of it go with it.
+                    let location = removed.location();
+                    let excluded = owner.list_sources().local_excluded_folders;
+                    let kept = excluded
+                        .iter()
+                        .filter(|folder| !folder.to_string_lossy().starts_with(&location))
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if kept != excluded {
+                        owner
+                            .set_local_excluded_folders(kept)
+                            .recv()
+                            .await
+                            .map_err(string_error)??;
+                    }
+                    SourceSettingsChange::LocalDocuments {
+                        source_id: local.source_id,
+                        roots: documents
+                            .into_iter()
+                            .filter(|root| root.uri != path)
+                            .collect(),
+                    }
+                } else {
+                    let mut roots = local_roots(&local)?;
+                    roots.retain(|root| root.to_string_lossy() != path);
+                    SourceSettingsChange::Local {
+                        source_id: local.source_id,
+                        roots,
+                        excluded_folders: None,
+                    }
+                };
+                owner.edit_configured_source(input).await
+            }
+            .await;
+            if let Err(error) = &removed {
+                owner.shared.warn_nonfatal(error);
+            }
+            removed
+        })
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub async fn refresh_source(
+        &self,
+        source_id: SourceId,
+        automatic: bool,
+    ) -> sources::SourceResult<()> {
+        // Clients call this outside the runtime, which opening a client needs.
+        self.reply(move |owner, _| async move {
+            let source = owner.open_client(source_id.clone()).await?;
+            // A manual refresh also reads every file again, and asks again for the
+            // pictures the server said it does not have.
+            let refresh = if automatic {
+                sources::Refresh::Changed
+            } else {
+                if let Err(error) = owner.shared.artwork.retry_source(&source_id) {
+                    owner.shared.warn_nonfatal(&error.to_string());
+                }
+                sources::Refresh::Resync
+            };
+            let refreshed = owner
+                .refresh_now(&source_id, &source, automatic, refresh)
+                .await;
+            if !automatic && refreshed.is_ok() {
+                owner.shared.downloads.keep_pictures(source_id);
+            }
+            refreshed
+        })
+        .recv()
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(SourceError::Other)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    /// What `pairs`, or the saved pairs when none are given, hold of a source's tracks, and the
+    /// server folders to offer. Nothing but the pairs' folders is looked at.
+    pub async fn local_access_status(
+        &self,
+        source_id: SourceId,
+        pairs: Option<Vec<LocalFolderPair>>,
+    ) -> sources::SourceResult<LocalAccessStatus> {
+        self.reply(move |owner, catalog| async move {
+            let configured = configured_source(&owner.shared.settings.load().sources, &source_id)?;
+            let pairs = pairs.unwrap_or(configured.local_access);
+            catalog.loaded().await;
+            let Some(source) = catalog.source_key(&source_id) else {
+                return Ok(LocalAccessStatus::default());
+            };
+            let paths = catalog
+                .mapping_source_paths(source, &ReadCancellation::new())
+                .await
+                .map_err(string_error)?;
+            let reachable = owner
+                .folders_present(pairs.iter().map(LocalFolderPair::library).collect())
+                .await;
+            Ok(local_access_status(&paths, &pairs, &reachable))
+        })
+        .recv()
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(SourceError::Other)
+    }
+
+    /// The server folder whose files `local_folder` holds, guessed from a track of each server
+    /// folder `pairs` do not hold yet, `sample_source_path` first: a few lookups each, so a
+    /// folder chosen is paired at once.
+    pub async fn guess_server_folder(
+        &self,
+        source_id: SourceId,
+        local_folder: String,
+        pairs: Vec<LocalFolderPair>,
+        sample_source_path: Option<String>,
+    ) -> sources::SourceResult<Option<String>> {
+        self.reply(move |_owner, catalog| async move {
+            catalog.loaded().await;
+            let Some(source) = catalog.source_key(&source_id) else {
+                return Ok(None);
+            };
+            let paths = catalog
+                .mapping_source_paths(source, &ReadCancellation::new())
+                .await
+                .map_err(string_error)?;
+            let samples = guess_samples(&paths, &pairs, &local_folder, sample_source_path);
+            tokio::task::spawn_blocking(move || {
+                let local_folder = sources::mapping_folder(&local_folder).map_err(string_error)?;
+                let samples = samples.iter().map(String::as_str).collect::<Vec<_>>();
+                Ok(library::guess_server_folder(&local_folder, &samples))
+            })
+            .await
+            .map_err(string_error)?
+        })
+        .recv()
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(SourceError::Other)
+    }
+
+    /// Saves a source's folder pairs, none to clear its mapping. Each pair is saved once a
+    /// track it holds is found under its folder, and `sample_source_path`, a track that asked
+    /// for its file, must be found too. A pair that takes paths as reported and finds nothing
+    /// gets the server folder that finds its track. Every track of the source resolves through
+    /// the pairs when it is read.
+    pub async fn save_local_access(
+        &self,
+        source_id: SourceId,
+        pairs: Vec<LocalFolderPair>,
+        sample_source_path: Option<String>,
+    ) -> Result<(), crate::settings::SettingsError> {
+        self.reply(move |owner, catalog| async move {
+            let (source, source_key) = owner.source_target(&source_id).await?;
+            let paths = catalog
+                .mapping_source_paths(source_key, &ReadCancellation::new())
+                .await
+                .map_err(string_error)?;
+            let pairs = tokio::task::spawn_blocking(move || {
+                checked_pairs(pairs, &paths, sample_source_path)
+            })
+            .await
+            .map_err(string_error)??;
+            if source.is_retired() {
+                return Err(SourceError::Cancelled.to_string());
+            }
+            owner.shared.settings.update(|stored| {
+                let configured = stored
+                    .sources
+                    .configured
+                    .iter_mut()
+                    .find(|configured| configured.configuration.source_id == source_id)
+                    .ok_or_else(|| "the mapped source is no longer configured".to_string())?;
+                configured.local_access = pairs;
+                Ok(())
+            })?;
+            Ok(())
+        })
+        .recv()
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(crate::settings::SettingsError::from)
+    }
+}
+
+impl SourceOwner {
+    /// Hands the saved folder pairs to the Catalog, which resolves tracks through them, with the
+    /// folders the last check did not find.
+    pub(crate) fn publish_local_access(&self) {
+        let unreachable = self.shared.mapped_folders.lock().unreachable.clone();
+        let rules = self
+            .shared
+            .settings
+            .load()
+            .sources
+            .configured
+            .iter()
+            .filter(|configured| !configured.local_access.is_empty())
+            .map(|configured| {
+                let pairs = configured
+                    .local_access
+                    .iter()
+                    .map(LocalFolderPair::library)
+                    .collect::<Vec<_>>();
+                let unreachable = pairs
+                    .iter()
+                    .filter(|pair| unreachable.contains(&pair.local_folder))
+                    .map(|pair| pair.local_folder.clone())
+                    .collect();
+                (
+                    configured.configuration.source_id.as_str().to_owned(),
+                    library::LocalAccess { pairs, unreachable },
+                )
+            })
+            .collect();
+        self.shared.catalog.set_local_access(rules);
+    }
+}
+
+/// What `pairs` hold of `paths`, each path held by its longest server folder.
+fn local_access_status(
+    paths: &[String],
+    pairs: &[LocalFolderPair],
+    reachable: &[bool],
+) -> LocalAccessStatus {
+    let library_pairs = pairs
+        .iter()
+        .map(LocalFolderPair::library)
+        .collect::<Vec<_>>();
+    let mut held = vec![(0_usize, None::<&str>); pairs.len()];
+    for path in paths {
+        if let Some(pair) = library::best_pair(&library_pairs, path) {
+            let index = library_pairs
+                .iter()
+                .position(|candidate| std::ptr::eq(candidate, pair))
+                .expect("a pair of the list");
+            held[index].0 += 1;
+            held[index].1.get_or_insert(path);
+        }
+    }
+    LocalAccessStatus {
+        total_track_count: paths.len(),
+        matched_track_count: held.iter().map(|(count, _)| count).sum(),
+        pairs: (held.iter().zip(&library_pairs).zip(reachable))
+            .map(
+                |(((count, sample), pair), reachable)| LocalFolderPairStatus {
+                    track_count: *count,
+                    sample_source_path: sample.map(str::to_owned),
+                    sample_local_path: sample.and_then(|sample| pair.project(sample)),
+                    reachable: *reachable,
+                },
+            )
+            .collect(),
+        server_folders: library::server_folders(paths.iter().map(String::as_str))
+            .into_iter()
+            .map(|(path, track_count)| ServerFolder { path, track_count })
+            .collect(),
+    }
+}
+
+/// The tracks a new folder's server folder is guessed from: `sample` first, then a few tracks
+/// with a folder of the new folder's name in their path (one a pair already holds too, so a
+/// folder inside a paired one is found), then a track of each server folder to offer that
+/// `pairs` do not hold, then the first track they do not hold.
+fn guess_samples(
+    paths: &[String],
+    pairs: &[LocalFolderPair],
+    local_folder: &str,
+    sample: Option<String>,
+) -> Vec<String> {
+    const NAMED: usize = 3;
+    let library_pairs = pairs
+        .iter()
+        .map(LocalFolderPair::library)
+        .collect::<Vec<_>>();
+    let free = |path: &&String| library::best_pair(&library_pairs, path).is_none();
+    let mut samples = sample.into_iter().collect::<Vec<_>>();
+    if let Some(name) = folder_name(local_folder) {
+        samples.extend(
+            paths
+                .iter()
+                .filter(|path| path.split(['/', '\\']).any(|part| part == name))
+                .take(NAMED)
+                .cloned(),
+        );
+    }
+    for (folder, _) in library::server_folders(paths.iter().map(String::as_str))
+        .into_iter()
+        .skip(1)
+    {
+        let folder = library::FolderPair {
+            server_folder: folder,
+            ..Default::default()
+        };
+        samples.extend(
+            paths
+                .iter()
+                .filter(free)
+                .find(|path| folder.project(path).is_some())
+                .cloned(),
+        );
+    }
+    samples.extend(paths.iter().find(free).cloned());
+    let mut seen = HashSet::new();
+    samples.retain(|sample| seen.insert(sample.clone()));
+    samples
+}
+
+/// The last name of a folder: a path's, or a document tree's, whose ids end in `volume:path`.
+fn folder_name(folder: &str) -> Option<String> {
+    let last = if folder.starts_with("content:") {
+        let decoded = percent_encoding::percent_decode_str(folder.rsplit('/').next()?)
+            .decode_utf8_lossy()
+            .into_owned();
+        decoded.rsplit(['/', ':']).next()?.to_owned()
+    } else {
+        std::path::Path::new(folder)
+            .file_name()?
+            .to_string_lossy()
+            .into_owned()
+    };
+    (!last.is_empty()).then_some(last)
+}
+
+/// The pairs as they are saved, once each finds a track it holds; the first error names the
+/// pair. This blocks on the file system, a few lookups per pair.
+fn checked_pairs(
+    pairs: Vec<LocalFolderPair>,
+    paths: &[String],
+    sample: Option<String>,
+) -> Result<Vec<LocalFolderPair>, String> {
+    use localization::tr_with;
+    let mut pairs = pairs
+        .into_iter()
+        .map(|mut pair| {
+            pair.server_folder = pair.server_folder.trim().to_owned();
+            pair.local_folder = sources::mapping_folder(&pair.local_folder).map_err(|error| {
+                tr_with(
+                    "{folder} cannot be read: {error}",
+                    &[
+                        ("folder", &pair.local_folder),
+                        ("error", &error.to_string()),
+                    ],
+                )
+            })?;
+            Ok(pair)
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let found = |pairs: &[LocalFolderPair], path: &str| {
+        let pairs = pairs
+            .iter()
+            .map(LocalFolderPair::library)
+            .collect::<Vec<_>>();
+        library::best_pair(&pairs, path)
+            .and_then(|pair| pair.mapped(path, None, true))
+            .and_then(|mapped| mapped.locate())
+            .is_some()
+    };
+    for index in 0..pairs.len() {
+        let library_pairs = pairs
+            .iter()
+            .map(LocalFolderPair::library)
+            .collect::<Vec<_>>();
+        let Some(path) = paths.iter().find(|path| {
+            library::best_pair(&library_pairs, path)
+                .is_some_and(|pair| *pair == library_pairs[index])
+        }) else {
+            let folder = &pairs[index].server_folder;
+            return Err(tr_with(
+                "No server path is under {folder}",
+                &[("folder", folder.as_str())],
+            ));
+        };
+        if found(&pairs, path) {
+            continue;
+        }
+        let guessed = pairs[index]
+            .server_folder
+            .is_empty()
+            .then(|| library::guess_server_folder(&pairs[index].local_folder, &[path]))
+            .flatten();
+        match guessed {
+            Some(folder) => pairs[index].server_folder = folder,
+            None => {
+                return Err(tr_with(
+                    "{path} is not in {folder}",
+                    &[
+                        ("path", path.as_str()),
+                        ("folder", &pairs[index].local_folder),
+                    ],
+                ));
+            }
+        }
+    }
+    if let Some(sample) = sample.filter(|sample| !found(&pairs, sample)) {
+        return Err(tr_with(
+            "{path} is not in any folder",
+            &[("path", sample.as_str())],
+        ));
+    }
+    Ok(pairs)
+}
+
+/// How long a mapped folder may take to answer before it counts as gone.
+pub(crate) const FOLDER_LOOK: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub async fn forget_source(&self, source_id: SourceId) -> sources::SourceResult<()> {
+        let selected = self
+            .shared
+            .selected()
+            .is_some_and(|selected| selected.source_id == source_id);
+        self.shared.clients.lock().remove(&source_id);
+        if selected {
+            self.shared.cancel_selection();
+        }
+        if matches!(&*self.shared.operation.borrow(), SourceOperation::Refreshing { source_id: active, .. } if active == &source_id)
+        {
+            self.shared.publish_operation(SourceOperation::Idle);
+        }
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let stored = owner.shared.settings.load();
+            let configured = stored
+                .sources
+                .configured
+                .iter()
+                .find(|item| item.configuration.source_id == source_id)
+                .cloned();
+            let selected = owner
+                .shared
+                .selected()
+                .filter(|selected| selected.source_id == source_id);
+            if selected.is_some() {
+                owner.release_selected().await;
+            }
+            let removed = owner
+                .shared
+                .catalog
+                .remove_source(&source_id)
+                .await
+                .map(|_| ())
+                .map_err(string_error);
+            if let Err(error) = &removed {
+                owner.shared.warn_nonfatal(error);
+            }
+            if let Err(error) = owner.shared.settings.update(|stored| {
+                stored
+                    .sources
+                    .configured
+                    .retain(|item| item.configuration.source_id != source_id);
+                if stored.sources.selected_source_id.as_ref() == Some(&source_id) {
+                    stored.sources.selected_source_id = None;
+                }
+                Ok(())
+            }) {
+                owner.shared.warn_nonfatal(&error);
+                let _ = sender.try_send(Err(error));
+                return;
+            }
+            owner
+                .remove_source_resources(&source_id, configured.and_then(|item| item.credential))
+                .await;
+            if let Some(connect) = owner.connect() {
+                connect.connection_gone(&source_id);
+            }
+            owner.shared.configured();
+            let _ = sender.try_send(removed);
+        });
+        receiver
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+    }
+}
+
+impl SourceOwner {
+    pub(crate) fn install_connect(&self, connect: &Arc<crate::connect::ConnectOwner>) {
+        *self.shared.connect.lock() = Arc::downgrade(connect);
+    }
+
+    pub(crate) fn server_controls(
+        &self,
+    ) -> async_channel::Receiver<(SourceId, sources::ServerControl)> {
+        self.shared.server_controls.1.clone()
+    }
+
+    /// Marked each time the device joins a network.
+    pub(crate) fn network_joined(&self) -> tokio::sync::watch::Receiver<()> {
+        self.shared.network_joined.subscribe()
+    }
+
+    /// The tracks Delete permanently deleted, each time it deletes.
+    pub(crate) fn deleted_tracks(&self) -> async_channel::Receiver<Vec<library::TrackKey>> {
+        self.shared.deleted.1.clone()
+    }
+
+    /// The plugins' drives and music services, which a plugin-made source reads.
+    pub(crate) fn drives(&self) -> Arc<dyn sources::PluginSources> {
+        Arc::new(PluginSources(Arc::downgrade(&self.shared.plugins)))
+    }
+
+    pub(crate) fn connect(&self) -> Option<Arc<crate::connect::ConnectOwner>> {
+        self.shared.connect.lock().upgrade()
+    }
+
+    pub fn download_media(
+        &self,
+        subject: crate::downloads::DownloadSubject,
+        media_uris: Vec<String>,
+    ) {
+        self.shared.downloads.download(subject, media_uris);
+    }
+
+    pub fn set_favorite(&self, target: FavoriteTarget, favorite: bool) {
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            if let Err(error) = owner.apply_favorite(target, favorite).await {
+                owner.shared.warn_nonfatal(&error);
+            }
+        });
+    }
+}
+
+impl SourceOwner {
+    /// What the track at `uri` can pair with, the likeliest first: videos for a track, tracks
+    /// for a video. `query` narrows them by title and artist.
+    pub async fn pair_candidates(
+        &self,
+        uri: String,
+        query: String,
+    ) -> Result<Vec<library::TrackRow>, String> {
+        let found = (self.shared.catalog)
+            .pair_candidates(&uri, &query, 200)
+            .await
+            .map_err(string_error)?;
+        Ok(found.into_iter().map(library::TrackRow::from).collect())
+    }
+
+    /// Pairs the track at `track_uri` with the video at `video_uri`, or takes its video away.
+    pub async fn pair_video(
+        &self,
+        track_uri: String,
+        video_uri: Option<String>,
+    ) -> Result<(), String> {
+        (self.shared.catalog)
+            .pair_video(&track_uri, video_uri.as_deref())
+            .await
+            .map_err(string_error)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub async fn set_favorite_with_result(
+        &self,
+        target: FavoriteTarget,
+        favorite: bool,
+    ) -> sources::SourceResult<bool> {
+        let owner = self.clone();
+        self.shared
+            .runtime
+            .spawn(async move { owner.apply_favorite(target, favorite).await })
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map(|()| favorite)
+            .map_err(SourceError::Other)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub fn set_rating(&self, target: FavoriteTarget, rating: Option<u8>) {
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            owner.apply_rating(target, rating).await;
+        });
+    }
+}
+
+impl SourceOwner {
+    pub fn refresh_home(
+        &self,
+        source_id: SourceId,
+        kind: crate::settings::HomeSectionKind,
+    ) -> Receiver<Result<(), String>> {
+        use crate::settings::HomeSectionKind;
+        if kind == HomeSectionKind::NewlyAdded {
+            return self.reply(move |owner, _| async move {
+                owner
+                    .refresh_source(source_id, false)
+                    .await
+                    .map_err(string_error)
+            });
+        }
+        self.reply(move |owner, catalog| async move {
+            if kind == HomeSectionKind::Explore {
+                owner
+                    .shared
+                    .home_explore_variation
+                    .fetch_add(1, Ordering::Relaxed);
+                if let Some(selected) = owner
+                    .selected_library()
+                    .filter(|selected| selected.source_id == source_id)
+                {
+                    owner.notice(feed::Notice::Home(selected.source_key));
+                }
+                return Ok(());
+            }
+            let source = owner.open_client(source_id.clone()).await?;
+            if let Err(error) = source.refresh_home_section(&catalog, kind).await {
+                warn!(%error,"could not refresh Home section");
+            }
+            Ok(())
+        })
+    }
+
+    /// Moves Home's showcase of the selected `source_id` one album forward or back, and answers
+    /// the showcase it lands on without reading Home again; other clients show it on their next
+    /// Home read. None when `source_id` is not selected or has no albums.
+    pub fn step_showcase(
+        &self,
+        source_id: SourceId,
+        forward: bool,
+    ) -> Receiver<Result<Option<library::HomeShowcase>, String>> {
+        self.reply(move |owner, catalog| async move {
+            let Some(selected) = owner
+                .selected_library()
+                .filter(|selected| selected.source_id == source_id)
+            else {
+                return Ok(None);
+            };
+            let position = &owner.shared.home_showcase_position;
+            loop {
+                let from = position.load(Ordering::Relaxed);
+                let (landed, showcase) = catalog
+                    .step_home_showcase(
+                        selected.source_key,
+                        selected.music_folder_key,
+                        selected.here_only,
+                        from,
+                        forward,
+                        &library::ReadCancellation::new(),
+                    )
+                    .await
+                    .map_err(string_error)?;
+                // A step that raced another starts again from where that one landed.
+                if position
+                    .compare_exchange(from, landed, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    return Ok(showcase);
+                }
+            }
+        })
+    }
+
+    pub fn set_music_folder(
+        &self,
+        source_id: SourceId,
+        folder_object_id: Option<String>,
+    ) -> Receiver<Result<(), String>> {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            let result = async {
+                let catalog = &owner.shared.catalog;
+                catalog.loaded().await;
+                let source_key = catalog
+                    .source_key(&source_id)
+                    .ok_or_else(source_access_unavailable)?;
+                let folder = folder_object_id.as_deref();
+                let key =
+                    folders::folder_key(catalog, source_key, folder, &ReadCancellation::new())
+                        .await
+                        .map_err(string_error)?;
+                if folder_object_id.is_some() && key.is_none() {
+                    return Ok(());
+                }
+                owner.shared.settings.update(|stored| {
+                    if let Some(item) = stored
+                        .sources
+                        .configured
+                        .iter_mut()
+                        .find(|item| item.configuration.source_id == source_id)
+                    {
+                        item.music_folder_id = folder_object_id.clone();
+                    }
+                    Ok(())
+                })?;
+                if let Some(current) = owner
+                    .shared
+                    .selected
+                    .lock()
+                    .as_mut()
+                    .filter(|selected| selected.source_key == source_key)
+                {
+                    current.music_folder_key = key;
+                    current.music_folder_object_id = folder_object_id;
+                }
+                owner.shared.configured();
+                owner.notice(feed::Notice::Scope);
+                Ok(())
+            }
+            .await;
+            let _ = sender.try_send(result);
+        });
+        receiver
+    }
+}
+
+impl SourceOwner {
+    pub(crate) async fn source_target(
+        &self,
+        source_id: &SourceId,
+    ) -> Result<(Arc<Source>, SourceKey), String> {
+        let source = self.client(source_id)?;
+        self.shared.catalog.loaded().await;
+        let source_key = self
+            .shared
+            .catalog
+            .source_key(source_id)
+            .ok_or_else(source_access_unavailable)?;
+        Ok((source, source_key))
+    }
+
+    /// Writes the favorite. A server that takes favorites gets it from the outbox; a server
+    /// item's URI names its source, so no read comes first.
+    async fn apply_favorite(&self, target: FavoriteTarget, favorite: bool) -> Result<(), String> {
+        info!(kind = target.kind(), favorite, "Favorite requested");
+        let deliver = library::source_entity_parts(target.media_uri())
+            .filter(|(_, kind, _)| kind == target.kind())
+            .and_then(|(source_id, _, _)| self.configuration(&source_id))
+            .is_some_and(|configuration| {
+                configuration.is(|kind| kind.delivers(library::DeliveryKind::Favorite))
+            });
+        self.shared
+            .catalog
+            .set_favorite(&target, favorite, deliver)
+            .await
+            .map_err(string_error)?;
+        Ok(())
+    }
+
+    /// Writes the rating. Rufin holds it; the outbox also takes it to a server that takes
+    /// ratings, or into the file of a file source that writes them. A URI names its source,
+    /// or else is a track whose source is read first.
+    pub(crate) async fn apply_rating(&self, target: FavoriteTarget, rating: Option<u8>) {
+        let named = library::source_entity_parts(target.media_uri())
+            .filter(|(_, kind, _)| kind == target.kind())
+            .map(|(source_id, _, _)| source_id);
+        let source_id = match (named, &target) {
+            (Some(source_id), _) => Some(source_id),
+            (None, FavoriteTarget::Track(uri)) => self
+                .shared
+                .catalog
+                .track_source_by_uri(uri, &ReadCancellation::new())
+                .await
+                .ok()
+                .flatten(),
+            (None, _) => None,
+        };
+        let settings = self.shared.settings.load();
+        let deliver = source_id
+            .and_then(|source_id| configured_source(&settings.sources, &source_id).ok())
+            .is_some_and(|configured| {
+                writes_tags(&settings, &configured) && matches!(target, FavoriteTarget::Track(_))
+                    || configured
+                        .configuration
+                        .is(|kind| kind.delivers(library::DeliveryKind::Rating))
+            });
+        if let Err(error) = self
+            .shared
+            .catalog
+            .set_rating(&target, rating, deliver)
+            .await
+        {
+            self.shared.warn_nonfatal(&error.to_string());
+        }
+    }
+
+    /// Whether a metadata edit saves a rating with the tags: the source is a file source.
+    pub(crate) fn rating_in_tags(&self, source: Option<&Arc<Source>>) -> bool {
+        source
+            .and_then(|source| self.configuration(source.source_id()))
+            .is_some_and(|configuration| configuration.is(library::SourceKind::file_library))
+    }
+
+    /// Takes the rating out of a track's metadata edit and saves it as a star click does.
+    pub(crate) async fn rate_edited(&self, uri: &str, edit: &mut sources::MetadataEdit) {
+        if let Some(rating) = edit.changes.remove(sources::RATING_FIELD) {
+            self.apply_rating(
+                FavoriteTarget::Track(uri.to_owned()),
+                rating.trim().parse().ok(),
+            )
+            .await;
+        }
+    }
+
+    pub(crate) fn reply<T, F, Work>(&self, work: F) -> Receiver<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(SourceOwner, Arc<Catalog>) -> Work + Send + 'static,
+        Work: Future<Output = T> + Send + 'static,
+    {
+        let (sender, receiver) = async_channel::bounded(1);
+        let owner = self.clone();
+        let catalog = Arc::clone(&self.shared.catalog);
+        self.shared.runtime.spawn(async move {
+            let _ = sender.send(work(owner, catalog).await).await;
+        });
+        receiver
+    }
+
+    pub(crate) async fn media_source_id(
+        &self,
+        media_uri: &str,
+    ) -> Result<Option<SourceId>, String> {
+        match library::source_entity_parts(media_uri) {
+            Some((source_id, _, _)) => Ok(Some(source_id)),
+            None => self
+                .shared
+                .catalog
+                .track_source_by_uri(media_uri, &ReadCancellation::new())
+                .await
+                .map_err(string_error),
+        }
+    }
+
+    pub(crate) fn client(&self, source_id: &SourceId) -> Result<Arc<Source>, String> {
+        let stored = self.shared.settings.load();
+        let configured = stored
+            .sources
+            .configured
+            .iter()
+            .chain(&stored.sources.integrations)
+            .find(|s| &s.configuration.source_id == source_id)
+            .cloned()
+            .ok_or("The connection no longer exists")?;
+        if let Some(cached) = self.shared.clients.lock().get(source_id)
+            && cached.matches(&configured, &stored.jellyfin_device_id)
+        {
+            return Ok(cached.source.clone());
+        }
+        let credential = configured
+            .credential
+            .as_ref()
+            .map(|reference| load_provider_secret(self.shared.secrets.as_ref(), reference))
+            .transpose()?
+            .flatten();
+
+        let connect = self.shared.connect.lock().clone();
+        let mut source = Source::open(
+            configured.configuration.clone(),
+            credential.clone(),
+            Some(stored.jellyfin_device_id.clone()),
+            Some(Arc::new(crate::connect::peer::Link(connect))),
+            Some(self.drives()),
+        )
+        .map_err(string_error)?;
+        self.bind_plex_login(&configured, &mut source)?;
+        let source = Arc::new(source);
+        let mut clients = self.shared.clients.lock();
+        let current = self.shared.settings.load();
+        if current.jellyfin_device_id == stored.jellyfin_device_id
+            && current
+                .sources
+                .configured
+                .iter()
+                .chain(&current.sources.integrations)
+                .any(|item| {
+                    same_native_input(&item.configuration, &configured.configuration)
+                        && item.credential == configured.credential
+                })
+        {
+            if let Some(cached) = clients.get(source_id)
+                && cached.matches(&configured, &stored.jellyfin_device_id)
+            {
+                return Ok(cached.source.clone());
+            }
+            clients.insert(
+                source_id.clone(),
+                CachedSource {
+                    configuration: configured.configuration,
+                    credential: configured.credential,
+                    jellyfin_device_id: stored.jellyfin_device_id.clone(),
+                    source: Arc::clone(&source),
+                    refresh: None,
+                    observer: None,
+                },
+            );
+            self.select_address(&source);
+            return Ok(source);
+        }
+        drop(clients);
+        // The settings changed while the client opened, so it opens from the new ones.
+        self.client(source_id)
+    }
+
+    pub(crate) async fn open_client(&self, source_id: SourceId) -> Result<Arc<Source>, String> {
+        let owner = self.clone();
+        tokio::task::spawn_blocking(move || owner.client(&source_id))
+            .await
+            .map_err(string_error)?
+    }
+
+    pub(crate) fn cached_client(&self, source_id: &SourceId) -> Option<Arc<Source>> {
+        self.shared
+            .clients
+            .lock()
+            .get(source_id)
+            .map(|cached| cached.source.clone())
+    }
+
+    fn bind_plex_login(
+        &self,
+        configured: &ConfiguredSource,
+        source: &mut Source,
+    ) -> Result<(), String> {
+        let Some(login) = source.plex_login() else {
+            return Ok(());
+        };
+        let reference = configured
+            .credential
+            .as_ref()
+            .ok_or("Plex credentials are missing")?;
+        let mut logins = self.shared.plex_logins.lock();
+        if let Some(existing) = logins.get(reference.as_str()) {
+            source.bind_plex_login(Arc::clone(existing));
+            return Ok(());
+        }
+        let shared = Arc::downgrade(&self.shared);
+        let reference = reference.clone();
+        let saved_reference = Arc::new(Mutex::new(reference.clone()));
+        login
+            .try_lock()
+            .map_err(string_error)?
+            .bind_save(Arc::new(move |secret| {
+                let shared = shared.upgrade().ok_or(SourceError::Cancelled)?;
+                let mut logins = shared.plex_logins.lock();
+                let mut previous = saved_reference.lock();
+                let next = seal_credential(shared.secrets.as_ref(), &secret)
+                    .map_err(SourceError::Other)?;
+                let changed = shared
+                    .settings
+                    .update(|stored| {
+                        let mut changed = false;
+                        for source in stored
+                            .sources
+                            .configured
+                            .iter_mut()
+                            .filter(|source| source.credential.as_ref() == Some(&previous))
+                        {
+                            source.credential = Some(next.clone());
+                            changed = true;
+                        }
+                        Ok(changed)
+                    })
+                    .map_err(SourceError::Other)?;
+                if !changed {
+                    return Err(SourceError::Cancelled);
+                }
+                if let Some(login) = logins.remove(previous.as_str()) {
+                    logins.insert(next.as_str().to_owned(), login);
+                }
+                drop(logins);
+                // The open clients hold this login already: they keep running under its new
+                // reference.
+                for cached in shared
+                    .clients
+                    .lock()
+                    .values_mut()
+                    .filter(|cached| cached.credential.as_ref() == Some(&previous))
+                {
+                    cached.credential = Some(next.clone());
+                }
+                *previous = next;
+                Ok(())
+            }));
+        logins.insert(reference.as_str().to_owned(), login);
+        Ok(())
+    }
+
+    pub fn configuration(&self, source_id: &SourceId) -> Option<SourceConfiguration> {
+        configured_source(&self.shared.settings.load().sources, source_id)
+            .ok()
+            .map(|configured| configured.configuration)
+    }
+}
+
+fn source_error_is_cancelled(error: &SourceError) -> bool {
+    matches!(
+        error,
+        SourceError::Cancelled | SourceError::Library(library::LibraryError::ReadCancelled)
+    )
+}
+
+/// Whether a request may succeed when tried again: a server or network that cannot take it
+/// now. The outbox and downloads retry these; other failures are the request's own.
+pub(crate) fn source_error_is_temporary(error: &SourceError) -> bool {
+    source_error_allows_cache(error)
+        || matches!(
+            error,
+            SourceError::Tls(_)
+                | SourceError::Cancelled
+                | SourceError::Server {
+                    status: 408 | 425 | 429,
+                    ..
+                }
+        )
+}
+
+fn configured_source(
+    settings: &crate::settings::SourceSettings,
+    source_id: &SourceId,
+) -> Result<ConfiguredSource, String> {
+    settings
+        .configured
+        .iter()
+        .find(|item| &item.configuration.source_id == source_id)
+        .cloned()
+        .ok_or_else(|| "the configured source no longer exists".to_string())
+}
+
+/// Whether a source keeps ratings and measured values in its files' tags: a file source.
+pub(crate) fn tags_in_files(configured: &ConfiguredSource) -> bool {
+    configured
+        .configuration
+        .is(library::SourceKind::file_library)
+}
+
+/// Whether a source writes a rating or a measured value into its file's tags when it
+/// changes: a file source, while the app's setting is on.
+pub(crate) fn writes_tags(stored: &StoredSettings, configured: &ConfiguredSource) -> bool {
+    stored.ui.application.write_tags && tags_in_files(configured)
+}
+
+fn half_stars_enabled(application: &ApplicationPreferences, configured: &ConfiguredSource) -> bool {
+    configured
+        .configuration
+        .is(|kind| kind.half_stars() || application.half_stars && kind.offers_half_star_setting())
+}
+
+fn edit_local_roots(owner: &SourceOwner, edit: impl FnOnce(&mut Vec<PathBuf>) + Send + 'static) {
+    let stored = owner.shared.settings.load();
+    let Some(local) = stored
+        .sources
+        .configured
+        .iter()
+        .find(|item| item.configuration.is_local())
+        .cloned()
+    else {
+        owner.shared.warn_nonfatal("Local is not configured");
+        return;
+    };
+    let mut roots = local_roots(&local.configuration).unwrap_or_default();
+    edit(&mut roots);
+    let input = SourceSettingsChange::Local {
+        source_id: local.configuration.source_id,
+        roots,
+        excluded_folders: None,
+    };
+    let task_owner = owner.clone();
+    owner.shared.runtime.spawn(async move {
+        let owner = task_owner;
+        if let Err(error) = owner.edit_configured_source(input).await {
+            owner.shared.warn_nonfatal(&error);
+        }
+    });
+}
+
+fn source_summary(
+    application: &ApplicationPreferences,
+    configured: &ConfiguredSource,
+) -> SourceSummary {
+    let configuration = &configured.configuration;
+    SourceSummary {
+        id: configuration.source_id.clone(),
+        kind: configuration.kind.clone(),
+        name: configuration.name.clone(),
+        half_stars_enabled: half_stars_enabled(application, configured),
+        owns_playlists: configuration.is(library::SourceKind::owns_playlists),
+        supports_playlist_public: configuration.is(library::SourceKind::playlist_public),
+        smart_playlists: configuration
+            .source_kind()
+            .is_some_and(library::SourceKind::smart_playlists),
+        file_library: configuration.is(library::SourceKind::file_library),
+        stores_lyrics_locally: configuration.is(|kind| {
+            kind == library::SourceKind::Local
+                || kind.subsonic() && !configured.local_access.is_empty()
+        }),
+        unreachable: false,
+    }
+}
+
+fn configured_sources(
+    stored: &StoredSettings,
+    selected: Option<&SelectedLibrary>,
+    counts: &HashMap<SourceId, (usize, usize)>,
+    unreachable: &HashSet<SourceId>,
+    ratings_waiting: &HashMap<SourceId, u64>,
+    folders: &HashMap<String, (String, bool)>,
+    unwatched: &HashSet<PathBuf>,
+) -> ConfiguredSources {
+    let sources = stored
+        .sources
+        .configured
+        .iter()
+        .map(|configured| SourceSummary {
+            unreachable: unreachable.contains(&configured.configuration.source_id),
+            ..source_summary(&stored.ui.application, configured)
+        })
+        .collect::<Vec<_>>();
+    let local_folders = stored
+        .sources
+        .configured
+        .iter()
+        .flat_map(|configured| local_roots(&configured.configuration).unwrap_or_default())
+        .map(|root| {
+            let path = root.to_string_lossy().into_owned();
+            let (location, unavailable) = folders
+                .get(&path)
+                .cloned()
+                .unwrap_or_else(|| (path.clone(), false));
+            LocalFolder {
+                name: std::path::Path::new(&location).file_name().map_or_else(
+                    || location.clone(),
+                    |name| name.to_string_lossy().into_owned(),
+                ),
+                root: path.clone(),
+                path,
+                location,
+                unavailable,
+                unwatched: unwatched.contains(&root),
+            }
+        })
+        .chain(
+            stored
+                .sources
+                .configured
+                .iter()
+                .filter_map(|configured| configured.configuration.editable().ok())
+                .flat_map(|editable| match editable {
+                    sources::EditableSource::Local { document_roots, .. } => document_roots,
+                    _ => Vec::new(),
+                })
+                .map(|root| {
+                    let (location, unavailable) = folders
+                        .get(&root.uri)
+                        .cloned()
+                        .unwrap_or_else(|| (root.name.clone(), false));
+                    LocalFolder {
+                        root: root.location(),
+                        path: root.uri,
+                        name: root.name,
+                        location,
+                        unavailable,
+                        unwatched: false,
+                    }
+                }),
+        )
+        .collect::<Vec<_>>();
+    let local_access = stored
+        .sources
+        .configured
+        .iter()
+        .map(|configured| SourceLocalAccessSummary {
+            source_id: configured.configuration.source_id.clone(),
+            pairs: configured.local_access.clone(),
+            selected_music_folder_name: selected
+                .and_then(|selected| {
+                    let wanted = selected.music_folder_object_id.as_ref()?;
+                    selected
+                        .music_folders
+                        .iter()
+                        .find(|folder| &folder.object_id == wanted)
+                })
+                .map(|folder| folder.name.clone()),
+            album_count: counts
+                .get(&configured.configuration.source_id)
+                .map_or(0, |counts| counts.0),
+            track_count: counts
+                .get(&configured.configuration.source_id)
+                .map_or(0, |counts| counts.1),
+        })
+        .collect::<Vec<_>>();
+    ConfiguredSources {
+        sources: sources.into(),
+        selected_source_id: stored.sources.selected_source_id.clone(),
+        ratings_waiting: ratings_waiting.values().sum(),
+        stored_tags_run: stored.sources.stored_tags_run,
+        local_folders: local_folders.into(),
+        local_excluded_folders: stored
+            .sources
+            .configured
+            .iter()
+            .flat_map(|configured| match configured.configuration.editable() {
+                Ok(sources::EditableSource::Local {
+                    excluded_folders, ..
+                }) => excluded_folders,
+                _ => Vec::new(),
+            })
+            .collect::<Vec<_>>()
+            .into(),
+        local_access,
+        document_roots: stored
+            .sources
+            .configured
+            .iter()
+            .filter(|source| {
+                Some(&source.configuration.source_id) == stored.sources.selected_source_id.as_ref()
+            })
+            .flat_map(|source| match source.configuration.editable() {
+                Ok(sources::EditableSource::Local { document_roots, .. }) => document_roots,
+                _ => Vec::new(),
+            })
+            .collect(),
+        offline: crate::runtime::source::OfflineState::default(),
+    }
+}
+
+pub(crate) fn source_error_allows_cache(error: &SourceError) -> bool {
+    matches!(
+        error,
+        SourceError::Network(_)
+            | SourceError::Server {
+                status: 500..=599,
+                ..
+            }
+    )
+}
+
+pub(crate) fn source_refresh_error_text(error: &SourceError) -> String {
+    if source_error_allows_cache(error) {
+        localization::tr("Server is unreachable")
+    } else {
+        error.to_string()
+    }
+}
+
+fn editable_source(
+    application: &ApplicationPreferences,
+    configured: &ConfiguredSource,
+) -> Result<EditableSource, String> {
+    let configuration = &configured.configuration;
+    let mut editable = EditableSource {
+        integration: false,
+        source: source_summary(application, configured),
+        credentials: CredentialPreset {
+            source_name: configuration.name.clone(),
+            server_url: String::new(),
+            local_server_url: None,
+            username: String::new(),
+            trust_invalid_cert: false,
+            open_subsonic_authentication: None,
+        },
+        plex_settings: None,
+        file_settings: None,
+        emby_connect: false,
+    };
+    match configuration.editable().map_err(string_error)? {
+        sources::EditableSource::Plex { settings, .. } => {
+            editable.credentials.server_url = settings.address_override.clone().unwrap_or_default();
+            editable.credentials.trust_invalid_cert = settings.trust_invalid_cert;
+            editable.plex_settings = Some(settings);
+        }
+        sources::EditableSource::Credentials {
+            credentials,
+            emby_connect,
+            ..
+        } => {
+            editable.credentials = credentials;
+            editable.emby_connect = emby_connect;
+        }
+        sources::EditableSource::Files { settings, .. } => {
+            editable.credentials.server_url = settings.url.clone();
+            editable.credentials.username = settings.username.clone();
+            editable.credentials.trust_invalid_cert = settings.trust_invalid_certificate;
+            editable.file_settings = Some(settings);
+        }
+        sources::EditableSource::Local { .. } | sources::EditableSource::NameOnly { .. } => {}
+    }
+    Ok(editable)
+}
+
+/// Puts `added` among the Local folders `roots`, so no file is listed under two of them: a
+/// folder that holds it leaves it out (None), and the folders it holds give way to it.
+fn place_root<T>(
+    roots: &mut Vec<T>,
+    added: T,
+    holds: impl Fn(&T, &T) -> sources::SourceResult<bool>,
+) -> sources::SourceResult<Option<Vec<T>>> {
+    for root in roots.iter() {
+        if holds(root, &added)? {
+            return Ok(None);
+        }
+    }
+    let mut replaced = Vec::new();
+    for root in std::mem::take(roots) {
+        if holds(&added, &root)? {
+            replaced.push(root);
+        } else {
+            roots.push(root);
+        }
+    }
+    roots.push(added);
+    Ok(Some(replaced))
+}
+
+/// Whether the folder `outer` holds the folder or file `inner`, by where they are on the host:
+/// a sandbox's document-portal folders name the host folders they stand for.
+fn path_holds(outer: &std::path::Path, inner: &std::path::Path) -> bool {
+    let host = |path: &std::path::Path| {
+        library::playlist_host_path(&std::fs::canonicalize(path).unwrap_or_else(|_| path.into()))
+    };
+    let (outer, inner) = (host(outer), host(inner));
+    outer != inner && inner.starts_with(&outer)
+}
+
+fn local_roots(configuration: &SourceConfiguration) -> Result<Vec<PathBuf>, String> {
+    match configuration.editable().map_err(string_error)? {
+        sources::EditableSource::Local { roots, .. } => Ok(roots),
+        _ => Err("the configured source is not Local".to_string()),
+    }
+}
+
+fn initial_progress() -> SourceProgress {
+    SourceProgress {
+        stage: SourceProgressStage::Connecting,
+        completed: 0,
+        total: None,
+    }
+}
+
+pub(crate) fn source_access_unavailable() -> String {
+    "Live source access is unavailable. Check the saved credentials and refresh.".to_string()
+}
+
+fn unix_seconds() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs().min(i64::MAX as u64) as i64)
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+    use secrets::SecretStore;
+
+    #[test]
+    fn a_folder_inside_a_paired_server_folder_is_guessed_from_its_own_tracks() {
+        let paths = ["/media/music/A/1.flac", "/media/music/YUI/Album/2.flac"].map(String::from);
+        let pairs = [LocalFolderPair {
+            server_folder: "/media/music".into(),
+            local_folder: "/mnt/music".into(),
+            subfolder: String::new(),
+        }];
+        assert_eq!(
+            guess_samples(&paths, &pairs, "/home/me/YUI", None).first(),
+            Some(&paths[1])
+        );
+    }
+
+    #[tokio::test]
+    async fn plex_sources_share_login_until_last_removal_and_cannot_resurrect_secrets() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Arc::new(
+            Catalog::open(directory.path().join("library.sqlite"))
+                .await
+                .unwrap(),
+        );
+        let runtime = tokio::runtime::Handle::current();
+        let settings = SettingsFile::memory();
+        let secrets = Arc::new(SwitchableSecretStore::new(Arc::new(
+            secrets::MemorySecretStore::new(),
+        )));
+        let secret = serde_json::json!({"client_id":"test-device","token":"test-token","account_id":"profile","profiles":{},"resources":{"profile":{"one":"one-token","two":"two-token"}},"home_admin_subscription":false,"download_subscriptions":{}}).to_string();
+        let reference = seal_credential(secrets.as_ref(), &secret).unwrap();
+        let configured:Vec<_> = ["one","two"].into_iter().map(|server|ConfiguredSource {
+            configuration: SourceConfiguration {source_id:SourceId::new(server),kind:"plex".into(),name:server.into(),provider_payload:serde_json::json!({"version":1,"server_id":server,"profile_id":"profile","base_url":"http://127.0.0.1:9","address_override":"http://127.0.0.1:9","local":true,"relay":false,"owned":true,"trust_invalid_cert":false}).to_string()},
+            credential:Some(reference.clone()),music_folder_id:None,local_access:Vec::new(),
+        }).collect();
+        settings
+            .update(|stored| {
+                stored.sources.configured = configured.clone();
+                Ok(())
+            })
+            .unwrap();
+        let owner = SourceOwner::open_dormant(
+            directory.path().join("artwork"),
+            Arc::clone(&catalog),
+            directory.path().join("downloads"),
+            settings,
+            Arc::clone(&secrets),
+            runtime,
+            SourceOutputs {
+                events: async_channel::unbounded().0,
+                downloads: async_channel::unbounded().0,
+            },
+        )
+        .expect("the source owner opens");
+        let mut first = Source::open(
+            configured[0].configuration.clone(),
+            Some(secret.clone()),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let mut second = Source::open(
+            configured[1].configuration.clone(),
+            Some(secret),
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        owner.bind_plex_login(&configured[0], &mut first).unwrap();
+        owner.bind_plex_login(&configured[1], &mut second).unwrap();
+        let detached = first.plex_login().unwrap();
+        assert!(Arc::ptr_eq(&detached, &second.plex_login().unwrap()));
+        owner
+            .shared
+            .settings
+            .update(|stored| {
+                stored.sources.configured.remove(0);
+                Ok(())
+            })
+            .unwrap();
+        owner
+            .remove_source_resources(
+                &configured[0].configuration.source_id,
+                Some(reference.clone()),
+            )
+            .await;
+        assert!(
+            load_provider_secret(secrets.as_ref(), &reference)
+                .unwrap()
+                .is_some()
+        );
+        let snapshot = detached.lock().await.for_setup();
+        detached
+            .lock()
+            .await
+            .merge_authorization(&snapshot)
+            .unwrap();
+        let current = owner.shared.settings.load().sources.configured[0]
+            .credential
+            .clone()
+            .unwrap();
+        assert!(
+            load_provider_secret(secrets.as_ref(), &current)
+                .unwrap()
+                .is_some()
+        );
+        owner
+            .shared
+            .settings
+            .update(|stored| {
+                stored.sources.configured.clear();
+                Ok(())
+            })
+            .unwrap();
+        owner
+            .remove_source_resources(&configured[1].configuration.source_id, Some(current))
+            .await;
+        assert!(matches!(
+            detached.lock().await.merge_authorization(&snapshot),
+            Err(SourceError::Cancelled)
+        ));
+        assert!(owner.shared.settings.load().sources.configured.is_empty());
+        assert!(owner.shared.plex_logins.lock().is_empty());
+    }
+
+    #[tokio::test]
+    async fn acquisition_progress_belongs_to_its_source() {
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Arc::new(
+            Catalog::open(directory.path().join("library.sqlite"))
+                .await
+                .unwrap(),
+        );
+        let source_id = SourceId::new("test");
+        catalog.loaded().await;
+        catalog
+            .reconcile_source(&source_id, "local", "Test")
+            .await
+            .unwrap();
+        let cached = catalog.cached_source(source_id.as_str()).unwrap();
+        let runtime = tokio::runtime::Handle::current();
+        let (events, receiver) = async_channel::unbounded();
+        let owner = SourceOwner::open_dormant(
+            directory.path().join("artwork"),
+            Arc::clone(&catalog),
+            directory.path().join("downloads"),
+            SettingsFile::memory(),
+            Arc::new(SwitchableSecretStore::new(Arc::new(
+                secrets::MemorySecretStore::new(),
+            ))),
+            runtime,
+            SourceOutputs {
+                events,
+                downloads: async_channel::unbounded().0,
+            },
+        )
+        .expect("the source owner opens");
+
+        let music = directory.path().join("music");
+        std::fs::create_dir(&music).unwrap();
+        let configuration =
+            SourceConfiguration::local(source_id.clone(), "Test", vec![music]).unwrap();
+        let configured = ConfiguredSource {
+            configuration: configuration.clone(),
+            credential: None,
+            music_folder_id: None,
+            local_access: Vec::new(),
+        };
+        owner
+            .shared
+            .settings
+            .update(|stored| {
+                stored.sources.configured.push(configured.clone());
+                Ok(())
+            })
+            .unwrap();
+        owner.cache_connected(
+            &configured,
+            Arc::new(Source::open(configuration, None, None, None, None).unwrap()),
+        );
+        let other_id = SourceId::new("other");
+        catalog
+            .reconcile_source(&other_id, "local", "Other")
+            .await
+            .unwrap();
+        let mut other = configured.clone();
+        other.configuration =
+            SourceConfiguration::local(other_id.clone(), "Other", Vec::new()).unwrap();
+        owner
+            .shared
+            .settings
+            .update(|stored| {
+                stored.sources.configured.push(other.clone());
+                Ok(())
+            })
+            .unwrap();
+        owner.cache_connected(
+            &other,
+            Arc::new(Source::open(other.configuration.clone(), None, None, None, None).unwrap()),
+        );
+        let first = owner.shared.begin_refresh(&source_id, false, true).unwrap();
+        let second = owner.shared.begin_refresh(&other_id, false, true).unwrap();
+        owner.shared.present_refresh(&source_id);
+        owner.shared.begin_selection();
+        assert!(owner.shared.refresh_is_current(&source_id, &first));
+        assert!(owner.shared.refresh_is_current(&other_id, &second));
+        owner.shared.refresh_progress(
+            &other_id,
+            &second,
+            SourceProgress {
+                stage: SourceProgressStage::Tracks,
+                completed: 128,
+                total: None,
+            },
+        );
+        assert!(
+            matches!(&*owner.shared.operation.borrow(), SourceOperation::Refreshing {source_id: current,..} if current==&source_id)
+        );
+        owner
+            .finish_source_refresh(&other_id, &second, Ok(false))
+            .await;
+        assert!(
+            matches!(&*owner.shared.operation.borrow(), SourceOperation::Refreshing {source_id: current,..} if current==&source_id)
+        );
+        owner
+            .shared
+            .settings
+            .update(|stored| {
+                stored.sources.configured[0].configuration.name = "Renamed".into();
+                Ok(())
+            })
+            .unwrap();
+        owner.shared.retire_changed_clients(false).await.unwrap();
+        assert!(owner.shared.refresh_is_current(&source_id, &first));
+        owner
+            .finish_source_refresh(&source_id, &first, Ok(false))
+            .await;
+        for error in [
+            SourceError::Network("connection refused".into()),
+            SourceError::Cancelled,
+            SourceError::Auth("Login expired".into()),
+            SourceError::Network("connection timed out".into()),
+        ] {
+            while receiver.try_recv().is_ok() {}
+            owner.publish_operation(SourceOperation::Idle).await;
+            let token = owner
+                .shared
+                .begin_refresh(&source_id, false, false)
+                .unwrap();
+            owner.shared.present_refresh(&source_id);
+            owner.shared.refresh_progress(
+                &source_id,
+                &token,
+                SourceProgress {
+                    stage: SourceProgressStage::Tracks,
+                    completed: 128,
+                    total: None,
+                },
+            );
+            assert!(matches!(
+                *owner.shared.operation.borrow(),
+                SourceOperation::Idle
+            ));
+            owner
+                .finish_source_refresh(&source_id, &token, Err(error))
+                .await;
+            assert!(matches!(
+                *owner.shared.operation.borrow(),
+                SourceOperation::Idle
+            ));
+        }
+        owner
+            .finish_refresh(
+                &source_id,
+                Err(SourceError::Network("connection refused".into())),
+            )
+            .await;
+        assert!(matches!(&*owner.shared.operation.borrow(),
+            SourceOperation::Failed { message, .. } if message == "Server is unreachable"));
+        let token = owner.shared.begin_refresh(&source_id, false, true).unwrap();
+        owner.shared.present_refresh(&source_id);
+        owner
+            .finish_source_refresh(
+                &source_id,
+                &token,
+                Err(SourceError::Auth("Login expired".into())),
+            )
+            .await;
+        assert!(matches!(
+            *owner.shared.operation.borrow(),
+            SourceOperation::Failed { .. }
+        ));
+
+        let selected_library = SelectedLibrary {
+            source_id: source_id.clone(),
+            source_key: cached.source,
+            music_folder_key: None,
+            music_folder_object_id: None,
+            music_folders: Arc::from([]),
+            here_only: false,
+        };
+        let client = owner.client(&source_id).unwrap();
+        assert!(owner.start_observer(selected_library.clone(), client.clone(), false));
+        let observer = owner.shared.clients.lock()[&source_id]
+            .observer
+            .as_ref()
+            .unwrap()
+            .0
+            .clone();
+        *owner.shared.selected.lock() = Some(selected_library.clone());
+        owner.release_selected().await;
+        assert!(!observer.cancellation().load(Ordering::Acquire));
+        assert!(!owner.start_observer(selected_library.clone(), client, false));
+        let changes = owner.changes();
+        let listen: library::ListenWrite = serde_json::from_value(serde_json::json!({
+            "external_id":"direct", "media_uri":"https://audio.invalid/direct.flac",
+            "title":"Direct", "artist":"", "album":"", "duration_millis":1000,
+            "started_at":1_700_000_000,"local_period":"2023-11","listened_millis":1000,"skipped":false
+        })).unwrap();
+        // Playback plays only tracks the Store holds, so the listen has its track.
+        owner
+            .shared
+            .catalog
+            .remember_media_uris(std::slice::from_ref(&listen.media_uri))
+            .await
+            .unwrap();
+        owner
+            .shared
+            .catalog
+            .record_listen(&listen, None, &[])
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !changes.next().await.unwrap().listened {}
+        })
+        .await
+        .expect("a listen reaches the feed");
+    }
+
+    #[tokio::test]
+    async fn adding_a_source_connects_before_its_background_scan() {
+        for already_configured in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let music = directory.path().join("music");
+            std::fs::create_dir(&music).unwrap();
+            let catalog = Arc::new(
+                Catalog::open(directory.path().join("library.sqlite"))
+                    .await
+                    .unwrap(),
+            );
+            let runtime = tokio::runtime::Handle::current();
+            let owner = SourceOwner::open_dormant(
+                directory.path().join("artwork"),
+                Arc::clone(&catalog),
+                directory.path().join("downloads"),
+                SettingsFile::memory(),
+                Arc::new(SwitchableSecretStore::new(Arc::new(
+                    secrets::MemorySecretStore::new(),
+                ))),
+                runtime,
+                SourceOutputs {
+                    events: async_channel::unbounded().0,
+                    downloads: async_channel::unbounded().0,
+                },
+            )
+            .expect("the source owner opens");
+            let connected = if already_configured {
+                let source_id = SourceId::new("restored-source");
+                owner
+                    .shared
+                    .settings
+                    .update(|stored| {
+                        stored.sources.configured.push(ConfiguredSource {
+                            configuration: SourceConfiguration::local(
+                                source_id.clone(),
+                                "Restored",
+                                vec![music],
+                            )
+                            .unwrap(),
+                            credential: None,
+                            music_folder_id: None,
+                            local_access: Vec::new(),
+                        });
+                        Ok(())
+                    })
+                    .unwrap();
+                assert!(catalog.cached_source(source_id.as_str()).is_none());
+                assert_eq!(
+                    owner.select_source(source_id.clone()).await.unwrap(),
+                    source_id
+                );
+                None
+            } else {
+                Some(owner.configure_source(SourceSetup::Local { roots: vec![music] }))
+            };
+            let mut operation = owner.operation();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let current = operation.borrow_and_update().clone();
+                    let selected = owner.selected_library().map(|library| library.source_id);
+                    match current {
+                        SourceOperation::Adding { progress } => {
+                            assert_eq!(progress.stage, SourceProgressStage::Connecting);
+                            assert!(selected.is_none());
+                        }
+                        SourceOperation::Refreshing { source_id, .. } => {
+                            assert_eq!(
+                                selected.as_ref(),
+                                Some(&source_id),
+                                "selection must precede the initial scan"
+                            );
+                        }
+                        SourceOperation::Idle
+                            if selected.as_ref().is_some_and(|source_id| {
+                                catalog
+                                    .cached_source(source_id.as_str())
+                                    .is_some_and(|source| source.catalog_complete)
+                            }) =>
+                        {
+                            break;
+                        }
+                        SourceOperation::Failed { message, .. } => panic!("{message}"),
+                        _ => {}
+                    }
+                    operation.changed().await.unwrap();
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                panic!("initial scan did not finish, already_configured={already_configured}")
+            });
+            if let Some(connected) = connected {
+                let library = connected.recv().await.unwrap().unwrap();
+                assert_eq!(
+                    owner.list_sources().selected_source_id,
+                    Some(library.source_id)
+                );
+            }
+            assert!(matches!(
+                *owner.shared.operation.borrow(),
+                SourceOperation::Idle
+            ));
+            let source_id = owner.selected_library().unwrap().source_id;
+            assert!(
+                catalog
+                    .cached_source(source_id.as_str())
+                    .unwrap()
+                    .catalog_complete
+            );
+            owner.shared.clients.lock().clear();
+            owner.shared.cancel_selection();
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn cached_selection_is_published_while_credentials_are_held() {
+        struct HeldSecrets {
+            started: Sender<()>,
+            release: Mutex<std::sync::mpsc::Receiver<()>>,
+        }
+        impl SecretStore for HeldSecrets {
+            fn load_secret(&self, _: &secrets::SecretKey) -> secrets::SecretResult<Option<String>> {
+                let _ = self.started.try_send(());
+                let _ = self.release.lock().recv();
+                Ok(Some("salt:token".into()))
+            }
+            fn save_secret(&self, _: &secrets::SecretKey, _: &str) -> secrets::SecretResult<()> {
+                Ok(())
+            }
+            fn delete_secret(&self, _: &secrets::SecretKey) -> secrets::SecretResult<()> {
+                Ok(())
+            }
+        }
+        for switch_while_held in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let catalog = Arc::new(
+                Catalog::open(directory.path().join("library.sqlite"))
+                    .await
+                    .unwrap(),
+            );
+            let source_id = SourceId::new("held-credential-source");
+            catalog.loaded().await;
+            catalog
+                .reconcile_source(&source_id, "subsonic", "Music")
+                .await
+                .unwrap();
+            let source_key = catalog.source_key(&source_id).unwrap();
+            {
+                let mut observation = catalog.observe(source_id.as_str()).await.unwrap();
+                observation
+                    .apply_catalog(
+                        &library::CatalogBatch {
+                            folders: vec![library::FolderObservation {
+                                object_id: "new-folder".into(),
+                                metadata: library::FolderMetadata {
+                                    name: Some("New Folder".into()),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            }],
+                            albums: vec![library::AlbumObservation {
+                                object_id: "album".into(),
+                                metadata: library::AlbumMetadata {
+                                    title: "Cached Album".into(),
+                                    artist: "Artist".into(),
+                                    sort_text: "cached album".into(),
+                                    ..Default::default()
+                                },
+                                user_data: library::NativeUserState {
+                                    favorite: Some(false),
+                                    ..Default::default()
+                                },
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        },
+                        true,
+                    )
+                    .await
+                    .unwrap();
+            }
+            let settings = SettingsFile::memory();
+            settings.update(|stored| {
+            stored.sources.configured.push(ConfiguredSource {
+                configuration: SourceConfiguration {
+                    source_id: source_id.clone(),
+                    kind: "subsonic".into(),
+                    name: "Music".into(),
+                    provider_payload: serde_json::json!({ "version": 1, "base_url": "http://127.0.0.1:9", "username": "listener", "trust_invalid_cert": false }).to_string(),
+                },
+                credential: Some(crate::settings::Credential::new("held")),
+                music_folder_id: None,
+                local_access: Vec::new(),
+            });
+            Ok(())
+        }).unwrap();
+            let runtime = tokio::runtime::Handle::current();
+            let (started, started_receiver) = async_channel::bounded(1);
+            let (release, release_receiver) = std::sync::mpsc::channel();
+            let secrets = Arc::new(SwitchableSecretStore::new(Arc::new(HeldSecrets {
+                started,
+                release: Mutex::new(release_receiver),
+            })));
+            let (events, receiver) = async_channel::unbounded();
+            let owner = SourceOwner::open_dormant(
+                directory.path().join("artwork"),
+                Arc::clone(&catalog),
+                directory.path().join("downloads"),
+                settings,
+                secrets,
+                runtime,
+                SourceOutputs {
+                    events,
+                    downloads: async_channel::unbounded().0,
+                },
+            )
+            .expect("the source owner opens");
+            let changes = owner.changes();
+            owner.shared.load_source_counts().await.unwrap();
+            // An album is listed only while it has a listed track.
+            assert_eq!(
+                owner.shared.configured_sources(None).local_access[0].album_count,
+                0
+            );
+            let completion = owner.select_source(source_id.clone());
+            let selected = tokio::time::timeout(Duration::from_secs(2), completion)
+                .await
+                .expect("selection result must not wait for credentials")
+                .unwrap();
+            assert_eq!(selected, source_id);
+            drop(selected);
+            assert_eq!(owner.list_sources().local_access[0].album_count, 0);
+            let published = owner
+                .selected_library()
+                .expect("cached selection must not wait for credentials");
+            assert_eq!(published.source_id, source_id);
+            assert_eq!(published.source_key, source_key);
+            assert_eq!(published.music_folders[0].name, "New Folder");
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                owner
+                    .set_music_folder(source_id.clone(), Some("new-folder".into()))
+                    .recv(),
+            )
+            .await
+            .expect("an empty cached folder can be selected while credentials are held")
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                owner.selected_library().unwrap().music_folder_key,
+                Some(published.music_folders[0].folder_key)
+            );
+            tokio::time::timeout(Duration::from_secs(2), started_receiver.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(owner.cached_client(&source_id).is_none());
+            let connection = owner.shared.connection.lock().as_ref().unwrap().clone();
+            let favorite =
+                FavoriteTarget::Album(library::source_entity_uri(&source_id, "album", "album"));
+            for value in [true, false] {
+                assert_eq!(
+                    tokio::time::timeout(
+                        Duration::from_secs(2),
+                        owner.set_favorite_with_result(favorite.clone(), value),
+                    )
+                    .await
+                    .expect("favorite completion must not wait for live access")
+                    .unwrap(),
+                    value
+                );
+                assert_eq!(catalog.favorite(&favorite).await.unwrap(), value);
+            }
+            while receiver.try_recv().is_ok() {}
+            std::fs::write(directory.path().join("local.flac"), b"audio").unwrap();
+            let local_uri = url::Url::from_file_path(directory.path().join("local.flac"))
+                .unwrap()
+                .to_string();
+            let key = catalog
+                .remember_media_uris(std::slice::from_ref(&local_uri))
+                .await
+                .unwrap()[0];
+            let playable = catalog.playable(key).await.unwrap().unwrap();
+            let local_stream = tokio::time::timeout(
+                Duration::from_secs(2),
+                crate::playback::prepare_stream(
+                    &playable,
+                    playback::StreamRequest::new(&local_uri, playback::AudioQuality::Original),
+                    None,
+                    None,
+                    |source_id| owner.open_client(source_id),
+                ),
+            )
+            .await
+            .expect("local streams do not wait for credentials")
+            .unwrap();
+            assert_eq!(local_stream.uri(), local_uri);
+            owner
+                .shared
+                .settings
+                .update(|stored| {
+                    stored.ui.application.external_metadata_enabled = false;
+                    Ok(())
+                })
+                .unwrap();
+            {
+                let mut observation = catalog.observe(source_id.as_str()).await.unwrap();
+                observation
+                    .apply_catalog(
+                        &library::CatalogBatch {
+                            folders: vec![library::FolderObservation {
+                                object_id: "new-folder".into(),
+                                metadata: library::FolderMetadata {
+                                    name: Some("New Folder".into()),
+                                    sort_text: Some("new folder".into()),
+                                },
+                                ..Default::default()
+                            }],
+                            tracks: vec![library::TrackObservation {
+                                object_id: "new-track".into(),
+                                album_object_id: Some("album".into()),
+                                metadata: library::TrackMetadata {
+                                    title: "New Track".into(),
+                                    album: "Cached Album".into(),
+                                    artist: "Artist".into(),
+                                    sort_text: "new track".into(),
+                                    duration_millis: 1_000,
+                                    disc_number: 1,
+                                    track_number: 1,
+                                    ..Default::default()
+                                },
+                                user_data: library::NativeUserState {
+                                    favorite: Some(false),
+                                    ..Default::default()
+                                },
+                                folders: Some(vec!["new-folder".into()]),
+                                ..Default::default()
+                            }],
+                            ..Default::default()
+                        },
+                        true,
+                    )
+                    .await
+                    .unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    if changes.next().await.unwrap().sources.contains(&source_key) {
+                        assert_eq!(
+                            owner.selected_library().unwrap().music_folders[0].object_id,
+                            "new-folder"
+                        );
+                        break;
+                    }
+                }
+            })
+            .await
+            .expect("the UI receives the updated folder snapshot");
+            assert!(
+                owner.cached_client(&source_id).is_none(),
+                "summary refresh does not obtain credentials"
+            );
+            assert_eq!(
+                owner.selected_library().unwrap().music_folders[0].object_id,
+                "new-folder"
+            );
+            if switch_while_held {
+                drop(published);
+                let local_id = SourceId::new("local-replacement");
+                owner
+                    .shared
+                    .settings
+                    .update(|stored| {
+                        stored.sources.configured.push(ConfiguredSource {
+                            configuration: SourceConfiguration::local(
+                                local_id.clone(),
+                                "Local",
+                                Vec::new(),
+                            )
+                            .unwrap(),
+                            credential: None,
+                            music_folder_id: None,
+                            local_access: Vec::new(),
+                        });
+                        Ok(())
+                    })
+                    .unwrap();
+                catalog
+                    .reconcile_source(&local_id, "local", "Local")
+                    .await
+                    .unwrap();
+                let selecting = owner.clone();
+                let selected_id = local_id.clone();
+                let selection =
+                    tokio::spawn(async move { selecting.select_source(selected_id).await });
+                let mut configured = owner.configuration_changes();
+                let replacement = tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        if let Some(selected) = owner
+                            .selected_library()
+                            .filter(|selected| selected.source_id == local_id)
+                        {
+                            break selected;
+                        }
+                        configured.changed().await.unwrap();
+                    }
+                })
+                .await
+                .expect("another cached source can be selected during unlock");
+                assert_eq!(replacement.source_id, local_id);
+                assert_eq!(selection.await.unwrap().unwrap(), local_id);
+                assert_eq!(
+                    owner.shared.configured_sources(None).local_access[1].track_count,
+                    0
+                );
+                {
+                    let mut observation = catalog.observe(source_id.as_str()).await.unwrap();
+                    observation
+                        .remove_source_items("track", &["new-track".to_string()])
+                        .await
+                        .unwrap();
+                }
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    loop {
+                        if changes.next().await.unwrap().sources.contains(&source_key) {
+                            break;
+                        }
+                    }
+                })
+                .await
+                .expect("the unselected source deletion reaches the catalog consumer");
+                // The connection and the delivery worker each read the held credential.
+                release.send(()).unwrap();
+                release.send(()).unwrap();
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while owner.cached_client(&source_id).is_none() || !connection.is_finished() {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await
+                .expect("replaced connection stops after the held credential read finishes");
+                assert_eq!(owner.selected_library().unwrap().source_id, local_id);
+                assert!(owner.selected_library().unwrap().music_folders.is_empty());
+                continue;
+            }
+            release.send(()).unwrap();
+            release.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while owner.cached_client(&source_id).is_none() || !connection.is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("live access resumes after credential initialization");
+            assert_eq!(owner.selected_library().unwrap().source_id, source_id);
+            assert_eq!(
+                owner.selected_library().unwrap().music_folders[0].object_id,
+                "new-folder"
+            );
+            assert_eq!(
+                catalog.cached_source(source_id.as_str()).unwrap().source,
+                source_key
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn source_switch_and_removal_complete_without_an_event_consumer() {
+        for keep_receiver in [true, false] {
+            let directory = tempfile::tempdir().unwrap();
+            let catalog = Arc::new(
+                Catalog::open(directory.path().join("library.sqlite"))
+                    .await
+                    .unwrap(),
+            );
+            let settings_path = directory.path().join("rufin.toml");
+            let settings = SettingsFile::open(settings_path.clone()).unwrap();
+            let first = SourceId::new("first");
+            let second = SourceId::new("second");
+            for id in [&first, &second] {
+                settings
+                    .update(|stored| {
+                        stored.sources.configured.push(ConfiguredSource {
+                            configuration: SourceConfiguration::local(
+                                id.clone(),
+                                id.as_str(),
+                                Vec::new(),
+                            )
+                            .unwrap(),
+                            credential: None,
+                            music_folder_id: None,
+                            local_access: Vec::new(),
+                        });
+                        Ok(())
+                    })
+                    .unwrap();
+                catalog
+                    .reconcile_source(&id, "local", id.as_str())
+                    .await
+                    .unwrap();
+            }
+            let runtime = tokio::runtime::Handle::current();
+            let (events, receiver) = async_channel::unbounded();
+            let _receiver = keep_receiver.then_some(receiver);
+            let owner = SourceOwner::open_dormant(
+                directory.path().join("artwork"),
+                Arc::clone(&catalog),
+                directory.path().join("downloads"),
+                settings.clone(),
+                Arc::new(SwitchableSecretStore::new(Arc::new(
+                    secrets::MemorySecretStore::new(),
+                ))),
+                runtime,
+                SourceOutputs {
+                    events,
+                    downloads: async_channel::unbounded().0,
+                },
+            )
+            .expect("the source owner opens");
+            assert_eq!(owner.list_sources().sources.len(), 2);
+            assert!(owner.selected_library().is_none());
+            let missing = owner.select_source(SourceId::new("missing"));
+            let error = tokio::time::timeout(Duration::from_secs(5), missing)
+                .await
+                .unwrap()
+                .err()
+                .expect("unknown source returns an error to its caller");
+            assert!(!error.to_string().is_empty());
+            assert!(owner.selected_library().is_none());
+
+            let mut superseded = Box::pin(owner.select_source(second.clone()));
+            let mut initial = Box::pin(owner.select_source(first.clone()));
+            assert!(futures_util::poll!(superseded.as_mut()).is_pending());
+            assert!(futures_util::poll!(initial.as_mut()).is_pending());
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), superseded)
+                    .await
+                    .unwrap()
+                    .err()
+                    .map(|error| error.to_string()),
+                Some(SourceError::Other(SourceError::Cancelled.to_string()).to_string()),
+            );
+            let mut initial = Some(initial);
+            for id in [&first, &second] {
+                let selection = if id == &first {
+                    initial.take().unwrap()
+                } else {
+                    Box::pin(owner.select_source(id.clone()))
+                };
+                let selected = tokio::time::timeout(Duration::from_secs(5), selection)
+                    .await
+                    .expect("selection completes without consuming events")
+                    .unwrap();
+                assert_eq!(&selected, id);
+                assert_eq!(owner.list_sources().selected_source_id.as_ref(), Some(id));
+                assert_eq!(owner.selected_library().unwrap().source_id, *id);
+            }
+            tokio::time::timeout(Duration::from_secs(5), owner.forget_source(second.clone()))
+                .await
+                .expect("removal completes without consuming events")
+                .unwrap();
+            assert_eq!(owner.list_sources().sources.len(), 1);
+            assert!(owner.shared.selected().is_none());
+            assert!(catalog.source_key(&second).is_none());
+            owner.shared.clients.lock().clear();
+            owner.shared.cancel_selection();
+
+            owner.forget_source(second.clone()).await.unwrap();
+            assert_eq!(
+                owner.list_sources().sources.len(),
+                1,
+                "removal can be repeated"
+            );
+            std::fs::remove_file(&settings_path).unwrap();
+            std::fs::create_dir(&settings_path).unwrap();
+            let error =
+                tokio::time::timeout(Duration::from_secs(5), owner.forget_source(first.clone()))
+                    .await
+                    .unwrap()
+                    .unwrap_err();
+            assert!(
+                !error.to_string().is_empty(),
+                "failed settings writes reach the caller"
+            );
+            assert_eq!(owner.list_sources().sources[0].id, first);
+        }
+    }
+}
+
+#[cfg_attr(feature = "bindings", derive(uniffi::Object))]
+pub struct SourceSubscription {
+    source: SourceOwner,
+    changes: tokio::sync::Mutex<tokio::sync::watch::Receiver<()>>,
+}
+#[cfg_attr(feature = "bindings", derive(uniffi::Object))]
+pub struct SourceOperationSubscription {
+    changes: tokio::sync::Mutex<tokio::sync::watch::Receiver<SourceOperation>>,
+}
+#[cfg_attr(feature = "bindings", derive(uniffi::Object))]
+pub struct SourceDiscoverySubscription {
+    changes: tokio::sync::Mutex<tokio::sync::watch::Receiver<Option<DiscoveryUpdate>>>,
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub fn subscribe(&self) -> Arc<SourceSubscription> {
+        let mut changes = self.configuration_changes();
+        changes.mark_changed();
+        Arc::new(SourceSubscription {
+            source: self.clone(),
+            changes: tokio::sync::Mutex::new(changes),
+        })
+    }
+    pub fn subscribe_operation(&self) -> Arc<SourceOperationSubscription> {
+        let mut changes = self.operation();
+        changes.mark_changed();
+        Arc::new(SourceOperationSubscription {
+            changes: tokio::sync::Mutex::new(changes),
+        })
+    }
+    pub fn subscribe_discovery(&self) -> Arc<SourceDiscoverySubscription> {
+        let mut changes = self.shared.discovery.subscribe();
+        changes.mark_changed();
+        Arc::new(SourceDiscoverySubscription {
+            changes: tokio::sync::Mutex::new(changes),
+        })
+    }
+    pub fn authorize(
+        self: Arc<Self>,
+        method: authorization::SourceAuthorizationMethod,
+    ) -> Arc<authorization::SourceAuthorization> {
+        authorization::SourceAuthorization::new(self, method)
+    }
+    pub async fn saved_plex_logins(
+        self: Arc<Self>,
+    ) -> sources::SourceResult<Arc<authorization::SourceAuthorization>> {
+        authorization::SourceAuthorization::saved_plex(self)
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))
+    }
+    pub async fn save_jellyfin_emby(
+        &self,
+        source_id: Option<SourceId>,
+        kind: sources::ServerKind,
+        credentials: sources::CredentialInput,
+        connect_manually: bool,
+    ) -> sources::SourceResult<()> {
+        if let Some(source_id) = source_id {
+            self.update_source(SourceSettingsChange::JellyfinEmby {
+                source_id,
+                credentials,
+                connect_manually,
+            })
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+        } else {
+            self.configure_source(SourceSetup::JellyfinEmby { kind, credentials })
+                .recv()
+                .await
+                .map_err(|error| SourceError::Other(error.to_string()))?
+                .map(|_| ())
+                .map_err(SourceError::Other)
+        }
+    }
+    pub async fn save_subsonic(
+        &self,
+        source_id: Option<SourceId>,
+        kind: sources::SubsonicFlavor,
+        authentication: sources::SubsonicAuthentication,
+        credentials: sources::CredentialInput,
+    ) -> sources::SourceResult<()> {
+        if let Some(source_id) = source_id {
+            self.update_source(SourceSettingsChange::OpenSubsonic {
+                source_id,
+                kind,
+                authentication,
+                credentials,
+            })
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+        } else {
+            self.configure_source(SourceSetup::OpenSubsonic {
+                kind,
+                authentication,
+                credentials,
+            })
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map(|_| ())
+            .map_err(SourceError::Other)
+        }
+    }
+    pub async fn save_plex(
+        &self,
+        source_id: SourceId,
+        settings: sources::PlexSettingsInput,
+    ) -> sources::SourceResult<()> {
+        self.update_source(SourceSettingsChange::Plex {
+            source_id,
+            settings,
+        })
+        .recv()
+        .await
+        .map_err(|error| SourceError::Other(error.to_string()))?
+        .map_err(SourceError::Other)
+    }
+    /// Renames a source of which only its name is edited: another device's Local source, on
+    /// this device, or a plugin's drive.
+    pub async fn rename_source(
+        &self,
+        source_id: SourceId,
+        name: String,
+    ) -> sources::SourceResult<()> {
+        self.update_file_integration(SourceSettingsChange::Name { source_id, name })
+            .recv()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?
+            .map_err(SourceError::Other)
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceSubscription {
+    pub async fn next(&self) -> sources::SourceResult<ConfiguredSources> {
+        self.changes
+            .lock()
+            .await
+            .changed()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?;
+        Ok(self.source.list_sources())
+    }
+}
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOperationSubscription {
+    pub async fn next(&self) -> sources::SourceResult<SourceOperation> {
+        let mut changes = self.changes.lock().await;
+        changes
+            .changed()
+            .await
+            .map_err(|error| SourceError::Other(error.to_string()))?;
+        Ok(changes.borrow_and_update().clone())
+    }
+}
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceDiscoverySubscription {
+    pub async fn next(&self) -> sources::SourceResult<DiscoveryUpdate> {
+        let mut changes = self.changes.lock().await;
+        loop {
+            changes
+                .changed()
+                .await
+                .map_err(|error| SourceError::Other(error.to_string()))?;
+            if let Some(update) = changes.borrow_and_update().clone() {
+                return Ok(update);
+            }
+        }
+    }
+}
+
+#[cfg_attr(feature = "bindings", uniffi::export)]
+impl SourceOwner {
+    pub fn editable(&self, source_id: SourceId) -> sources::SourceResult<Option<EditableSource>> {
+        let stored = self.shared.settings.load();
+        stored
+            .sources
+            .configured
+            .iter()
+            .map(|source| (source, false))
+            .chain(
+                stored
+                    .sources
+                    .integrations
+                    .iter()
+                    .map(|source| (source, true)),
+            )
+            .find(|(source, _)| source.configuration.source_id == source_id)
+            .map(|(source, integration)| {
+                let mut form =
+                    editable_source(&stored.ui.application, source).map_err(SourceError::Other)?;
+                form.integration = integration;
+                Ok(form)
+            })
+            .transpose()
+    }
+}
+
+/// Lyrics an edit saved for a track.
+#[derive(Clone)]
+pub(crate) struct EditedLyrics {
+    pub uri: String,
+    pub text: String,
+    /// The video subtitle file the lyrics were saved as.
+    pub subtitle_file: Option<String>,
+}
+
+/// The plugins' sources, while Rufin runs.
+pub(crate) struct PluginSources(pub(crate) std::sync::Weak<crate::plugins::PluginOwner>);
+
+impl PluginSources {
+    fn plugins(&self) -> sources::SourceResult<Arc<crate::plugins::PluginOwner>> {
+        (self.0.upgrade()).ok_or(sources::SourceError::InvalidRequest("Rufin is closing"))
+    }
+}
+
+impl sources::PluginSources for PluginSources {
+    fn drive(&self, plugin: &str) -> sources::SourceResult<Arc<dyn sources::Drive>> {
+        self.plugins()?.drive(plugin)
+    }
+
+    fn service(&self, plugin: &str) -> sources::SourceResult<Arc<dyn sources::Service>> {
+        self.plugins()?.service(plugin)
+    }
+}

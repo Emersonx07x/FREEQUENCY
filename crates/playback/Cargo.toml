@@ -1,0 +1,30 @@
+[package]
+name = "playback"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:uniffi", "library/bindings", "audio-processing/bindings"]
+
+[dependencies]
+audio-processing.workspace = true
+uniffi = { workspace = true, optional = true }
+library.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+parking_lot.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

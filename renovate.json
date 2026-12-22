@@ -1,0 +1,56 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Renovate owns dependency updates for Cargo crates, GitHub Actions, Nix inputs and the development image.",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["cargo", "custom.regex", "dockerfile", "github-actions", "nix"],
+  "nix": {
+    "enabled": true
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Cargo tools the development image installs.",
+      "managerFilePatterns": ["/^packaging/devcontainer/Containerfile$/"],
+      "matchStrings": ["# renovate: crate=(?<depName>\\S+)\\nARG \\w+=(?<currentValue>\\S+)"],
+      "datasourceTemplate": "crate"
+    }
+  ],
+  "cargo": {
+    "ignorePaths": ["packaging/linux/**"]
+  },
+  "dependencyDashboard": false,
+  "semanticCommits": "enabled",
+  "semanticCommitType": "deps",
+  "semanticCommitScope": null,
+  "minimumReleaseAge": "2 days",
+  "automerge": true,
+  "digest": {
+    "description": "A digest update has no release date of its own and is aged against the tag it follows.",
+    "minimumReleaseAgeBehaviour": "timestamp-optional"
+  },
+  "lockFileMaintenance": {
+    "description": "Refresh Cargo.lock and flake.lock weekly. The default 'before 4am on monday' never matches: GitHub starts the scheduled run hours late.",
+    "enabled": true,
+    "schedule": ["* * * * 1"]
+  },
+  "prHourlyLimit": 0,
+  "packageRules": [
+    {
+      "description": "Regenerate the Linux Cargo workspace, Flatpak cargo sources and the Japanese dictionary pin after Rust dependency updates.",
+      "matchManagers": ["cargo"],
+      "postUpgradeTasks": {
+        "commands": [
+          "cargo run --locked -p xtask -- generate flatpak-sources",
+          "cargo run --locked -p japanese-dictionary"
+        ],
+        "fileFilters": [
+          "packaging/flatpak/cargo-sources.json",
+          "packaging/linux/Cargo.toml",
+          "packaging/linux/Cargo.lock",
+          "crates/lyrics/src/dictionary.rs"
+        ],
+        "executionMode": "branch"
+      }
+    }
+  ]
+}

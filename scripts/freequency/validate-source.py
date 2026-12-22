@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import json, subprocess, xml.etree.ElementTree as ET
+root=Path(__file__).resolve().parents[2]
+def read(p): return (root/p).read_text(encoding='utf-8')
+theme=json.loads(read('resources/themes/freequency-premium.json'))
+assert theme['mode']=='dark'
+assert len(theme['accents']) == 6
+assert 'builtin:freequency-premium' in read('crates/rufin-core/src/settings/app.rs')
+assert '"freequency-premium"' in read('crates/rufin-core/src/themes.rs')
+for theme_id in ('premium','metallic','piano','midnight','carbon','oled'):
+    theme_name='freequency-'+theme_id
+    assert f'"{theme_name}"' in read('crates/rufin-core/src/themes.rs')
+    assert json.loads(read(f'resources/themes/{theme_name}.json'))['mode']=='dark'
+assert 'FREEQUENCY Black Modern' in read('resources/themes/freequency-premium.json')
+assert 'toggle_vinyl_player' in read('crates/ui/src/player/fullscreen.rs')
+assert 'TransportStatus::Playing' in read('crates/ui/src/player/vinyl.rs')
+assert 'views.visualizer.levels' in read('crates/ui/src/player/vinyl.rs')
+assert 'toggle-vinyl-player' in read('crates/ui/src/shell/shell/navigation.rs')
+assert 'present_lastfm_preferences' in read('crates/ui/src/player/bottom.rs')
+assert 'freequency_artist_images' in read('crates/ui/src/player/right_panel.rs')
+assert 'artist_lyrics_layer' in read('crates/ui/src/player/fullscreen.rs')
+assert 'dominant_color' in read('crates/ui/src/player/fullscreen_background.rs')
+assert 'freequency_neon_animated' in read('crates/ui/src/shell/shell/navigation.rs')
+assert 'freequency_discord_id' in read('crates/ui/src/preferences/preferences/integrations.rs')
+ET.parse(root/'crates/ui/resources/shell/navigation.ui')
+ET.parse(root/'crates/ui/resources/preferences/integrations.ui')
+assert 'FREEQUENCY-0.2.0-setup.exe' in read('.github/workflows/freequency-windows.yml')
+assert '7_680' in read('crates/rufin-core/src/settings/layout.rs')
+assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in read('crates/rufin-core/src/release_update.rs')
+assert 'subscribe_equalizer' in read('crates/ui/src/player/bottom.rs')
+assert 'peak_db' in read('crates/ui/src/player/bottom.rs')
+assert 'catalog.artist(' in read('crates/ui/src/player/right_panel.rs')
+assert 'local.freequency.player' in read('CMakeLists.txt')
+assert 'FREEQUENCY.exe' in read('cmake/RufinWindowsInstall.cmake.in')
+assert 'FREEQUENCY.exe' in read('packaging/windows/rufin.nsi')
+assert 'Software\\Classes\\rufin' not in read('packaging/windows/rufin.nsi')
+assert 'GNU GENERAL PUBLIC LICENSE' in read('LICENSE')
+for suffix in ('','.Devel','.Nightly'):
+    stem='local.freequency.player'+suffix
+    assert (root/f'resources/icons/hicolor/512x512/apps/{stem}.png').is_file()
+    ET.parse(root/f'resources/icons/hicolor/scalable/apps/{stem}.svg')
+    ET.parse(root/f'resources/icons/hicolor/symbolic/apps/{stem}-symbolic.svg')
+ET.parse(root/'crates/ui/resources/application/about.ui')
+json.loads(read('CMakePresets.json'))
+json.loads(read('packaging/windows/strings.json'))
+workflow=read('.github/workflows/freequency-windows.yml')
+assert 'workflow_dispatch:' in workflow and 'windows-latest' in workflow
+assert len(list((root/'.github/workflows').glob('*.yml')))==1
+print('PASS: license, theme registrations, resolution, media meter, catalog artist, version identity, icon assets, installer isolation, manual workflow and structured files.')

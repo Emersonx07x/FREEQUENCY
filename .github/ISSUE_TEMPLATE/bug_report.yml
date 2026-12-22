@@ -1,0 +1,133 @@
+name: Bug report
+description: Something in Rufin doesn't work as it should
+title: "[BUG]: "
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you start
+      options:
+        - label: I searched open and closed issues
+          required: true
+        - label: I have read the [contributing guidelines](https://github.com/rufin-app/rufin/blob/master/CONTRIBUTING.md)
+          required: true
+
+  - type: dropdown
+    id: rufin-version
+    attributes:
+      label: Rufin version
+      description: Shown in About Rufin, in the main menu
+      options:
+        - 0.23.0 (latest release)
+        - Nightly
+        - master (development)
+        - 0.22.0
+        - 0.21.0
+        - 0.20.0
+        - 0.19.0
+        - 0.18.0
+      default: 0
+    validations:
+      required: true
+
+  - type: input
+    id: build-version
+    attributes:
+      label: Build version
+      description: Nightly and development builds only, as About Rufin shows it
+      placeholder: 0.21.0.209 (43aac22)
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How did you install Rufin?
+      options:
+        - Flatpak
+        - AUR
+        - Nix
+        - Fedora RPM
+        - Windows
+        - macOS
+        - F-Droid
+        - Android APK
+        - Headless/Container
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: Desktop environment/WM
+      description: Linux only
+      options:
+        - niri
+        - GNOME
+        - KDE Plasma
+        - Hyprland
+        - i3
+        - Sway
+        - Qtile
+        - COSMIC
+        - Other
+
+  - type: dropdown
+    id: source
+    attributes:
+      label: Playback source
+      multiple: true
+      options:
+        - Local files
+        - Jellyfin
+        - Emby
+        - Plex
+        - Navidrome
+        - Other Subsonic server (please specify)
+        - WebDAV
+        - SMB
+        - Internet radio
+        - Rufin Connect/Rooms
+        - Not related
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Interface includes the web UI. API is the HTTP API and the plugin API. A plugin's own bug goes to that plugin's repository; its maintainer opens one here when the cause is Rufin's side of the plugin API, describing what the call does without naming a service.
+      options:
+        - Playback
+        - Library and metadata
+        - Interface
+        - Accessibility
+        - System integration
+        - API
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What you expected instead. Screenshots help, and so does your server version if it's a server problem.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: >-
+        Open Troubleshooting from the main menu, turn on Debug logging, make the problem happen, then Copy or Save.
+        Secrets and folder paths are hidden, but have a look before you share.
+      render: shell

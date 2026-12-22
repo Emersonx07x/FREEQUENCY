@@ -1,0 +1,43 @@
+//! Authenticated byte streams for audio and files.
+use std::{path::Path, pin::Pin};
+
+use anyhow::Result;
+use tokio::io::{AsyncRead, AsyncSeekExt};
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct PeerByteMetadata {
+    pub length: Option<u64>,
+    pub offset: u64,
+    pub content_type: Option<String>,
+    pub validator: Option<String>,
+}
+
+pub struct PeerByteResponse {
+    pub metadata: serde_json::Value,
+    pub reader: Pin<Box<dyn AsyncRead + Send + Unpin>>,
+}
+
+/// The sender decides whether a response contains media before writing any bytes.
+pub enum StreamReply {
+    Control(PeerByteResponse),
+    Media(PeerByteResponse),
+}
+
+pub struct FileMetadata {
+    pub length: u64,
+    pub validator: Option<String>,
+}
+
+pub async fn open_file(path: &Path, offset: u64) -> Result<(FileMetadata, tokio::fs::File)> {
+    let mut file = tokio::fs::File::open(path).await?;
+    let stamp = file.metadata().await?;
+    let length = stamp.len();
+    let validator = stamp.modified().ok().map(|modified| {
+        blake3::hash(format!("{path:?}:{length}:{modified:?}").as_bytes())
+            .to_hex()
+            .to_string()
+    });
+    file.seek(std::io::SeekFrom::Start(offset.min(length)))
+        .await?;
+    Ok((FileMetadata { length, validator }, file))
+}

@@ -1,0 +1,1194 @@
+use crate::widgets::view_model::{Rows, item_at, item_at_from_item};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+use ::library::{AlbumRow, ArtistRow, Row, TrackRow};
+use adw::prelude::*;
+use gtk::{gio, glib};
+
+use crate::library::CatalogUi;
+use crate::library::{LibraryField, LibraryLayout, LibraryListKey};
+use crate::widgets::layout::{AllocationOwner, width_allocation_owner};
+use crate::widgets::mounted_route::{MountedRouteItemNavigation, item_navigation_entry_position};
+
+use super::album_detail::{AlbumCollectionModels, AlbumDetailVirtualList, album_detail_list};
+use super::columns::{album_column, artist_column, track_column_fit_width, track_column_for_key};
+use super::grid_cells::{
+    AlbumGridCell, ArtistGridCell, CollectionGridProjection, TrackGridCell, collection_grid,
+};
+use crate::library::route_layout::{PRIMARY_ROUTE_MARGIN_END, PRIMARY_ROUTE_MARGIN_START};
+use crate::library::track_selection::TrackSelection;
+use crate::library::track_selection::install_track_drag_source;
+use crate::shell::shell::shortcuts::open_or_play;
+use crate::widgets::library_fields::TrackPresentation;
+use crate::widgets::library_fields::{
+    column_fit_width, column_width, compact_header_column_width, grid_label_with_label,
+};
+use crate::widgets::recycled_cells::TrackRowPlayingIndicator;
+use crate::widgets::selection::PlayTarget;
+use crate::widgets::table_header::{ColumnViewHeader, HeaderSort, TableFrame};
+use crate::widgets::table_sizing::{ColumnViewWidthFit, install_column_view_width_fit};
+use rufin_core::route::Route;
+
+#[derive(Clone)]
+pub struct CollectionTableProjection {
+    table: gtk::ColumnView,
+    header: ColumnViewHeader,
+    navigation: MountedRouteItemNavigation,
+    fixed_columns: Rc<Vec<(gtk::ColumnViewColumn, i32)>>,
+    /// Columns that open at the edges, before and after the field columns.
+    edges: Rc<RefCell<EdgeColumns>>,
+    column_for_field: Rc<dyn Fn(LibraryField) -> gtk::ColumnViewColumn>,
+    width_for_field: Rc<dyn Fn(LibraryField) -> i32>,
+    field_columns: Rc<RefCell<Vec<(LibraryField, gtk::ColumnViewColumn)>>>,
+    width_fit: ColumnViewWidthFit,
+    key: LibraryListKey,
+    /// Sorts the list by a column, as a click on its header does; none for a table whose rows
+    /// keep another order.
+    sort_by: Option<Rc<dyn Fn(LibraryField)>>,
+    /// Whether the headers sort now: not while the rows keep another order for a while.
+    sorting: Rc<Cell<bool>>,
+}
+
+/// A table's edge columns: a playlist page's pick and drag handle columns while it edits. They
+/// open and close by growing from nothing, `share` being how much of their widths they have.
+#[derive(Default)]
+struct EdgeColumns {
+    leading: Vec<(gtk::ColumnViewColumn, i32)>,
+    trailing: Vec<(gtk::ColumnViewColumn, i32)>,
+    share: f64,
+    opening: Option<adw::TimedAnimation>,
+}
+
+impl CollectionTableProjection {
+    /// Leaves the rows in their own order: column headers do not sort them.
+    pub fn without_header_sort(mut self) -> Self {
+        self.sort_by = None;
+        self.header.set_sort(None);
+        self
+    }
+
+    /// Shows the list's sort on its column headers.
+    pub fn apply_sort(&self, settings: &crate::library::LibraryListSettings) {
+        self.header.set_sort(
+            self.sort_by
+                .as_ref()
+                .filter(|_| self.sorting.get())
+                .map(|sort_by| HeaderSort {
+                    key: self.key,
+                    sort_by: Rc::clone(sort_by),
+                    current: (settings.sort_key, settings.descending),
+                }),
+        );
+    }
+
+    pub fn widget(&self) -> gtk::Widget {
+        self.table.clone().upcast()
+    }
+
+    /// Opens `leading` before the field columns and `trailing` after them, growing them in, with
+    /// the headers not sorting while they show; with none, closes the ones open and lets the
+    /// headers sort again at `settings`.
+    pub fn set_edge_columns(
+        &self,
+        leading: Vec<(gtk::ColumnViewColumn, i32)>,
+        trailing: Vec<(gtk::ColumnViewColumn, i32)>,
+        settings: &crate::library::LibraryListSettings,
+    ) {
+        let opening = !leading.is_empty() || !trailing.is_empty();
+        // One still running ends first, where it was going.
+        let running = self.edges.borrow_mut().opening.take();
+        if let Some(animation) = running {
+            animation.skip();
+        }
+        if opening {
+            self.remove_edge_columns();
+            let position = self.fixed_columns.len() as u32;
+            for (index, (column, _)) in leading.iter().enumerate() {
+                self.table.insert_column(position + index as u32, column);
+            }
+            for (column, _) in &trailing {
+                self.table.append_column(column);
+            }
+            let mut edges = self.edges.borrow_mut();
+            edges.leading = leading;
+            edges.trailing = trailing;
+            edges.share = 0.0;
+            drop(edges);
+            self.width_fit.replace(self.fitted_columns());
+            self.update_header();
+        }
+        self.sorting.set(!opening);
+        self.apply_sort(settings);
+        let (from, to) = if opening { (0.0, 1.0) } else { (1.0, 0.0) };
+        let table = self.clone();
+        let target = adw::CallbackAnimationTarget::new(move |share| table.show_edge_share(share));
+        let animation = adw::TimedAnimation::new(&self.table, from, to, 220, target);
+        animation.set_easing(adw::Easing::EaseOutCubic);
+        let table = self.clone();
+        // Done lets go of the animation, which holds the table.
+        animation.connect_done(move |_| {
+            table.edges.borrow_mut().opening.take();
+            if !opening {
+                table.remove_edge_columns();
+            }
+        });
+        self.edges.borrow_mut().opening = Some(animation.clone());
+        animation.play();
+    }
+
+    fn show_edge_share(&self, share: f64) {
+        self.edges.borrow_mut().share = share;
+        self.width_fit
+            .set_preferred_widths(&self.preferred_widths(&self.shown_fields()));
+    }
+
+    fn remove_edge_columns(&self) {
+        let removed = {
+            let mut edges = self.edges.borrow_mut();
+            let mut removed = std::mem::take(&mut edges.leading);
+            removed.append(&mut edges.trailing);
+            removed
+        };
+        for (column, _) in removed {
+            self.table.remove_column(&column);
+        }
+        self.width_fit.replace(self.fitted_columns());
+        self.update_header();
+    }
+
+    fn shown_fields(&self) -> Vec<LibraryField> {
+        self.field_columns
+            .borrow()
+            .iter()
+            .map(|(field, _)| *field)
+            .collect()
+    }
+
+    /// Every column in its order, an edge column at its share of its width.
+    fn fitted_columns(&self) -> Vec<(gtk::ColumnViewColumn, i32)> {
+        let edges = self.edges.borrow();
+        let opened = |(column, width): &(gtk::ColumnViewColumn, i32)| {
+            (
+                column.clone(),
+                ((f64::from(*width) * edges.share).round() as i32).max(1),
+            )
+        };
+        let mut columns = self.fixed_columns.as_ref().clone();
+        columns.extend(edges.leading.iter().map(opened));
+        columns.extend(
+            self.field_columns
+                .borrow()
+                .iter()
+                .map(|(field, column)| (column.clone(), (self.width_for_field)(*field))),
+        );
+        columns.extend(edges.trailing.iter().map(opened));
+        columns
+    }
+
+    pub fn apply_display(&self, settings: &rufin_core::settings::layout::DisplaySettings) {
+        crate::widgets::display::apply(&self.table, settings);
+        self.header.set_visible(settings.show_header);
+    }
+
+    pub fn apply_fields(&self, fields: &[LibraryField]) {
+        let previous = self.field_columns.borrow().clone();
+        if previous.iter().map(|(field, _)| field).eq(fields) {
+            self.width_fit
+                .set_preferred_widths(&self.preferred_widths(fields));
+            return;
+        }
+        // GTK adds new column cells to section headers as well as track rows.
+        let header_factory = self.table.header_factory();
+        self.table.set_header_factory(None::<&gtk::ListItemFactory>);
+        for (field, column) in &previous {
+            if !fields.contains(field) {
+                self.table.remove_column(column);
+            }
+        }
+        let field_columns = fields
+            .iter()
+            .map(|field| {
+                let column = previous
+                    .iter()
+                    .find(|(previous_field, _)| previous_field == field)
+                    .map(|(_, column)| column.clone())
+                    .unwrap_or_else(|| (self.column_for_field)(*field));
+                (*field, column)
+            })
+            .collect();
+        self.field_columns.replace(field_columns);
+        let active = self.fitted_columns();
+        let columns = self.table.columns();
+        for (position, (column, _)) in active.iter().enumerate() {
+            let position = position as u32;
+            if columns
+                .item(position)
+                .and_downcast::<gtk::ColumnViewColumn>()
+                .as_ref()
+                != Some(column)
+            {
+                self.table.insert_column(position, column);
+            }
+        }
+        self.width_fit.replace(active);
+        self.update_header();
+        self.table.set_header_factory(header_factory.as_ref());
+    }
+
+    pub fn fit_scroller_allocation(&self, scroller: &gtk::ScrolledWindow, width: i32) {
+        self.width_fit.fit_scroller_allocation(scroller, width);
+    }
+
+    fn navigate(&self, direction: gtk::DirectionType) -> glib::Propagation {
+        (self.navigation)(direction)
+    }
+
+    fn preferred_widths(&self, fields: &[LibraryField]) -> Vec<i32> {
+        let edges = self.edges.borrow();
+        let opened = |(_, width): &(gtk::ColumnViewColumn, i32)| {
+            ((f64::from(*width) * edges.share).round() as i32).max(1)
+        };
+        self.fixed_columns
+            .iter()
+            .map(|(_, width)| *width)
+            .chain(edges.leading.iter().map(opened))
+            .chain(fields.iter().map(|field| (self.width_for_field)(*field)))
+            .chain(edges.trailing.iter().map(opened))
+            .collect()
+    }
+
+    fn update_header(&self) {
+        let edges = self.edges.borrow();
+        let columns = self
+            .fixed_columns
+            .iter()
+            .chain(&edges.leading)
+            .map(|(column, _)| (column.clone(), None))
+            .chain(
+                self.field_columns
+                    .borrow()
+                    .iter()
+                    .map(|(field, column)| (column.clone(), Some(*field))),
+            )
+            .chain(
+                edges
+                    .trailing
+                    .iter()
+                    .map(|(column, _)| (column.clone(), None)),
+            )
+            .collect::<Vec<_>>();
+        drop(edges);
+        self.header.replace(&columns);
+    }
+}
+
+#[derive(Clone)]
+pub enum LibraryPresentationProjection {
+    Row(CollectionTableProjection),
+    Grid(CollectionGridProjection),
+    AlbumDetail(AlbumDetailVirtualList),
+}
+
+impl LibraryPresentationProjection {
+    fn widget(&self) -> gtk::Widget {
+        match self {
+            Self::Row(table) => table.widget(),
+            Self::Grid(grid) => grid.widget(),
+            Self::AlbumDetail(detail) => detail.widget(),
+        }
+    }
+
+    fn apply_fields(&self, settings: &crate::library::LibraryListSettings) {
+        if let Self::Row(table) = self {
+            table.apply_display(&settings.display);
+            table.apply_sort(settings);
+        } else {
+            crate::widgets::display::apply(&self.widget(), &settings.display);
+        }
+        if let Self::Grid(grid) = self {
+            grid.apply_display(&settings.display);
+        }
+        match self {
+            Self::Row(table) => table.apply_fields(&settings.row_fields),
+            Self::Grid(grid) => grid.apply_fields(&settings.grid_fields),
+            Self::AlbumDetail(detail) => detail.apply_display(&settings.display),
+        }
+    }
+
+    fn navigate(&self, direction: gtk::DirectionType) -> glib::Propagation {
+        match self {
+            Self::Row(table) => table.navigate(direction),
+            Self::Grid(grid) => grid.navigate(direction),
+            Self::AlbumDetail(detail) => detail.navigate(direction),
+        }
+    }
+
+    fn header_widget(&self) -> Option<gtk::Widget> {
+        match self {
+            Self::Row(table) => Some(table.header.widget()),
+            Self::Grid(_) | Self::AlbumDetail(_) => None,
+        }
+    }
+
+    fn fit_scroller_allocation(&self, scroller: &gtk::ScrolledWindow, width: i32) {
+        match self {
+            Self::Row(table) => table.width_fit.fit_scroller_allocation(scroller, width),
+            Self::Grid(grid) => grid.fit_allocation(width),
+            Self::AlbumDetail(detail) => detail.fit_allocation(width),
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct LibraryCollectionProjection {
+    host: Rc<RefCell<LibraryCollectionHost>>,
+    settings: Rc<RefCell<crate::library::LibraryListSettings>>,
+    presentation: Rc<RefCell<LibraryPresentationProjection>>,
+    build: Rc<dyn Fn(LibraryLayout) -> LibraryPresentationProjection>,
+}
+
+#[derive(Clone)]
+enum LibraryCollectionHost {
+    Embedded(gtk::Box),
+    Scrolled {
+        scroller: gtk::ScrolledWindow,
+        frame: TableFrame,
+        overlay: gtk::Overlay,
+        margin_start: i32,
+        margin_end: i32,
+        width_owner: AllocationOwner,
+    },
+}
+
+impl LibraryCollectionProjection {
+    pub fn new(
+        settings: crate::library::LibraryListSettings,
+        build: Rc<dyn Fn(LibraryLayout) -> LibraryPresentationProjection>,
+    ) -> Self {
+        let root = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        root.set_hexpand(true);
+        root.set_vexpand(true);
+        let presentation = build(settings.layout);
+        presentation.apply_fields(&settings);
+        root.append(&presentation.widget());
+        Self {
+            host: Rc::new(RefCell::new(LibraryCollectionHost::Embedded(root))),
+            settings: Rc::new(RefCell::new(settings)),
+            presentation: Rc::new(RefCell::new(presentation)),
+            build,
+        }
+    }
+
+    pub fn scrolling_scroller(&self) -> gtk::ScrolledWindow {
+        if let LibraryCollectionHost::Scrolled { scroller, .. } = &*self.host.borrow() {
+            return scroller.clone();
+        }
+
+        let scroller = gtk::ScrolledWindow::new();
+        configure_library_route_scroller(&scroller);
+        self.mount_in_scroller(
+            &scroller,
+            PRIMARY_ROUTE_MARGIN_START,
+            PRIMARY_ROUTE_MARGIN_END,
+        );
+        scroller
+    }
+
+    pub fn scrolling_widget(&self) -> gtk::Widget {
+        self.scrolling_scroller();
+        let LibraryCollectionHost::Scrolled { width_owner, .. } = &*self.host.borrow() else {
+            unreachable!("scrolling_scroller installs the scrolled collection host");
+        };
+        width_owner.clone().upcast()
+    }
+
+    /// The list's scroller and its frame, for a page that scrolls as one with the list.
+    pub fn scroll_parts(&self) -> (gtk::ScrolledWindow, gtk::Widget) {
+        (self.scrolling_scroller(), self.scrolling_widget())
+    }
+
+    pub fn item_scroll(
+        &self,
+    ) -> Rc<dyn Fn() -> Option<crate::widgets::mounted_route::NativeListScroll>> {
+        let presentation = Rc::clone(&self.presentation);
+        Rc::new(move || match &*presentation.borrow() {
+            LibraryPresentationProjection::AlbumDetail(detail) => Some(detail.item_scroll()),
+            LibraryPresentationProjection::Row(_) | LibraryPresentationProjection::Grid(_) => None,
+        })
+    }
+
+    pub fn item_navigation(&self) -> MountedRouteItemNavigation {
+        let presentation = Rc::clone(&self.presentation);
+        Rc::new(move |direction| presentation.borrow().navigate(direction))
+    }
+
+    pub fn mount_in_scroller(
+        &self,
+        scroller: &gtk::ScrolledWindow,
+        margin_start: i32,
+        margin_end: i32,
+    ) -> gtk::Widget {
+        let presentation = self.presentation.borrow();
+        let active = presentation.widget();
+        let inset = matches!(&*presentation, LibraryPresentationProjection::Grid(_));
+        drop(presentation);
+        let previous_host = self.host.borrow().clone();
+        match previous_host {
+            LibraryCollectionHost::Embedded(root) => {
+                if active.parent().as_ref() == Some(root.upcast_ref()) {
+                    root.remove(&active);
+                }
+            }
+            LibraryCollectionHost::Scrolled {
+                scroller: previous, ..
+            } => previous.set_child(None::<&gtk::Widget>),
+        }
+        active.set_margin_start(if inset { margin_start } else { 0 });
+        active.set_margin_end(if inset { margin_end } else { 0 });
+        scroller.set_child(Some(&active));
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(scroller));
+        let frame = TableFrame::new(
+            &overlay,
+            self.presentation.borrow().header_widget().as_ref(),
+        );
+        let presentation = Rc::clone(&self.presentation);
+        let resize_scroller = scroller.clone();
+        let width_owner = width_allocation_owner(&frame.widget(), move |width| {
+            presentation
+                .borrow()
+                .fit_scroller_allocation(&resize_scroller, width)
+        });
+        let presentation = Rc::clone(&self.presentation);
+        width_owner.set_after_allocate_callback(move || {
+            if let LibraryPresentationProjection::AlbumDetail(detail) = &*presentation.borrow() {
+                detail.after_allocate();
+            }
+        });
+        self.configure_width_owner(&width_owner, scroller, &overlay);
+        self.host.replace(LibraryCollectionHost::Scrolled {
+            scroller: scroller.clone(),
+            frame,
+            overlay,
+            margin_start,
+            margin_end,
+            width_owner: width_owner.clone(),
+        });
+        width_owner.upcast()
+    }
+
+    fn configure_width_owner(
+        &self,
+        owner: &AllocationOwner,
+        scroller: &gtk::ScrolledWindow,
+        overlay: &gtk::Overlay,
+    ) {
+        if let LibraryPresentationProjection::AlbumDetail(detail) = &*self.presentation.borrow() {
+            detail.attach_scroller(scroller, overlay);
+        }
+        let presentation = Rc::clone(&self.presentation);
+        let scroller = scroller.clone();
+        owner.set_width_callback(Some(Rc::new(move |width| {
+            presentation
+                .borrow()
+                .fit_scroller_allocation(&scroller, width)
+        })));
+    }
+
+    pub fn apply_settings(&self, settings: &crate::library::LibraryListSettings) {
+        let previous = self.settings.borrow().clone();
+        if collection_presentation_needs_rebuild(&previous, settings) {
+            self.present(settings);
+        } else {
+            self.presentation.borrow().apply_fields(settings);
+        }
+        *self.settings.borrow_mut() = settings.clone();
+    }
+
+    /// The settings it shows.
+    pub fn settings(&self) -> crate::library::LibraryListSettings {
+        self.settings.borrow().clone()
+    }
+
+    /// The table it shows, when its rows show as one.
+    pub fn table(&self) -> Option<CollectionTableProjection> {
+        match &*self.presentation.borrow() {
+            LibraryPresentationProjection::Row(table) => Some(table.clone()),
+            _ => None,
+        }
+    }
+
+    /// Builds the presentation again at the current settings, for a build that now builds
+    /// another one.
+    pub fn rebuild(&self) {
+        let settings = self.settings.borrow().clone();
+        self.present(&settings);
+    }
+
+    fn present(&self, settings: &crate::library::LibraryListSettings) {
+        let saved = if let LibraryPresentationProjection::AlbumDetail(detail) =
+            &*self.presentation.borrow()
+        {
+            detail.item_scroll().capture()
+        } else {
+            None
+        };
+        let presentation = (self.build)(settings.layout);
+        presentation.apply_fields(settings);
+        let widget = presentation.widget();
+        match self.host.borrow().clone() {
+            LibraryCollectionHost::Embedded(root) => {
+                while let Some(child) = root.first_child() {
+                    root.remove(&child);
+                }
+                widget.set_margin_start(0);
+                widget.set_margin_end(0);
+                root.append(&widget);
+            }
+            LibraryCollectionHost::Scrolled {
+                scroller,
+                frame,
+                margin_start,
+                margin_end,
+                ..
+            } => {
+                let inset = matches!(&presentation, LibraryPresentationProjection::Grid(_));
+                widget.set_margin_start(if inset { margin_start } else { 0 });
+                widget.set_margin_end(if inset { margin_end } else { 0 });
+                scroller.set_child(Some(&widget));
+                frame.set_header(presentation.header_widget().as_ref());
+            }
+        }
+        self.presentation.replace(presentation);
+        if let (Some(saved), LibraryPresentationProjection::AlbumDetail(detail)) =
+            (saved, &*self.presentation.borrow())
+        {
+            detail.restore(saved);
+        }
+        let host = self.host.borrow().clone();
+        if let LibraryCollectionHost::Scrolled {
+            scroller,
+            width_owner,
+            overlay,
+            ..
+        } = host
+        {
+            self.configure_width_owner(&width_owner, &scroller, &overlay);
+        }
+    }
+}
+
+fn collection_presentation_needs_rebuild(
+    previous: &crate::library::LibraryListSettings,
+    current: &crate::library::LibraryListSettings,
+) -> bool {
+    previous.layout != current.layout
+        || (previous.detail_track_fields != current.detail_track_fields
+            && current.layout == LibraryLayout::Detail)
+}
+
+pub fn library_route_inset(child: gtk::Widget) -> gtk::Widget {
+    child.set_margin_start(PRIMARY_ROUTE_MARGIN_START);
+    child.set_margin_end(PRIMARY_ROUTE_MARGIN_END);
+    child.set_hexpand(true);
+    child.set_halign(gtk::Align::Fill);
+    child
+}
+pub fn album_collection_projection(
+    shell: &Rc<CatalogUi>,
+    models: Rc<RefCell<AlbumCollectionModels>>,
+    key: LibraryListKey,
+) -> LibraryCollectionProjection {
+    let settings = shell.settings.current.borrow().library_list(key);
+    let shell = Rc::clone(shell);
+    LibraryCollectionProjection::new(
+        settings,
+        Rc::new(move |layout| {
+            let models = models.borrow().clone();
+            match layout {
+                LibraryLayout::Row => {
+                    LibraryPresentationProjection::Row(album_table(&shell, models.albums(), key))
+                }
+                LibraryLayout::Detail if key.supports_layout(LibraryLayout::Detail) => {
+                    LibraryPresentationProjection::AlbumDetail(album_detail_list(
+                        &shell,
+                        models.detail(),
+                        key,
+                    ))
+                }
+                LibraryLayout::Grid | LibraryLayout::Detail => {
+                    LibraryPresentationProjection::Grid(album_grid(&shell, &models, key))
+                }
+            }
+        }),
+    )
+}
+
+pub fn artist_collection_projection(
+    shell: &Rc<CatalogUi>,
+    sparse: Rows<Row>,
+    key: LibraryListKey,
+) -> LibraryCollectionProjection {
+    let settings = shell.settings.current.borrow().library_list(key);
+    let shell = Rc::clone(shell);
+    LibraryCollectionProjection::new(
+        settings,
+        Rc::new(move |layout| match layout {
+            LibraryLayout::Row => {
+                LibraryPresentationProjection::Row(artist_table(&shell, sparse.list_model(), key))
+            }
+            LibraryLayout::Grid | LibraryLayout::Detail => {
+                LibraryPresentationProjection::Grid(artist_grid(&shell, &sparse, key))
+            }
+        }),
+    )
+}
+pub fn track_collection_projection(
+    shell: &Rc<CatalogUi>,
+    model: Rows<Row>,
+    key: LibraryListKey,
+    settings: crate::library::LibraryListSettings,
+    content_inset: i32,
+) -> LibraryCollectionProjection {
+    let shell = Rc::clone(shell);
+    let selection = TrackSelection::new(&model);
+    shell.register_current_route_track_selection_owner(selection.clone());
+    let play_model = model.clone();
+    let play_shell = Rc::downgrade(&shell);
+    let play_from_collection = Rc::new(
+        move |position: u32, placement: rufin_core::playback::QueuePlacement| {
+            if let Some(shell) = play_shell.upgrade() {
+                play_model.play(&shell, position as usize, placement, false);
+            }
+        },
+    ) as Rc<dyn Fn(u32, rufin_core::playback::QueuePlacement)>;
+    LibraryCollectionProjection::new(
+        settings,
+        Rc::new(move |layout| match layout {
+            LibraryLayout::Grid => LibraryPresentationProjection::Grid(track_grid(
+                &shell,
+                model.clone(),
+                key,
+                Rc::clone(&play_from_collection),
+                selection.clone(),
+            )),
+            LibraryLayout::Row | LibraryLayout::Detail => {
+                LibraryPresentationProjection::Row(track_table(
+                    &shell,
+                    model.clone(),
+                    key,
+                    TrackTableOptions {
+                        detail: false,
+                        content_inset,
+                        fields: None,
+                    },
+                    selection.clone(),
+                ))
+            }
+        }),
+    )
+}
+
+pub struct TrackTableOptions {
+    pub detail: bool,
+    pub content_inset: i32,
+    pub fields: Option<Vec<LibraryField>>,
+}
+
+pub fn album_grid(
+    shell: &Rc<CatalogUi>,
+    models: &AlbumCollectionModels,
+    key: LibraryListKey,
+) -> CollectionGridProjection {
+    let settings = shell.settings.current.borrow().library_list(key);
+    let fields = settings.grid_fields;
+    let sparse = models
+        .album_rows()
+        .expect("Album grid has an Album row model");
+    let cell_shell = Rc::clone(shell);
+    let activate_shell = Rc::clone(shell);
+    collection_grid(
+        sparse.list_model(),
+        None,
+        &fields,
+        move |fields| AlbumGridCell::new(&cell_shell, fields),
+        move |_, album: AlbumRow| {
+            activate_shell.open_route(Route::AlbumDetail(album.media_uri.clone()))
+        },
+    )
+}
+
+pub fn artist_grid(
+    shell: &Rc<CatalogUi>,
+    sparse: &Rows<Row>,
+    key: LibraryListKey,
+) -> CollectionGridProjection {
+    let fields = shell
+        .settings
+        .current
+        .borrow()
+        .library_list(key)
+        .grid_fields;
+    let cell_shell = Rc::clone(shell);
+    let activate_shell = Rc::clone(shell);
+    collection_grid(
+        sparse.list_model(),
+        None,
+        &fields,
+        move |fields| ArtistGridCell::new(&cell_shell, fields),
+        move |_, artist: ArtistRow| {
+            activate_shell.open_route(Route::of_artist(&artist));
+        },
+    )
+}
+pub fn track_grid(
+    shell: &Rc<CatalogUi>,
+    model: Rows<Row>,
+    key: LibraryListKey,
+    play_from_collection: Rc<dyn Fn(u32, rufin_core::playback::QueuePlacement)>,
+    selection: TrackSelection,
+) -> CollectionGridProjection {
+    let playing = TrackRowPlayingIndicator::new();
+    shell.register_playing_rows(&model, &playing);
+    let model = model.list_model();
+    let fields = shell
+        .settings
+        .current
+        .borrow()
+        .library_list(key)
+        .grid_fields;
+    let field = Rc::new(move |_: u32, item: &TrackRow, field| item.links(field));
+    let cell_shell = Rc::clone(shell);
+    let cell_play = Rc::clone(&play_from_collection);
+    let activate = Rc::clone(&play_from_collection);
+    let activate_shell = Rc::clone(shell);
+    let grid = super::grid_cells::collection_grid(
+        model,
+        Some(selection.selection_model()),
+        &fields,
+        move |fields| {
+            TrackGridCell::new(
+                &cell_shell,
+                fields,
+                Rc::clone(&cell_play),
+                field.clone(),
+                Some((selection.clone(), playing.clone())),
+            )
+        },
+        move |position, _: TrackRow| {
+            if let Some(placement) =
+                crate::shell::shell::shortcuts::track_placement(&activate_shell)
+            {
+                activate(position, placement);
+            }
+        },
+    );
+    crate::shell::shell::shortcuts::install_middle_click(&grid.widget(), shell);
+    grid
+}
+pub fn album_table<M>(
+    shell: &Rc<CatalogUi>,
+    model: M,
+    key: LibraryListKey,
+) -> CollectionTableProjection
+where
+    M: IsA<gio::ListModel> + Clone + 'static,
+{
+    let fields = shell.settings.current.borrow().library_list(key).row_fields;
+    let activate_shell = Rc::clone(shell);
+    let column_shell = Rc::clone(shell);
+    dynamic_collection_table(
+        shell,
+        key,
+        model,
+        &fields,
+        Vec::new(),
+        move |field| album_column(&column_shell, field),
+        |field| column_fit_width(field, column_width(field)),
+        Some(Box::new(move |_, album: AlbumRow| {
+            open_or_play(&activate_shell, Some(PlayTarget::of_album(&album)), || {
+                activate_shell.open_route(Route::AlbumDetail(album.media_uri.clone()))
+            });
+        })),
+        None,
+        shell.table_initial_width(0),
+    )
+}
+
+pub fn artist_table<M>(
+    shell: &Rc<CatalogUi>,
+    model: M,
+    key: LibraryListKey,
+) -> CollectionTableProjection
+where
+    M: IsA<gio::ListModel> + Clone + 'static,
+{
+    let fields = shell.settings.current.borrow().library_list(key).row_fields;
+    let activate_shell = Rc::clone(shell);
+    let column_shell = Rc::clone(shell);
+    dynamic_collection_table(
+        shell,
+        key,
+        model,
+        &fields,
+        Vec::new(),
+        move |field| artist_column(&column_shell, field),
+        |field| column_fit_width(field, column_width(field)),
+        Some(Box::new(move |_, artist: ArtistRow| {
+            open_or_play(
+                &activate_shell,
+                Some(PlayTarget::of_artist(&artist)),
+                || activate_shell.open_route(Route::of_artist(&artist)),
+            );
+        })),
+        None,
+        shell.table_initial_width(0),
+    )
+}
+pub fn collection_column_width(field: LibraryField) -> i32 {
+    match field {
+        LibraryField::AlbumCount | LibraryField::SongCount => compact_header_column_width(
+            rufin_core::settings::presentation::library_field_title(field),
+            96,
+        ),
+        LibraryField::Duration => compact_header_column_width(
+            rufin_core::settings::presentation::library_field_title(field),
+            128,
+        ),
+        _ => column_width(field),
+    }
+}
+
+pub fn dynamic_collection_table<T, M>(
+    shell: &Rc<CatalogUi>,
+    key: LibraryListKey,
+    model: M,
+    fields: &[LibraryField],
+    fixed_columns: Vec<(gtk::ColumnViewColumn, i32)>,
+    column_for_field: impl Fn(LibraryField) -> gtk::ColumnViewColumn + 'static,
+    width_for_field: impl Fn(LibraryField) -> i32 + 'static,
+    activate: Option<Box<dyn Fn(u32, T)>>,
+    selection: Option<gtk::SelectionModel>,
+    initial_width: i32,
+) -> CollectionTableProjection
+where
+    T: Clone + 'static,
+    M: IsA<gio::ListModel> + Clone + 'static,
+{
+    let width_for_field = Rc::new(width_for_field) as Rc<dyn Fn(LibraryField) -> i32>;
+    let column_for_field =
+        Rc::new(column_for_field) as Rc<dyn Fn(LibraryField) -> gtk::ColumnViewColumn>;
+    let field_columns = fields
+        .iter()
+        .map(|field| (*field, column_for_field(*field)))
+        .collect::<Vec<_>>();
+    let mut active = fixed_columns.clone();
+    active.extend(
+        field_columns
+            .iter()
+            .map(|(field, column)| (column.clone(), width_for_field(*field))),
+    );
+    let activates = activate.is_some();
+    let (table, width_fit, navigation) =
+        collection_table_with_width(model, active, initial_width, activate, selection);
+    if activates {
+        crate::shell::shell::shortcuts::install_middle_click(&table, shell);
+    }
+    table.add_css_class("external-header");
+    let sort_shell = Rc::downgrade(shell);
+    let sort_by = Rc::new(move |field| {
+        if let Some(shell) = sort_shell.upgrade() {
+            shell.update_library_list_settings(key, |settings| {
+                settings.sort_by_column(key, field);
+            });
+        }
+    }) as Rc<dyn Fn(LibraryField)>;
+    let projection = CollectionTableProjection {
+        table,
+        header: ColumnViewHeader::new(),
+        navigation,
+        fixed_columns: Rc::new(fixed_columns),
+        edges: Rc::default(),
+        column_for_field,
+        width_for_field,
+        field_columns: Rc::new(RefCell::new(field_columns)),
+        width_fit,
+        key,
+        sort_by: Some(sort_by),
+        sorting: Rc::new(Cell::new(true)),
+    };
+    projection.update_header();
+    projection
+        .table
+        .update_relation(&[gtk::accessible::Relation::Owns(&[projection
+            .header
+            .widget()
+            .upcast_ref()])]);
+    let settings = shell.settings.current.borrow().library_list(key);
+    projection.apply_display(&settings.display);
+    projection.apply_sort(&settings);
+    projection
+}
+
+fn collection_table_with_width<T, M>(
+    model: M,
+    columns: Vec<(gtk::ColumnViewColumn, i32)>,
+    initial_width: i32,
+    activate: Option<Box<dyn Fn(u32, T)>>,
+    selection: Option<gtk::SelectionModel>,
+) -> (
+    gtk::ColumnView,
+    ColumnViewWidthFit,
+    MountedRouteItemNavigation,
+)
+where
+    T: Clone + 'static,
+    M: IsA<gio::ListModel> + Clone + 'static,
+{
+    let selection = selection.unwrap_or_else(|| {
+        if model.as_ref().is::<crate::widgets::view_model::RowList>() {
+            crate::widgets::selection::PositionSelectionModel::new(model.clone()).upcast()
+        } else {
+            gtk::MultiSelection::new(Some(model.clone())).upcast()
+        }
+    });
+    let table = gtk::ColumnView::new(Some(selection.clone()));
+    table.add_css_class("track-table");
+    table.set_single_click_activate(false);
+    let row_factory = gtk::SignalListItemFactory::new();
+    row_factory.connect_setup(|_, row| {
+        if let Some(row) = row.downcast_ref::<gtk::ColumnViewRow>() {
+            row.set_activatable(true);
+        }
+    });
+    table.set_row_factory(Some(&row_factory));
+    table.set_vscroll_policy(gtk::ScrollablePolicy::Minimum);
+    table.set_hexpand(true);
+    table.set_vexpand(true);
+    for (column, _) in &columns {
+        table.append_column(column);
+    }
+    let width_fit = install_column_view_width_fit(&table, columns, initial_width);
+    table.connect_activate(move |_, position| {
+        if let Some(activate) = activate.as_ref()
+            && let Some(value) = item_at::<T>(&model, position)
+        {
+            activate(position, value);
+        }
+    });
+    let navigation_table = table.clone();
+    let navigation_selection = selection;
+    let navigation = Rc::new(move |direction| {
+        if !matches!(direction, gtk::DirectionType::Up | gtk::DirectionType::Down) {
+            return glib::Propagation::Stop;
+        }
+        if navigation_table
+            .state_flags()
+            .contains(gtk::StateFlags::FOCUS_WITHIN)
+        {
+            return glib::Propagation::Proceed;
+        }
+        let Some(model) = navigation_table.model() else {
+            return glib::Propagation::Stop;
+        };
+        if let Some(position) = item_navigation_entry_position(
+            selected_position(&navigation_selection),
+            model.n_items(),
+            direction,
+        ) {
+            navigation_selection.select_item(position, true);
+            navigation_table.scroll_to(position, None, gtk::ListScrollFlags::FOCUS, None);
+            navigation_table.grab_focus();
+        }
+        glib::Propagation::Stop
+    }) as MountedRouteItemNavigation;
+    (table, width_fit, navigation)
+}
+
+pub fn track_table(
+    shell: &Rc<CatalogUi>,
+    model: Rows<Row>,
+    key: LibraryListKey,
+    options: TrackTableOptions,
+    selection: TrackSelection,
+) -> CollectionTableProjection {
+    let playing_indicator = TrackRowPlayingIndicator::new();
+    shell.register_playing_rows(&model, &playing_indicator);
+    let fields = if let Some(fields) = options.fields {
+        fields
+    } else if options.detail {
+        shell
+            .settings
+            .current
+            .borrow()
+            .library_list(key)
+            .detail_track_fields
+    } else {
+        shell.settings.current.borrow().library_list(key).row_fields
+    };
+    let activate_shell = Rc::clone(shell);
+    let play_model = model.clone();
+    let activate = Box::new(move |position, _: TrackRow| {
+        if let Some(placement) = crate::shell::shell::shortcuts::track_placement(&activate_shell) {
+            play_model.play(&activate_shell, position as usize, placement, false);
+        }
+    });
+    let column_shell = Rc::clone(shell);
+    let column_playing_indicator = playing_indicator;
+    let column_selection = selection.clone();
+    let selection_model = selection.selection_model();
+    let table = dynamic_collection_table(
+        shell,
+        key,
+        model.list_model(),
+        &fields,
+        Vec::new(),
+        move |field| {
+            let column = track_column_for_key::<TrackRow>(
+                &column_shell,
+                key,
+                field,
+                &column_playing_indicator,
+            );
+            if field != LibraryField::Favorite {
+                install_track_column_drag_source::<TrackRow>(
+                    &column,
+                    &column_shell,
+                    column_selection.clone(),
+                );
+            }
+            column
+        },
+        move |field| track_column_fit_width(key, field),
+        Some(activate),
+        Some(selection_model),
+        shell.table_initial_width(options.content_inset),
+    );
+    table.table.add_css_class("track-list");
+    if key == LibraryListKey::AlbumDetailTracks {
+        table.table.add_css_class("album-track-table");
+        let factory = gtk::SignalListItemFactory::new();
+        factory.connect_setup(|_, header| {
+            let header = header
+                .downcast_ref::<gtk::ListHeader>()
+                .expect("list header");
+            let resource = "routes/disc_header.ui";
+            let builder = crate::ui_resource::builder(resource);
+            let label: gtk::Label = crate::ui_resource::object(&builder, resource, "heading");
+            header.set_child(Some(&label));
+        });
+        let sections = model.list_model();
+        factory.connect_bind(move |_, header| {
+            let header = header
+                .downcast_ref::<gtk::ListHeader>()
+                .expect("list header");
+            let label = header
+                .child()
+                .and_downcast::<gtk::Label>()
+                .expect("disc heading");
+            let heading = sections.section_heading(header.start());
+            label.set_visible(heading.is_some());
+            if let Some(heading) = heading {
+                label.set_label(&heading);
+            }
+        });
+        table.table.set_header_factory(Some(&factory));
+    }
+    table
+}
+
+fn install_track_column_drag_source<T: TrackPresentation>(
+    column: &gtk::ColumnViewColumn,
+    shell: &Rc<CatalogUi>,
+    selection: TrackSelection,
+) {
+    let Some(factory) = column
+        .factory()
+        .and_then(|factory| factory.downcast::<gtk::SignalListItemFactory>().ok())
+    else {
+        return;
+    };
+    let drag_shell = Rc::downgrade(shell);
+    factory.connect_setup(move |_, item| {
+        let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
+            return;
+        };
+        let Some(child) = item.child() else {
+            return;
+        };
+        let Some(shell) = drag_shell.upgrade() else {
+            return;
+        };
+        let item = item.downgrade();
+        install_track_drag_source(&child, &shell.artwork, selection.clone(), move || {
+            let item = item.upgrade()?;
+            item_at_from_item::<T>(&item).map(|track| {
+                let artwork = track
+                    .artwork()
+                    .map(rufin_core::artwork::ArtworkBinding::opaque)
+                    .unwrap_or_default();
+                (
+                    item.position(),
+                    track.media_uri().to_string(),
+                    track.title().to_string(),
+                    artwork,
+                )
+            })
+        });
+    });
+}
+
+fn selected_position(selection: &gtk::SelectionModel) -> u32 {
+    let positions = selection.selection();
+    if positions.is_empty() {
+        gtk::INVALID_LIST_POSITION
+    } else {
+        positions.minimum()
+    }
+}
+fn collection_grid_field_class(field: LibraryField) -> &'static str {
+    match field {
+        LibraryField::Artist | LibraryField::AlbumArtist => "artist-label",
+        _ => "muted",
+    }
+}
+
+pub fn collection_grid_field_label(value: &str, field: LibraryField) -> (gtk::Widget, gtk::Label) {
+    grid_label_with_label(value, collection_grid_field_class(field))
+}
+
+#[cfg(test)]
+mod layout_policy_tests {
+    use super::*;
+
+    #[test]
+    fn collection_presentation_rebuilds_only_for_layout_owned_changes() {
+        let row = crate::library::LibraryListSettings::for_key(LibraryListKey::Tracks);
+        assert!(!collection_presentation_needs_rebuild(&row, &row));
+
+        let mut grid = row.clone();
+        grid.layout = LibraryLayout::Grid;
+        assert!(collection_presentation_needs_rebuild(&row, &grid));
+
+        let mut unused_detail_fields = row.clone();
+        unused_detail_fields.detail_track_fields = vec![LibraryField::Title];
+        assert!(!collection_presentation_needs_rebuild(
+            &row,
+            &unused_detail_fields
+        ));
+
+        let mut detail = crate::library::LibraryListSettings::for_key(LibraryListKey::Albums);
+        detail.layout = LibraryLayout::Detail;
+        let mut changed_detail = detail.clone();
+        changed_detail.detail_track_fields = vec![LibraryField::Title];
+        assert!(collection_presentation_needs_rebuild(
+            &detail,
+            &changed_detail
+        ));
+    }
+}
+
+use crate::library::route_layout::configure_library_route_scroller;

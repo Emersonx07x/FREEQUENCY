@@ -1,0 +1,43 @@
+[package]
+name = "audio-processing"
+version.workspace = true
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description.workspace = true
+repository.workspace = true
+readme.workspace = true
+publish.workspace = true
+
+[features]
+bindings = ["dep:uniffi"]
+
+[dependencies]
+blake3.workspace = true
+bpm-key.workspace = true
+chromaprint-next.workspace = true
+serde.workspace = true
+uniffi = { workspace = true, optional = true }
+gstreamer-controller = { workspace = true, features = ["v1_26"] }
+url.workspace = true
+ebur128.workspace = true
+library.workspace = true
+gstreamer = { workspace = true, features = ["v1_26"] }
+gstreamer-app = { workspace = true, features = ["v1_26"] }
+gstreamer-audio = { workspace = true, features = ["v1_26"] }
+rustfft.workspace = true
+parking_lot.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+base64.workspace = true
+gio.workspace = true
+rustls-native-certs.workspace = true
+tempfile.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

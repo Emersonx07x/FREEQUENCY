@@ -1,0 +1,13 @@
+FREEQUENCY v0.2.0 — Código-fonte para Windows
+===========================================
+Este ZIP contém o projeto nativo derivado do Rufin. NÃO contém um EXE pronto.
+
+1. Leia README-FREEQUENCY-PTBR.md para requisitos e instruções.
+2. Para compilar em seu Windows: instale MSYS2, atualize UCRT64 e execute
+   Compilar-Windows.cmd ou scripts/freequency/build-windows.sh.
+3. Quando a compilação concluir, procure dist/FREEQUENCY-0.2.0-setup.exe.
+4. Se preferir a compilação em nuvem, use o workflow manual do GitHub Actions.
+
+GPL-3.0-or-later; LICENSE original incluída.
+Origem: https://github.com/rufin-app/rufin
+Commit da base: 03bf00d886bbc6959efc392a2cbdf83d226997e2

@@ -1,0 +1,990 @@
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gtk::gio::prelude::NetworkMonitorExt;
+use gtk::glib;
+use localization::{tr, tr_with};
+use tracing::warn;
+
+use crate::player::fullscreen::{FullscreenPlaybackRefresh, fullscreen_playback_refresh};
+use crate::player::state::{NowPlayingPresentation, current_playback_media_id};
+use crate::preferences::preferences::dialogs::release_notes::apply_release_update;
+use crate::shell::player::{
+    now_playing_notification_can_send, now_playing_notification_should_withdraw,
+};
+use crate::widgets::feedback::Notice;
+use rufin_core::runtime::source::source_progress_text;
+use rufin_core::runtime::source::{DiscoveryStatus, DiscoveryUpdate, LocalFolder, SourceOperation};
+use rufin_core::runtime::{ProductReceivers, SourceEvent, WaveformProjection};
+use rufin_core::source::feed::Changed;
+use sources::SourceProgress;
+
+use super::Shell;
+use super::navigation::update_sidebar_pin_playback;
+use crate::widgets::mounted_route::route_current_track;
+
+pub(crate) fn install_product_event_receivers(shell: &Rc<Shell>, receivers: ProductReceivers) {
+    let ProductReceivers {
+        source,
+        changes,
+        downloads,
+        waveform,
+        lyrics,
+        release_updates,
+    } = receivers;
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        while let Ok(event) = source.recv().await {
+            apply_source_event(&event_shell, event);
+        }
+    });
+
+    // The selection at hand is installed here; each later one comes with the change it makes.
+    if let Some(selected) = shell.products.source.selected_library() {
+        install_selected(shell, selected);
+    }
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        let source = event_shell.products.source.clone();
+        while let Some((changed, first_pass)) = changes.next_marked(&source).await {
+            apply_changed(&event_shell, &changed, first_pass);
+        }
+    });
+
+    // The configured sources and the selection, the operation and server discovery each
+    // come from their own state in the source owner, read again on every change.
+    let event_shell = Rc::clone(shell);
+    // Each starts from the state at hand, which may have changed before it was installed.
+    let mut configured = shell.products.source.configuration_changes();
+    configured.mark_changed();
+    glib::spawn_future_local(async move {
+        while configured.changed().await.is_ok() {
+            apply_source_configuration(&event_shell);
+        }
+    });
+
+    // Joining a network lets each server check its local address again; with none left, no
+    // server answers.
+    let source = shell.products.source.clone();
+    gtk::gio::NetworkMonitor::default()
+        .connect_network_changed(move |_, available| source.network_changed(available));
+    // Coming back to the window is a moment automatic offline asks the server again.
+    let source = shell.products.source.clone();
+    gtk::prelude::GtkWindowExt::connect_is_active_notify(&shell.chrome.window, move |window| {
+        if gtk::prelude::GtkWindowExt::is_active(window) {
+            source.app_resumed();
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    let mut operation = shell.products.source.operation();
+    operation.mark_changed();
+    glib::spawn_future_local(async move {
+        while operation.changed().await.is_ok() {
+            let current = operation.borrow_and_update().clone();
+            apply_source_operation(&event_shell, current);
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    let discovery = shell.products.source.subscribe_discovery();
+    glib::spawn_future_local(async move {
+        while let Ok(update) = discovery.next().await {
+            apply_source_discovery(&event_shell, update);
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        while let Ok(event) = downloads.recv().await {
+            event_shell.apply_download_event(event);
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    let mut playback = shell.products.playback.updates.subscribe();
+    glib::spawn_future_local(async move {
+        while let Ok(publication) = playback.recv().await {
+            if let Some(publication) = publication {
+                event_shell.player_ui.controls.restoring.set(false);
+                apply_playback_projection(&event_shell, publication);
+                event_shell.launch_restored(Some(super::startup::Restored::Session));
+            } else {
+                event_shell.player_ui.clear_player();
+                event_shell.player_ui.refresh_queue_window();
+                event_shell.player_ui.update_bottom_player();
+                event_shell
+                    .player_ui
+                    .update_fullscreen_player_with(&NowPlayingPresentation::new(
+                        None,
+                        event_shell.player_ui.controls.restoring.get(),
+                    ));
+                event_shell.player_ui.sync_visualizer_state();
+                event_shell.player_ui.cancel_scheduled_lyrics_highlight();
+                event_shell.player_ui.render_lyrics_panel();
+                event_shell.refresh_current_route_now_playing_selections();
+                update_sidebar_pin_playback(&event_shell);
+                event_shell.withdraw_now_playing_notification();
+                event_shell.update_media_controls_after(None);
+            }
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        let mut frames = event_shell.products.playback.visualizer_frames();
+        while frames.changed().await.is_ok() {
+            let frame = Arc::clone(&frames.borrow_and_update());
+            let matches = event_shell
+                .player_ui
+                .selected_playback()
+                .as_deref()
+                .and_then(|player| player.transport.current.as_ref())
+                .is_some_and(|current| current.id.run == Some(frame.run));
+            if matches {
+                event_shell
+                    .player_ui
+                    .apply_visualizer_levels(frame.levels.clone());
+            }
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        while let Ok(waveform) = waveform.recv().await {
+            apply_waveform(&event_shell, waveform);
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        while let Ok(event) = lyrics.recv().await {
+            apply_lyrics_event(&event_shell, event);
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    let mut current_lyrics = shell.products.lyrics.current();
+    current_lyrics.mark_changed();
+    glib::spawn_future_local(async move {
+        while current_lyrics.changed().await.is_ok() {
+            let current = current_lyrics.borrow_and_update().clone();
+            event_shell.player_ui.apply_current_lyrics(current);
+            event_shell.update_media_controls();
+        }
+    });
+
+    let event_shell = Rc::clone(shell);
+    glib::spawn_future_local(async move {
+        while let Ok(update) = release_updates.recv().await {
+            apply_release_update(&event_shell, update);
+        }
+    });
+
+    // What a plugin says outside an action shows as a toast, until Rufin closes.
+    let notices = shell.products.plugins.notices();
+    let (said, shown) = async_channel::unbounded();
+    shell.products.runtime.spawn(async move {
+        while let Some(notice) = notices.next().await {
+            if said.send(notice).await.is_err() {
+                break;
+            }
+        }
+    });
+    let feedback = Rc::clone(&shell.control_feedback);
+    glib::spawn_future_local(async move {
+        while let Ok(notice) = shown.recv().await {
+            feedback.show_feedback_toast(notice);
+        }
+    });
+}
+
+/// The configured sources or the selection changed. Pages, pins, the search and the playlist
+/// picker read a new source or music folder, or none, from the change that follows it
+/// (`Changed::scope`), the startup selection's included.
+fn apply_source_configuration(shell: &Rc<Shell>) {
+    let configured = shell.products.source.list_sources();
+    let unreachable = configured.sources.iter().any(|source| {
+        Some(&source.id) == configured.selected_source_id.as_ref() && source.unreachable
+    });
+    shell.chrome.topbar.set_source_state(
+        unreachable,
+        configured.offline.on.then_some(&configured.offline.label),
+    );
+    let lost = |folders: &[LocalFolder], path: &str| {
+        folders
+            .iter()
+            .any(|folder| folder.unavailable && folder.path == path)
+    };
+    let newly_lost = configured
+        .local_folders
+        .iter()
+        .filter(|folder| {
+            folder.unavailable
+                && !lost(
+                    &shell.source.configured.borrow().local_folders,
+                    &folder.path,
+                )
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    for folder in configured
+        .local_folders
+        .iter()
+        .filter(|folder| !folder.unavailable)
+    {
+        shell
+            .control_feedback
+            .clear_sticky(&folder_recovery_key(&folder.path));
+    }
+    *shell.source.configured.borrow_mut() = configured;
+    for folder in newly_lost {
+        show_local_folder_recovery(shell, folder);
+    }
+    // The first run's dialog moves to its last page once a source exists.
+    shell.update_add_server_dialog();
+    shell.products.lyrics.refresh_write_access();
+    shell.chrome.topbar.refresh_lyrics_cache_prompt();
+    if shell.products.source.selected_library().is_none() {
+        shell.refresh_playlist_picker();
+    }
+    shell.player_ui.update_bottom_player();
+}
+
+fn apply_source_event(shell: &Rc<Shell>, event: SourceEvent) {
+    match event {
+        SourceEvent::FavoriteRejected => shell
+            .control_feedback
+            .show_feedback_toast(tr("Could not update favorites")),
+        SourceEvent::PlaylistSourceMismatch(source_id) => {
+            let source_name = shell
+                .source
+                .configured
+                .borrow()
+                .sources
+                .iter()
+                .find(|source| source.id == source_id)
+                .map(crate::widgets::source_labels::configured_source_display_name)
+                .unwrap_or_else(|| source_id.as_str().to_string());
+            shell.control_feedback.show_feedback_toast(tr_with(
+                "This playlist only accepts {source} tracks",
+                &[("source", &source_name)],
+            ));
+        }
+    }
+}
+
+/// Makes `selected` the selection here: a new session for another source or music folder,
+/// whose dialogs close with the old one.
+fn install_selected(shell: &Rc<Shell>, selected: rufin_core::runtime::SelectedLibrary) {
+    if !rufin_core::runtime::SelectedLibrary::same(
+        shell.selected_library().as_deref(),
+        Some(&selected),
+        true,
+    ) {
+        shell
+            .selected_ui
+            .install(super::selected_ui::SelectedUiSession::new(selected));
+    } else if let Some(mut session) = shell.selected_ui.session_mut() {
+        session.library = selected;
+    }
+}
+
+fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
+    // The reads below run in the selection as it is now.
+    if changed.all || changed.scope || !changed.sources.is_empty() {
+        match shell.products.source.selected_library() {
+            Some(selected) => install_selected(shell, selected),
+            None => drop(shell.selected_ui.take()),
+        }
+    }
+    shell.search_session.apply_changed(changed);
+    shell.show_activity_changes(changed);
+    shell.shown_rows.borrow_mut().retain(|rows| {
+        let Some(rows) = rows.upgrade() else {
+            return false;
+        };
+        let rows = crate::widgets::view_model::Rows::<library::Row>::of(&rows);
+        rows.show_changes(&shell.products.source, changed, rows.view().as_deref());
+        true
+    });
+    super::navigation::show_pin_changes(shell, changed);
+    if changed.all
+        || !changed.sources.is_empty()
+        || changed.scope
+        || !changed.playlists.is_empty()
+        || changed.playlist_lists
+    {
+        shell.refresh_playlist_picker();
+    }
+    if rufin_core::view::pins_refresh(&shell.products.source, changed)
+        && !super::navigation::pins_read_covers(shell, changed, first_pass)
+    {
+        super::navigation::refresh_sidebar_pins(shell);
+    }
+    shell.apply_to_mounted_route(changed);
+    shell.prepare_selected_startup_route();
+}
+
+fn apply_source_operation(shell: &Rc<Shell>, operation: SourceOperation) {
+    let previous_operation = shell.source.operation.borrow().clone();
+    let previously_blocked = previous_operation.blocks_library();
+    let started_blocking = source_operation_started_blocking(&previous_operation, &operation);
+    *shell.source.operation.borrow_mut() = operation.clone();
+    // An added server ends the add once it is selected, whatever the watch shows next.
+    if matches!(previous_operation, SourceOperation::Adding { .. })
+        && !matches!(
+            operation,
+            SourceOperation::Adding { .. } | SourceOperation::Failed { .. }
+        )
+        && shell.products.source.selected_library().is_some()
+        && !shell.shows_first_run()
+    {
+        shell.complete_add_server_dialog();
+    }
+    if matches!(
+        operation,
+        SourceOperation::Idle | SourceOperation::Failed { .. }
+    ) {
+        shell.chrome.topbar.refresh_lyrics_cache_prompt();
+    }
+    apply_source_progress(shell, &previous_operation, &operation);
+
+    match &operation {
+        SourceOperation::Adding { .. } | SourceOperation::Switching { .. } => {
+            if started_blocking && matches!(operation, SourceOperation::Adding { .. }) {
+                shell.close_preferences_dialog();
+            }
+            shell.update_add_server_dialog();
+            if !shell.has_active_mounted_route() {
+                shell.startup.route_revealed.set(false);
+                shell.render_startup_loading_view();
+            }
+        }
+        SourceOperation::Refreshing { .. } | SourceOperation::Downloading { .. } => {
+            // The first run's last page shows the refresh that follows the add.
+            if shell.shows_first_run() {
+                shell.update_add_server_dialog();
+            }
+        }
+        SourceOperation::Failed {
+            message, add_form, ..
+        } => {
+            warn!(error = %message, "source operation failed");
+            if *add_form {
+                if !shell.restore_add_server_dialog_after_failure() {
+                    shell.update_add_server_dialog();
+                }
+                if previously_blocked {
+                    shell.prepare_startup_route_content();
+                }
+            } else if previously_blocked {
+                shell.prepare_startup_route_content();
+            }
+        }
+        SourceOperation::Idle => shell.update_add_server_dialog(),
+    }
+    // The watch keeps only the latest operation, so the Idle that ended a switch may arrive
+    // as the refresh that followed it.
+    shell.prepare_selected_startup_route();
+}
+
+const SOURCE_PROGRESS: &str = "source-progress";
+
+/// A refresh shows its progress in the toast until it ends; adds and switches, and the first
+/// run's refresh, have the loading page instead, and caching artwork and lyrics its Storage page.
+fn apply_source_progress(shell: &Shell, previous: &SourceOperation, operation: &SourceOperation) {
+    match operation {
+        SourceOperation::Refreshing {
+            source_id,
+            progress,
+        } if !shell.shows_first_run() => {
+            let continues = matches!(
+                previous,
+                SourceOperation::Refreshing {
+                    source_id: previous_source_id,
+                    progress: previous_progress,
+                } if previous_source_id == source_id && previous_progress.stage == progress.stage
+            );
+            let fraction = progress.total.is_some_and(|total| total > 0).then(|| {
+                let next = source_progress_fraction(progress);
+                let shown = shell.source.refresh_fraction.get();
+                if continues { shown.max(next) } else { next }
+            });
+            shell
+                .source
+                .refresh_fraction
+                .set(fraction.unwrap_or_default());
+            shell.control_feedback.set_sticky(
+                SOURCE_PROGRESS,
+                Notice::working(source_progress_text(progress), fraction),
+            );
+        }
+        SourceOperation::Failed {
+            message,
+            add_form: false,
+            ..
+        } => {
+            shell.control_feedback.clear_sticky(SOURCE_PROGRESS);
+            shell.control_feedback.show_feedback_toast(message.clone());
+        }
+        _ => shell.control_feedback.clear_sticky(SOURCE_PROGRESS),
+    }
+}
+
+fn source_progress_fraction(progress: &SourceProgress) -> f64 {
+    match progress.total {
+        Some(0) => 1.0,
+        Some(total) => progress.completed.min(total) as f64 / total as f64,
+        None => 0.0,
+    }
+}
+
+fn source_operation_started_blocking(previous: &SourceOperation, next: &SourceOperation) -> bool {
+    !previous.blocks_library() && next.blocks_library()
+}
+
+fn apply_source_discovery(shell: &Rc<Shell>, update: DiscoveryUpdate) {
+    if update.provider != shell.source.discovery_provider.get() {
+        return;
+    }
+    *shell.source.discovered_servers.borrow_mut() = update.servers.to_vec();
+    *shell.source.discovery_status.borrow_mut() = update.status.clone();
+    shell
+        .source
+        .discovery_running
+        .set(matches!(update.status, DiscoveryStatus::Searching));
+    shell.update_add_server_discovery();
+}
+
+fn apply_playback_projection(shell: &Rc<Shell>, projection: playback::PlaybackProjection) {
+    let previous_player = shell.player_ui.selected_playback().as_deref().cloned();
+    let playback::PlaybackProjection { view, notices } = projection;
+    let queue_window_changed = previous_player.as_ref().is_none_or(|previous| {
+        previous.queue.revision != view.queue.revision
+            || previous.queue_loading != view.queue_loading
+            || previous.queue.total != view.queue.total
+            || previous.queue_window != view.queue_window
+    });
+    shell.player_ui.replace_player(view.clone());
+    finish_playback_projection(shell, previous_player, view, notices, queue_window_changed);
+}
+
+fn finish_playback_projection(
+    shell: &Rc<Shell>,
+    previous_player: Option<playback::PlaybackView>,
+    next_player: playback::PlaybackView,
+    notices: Vec<playback::PlaybackNotice>,
+    queue_window_changed: bool,
+) {
+    let previous_media = previous_player
+        .as_ref()
+        .and_then(|player| player.transport.current.as_ref())
+        .map(|current| &current.id);
+    let next_media = next_player
+        .transport
+        .current
+        .as_ref()
+        .map(|current| &current.id);
+    let media_changed = previous_media != next_media;
+    let notification_became_sendable = !now_playing_notification_can_send(
+        &shell.settings.current.borrow(),
+        previous_player.as_ref(),
+    ) && now_playing_notification_can_send(
+        &shell.settings.current.borrow(),
+        Some(&next_player),
+    );
+    let lyrics_timing_changed = media_changed
+        || previous_player
+            .as_ref()
+            .map(|player| player.transport.state)
+            != Some(next_player.transport.state)
+        || previous_player
+            .as_ref()
+            .map(|player| player.transport.position_millis)
+            != Some(next_player.transport.position_millis);
+    let fullscreen_refresh = fullscreen_playback_refresh(previous_player.as_ref(), &next_player);
+    let static_playback_changed = matches!(fullscreen_refresh, FullscreenPlaybackRefresh::Static);
+    let now_playing =
+        static_playback_changed.then(|| NowPlayingPresentation::new(Some(&next_player), false));
+    let position_only =
+        bottom_player_can_update_position_only(previous_player.as_ref(), &next_player);
+    let media_controls_static_changed =
+        media_controls_static_state_changed(previous_player.as_ref(), &next_player);
+    let previous_queue_current = previous_player
+        .as_ref()
+        .and_then(|player| player.queue.current_index.as_ref());
+    let next_queue_current = next_player.queue.current_index.as_ref();
+    let queue_panel_changed = queue_panel_refresh_needed(
+        queue_window_changed,
+        previous_queue_current,
+        next_queue_current,
+    );
+
+    if queue_window_changed && shell.player_ui.selected_queue().is_some() {
+        shell.player_ui.refresh_queue_window();
+    }
+
+    let previous_route_track = route_current_track(previous_player.as_ref());
+    let next_route_track = route_current_track(Some(&next_player));
+    if previous_route_track != next_route_track {
+        shell.refresh_current_route_now_playing_selections();
+        update_sidebar_pin_playback(shell);
+    }
+    if previous_player.as_ref().is_none_or(|previous| {
+        previous.transport.current != next_player.transport.current
+            || previous.transport.desired_playing != next_player.transport.desired_playing
+            || previous.transport.state != next_player.transport.state
+    }) {
+        shell.refresh_mounted_radio();
+        shell.player_ui.sync_picture();
+    }
+    shell
+        .player_ui
+        .maybe_clear_player_seek_preview(&next_player, media_changed);
+    if let Some(now_playing) = now_playing.as_ref() {
+        shell
+            .player_ui
+            .update_bottom_player_with(&next_player, now_playing);
+    }
+    if position_only {
+        shell.player_ui.update_bottom_player_position();
+    } else if !static_playback_changed {
+        shell.player_ui.update_bottom_player_transport();
+    }
+
+    let mut media_controls_discontinuity = None;
+    let mut notification_started_run = None;
+    for notice in notices {
+        match notice {
+            playback::PlaybackNotice::PositionDiscontinuity(discontinuity) => {
+                media_controls_discontinuity = Some(discontinuity);
+            }
+            playback::PlaybackNotice::RunStarted(run) => {
+                notification_started_run = Some(run);
+            }
+            playback::PlaybackNotice::OperationFailed(error) => {
+                show_playback_failure(shell, &next_player, error);
+            }
+            playback::PlaybackNotice::Message(text) => {
+                shell.control_feedback.show_feedback_toast(text);
+            }
+        }
+    }
+
+    if now_playing_notification_should_withdraw(
+        &shell.settings.current.borrow(),
+        Some(&next_player),
+    ) {
+        shell.withdraw_now_playing_notification();
+    }
+    if media_changed {
+        if let Some(lyrics) = shell.player_ui.selected_lyrics() {
+            lyrics.right_pane.clear_follow_scroll_pause();
+            lyrics.fullscreen_pane.clear_follow_scroll_pause();
+        }
+        shell.player_ui.cancel_scheduled_lyrics_highlight();
+        shell.player_ui.render_lyrics_panel();
+    }
+    if notification_started_run.is_some_and(|run| {
+        next_player
+            .transport
+            .current
+            .as_ref()
+            .is_some_and(|media| media.id.run == Some(run))
+    }) || notification_became_sendable
+    {
+        shell.notify_now_playing(Some(&next_player));
+    }
+    if let Some(now_playing) = now_playing.as_ref() {
+        shell.player_ui.update_fullscreen_player_with(now_playing);
+    }
+    if fullscreen_refresh != FullscreenPlaybackRefresh::None {
+        shell.player_ui.sync_visualizer_state();
+    }
+    if lyrics_timing_changed {
+        shell.player_ui.update_lyrics_highlight();
+    }
+    shell.update_suspend_inhibit(&next_player);
+    if media_controls_static_changed {
+        shell.update_media_controls_after(media_controls_discontinuity);
+    } else {
+        shell.update_media_controls_position_after(
+            next_player
+                .transport
+                .current
+                .as_ref()
+                .map(|_| next_player.transport.position_millis),
+            media_controls_discontinuity,
+        );
+    }
+    if queue_panel_changed && !queue_window_changed {
+        shell.player_ui.schedule_queue_panel_render();
+    }
+}
+
+fn show_playback_failure(shell: &Rc<Shell>, next: &playback::PlaybackView, error: String) {
+    let current = next
+        .transport
+        .current
+        .as_ref()
+        .filter(|_| next.transport.error.is_some());
+    let Some(current) = current else {
+        shell
+            .control_feedback
+            .show_feedback_toast(playback_error_toast(&error));
+        return;
+    };
+    let media = current.id.clone();
+    let uri = current.row.track.media_uri.clone();
+    let source = shell.products.source.clone();
+    let result = shell
+        .products
+        .runtime
+        .spawn(async move { source.unavailable_local_folder(&uri).await });
+    let shell = Rc::downgrade(shell);
+    glib::spawn_future_local(async move {
+        let folder = result.await.unwrap_or(None);
+        let Some(shell) = shell.upgrade() else { return };
+        if current_playback_media_id(shell.player_ui.selected_playback().as_deref()).as_ref()
+            != Some(&media)
+        {
+            return;
+        }
+        if let Some(folder) = folder {
+            show_local_folder_recovery(&shell, folder);
+        } else {
+            shell
+                .control_feedback
+                .show_feedback_toast(playback_error_toast(&error));
+        }
+    });
+}
+
+fn folder_recovery_key(path: &str) -> String {
+    format!("folder:{path}")
+}
+
+/// Says which Local folder cannot be read and offers to choose it again, while the folder stays
+/// that way.
+fn show_local_folder_recovery(shell: &Rc<Shell>, folder: LocalFolder) {
+    let location = desktop_integration::display_path(std::path::Path::new(&folder.location));
+    let key = folder_recovery_key(&folder.path);
+    let recovery_shell = Rc::downgrade(shell);
+    let notice = Notice::message(tr_with(
+        "Music folder is unavailable: {folder}",
+        &[("folder", &location)],
+    ))
+    .action(tr("Locate Folder"), move || {
+        if let Some(shell) = recovery_shell.upgrade() {
+            crate::preferences::preferences::locate_local_folder(&shell, folder);
+        }
+    });
+    shell.control_feedback.set_sticky(&key, notice);
+}
+
+fn queue_panel_refresh_needed(
+    page_changed: bool,
+    previous_current: Option<&usize>,
+    next_current: Option<&usize>,
+) -> bool {
+    page_changed || previous_current != next_current
+}
+
+fn bottom_player_can_update_position_only(
+    previous: Option<&playback::PlaybackView>,
+    next: &playback::PlaybackView,
+) -> bool {
+    previous.is_some_and(|previous| {
+        previous.transport.current == next.transport.current
+            && previous.transport.effective_state() == next.transport.effective_state()
+            && previous.transport.duration_millis == next.transport.duration_millis
+            && previous.transport.can_seek == next.transport.can_seek
+            && previous.transport.buffering_percent == next.transport.buffering_percent
+            && previous.transport.error == next.transport.error
+            && previous.controls == next.controls
+    })
+}
+
+fn media_controls_static_state_changed(
+    previous: Option<&playback::PlaybackView>,
+    next: &playback::PlaybackView,
+) -> bool {
+    previous.is_none_or(|previous| {
+        previous.transport.current != next.transport.current
+            || previous.transport.effective_state() != next.transport.effective_state()
+            || previous.transport.duration_millis != next.transport.duration_millis
+            || previous.transport.can_seek != next.transport.can_seek
+            || previous.controls.repeat_mode != next.controls.repeat_mode
+            || previous.controls.shuffle_enabled != next.controls.shuffle_enabled
+            || previous.controls.auto_dj_enabled != next.controls.auto_dj_enabled
+            || previous.controls.volume != next.controls.volume
+            || previous.queue.next_index != next.queue.next_index
+            || previous.queue.can_next != next.queue.can_next
+    })
+}
+
+fn apply_waveform(shell: &Rc<Shell>, waveform: WaveformProjection) {
+    shell.player_ui.set_waveform(waveform);
+    shell.player_ui.update_bottom_player_transport();
+}
+
+fn apply_lyrics_event(shell: &Rc<Shell>, event: rufin_core::lyrics::LyricsEvent) {
+    match event {
+        rufin_core::lyrics::LyricsEvent::JapaneseDictionaryChanged(status) => {
+            shell.player_ui.apply_japanese_dictionary_status(status)
+        }
+        rufin_core::lyrics::LyricsEvent::SearchFinished {
+            media_id,
+            query,
+            result,
+        } => match result {
+            Ok(results) => shell.player_ui.apply_lyrics_search_results(
+                media_id,
+                query.artist_name,
+                query.track_name,
+                results,
+            ),
+            Err(error) => shell.player_ui.apply_lyrics_search_failed(
+                media_id,
+                query.artist_name,
+                query.track_name,
+                error,
+            ),
+        },
+        rufin_core::lyrics::LyricsEvent::Saved { media_id, path } => {
+            if current_playback_media_id(shell.player_ui.selected_playback().as_deref()).as_ref()
+                == Some(&media_id)
+            {
+                shell.player_ui.apply_lyrics_saved(media_id, path);
+            }
+        }
+        rufin_core::lyrics::LyricsEvent::SourceSaveFailed { media_id, error } => {
+            if current_playback_media_id(shell.player_ui.selected_playback().as_deref())
+                .is_some_and(|current| current.media_uri == media_id.media_uri)
+            {
+                shell
+                    .control_feedback
+                    .show_feedback_toast(rufin_core::lyrics::lyrics_save_failure_text(&error));
+            }
+        }
+    }
+}
+
+fn playback_error_toast(error: &str) -> String {
+    match error {
+        "Not Found"
+        | "File not found"
+        | "Resource not found"
+        | "Resource not found."
+        | "the configured source no longer exists"
+        | "Could not play this track" => tr("Could not play this track"),
+        "Track unavailable" => tr("Track unavailable"),
+        "Format not supported" => tr("Format not supported"),
+        "Couldn't decode this track" => tr("Couldn't decode this track"),
+        "Access denied" => tr("Access denied"),
+        "Couldn't connect to the server" => tr("Couldn't connect to the server"),
+        "Audio output failed" => tr("Audio output failed"),
+        "Selected audio output is unavailable" => tr("Selected audio output is unavailable"),
+        _ => error.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use playback::{
+        ControlsView, PlaybackView, QueueRepeatMode, QueueSummaryView, TransportStatus,
+        TransportView,
+    };
+    use sources::SourceId;
+
+    use super::{
+        bottom_player_can_update_position_only, media_controls_static_state_changed,
+        queue_panel_refresh_needed, source_operation_started_blocking, source_progress_fraction,
+    };
+    use rufin_core::runtime::source::SourceOperation;
+    use sources::{SourceProgress, SourceProgressStage};
+
+    #[test]
+    fn playback_toasts_omit_backend_diagnostics() {
+        assert_eq!(
+            super::playback_error_toast("the configured source no longer exists"),
+            localization::tr("Could not play this track")
+        );
+        assert_eq!(
+            super::playback_error_toast("Resource not found"),
+            localization::tr("Could not play this track")
+        );
+        assert_eq!(
+            super::playback_error_toast("Could not play this track"),
+            localization::tr("Could not play this track")
+        );
+        let rejected =
+            "Plex Companion queues require Plex music from one configured server and profile";
+        assert_eq!(super::playback_error_toast(rejected), rejected);
+    }
+
+    fn adding() -> SourceOperation {
+        SourceOperation::Adding {
+            progress: SourceProgress {
+                stage: SourceProgressStage::Connecting,
+                completed: 0,
+                total: None,
+            },
+        }
+    }
+
+    #[test]
+    fn source_progress_does_not_restart_the_blocking_transition() {
+        assert!(source_operation_started_blocking(
+            &SourceOperation::Idle,
+            &adding()
+        ));
+        assert!(!source_operation_started_blocking(&adding(), &adding()));
+        assert!(source_operation_started_blocking(
+            &SourceOperation::Idle,
+            &SourceOperation::Switching {
+                target: SourceId::new("target"),
+                progress: SourceProgress {
+                    stage: SourceProgressStage::Connecting,
+                    completed: 0,
+                    total: None,
+                },
+            }
+        ));
+    }
+
+    #[test]
+    fn source_progress_follows_the_visible_stage_ratio() {
+        let fraction = |stage, completed, total| {
+            source_progress_fraction(&SourceProgress {
+                stage,
+                completed,
+                total,
+            })
+        };
+        assert_eq!(fraction(SourceProgressStage::Connecting, 0, None), 0.0);
+        assert_eq!(fraction(SourceProgressStage::Tracks, 200, None), 0.0);
+        assert_eq!(fraction(SourceProgressStage::Tracks, 10, Some(10)), 1.0);
+        assert_eq!(fraction(SourceProgressStage::Tracks, 0, Some(10)), 0.0);
+        assert_eq!(fraction(SourceProgressStage::Tracks, 5, Some(10)), 0.5);
+        assert_eq!(
+            fraction(SourceProgressStage::Tracks, 52, Some(2_584)),
+            52.0 / 2_584.0
+        );
+        assert_eq!(fraction(SourceProgressStage::Finalizing, 1, Some(1)), 1.0);
+    }
+
+    #[test]
+    fn queue_panel_refresh_ignores_unchanged_playback_ticks() {
+        let current = 0;
+        let next = 1;
+
+        assert!(!queue_panel_refresh_needed(
+            false,
+            Some(&current),
+            Some(&current)
+        ));
+        assert!(queue_panel_refresh_needed(
+            false,
+            Some(&current),
+            Some(&next)
+        ));
+        assert!(queue_panel_refresh_needed(
+            true,
+            Some(&current),
+            Some(&current)
+        ));
+    }
+
+    #[test]
+    fn playback_ticks_only_update_position_owned_surfaces() {
+        let previous = idle_playback_view();
+        let mut tick = previous.clone();
+        tick.transport.position_millis = 500;
+
+        assert!(bottom_player_can_update_position_only(
+            Some(&previous),
+            &tick
+        ));
+        assert!(!media_controls_static_state_changed(Some(&previous), &tick));
+
+        let mut seekability_change = tick.clone();
+        seekability_change.transport.can_seek = true;
+        for (previous, next) in [(&tick, &seekability_change), (&seekability_change, &tick)] {
+            assert!(!bottom_player_can_update_position_only(
+                Some(previous),
+                next
+            ));
+            assert!(media_controls_static_state_changed(Some(previous), next));
+        }
+
+        let mut state_change = tick.clone();
+        state_change.transport.state = TransportStatus::Playing;
+        state_change.transport.desired_playing = true;
+        assert!(!bottom_player_can_update_position_only(
+            Some(&tick),
+            &state_change
+        ));
+        assert!(media_controls_static_state_changed(
+            Some(&tick),
+            &state_change
+        ));
+
+        let mut duration_change = tick.clone();
+        duration_change.transport.duration_millis = 2_000;
+        assert!(media_controls_static_state_changed(
+            Some(&tick),
+            &duration_change
+        ));
+
+        let mut queue_change = tick.clone();
+        queue_change.queue.next_index = Some(1);
+        assert!(bottom_player_can_update_position_only(
+            Some(&tick),
+            &queue_change
+        ));
+        assert!(media_controls_static_state_changed(
+            Some(&tick),
+            &queue_change
+        ));
+    }
+
+    fn idle_playback_view() -> PlaybackView {
+        PlaybackView {
+            queue_loading: false,
+            queue_window: Vec::new(),
+            queue: QueueSummaryView {
+                revision: 0,
+                total: 0,
+                current_index: None,
+                next_index: None,
+                can_next: false,
+            },
+            transport: TransportView {
+                current: None,
+                state: TransportStatus::Stopped,
+                desired_playing: false,
+                position_millis: 0,
+                position_observed_at_millis: 0,
+                playback_rate: 1.0,
+                duration_millis: 0,
+                can_seek: false,
+                buffering_percent: None,
+                error: None,
+            },
+            controls: ControlsView {
+                repeat_mode: QueueRepeatMode::Off,
+                shuffle_enabled: false,
+                auto_dj_enabled: false,
+                volume: 1.0,
+                muted: false,
+                audio_output: None,
+                playback_output: playback::PlaybackOutput::Local,
+                sleep_timer: None,
+                output_setup: None,
+            },
+        }
+    }
+}

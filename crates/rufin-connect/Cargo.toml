@@ -1,0 +1,38 @@
+[package]
+name = "rufin-connect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.96"
+publish = false
+
+[features]
+bindings = ["dep:uniffi"]
+
+[dependencies]
+anyhow = "1"
+blake3.workspace = true
+data-encoding = "2"
+futures-util.workspace = true
+iroh = { version = "1.5.0", default-features = false, features = ["tls-aws-lc-rs"] }
+noq = { version = "1.5", default-features = false }
+localization.workspace = true
+rustls = { workspace = true, features = ["prefer-post-quantum"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["raw_value"] }
+sqlx.workspace = true
+mdns-sd.workspace = true
+tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing.workspace = true
+vodozemac = { version = "0.11.2", default-features = false }
+url.workspace = true
+uniffi = { workspace = true, optional = true }
+parking_lot.workspace = true
+
+[dev-dependencies]
+iroh-relay = { version = "1.5", default-features = false, features = ["server"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

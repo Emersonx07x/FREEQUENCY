@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface domain="rufin">
+  <requires lib="gtk" version="4.20"/>
+
+  <template class="RufinCollectionGridCoverView" parent="GtkWidget">
+    <property name="hexpand">true</property>
+    <property name="halign">fill</property>
+    <property name="valign">start</property>
+    <child>
+      <object class="GtkOverlay" id="overlay">
+        <property name="hexpand">true</property>
+        <property name="vexpand">true</property>
+        <property name="halign">fill</property>
+        <property name="valign">fill</property>
+        <style>
+          <class name="cover-frame"/>
+        </style>
+        <child>
+          <object class="GtkBox" id="cover_host">
+            <property name="width-request">1</property>
+            <property name="height-request">1</property>
+            <property name="hexpand">true</property>
+            <property name="vexpand">true</property>
+            <property name="halign">fill</property>
+            <property name="valign">fill</property>
+            <property name="can-target">false</property>
+            <property name="overflow">hidden</property>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>
