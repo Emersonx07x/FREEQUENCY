@@ -41,3 +41,7 @@ A aprovação de uma ideia não encerra o item de implementação. Os checkpoint
 - `.github/workflows/freequency-regressions.yml`: testes Rust extensivos iniciados manualmente e independentes do artefato. Executar após o cache do instalador estar salvo, quando possível. Limite de 240 minutos; não é promessa de duração.
 - `validate-release-031.py` substitui a verificação de versão 0.3.0 nesta dev; o script 030 permanece histórico. Os testes estáticos da etapa 030 continuam obrigatórios enquanto verificarem invariantes preservados.
 - Sem toolchain Rust/GTK Windows neste ambiente, a execução dos workflows e a inspeção do player real ainda não foram feitas. Os temas estão registrados no código e as cores básicas passam nas verificações numéricas; ainda não foram visualizados no player.
+
+### Correção de estabilidade adicional — miniaturas de arraste
+- Relato Windows de 22/12: previews flutuantes permanecem visíveis após arrastar capas. A dev agora limpa explicitamente o ícone compartilhado, por conclusão/cancelamento do GTK ou GDK e antes de outro arraste. Payload e destino não foram modificados.
+- Validação estática adicionada; execução Rust e teste no aplicativo Windows pendentes. Consulte o roteiro de regressão em TESTES-0.3.0-WINDOWS.md.

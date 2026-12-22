@@ -213,6 +213,28 @@ pub fn style_order_drop_target(
 pub struct MediaDragPreviewBinding {
     prepared: Rc<RefCell<Option<PlaylistDragPreview>>>,
     active_tile: Rc<RefCell<Option<ArtworkTile>>>,
+    active_icon: Rc<RefCell<Option<glib::WeakRef<gtk::DragIcon>>>>,
+}
+
+// GTK normally destroys its drag icon with the drag, but a custom native drag
+// surface can remain visible on Windows. Track only a weak reference, and never
+// ask for a new DragIcon while handling a completed drag. There can be at most
+// one visible media preview on this UI thread, even across recycled grid cells.
+thread_local! {
+    static LAST_MEDIA_DRAG_ICON: RefCell<Option<glib::WeakRef<gtk::DragIcon>>> =
+        const { RefCell::new(None) };
+}
+
+fn dismiss_drag_icon(icon: &gtk::DragIcon) {
+    icon.set_visible(false);
+    icon.set_child(None::<&gtk::Widget>);
+}
+
+fn dismiss_last_media_drag_icon() {
+    let previous = LAST_MEDIA_DRAG_ICON.with(|last| last.borrow_mut().take());
+    if let Some(icon) = previous.and_then(|weak| weak.upgrade()) {
+        dismiss_drag_icon(&icon);
+    }
 }
 
 #[derive(Clone)]
@@ -234,10 +256,12 @@ impl MediaDragPreviewBinding {
     pub fn connect(&self, source: &gtk::DragSource) {
         let prepared = Rc::clone(&self.prepared);
         let active_tile = Rc::clone(&self.active_tile);
+        let active_icon = Rc::clone(&self.active_icon);
         source.connect_drag_begin(move |_, drag| {
             let Some(preview) = prepared.borrow().clone() else {
                 return;
             };
+            dismiss_last_media_drag_icon();
             active_tile.borrow_mut().take();
             let cover = match preview.artwork {
                 PlaylistDragPreviewArtwork::Resident(artwork) => artwork.map(|artwork| {
@@ -261,7 +285,35 @@ impl MediaDragPreviewBinding {
                 }
             };
             let icon = compact_playlist_drag_icon(cover, &preview.title);
-            gtk::DragIcon::for_drag(drag).set_child(Some(&icon));
+            let drag_icon = gtk::DragIcon::for_drag(drag);
+            drag_icon.set_child(Some(&icon));
+            drag_icon.set_visible(true);
+            active_icon.replace(Some(drag_icon.downgrade()));
+            LAST_MEDIA_DRAG_ICON.with(|last| {
+                last.replace(Some(drag_icon.downgrade()));
+            });
+
+            // These lower-level notifications also cover a drag whose original
+            // list item/controller has been removed during a catalog refresh.
+            // Bind each callback to that drag's icon, not the next drag's.
+            let weak = drag_icon.downgrade();
+            drag.connect_drop_performed(move |_| {
+                if let Some(icon) = weak.upgrade() {
+                    dismiss_drag_icon(&icon);
+                }
+            });
+            let weak = drag_icon.downgrade();
+            drag.connect_dnd_finished(move |_| {
+                if let Some(icon) = weak.upgrade() {
+                    dismiss_drag_icon(&icon);
+                }
+            });
+            let weak = drag_icon.downgrade();
+            drag.connect_cancel(move |_, _| {
+                if let Some(icon) = weak.upgrade() {
+                    dismiss_drag_icon(&icon);
+                }
+            });
             drag.set_hotspot(
                 PLAYLIST_DRAG_ICON_COVER_SIZE / 2,
                 PLAYLIST_DRAG_ICON_COVER_SIZE / 2,
@@ -269,6 +321,12 @@ impl MediaDragPreviewBinding {
         });
         let finished = self.clone();
         source.connect_drag_end(move |_, _, _| finished.clear());
+        let cancelled = self.clone();
+        source.connect_drag_cancel(move |_, _, _| {
+            cancelled.clear();
+            // Preserve GTK's default cancellation behavior and drag semantics.
+            false
+        });
     }
 
     pub fn prepare(&self, title: String, artwork: Option<gtk::gdk::Paintable>) {
@@ -294,6 +352,9 @@ impl MediaDragPreviewBinding {
     }
 
     pub fn clear(&self) {
+        if let Some(icon) = self.active_icon.borrow_mut().take().and_then(|weak| weak.upgrade()) {
+            dismiss_drag_icon(&icon);
+        }
         self.prepared.borrow_mut().take();
         self.active_tile.borrow_mut().take();
     }

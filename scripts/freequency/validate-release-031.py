@@ -223,3 +223,14 @@ assert pt[(None, "Disc number")][1] == ["Número do disco"]
 assert pt[(None, "Secondary release types")][1] == ["Tipos secundários de lançamento"]
 assert pt[(None, "Artist sort")][1] == ["Ordenação do artista"]
 print("PASS: distinct disc-number/subtitle, secondary release types and artist sort metadata labels.")
+
+# Media drag previews must be dismissed on both the widget and native drag paths.
+media_drag = read("crates/ui/src/widgets/media_drag.rs")
+dismiss = media_drag.split("fn dismiss_drag_icon(", 1)[1].split("\n}", 1)[0]
+assert "set_visible(false)" in dismiss and "set_child(None::<&gtk::Widget>)" in dismiss
+assert "active_icon: Rc<RefCell<Option<glib::WeakRef<gtk::DragIcon>>>>" in media_drag
+for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performed", "connect_dnd_finished", "connect_cancel"):
+    assert signal in media_drag, signal
+assert "dismiss_last_media_drag_icon();" in media_drag
+assert "media_drag_content_provider(capture_collection_selection(" in media_drag
+print("PASS: shared media drag preview dismissal hooks and preserved drag payload; Windows drag lifecycle check pending.")
