@@ -23,3 +23,5 @@
 - **Inicialização:** usuário confirmou abertura em "tela cheia" após reinício. Captura anterior indica janela maximizada com barra de tarefas Windows visível; confirmar distinção entre maximização e fullscreen antes de fechar teste.
 
 - **Seletor de saída:** captura mostra lista Padrão do sistema, Alto-falantes (High Definition Audio Device) e Alto-falantes (Redragon Gaming Headset), Redragon marcado, e "Formato de saída não informado". Menu e enumeração visual aprovados; confirmar troca física, retorno ao dispositivo anterior e áudio. Medidor estéreo visível, -14,4 dB indicado na captura; resposta dinâmica e precisão não comprovadas. Fila do artista com 545 faixas visível.
+
+- **Troca de saída de áudio:** após o teste de alternância e retorno solicitado, usuário confirmou que a reprodução continua normalmente. Aprovado nesse cenário; sem medição de latência, resolução da saída ou modo exclusivo.
