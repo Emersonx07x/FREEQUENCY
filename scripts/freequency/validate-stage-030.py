@@ -404,11 +404,18 @@ assert "brand_glow::install" in nav
 assert "fn masks(occupied:" in glow and "if occupied[index] { continue; }" in glow
 assert "local.freequency.player.png" in glow
 assert "TextureDownloader::new(&texture)" in glow and "alpha| *alpha >= 96" in glow
-assert "LOGO_SIZE: usize = 112" in glow
 brand_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
-assert any(i.find("./property[@name='pixel-size']") is not None
-    and i.find("./property[@name='pixel-size']").text == "112"
-    for i in brand_ui.findall(".//object[@class='GtkImage']"))
+brand_size = int(re.search(r"const LOGO_SIZE: usize = (\d+);", glow)[1])
+mask_size = int(re.search(r"const SIZE: usize = (\d+);", glow)[1])
+halo_radius = int(re.search(r"const RADIUS: usize = (\d+);", glow)[1])
+assert mask_size >= brand_size + 2 * halo_radius
+brand_overlay = next(o for o in brand_ui.findall(".//object[@class='GtkOverlay']")
+                     if o.find(".//object[@id='brand_neon']") is not None)
+brand_image = next(i for i in brand_overlay.findall(".//object[@class='GtkImage']")
+                   if i.find("./property[@name='icon-name']").text == "local.freequency.player")
+assert int(brand_image.find("./property[@name='pixel-size']").text) == brand_size
+assert all(int(brand_overlay.find(f"./property[@name='{dim}-request']").text) >= mask_size
+           for dim in ("width", "height"))
 assert "mask_surface(&self.edge" in glow and "cr.arc(" not in glow
 assert "area.connect_unmap" in glow and "id.remove()" in glow
 assert "window_can_render" in glow and "33_333" in glow

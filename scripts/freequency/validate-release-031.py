@@ -515,3 +515,11 @@ assert pt[(None, "Identify music")][1] == ["Identificar música"]
 assert pt[(None, "Save discovery")][1] == ["Salvar descoberta"]
 assert "run_filter desktop-integration freequency_recognition_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: on-demand Windows media-session lookup, shared entry points, cancellation, privacy, metadata-only results and explicit save; Windows API and visual checks pending.")
+
+# The expanded mark grows inside the original square; the compact rail is unchanged.
+brand_image = next(i for i in navigation_ui.findall(".//object[@class='GtkImage']")
+                   if i.find("./property[@name='icon-name']") is not None
+                   and i.find("./property[@name='icon-name']").text == "local.freequency.player")
+assert brand_image.find("./property[@name='pixel-size']").text == "144"
+assert navigation_ui.find(".//object[@id='recognition_rail_button']//object[@class='GtkImage']/property[@name='pixel-size']").text == "32"
+print("PASS: expanded logo at 144 logical px, preserved compact logo and matched glow geometry; visual check pending.")

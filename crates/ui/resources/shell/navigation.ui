@@ -55,7 +55,7 @@
                     <child type="overlay">
                       <object class="GtkImage">
                         <property name="icon-name">local.freequency.player</property>
-                        <property name="pixel-size">112</property>
+                        <property name="pixel-size">144</property>
                         <property name="halign">center</property>
                         <property name="valign">center</property>
                         <property name="accessible-role">presentation</property>

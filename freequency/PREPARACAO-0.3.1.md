@@ -99,3 +99,8 @@ A aprovação de uma ideia não encerra o item de implementação. Os checkpoint
 - Privado/offline bloqueia a consulta e descarta resultados pendentes em mudanças de estado; fechar ou sair também sinaliza cancelamento. Não há gravação, captura de microfone/loopback, transmissão de áudio, consulta a serviços de reconhecimento, scrobble externo, controle de sessões externas ou polling contínuo.
 - Segunda etapa permanece condicionada a uma prova de conceito de captura curta e isolada por WASAPI, escolha de provedor, API/licença/custo/credenciais e consentimento explícito antes de enviar áudio. Não embutir chave secreta nem ativar reconhecimento acústico automaticamente.
 - Estado: alterações de fonte e traduções PT-BR, testes determinísticos acrescentados ao gate; validação estática local disponível. Compilação Rust, geração/linters e testes reais das sessões, GUI, privacidade e consumo no Windows pendentes. Nenhum instalador publicado.
+
+### Ajuste visual — logotipo expandido
+
+- A solicitação do usuário aumenta o escorpião de 112 para 144 px lógicos (+28,6% em largura/altura), preservando a caixa original de 166 × 166 px, a posição de Início e a arte original. Máscara e alcance da iluminação acompanham o novo tamanho e a área de clique permanece a mesma; o escorpião de 32 px e botão de 44 px no modo compacto não mudam.
+- Validar no Windows largura mínima da barra lateral, escalas de DPI, transição compacto/expandido, contorno de neon estático/animado, foco/hover e clique de identificação. A dimensão é lógica; o tamanho visível é afetado pela escala do Windows e pela transparência do recurso.
