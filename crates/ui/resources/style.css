@@ -2910,16 +2910,23 @@ scale.volume-slider.vertical trough fill {
   background: transparent;
 }
 
-.lyrics-row:hover {
-  background: color-mix(in srgb, var(--accent-bg-color) 8%, transparent);
+/* Timed lyric rows are buttons. Do not inherit Adwaita's button hover
+   transitions: pointing at a verse is independent from the sung-line fade. */
+button.lyrics-row,
+button.lyrics-row:hover,
+button.lyrics-row:active,
+button.lyrics-row:focus-visible {
+  transition: none;
+  background-image: none;
 }
 
-.lyrics-row-active {
-  background: transparent;
+button.lyrics-row:hover,
+button.lyrics-row:focus-visible {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
 }
 
-.lyrics-row-active:hover {
-  background: color-mix(in srgb, var(--accent-bg-color) 8%, transparent);
+button.lyrics-row:active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
 }
 
 .table-link {

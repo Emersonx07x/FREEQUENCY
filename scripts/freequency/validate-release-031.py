@@ -195,3 +195,13 @@ assert "color 180ms" not in lyric_style and "font-weight" not in active_lyric_st
 for test in ("lyric_deadline_", "lyrics_finish_line", "rapid_lyrics_do_not_fall_back_to_long_scrolls"):
     assert f"run_filter ui {test}" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: lyric deadline/rate/offset hooks, frame-driven finite scrolling and short stable-metric transitions; compiled regressions and visual/audio checks pending.")
+
+# Timed lyrics provide immediate hover feedback, without affecting the sung row.
+hover_style = css.split("\nbutton.lyrics-row,\nbutton.lyrics-row:hover,", 1)[1].split("}", 1)[0]
+assert "transition: none;" in hover_style and "background-image: none;" in hover_style
+assert "button.lyrics-row:focus-visible" in hover_style
+assert "\n.lyrics-row:hover {" not in css
+timed_row = lyrics_view.split("let row: gtk::Widget = if let Some(start_millis) = line.start_millis {", 1)[1].split("} else {", 1)[0]
+assert 'row.set_cursor_from_name(Some("pointer"));' in timed_row
+assert "row.connect_clicked(move |_| seek(start_millis));" in timed_row
+print("PASS: timed lyric hover/press/focus state has no inherited transition; click-to-seek preserved. Windows response check pending.")

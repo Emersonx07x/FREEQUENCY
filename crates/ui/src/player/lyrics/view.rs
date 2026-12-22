@@ -1203,6 +1203,7 @@ impl LyricsPane {
             let row: gtk::Widget = if let Some(start_millis) = line.start_millis {
                 let row = gtk::Button::new();
                 row.add_css_class("flat");
+                row.set_cursor_from_name(Some("pointer"));
                 row.set_hexpand(true);
                 row.set_child(Some(&content));
                 let seek = Rc::clone(&seek);
