@@ -7909,3 +7909,6 @@ msgstr ""
 
 msgid "Hide the window from the taskbar when minimized"
 msgstr ""
+
+msgid "Unknown track"
+msgstr ""

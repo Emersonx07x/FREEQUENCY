@@ -4633,7 +4633,7 @@ msgid "Playing stream"
 msgstr "Transmitindo fluxo"
 
 msgid "Playing"
-msgstr "Nova playlist"
+msgstr "Em reprodução"
 
 msgid "Playlist File"
 msgstr "Arquivo de playlist"
@@ -8403,3 +8403,6 @@ msgstr "Minimizar para a bandeja"
 
 msgid "Hide the window from the taskbar when minimized"
 msgstr "Ocultar a janela da barra de tarefas ao minimizar"
+
+msgid "Unknown track"
+msgstr "Faixa desconhecida"

@@ -113,6 +113,8 @@ pub(crate) fn install_product_event_receivers(shell: &Rc<Shell>, receivers: Prod
                 event_shell.launch_restored(Some(super::startup::Restored::Session));
             } else {
                 event_shell.player_ui.clear_player();
+                #[cfg(target_os = "windows")]
+                event_shell.refresh_tray_playback();
                 event_shell.player_ui.refresh_queue_window();
                 event_shell.player_ui.update_bottom_player();
                 event_shell
@@ -533,6 +535,12 @@ fn finish_playback_projection(
         static_playback_changed.then(|| NowPlayingPresentation::new(Some(&next_player), false));
     let position_only =
         bottom_player_can_update_position_only(previous_player.as_ref(), &next_player);
+    #[cfg(target_os = "windows")]
+    if !position_only {
+        // This also catches mute, favorite changes and radio announcements;
+        // position ticks alone never rebuild the native menu or its icon.
+        shell.refresh_tray_playback();
+    }
     let media_controls_static_changed =
         media_controls_static_state_changed(previous_player.as_ref(), &next_player);
     let previous_queue_current = previous_player

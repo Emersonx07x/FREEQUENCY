@@ -115,3 +115,11 @@
 4. Clique rápido minimizar/restaurar, troca de maximização, diálogo de preferências, redução de movimento, vídeo animado e janela em tela cheia. Desativar a bandeja deve devolver o comportamento normal; testar fallback quando não for possível criar o ícone e recuperação após reiniciar o Explorer.
 5. Com o player oculto, selecionar Abrir configurações no menu da bandeja. A janela existente deve reaparecer com Geral aberto e a reprodução deve continuar; confirmar todas as ações de reprodução, privado/offline e Sair.
 6. Reiniciar e verificar persistência das opções. Executar os filtros de regressão freequency_minimize_to_tray_ e native_tray_menu_maps_every_command. A execução real ainda está pendente.
+
+### Menu rápido de reprodução (candidato 0.3.1)
+7. Abrir o menu com uma faixa local tocando, pausada e sem mídia ativa; conferir título, artista, álbum e alternância Reproduzir/Pausar. Trocar de faixa pelo menu/teclas e conferir a atualização sem abrir outra janela. Experimentar tags longas e com '&' (o caractere deve ser literal). Testar rádio com e sem anúncio de música.
+8. Ativar modo privado pelo menu e pelas preferências durante a reprodução: ao reabrir o menu, a identidade deve estar oculta e Favoritos indisponível. Desativar e verificar retorno da faixa atual. Em rádio, não oferecer favorito da música anunciada.
+9. Adicionar/remover favorito de uma faixa local pelo menu oculto e conferir estado no player após restaurar. Confirmar que a biblioteca e as tags dos arquivos não são alteradas indevidamente.
+10. Conferir percentual, aumentar/diminuir volume de acordo com o passo configurado, alternar mudo e verificar sincronização com o player. Testar nos modos de saída disponíveis, inclusive volume fixo/exclusivo, preservando as decisões do motor existente; não presumir bit-perfect após ajuste. Conferir persistência conforme as preferências.
+11. Repetir com a janela oculta, alternar privado/offline, restaurar pelo atalho do Menu Iniciar e sair pelo menu; confirmar estado da janela e ausência de outra instância. Registrar impacto de CPU/RAM em condições comparáveis, sem inferir ganhos a partir de amostras isoladas.
+12. Executar o filtro `desktop-integration freequency_tray_playback_` e o teste de mapeamento nativo incluídos em `scripts/freequency/test-release-windows.sh`. Testes ainda não executados no Windows.

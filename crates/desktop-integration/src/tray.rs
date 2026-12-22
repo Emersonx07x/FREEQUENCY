@@ -5,6 +5,14 @@ pub enum TrayIntent {
     PlayPause,
     PreviousTrack,
     NextTrack,
+    #[cfg(target_os = "windows")]
+    ToggleFavorite,
+    #[cfg(target_os = "windows")]
+    VolumeUp,
+    #[cfg(target_os = "windows")]
+    VolumeDown,
+    #[cfg(target_os = "windows")]
+    ToggleMute,
     TogglePrivateMode,
     ToggleOffline,
     Quit,
@@ -421,6 +429,10 @@ mod native {
     use tray_icon::TrayIconEvent;
     use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
     #[cfg(target_os = "windows")]
+    use tray_icon::menu::Submenu;
+    #[cfg(target_os = "windows")]
+    use crate::TrayPlayback;
+    #[cfg(target_os = "windows")]
     use tray_icon::{MouseButton, MouseButtonState};
     use tray_icon::{TrayIcon, TrayIconBuilder};
 
@@ -439,6 +451,14 @@ mod native {
     const PLAY_PAUSE_ID: &str = "rufin-tray-play-pause";
     const PREVIOUS_ID: &str = "rufin-tray-previous";
     const NEXT_ID: &str = "rufin-tray-next";
+    #[cfg(target_os = "windows")]
+    const FAVORITE_ID: &str = "rufin-tray-favorite";
+    #[cfg(target_os = "windows")]
+    const VOLUME_UP_ID: &str = "rufin-tray-volume-up";
+    #[cfg(target_os = "windows")]
+    const VOLUME_DOWN_ID: &str = "rufin-tray-volume-down";
+    #[cfg(target_os = "windows")]
+    const MUTE_ID: &str = "rufin-tray-mute";
     const PRIVATE_MODE_ID: &str = "rufin-tray-private-mode";
     const OFFLINE_ID: &str = "rufin-tray-offline";
     const SETTINGS_ID: &str = "rufin-tray-settings";
@@ -447,10 +467,57 @@ mod native {
     static INSTALL_EVENT_HANDLERS: Once = Once::new();
     static EVENT_SENDER: OnceLock<Mutex<Option<Sender<TrayIntent>>>> = OnceLock::new();
 
+    #[cfg(target_os = "windows")]
+    struct QuickTrayItems {
+        summary: MenuItem,
+        play_pause: MenuItem,
+        favorite: MenuItem,
+        volume: Submenu,
+        mute: MenuItem,
+    }
+
+    #[cfg(target_os = "windows")]
+    impl QuickTrayItems {
+        fn new(play_pause: MenuItem, private: bool) -> Result<Self, String> {
+            let summary = MenuItem::new(tr("Nothing playing"), false, None);
+            let favorite = MenuItem::with_id(FAVORITE_ID, tr("Favorite"), false, None);
+            let volume = Submenu::new(tr("Volume"), false);
+            let up = MenuItem::with_id(VOLUME_UP_ID, tr("Volume Up"), true, None);
+            let down = MenuItem::with_id(VOLUME_DOWN_ID, tr("Volume Down"), true, None);
+            let mute = MenuItem::with_id(MUTE_ID, tr("Mute"), true, None);
+            volume.append_items(&[&up, &down, &mute])
+                .map_err(|error| format!("failed to build the tray volume menu: {error}"))?;
+            let items = Self { summary, play_pause, favorite, volume, mute };
+            items.apply(&TrayPlayback::from_view(None, private));
+            Ok(items)
+        }
+
+        fn apply(&self, view: &TrayPlayback) {
+            // Muda treats ampersands as Windows menu mnemonics; metadata is
+            // plain text, never an accelerator.
+            self.summary.set_text(view.summary.replace('&', "&&"));
+            self.play_pause.set_text(tr(if view.playing { "Pause" } else { "Play" }));
+            self.favorite.set_text(tr(match view.favorite {
+                Some(true) => "Remove from Favorites",
+                Some(false) => "Add to Favorites",
+                None => "Favorite",
+            }));
+            self.favorite.set_enabled(view.favorite.is_some());
+            self.volume.set_text(match view.volume_percent {
+                Some(percent) => format!("{}: {percent}%", tr("Volume")),
+                None => tr("Volume"),
+            });
+            self.volume.set_enabled(view.volume_percent.is_some());
+            self.mute.set_text(tr(if view.muted { "Unmute" } else { "Mute" }));
+        }
+    }
+
     pub struct Tray {
         icon: TrayIcon,
         private_mode_item: MenuItem,
         offline_item: MenuItem,
+        #[cfg(target_os = "windows")]
+        quick: QuickTrayItems,
     }
 
     impl Tray {
@@ -464,6 +531,8 @@ mod native {
             let menu = Menu::new();
             let show = MenuItem::with_id(SHOW_ID, tr("Show Rufin"), true, None);
             let play_pause = MenuItem::with_id(PLAY_PAUSE_ID, tr("Play/Pause"), true, None);
+            #[cfg(target_os = "windows")]
+            let quick = QuickTrayItems::new(play_pause.clone(), private_mode)?;
             let previous = MenuItem::with_id(PREVIOUS_ID, tr("Previous Track"), true, None);
             let next = MenuItem::with_id(NEXT_ID, tr("Next Track"), true, None);
             let private_mode_item = MenuItem::with_id(
@@ -480,11 +549,17 @@ mod native {
             let separator_two = PredefinedMenuItem::separator();
             let separator_three = PredefinedMenuItem::separator();
             menu.append_items(&[
+                #[cfg(target_os = "windows")]
+                &quick.summary,
                 &show,
                 &separator_one,
                 &play_pause,
                 &previous,
                 &next,
+                #[cfg(target_os = "windows")]
+                &quick.favorite,
+                #[cfg(target_os = "windows")]
+                &quick.volume,
                 &separator_two,
                 &private_mode_item,
                 &offline_item,
@@ -515,6 +590,8 @@ mod native {
                     icon,
                     private_mode_item,
                     offline_item,
+                    #[cfg(target_os = "windows")]
+                    quick,
                 },
                 receiver,
             ))
@@ -533,6 +610,12 @@ mod native {
                 }
                 Err(error) => tracing::warn!(%error),
             }
+        }
+
+        /// Called only when the bounded playback presentation changes.
+        #[cfg(target_os = "windows")]
+        pub fn update_playback(&self, view: &TrayPlayback) {
+            self.quick.apply(view);
         }
 
         pub fn shutdown(self) {
@@ -602,6 +685,14 @@ mod native {
             PLAY_PAUSE_ID => TrayIntent::PlayPause,
             PREVIOUS_ID => TrayIntent::PreviousTrack,
             NEXT_ID => TrayIntent::NextTrack,
+            #[cfg(target_os = "windows")]
+            FAVORITE_ID => TrayIntent::ToggleFavorite,
+            #[cfg(target_os = "windows")]
+            VOLUME_UP_ID => TrayIntent::VolumeUp,
+            #[cfg(target_os = "windows")]
+            VOLUME_DOWN_ID => TrayIntent::VolumeDown,
+            #[cfg(target_os = "windows")]
+            MUTE_ID => TrayIntent::ToggleMute,
             PRIVATE_MODE_ID => TrayIntent::TogglePrivateMode,
             OFFLINE_ID => TrayIntent::ToggleOffline,
             SETTINGS_ID => TrayIntent::OpenSettings,
@@ -683,6 +774,13 @@ mod native {
             assert_eq!(menu_intent("rufin-tray-settings"), Some(TrayIntent::OpenSettings));
             assert_eq!(menu_intent("rufin-tray-offline"), Some(TrayIntent::ToggleOffline));
             assert_eq!(menu_intent("rufin-tray-quit"), Some(TrayIntent::Quit));
+            #[cfg(target_os = "windows")]
+            {
+                assert_eq!(menu_intent("rufin-tray-favorite"), Some(TrayIntent::ToggleFavorite));
+                assert_eq!(menu_intent("rufin-tray-volume-up"), Some(TrayIntent::VolumeUp));
+                assert_eq!(menu_intent("rufin-tray-volume-down"), Some(TrayIntent::VolumeDown));
+                assert_eq!(menu_intent("rufin-tray-mute"), Some(TrayIntent::ToggleMute));
+            }
             assert_eq!(menu_intent("another-app"), None);
         }
 

@@ -37,6 +37,8 @@ pub(crate) struct DesktopState {
     pub(crate) notifications: Rc<desktop_integration::Notifications>,
     tray: RefCell<Option<desktop_integration::Tray>>,
     tray_command_source: RefCell<Option<glib::SourceId>>,
+    #[cfg(target_os = "windows")]
+    tray_playback: RefCell<Option<desktop_integration::TrayPlayback>>,
     /// GTK's cookie while playback keeps the computer from suspending; 0 when GTK refused.
     suspend_inhibit: Cell<Option<u32>>,
     #[cfg(target_os = "linux")]
@@ -81,6 +83,8 @@ impl DesktopState {
             notifications: desktop_integration::Notifications::new(application.clone().upcast()),
             tray: RefCell::new(None),
             tray_command_source: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            tray_playback: RefCell::new(None),
             suspend_inhibit: Cell::new(None),
             #[cfg(target_os = "linux")]
             background_access: Cell::new(BackgroundAccess::Unavailable),
@@ -432,10 +436,16 @@ impl Shell {
             };
         *self.desktop.tray.borrow_mut() = Some(tray);
         self.install_tray_command_pump(receiver);
+        #[cfg(target_os = "windows")]
+        self.refresh_tray_playback();
         true
     }
 
     fn shutdown_tray(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            *self.desktop.tray_playback.borrow_mut() = None;
+        }
         if let Some(source) = self.desktop.tray_command_source.borrow_mut().take() {
             source.remove();
         }
@@ -445,6 +455,10 @@ impl Shell {
     }
 
     pub(crate) fn refresh_tray(&self) {
+        // Private mode must remove the track text immediately, without waiting
+        // for a new playback projection or fetching any metadata.
+        #[cfg(target_os = "windows")]
+        self.refresh_tray_playback();
         let settings = self.settings.current.borrow();
         if let Some(tray) = self.desktop.tray.borrow().as_ref() {
             tray.update(
@@ -452,6 +466,35 @@ impl Shell {
                 settings.application.offline,
                 settings.symbolic_tray_icon,
             );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_playback(&self) {
+        let tray = self.desktop.tray.borrow();
+        let Some(tray) = tray.as_ref() else { return };
+        let private = self.settings.current.borrow().private();
+        let view = desktop_integration::TrayPlayback::from_view(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        );
+        let mut previous = self.desktop.tray_playback.borrow_mut();
+        if previous.as_ref() != Some(&view) {
+            tray.update_playback(&view);
+            *previous = Some(view);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn toggle_tray_favorite(self: &Rc<Self>) {
+        let private = self.settings.current.borrow().private();
+        let target = desktop_integration::TrayPlayback::favorite_target(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        )
+        .map(|(uri, favorite)| (uri.to_owned(), favorite));
+        if let Some((uri, favorite)) = target {
+            self.set_favorite(library::FavoriteTarget::Track(uri), !favorite);
         }
     }
 
@@ -479,6 +522,20 @@ impl Shell {
                     }
                     desktop_integration::TrayIntent::NextTrack => {
                         shell.products.playback.next();
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::ToggleFavorite => shell.toggle_tray_favorite(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::VolumeUp => {
+                        crate::shell::shell::actions::adjust_volume(&shell, 1.0);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::VolumeDown => {
+                        crate::shell::shell::actions::adjust_volume(&shell, -1.0);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::ToggleMute => {
+                        crate::shell::shell::actions::toggle_mute_shortcut(&shell);
                     }
                     desktop_integration::TrayIntent::TogglePrivateMode => {
                         let enabled = !shell.settings.current.borrow().application.private_mode;

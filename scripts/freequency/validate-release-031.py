@@ -337,3 +337,42 @@ for test in ("rufin-core freequency_minimize_to_tray_", "ui freequency_minimize_
              "desktop-integration native_tray_menu_maps_every_command"):
     assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: opt-in Windows minimize-to-tray state checks, ordinary-minimize fallback, restored window presentation, persisted preference, menu settings action and PT-BR; Windows runtime tests pending.")
+
+# System Tray 2.0: event-driven playback summary and existing quick actions.
+tray_playback = read("crates/desktop-integration/src/tray_playback.rs")
+tray_events = read("crates/ui/src/shell/shell/events.rs")
+for token in [
+    'if private {', 'localization::tr("Private mode")',
+    'current.map_or_else(|| localization::tr("Nothing playing"), media_summary)',
+    'media.live.is_none() && !track.media_uri.trim().is_empty()',
+    'if let Some(live) = &media.live', '!live.announced',
+    'volume.is_finite()', '.take(512)', 'ch.is_control()',
+    'player.controls.muted',
+]:
+    assert token in tray_playback, token
+assert 'view.summary.replace(\'&\', "&&")' in tray_native
+assert 'self.favorite.set_enabled(view.favorite.is_some())' in tray_native
+assert 'self.quick.apply(view);' in tray_native
+for token in [
+    'FAVORITE_ID => TrayIntent::ToggleFavorite',
+    'VOLUME_UP_ID => TrayIntent::VolumeUp',
+    'VOLUME_DOWN_ID => TrayIntent::VolumeDown',
+    'MUTE_ID => TrayIntent::ToggleMute',
+]:
+    assert token in tray_native, token
+for token in [
+    'if previous.as_ref() != Some(&view)',
+    'tray.update_playback(&view)',
+    'self.settings.current.borrow().private()',
+    'TrayPlayback::favorite_target(',
+    'self.set_favorite(library::FavoriteTarget::Track(uri), !favorite)',
+    'actions::adjust_volume(&shell, 1.0)',
+    'actions::adjust_volume(&shell, -1.0)',
+    'actions::toggle_mute_shortcut(&shell)',
+]:
+    assert token in tray_lifecycle, token
+assert 'if !position_only {\n        // This also catches mute' in tray_events
+assert 'shell.refresh_tray_playback();' in tray_events
+assert pt[(None, "Unknown track")][1] == ["Faixa desconhecida"]
+assert "run_filter desktop-integration freequency_tray_playback_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows tray playback summary, private and radio guards, native action wiring, event-driven updates and PT-BR; compiled and interactive checks pending.")
