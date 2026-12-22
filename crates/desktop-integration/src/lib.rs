@@ -39,7 +39,7 @@ pub use open_events::OpenLinks;
 pub use path_display::display_path;
 pub use tray::{Tray, TrayIntent};
 #[cfg(target_os = "windows")]
-pub use tray_playback::TrayPlayback;
+pub use tray_playback::{TrayPanelMedia, TrayPanelPosition, TrayPlayback};
 
 pub struct Platform {
     #[cfg(target_os = "windows")]

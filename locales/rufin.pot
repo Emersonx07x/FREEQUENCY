@@ -4324,6 +4324,9 @@ msgstr ""
 msgid "Open settings"
 msgstr ""
 
+msgid "Open quick panel"
+msgstr ""
+
 msgid "Open"
 msgstr ""
 
@@ -4782,6 +4785,9 @@ msgid "Quick Connect"
 msgstr ""
 
 msgid "Quick Mix"
+msgstr ""
+
+msgid "Quick panel"
 msgstr ""
 
 msgid "Quit"

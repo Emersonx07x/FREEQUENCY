@@ -123,6 +123,84 @@ impl TrayPlayback {
     }
 }
 
+/// Compact-panel identity, separate from its position. Private mode does not
+/// carry a cover binding, artist, album or the previous track's identity.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TrayPanelMedia {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub artwork_binding: Option<Vec<u8>>,
+}
+
+impl TrayPanelMedia {
+    pub fn from_view(player: Option<&PlaybackView>, private: bool) -> Self {
+        let empty = |title| Self {
+            title: localization::tr(title),
+            artist: String::new(),
+            album: String::new(),
+            artwork_binding: None,
+        };
+        if private {
+            return empty("Private mode");
+        }
+        let Some(media) = player.and_then(active_media) else {
+            return empty("Nothing playing");
+        };
+        let metadata = &media.row.track.metadata;
+        let station = media.live.as_ref();
+        let (title, artist, album) = if let Some(live) = station
+            && !live.announced
+        {
+            (compact_text(&live.station, 120), String::new(), String::new())
+        } else {
+            (
+                compact_text(&metadata.title, 120),
+                compact_text(&metadata.artist, 100),
+                compact_text(station.map_or(metadata.album.as_str(), |live| live.station.as_str()), 100),
+            )
+        };
+        Self {
+            title: if title.is_empty() {
+                localization::tr(if station.is_some() { "Live radio" } else { "Unknown track" })
+            } else {
+                title
+            },
+            artist,
+            album,
+            artwork_binding: media.row.track.artwork_binding.clone(),
+        }
+    }
+}
+
+/// Seconds, not high-frequency animation frames. Radio has no seekable
+/// duration in the panel, even when its feed gives the title of a song.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TrayPanelPosition {
+    Hidden,
+    Live,
+    Timed { elapsed: u32, duration: u32 },
+}
+
+impl TrayPanelPosition {
+    pub fn from_view(player: Option<&PlaybackView>, private: bool) -> Self {
+        if private {
+            return Self::Hidden;
+        }
+        let Some(player) = player else { return Self::Hidden };
+        let Some(media) = active_media(player) else { return Self::Hidden };
+        if media.live.is_some() {
+            return Self::Live;
+        }
+        let duration = (player.transport.duration_millis / 1_000).min(u64::from(u32::MAX)) as u32;
+        if duration == 0 {
+            return Self::Hidden;
+        }
+        let elapsed = (player.transport.position_millis / 1_000).min(u64::from(duration)) as u32;
+        Self::Timed { elapsed, duration }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -226,6 +304,49 @@ mod tests {
         assert!(none.volume_percent.is_none());
         assert_eq!(none.summary, localization::tr("Nothing playing"));
         assert!(!none.playing);
+    }
+
+    #[test]
+    fn freequency_tray_panel_hides_identity_artwork_and_position_in_private_mode() {
+        let mut playback = view();
+        Arc::make_mut(&mut playback.transport.current.as_mut().unwrap().row).track.artwork_binding = Some(vec![1, 2, 3]);
+        playback.transport.duration_millis = 240_000;
+        playback.transport.position_millis = 61_500;
+        let media = TrayPanelMedia::from_view(Some(&playback), false);
+        assert_eq!(media.title, "Music & words");
+        assert_eq!(media.artist, "Test artist");
+        assert_eq!(media.artwork_binding, Some(vec![1, 2, 3]));
+        let position = TrayPanelPosition::from_view(Some(&playback), false);
+        assert_eq!(position, TrayPanelPosition::Timed { elapsed: 61, duration: 240 });
+        playback.transport.position_millis += 300;
+        assert_eq!(position, TrayPanelPosition::from_view(Some(&playback), false));
+        let private = TrayPanelMedia::from_view(Some(&playback), true);
+        assert_eq!(private.title, localization::tr("Private mode"));
+        assert!(private.artist.is_empty() && private.album.is_empty() && private.artwork_binding.is_none());
+        assert_eq!(TrayPanelPosition::from_view(Some(&playback), true), TrayPanelPosition::Hidden);
+        playback.transport.position_millis = 999_999;
+        assert_eq!(TrayPanelPosition::from_view(Some(&playback), false), TrayPanelPosition::Timed { elapsed: 240, duration: 240 });
+        playback.transport.state = TransportStatus::Stopped;
+        assert_eq!(TrayPanelPosition::from_view(Some(&playback), false), TrayPanelPosition::Hidden);
+        assert!(TrayPanelMedia::from_view(Some(&playback), false).artwork_binding.is_none());
+    }
+
+    #[test]
+    fn freequency_tray_panel_radio_shows_station_without_fake_duration() {
+        let mut playback = view();
+        playback.transport.duration_millis = 200_000;
+        playback.transport.current.as_mut().unwrap().live = Some(LiveStream {
+            station: "Station".into(), announced: false, also_titled: Vec::new(),
+            also_credited: Vec::new(), codec: None, bitrate: None, timed: false,
+        });
+        let station = TrayPanelMedia::from_view(Some(&playback), false);
+        assert_eq!(station.title, "Station");
+        assert!(station.artist.is_empty());
+        assert_eq!(TrayPanelPosition::from_view(Some(&playback), false), TrayPanelPosition::Live);
+        playback.transport.current.as_mut().unwrap().live.as_mut().unwrap().announced = true;
+        let announced = TrayPanelMedia::from_view(Some(&playback), false);
+        assert_eq!(announced.title, "Music & words");
+        assert_eq!(announced.album, "Station");
     }
 
     #[test]

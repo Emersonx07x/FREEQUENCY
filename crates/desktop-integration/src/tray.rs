@@ -2,6 +2,8 @@
 pub enum TrayIntent {
     Present,
     OpenSettings,
+    #[cfg(target_os = "windows")]
+    OpenQuickPanel,
     PlayPause,
     PreviousTrack,
     NextTrack,
@@ -456,6 +458,8 @@ mod native {
         "/../../resources/icons/hicolor/symbolic/apps/local.freequency.player-symbolic.svg"
     ));
     const SHOW_ID: &str = "rufin-tray-show";
+    #[cfg(target_os = "windows")]
+    const QUICK_PANEL_ID: &str = "rufin-tray-quick-panel";
     const PLAY_PAUSE_ID: &str = "rufin-tray-play-pause";
     const PREVIOUS_ID: &str = "rufin-tray-previous";
     const NEXT_ID: &str = "rufin-tray-next";
@@ -639,6 +643,8 @@ mod native {
             let (sender, receiver) = channel();
             let menu = Menu::new();
             let show = MenuItem::with_id(SHOW_ID, tr("Show Rufin"), true, None);
+            #[cfg(target_os = "windows")]
+            let panel = MenuItem::with_id(QUICK_PANEL_ID, tr("Open quick panel"), true, None);
             let play_pause = MenuItem::with_id(PLAY_PAUSE_ID, tr("Play/Pause"), true, None);
             #[cfg(target_os = "windows")]
             let quick = QuickTrayItems::new(play_pause.clone(), private_mode)?;
@@ -661,6 +667,8 @@ mod native {
                 #[cfg(target_os = "windows")]
                 &quick.summary,
                 &show,
+                #[cfg(target_os = "windows")]
+                &panel,
                 &separator_one,
                 &play_pause,
                 &previous,
@@ -818,6 +826,8 @@ mod native {
         }
         Some(match id {
             SHOW_ID => TrayIntent::Present,
+            #[cfg(target_os = "windows")]
+            QUICK_PANEL_ID => TrayIntent::OpenQuickPanel,
             PLAY_PAUSE_ID => TrayIntent::PlayPause,
             PREVIOUS_ID => TrayIntent::PreviousTrack,
             NEXT_ID => TrayIntent::NextTrack,
@@ -916,6 +926,7 @@ mod native {
             assert_eq!(menu_intent("rufin-tray-quit"), Some(TrayIntent::Quit));
             #[cfg(target_os = "windows")]
             {
+                assert_eq!(menu_intent("rufin-tray-quick-panel"), Some(TrayIntent::OpenQuickPanel));
                 assert_eq!(menu_intent("rufin-tray-favorite"), Some(TrayIntent::ToggleFavorite));
                 assert_eq!(menu_intent("rufin-tray-volume-up"), Some(TrayIntent::VolumeUp));
                 assert_eq!(menu_intent("rufin-tray-volume-down"), Some(TrayIntent::VolumeDown));

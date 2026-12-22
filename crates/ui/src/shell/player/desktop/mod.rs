@@ -1,4 +1,6 @@
 pub(crate) mod lifecycle;
+#[cfg(target_os = "windows")]
+mod quick_panel;
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -39,6 +41,8 @@ pub(crate) struct DesktopState {
     tray_command_source: RefCell<Option<glib::SourceId>>,
     #[cfg(target_os = "windows")]
     tray_playback: RefCell<Option<desktop_integration::TrayPlayback>>,
+    #[cfg(target_os = "windows")]
+    quick_panel: RefCell<Option<Rc<quick_panel::QuickPanel>>>,
     /// GTK's cookie while playback keeps the computer from suspending; 0 when GTK refused.
     suspend_inhibit: Cell<Option<u32>>,
     #[cfg(target_os = "linux")]
@@ -85,6 +89,8 @@ impl DesktopState {
             tray_command_source: RefCell::new(None),
             #[cfg(target_os = "windows")]
             tray_playback: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            quick_panel: RefCell::new(None),
             suspend_inhibit: Cell::new(None),
             #[cfg(target_os = "linux")]
             background_access: Cell::new(BackgroundAccess::Unavailable),
@@ -445,6 +451,7 @@ impl Shell {
         #[cfg(target_os = "windows")]
         {
             *self.desktop.tray_playback.borrow_mut() = None;
+            self.close_tray_panel();
         }
         if let Some(source) = self.desktop.tray_command_source.borrow_mut().take() {
             source.remove();
@@ -483,7 +490,63 @@ impl Shell {
             tray.update_playback(&view);
             *previous = Some(view);
         }
+        drop(previous);
         self.refresh_tray_audio_outputs();
+        self.refresh_tray_panel();
+    }
+
+    #[cfg(target_os = "windows")]
+    fn open_tray_panel(self: &Rc<Self>) {
+        if self.quitting.get() || self.desktop.tray.borrow().is_none() {
+            return;
+        }
+        let existing = self.desktop.quick_panel.borrow().clone();
+        let panel = existing.unwrap_or_else(|| {
+            let panel = quick_panel::QuickPanel::new(self);
+            *self.desktop.quick_panel.borrow_mut() = Some(Rc::clone(&panel));
+            panel
+        });
+        // Populate before presentation to avoid flashing a previous track.
+        panel.refresh(self);
+        if panel.window.surface()
+            .and_then(|surface| surface.dynamic_cast::<gtk::gdk::Toplevel>().ok())
+            .is_some_and(|surface| surface.state().contains(gtk::gdk::ToplevelState::MINIMIZED))
+        {
+            panel.window.unminimize();
+        }
+        panel.window.present();
+    }
+
+    #[cfg(target_os = "windows")]
+    fn close_tray_panel(&self) {
+        let panel = self.desktop.quick_panel.borrow_mut().take();
+        if let Some(panel) = panel {
+            panel.window.destroy();
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn refresh_tray_panel(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh(self);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_panel_position(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh_position(self);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_panel_cover(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh_cover(self);
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -540,6 +603,8 @@ impl Shell {
             while let Ok(intent) = receiver.try_recv() {
                 match intent {
                     desktop_integration::TrayIntent::Present => shell.present_from_tray(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::OpenQuickPanel => shell.open_tray_panel(),
                     desktop_integration::TrayIntent::OpenSettings => {
                         shell.present_from_tray();
                         crate::preferences::preferences::present_preferences_dialog(&shell);
@@ -599,6 +664,8 @@ impl Shell {
     }
 
     fn present_from_tray(&self) {
+        #[cfg(target_os = "windows")]
+        self.close_tray_panel();
         crate::shell::application::present_window(&self.chrome.window);
     }
 }

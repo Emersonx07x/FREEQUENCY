@@ -540,6 +540,8 @@ fn finish_playback_projection(
         // This also catches mute, favorite changes and radio announcements;
         // position ticks alone never rebuild the native menu or its icon.
         shell.refresh_tray_playback();
+    } else {
+        shell.refresh_tray_panel_position();
     }
     let media_controls_static_changed =
         media_controls_static_state_changed(previous_player.as_ref(), &next_player);

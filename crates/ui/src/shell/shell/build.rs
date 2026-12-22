@@ -364,6 +364,8 @@ pub async fn build(
                         let player = shell.player_ui.selected_playback().as_deref().cloned();
                         shell.refresh_now_playing_notification(player.as_ref());
                         shell.update_media_controls();
+                        #[cfg(target_os = "windows")]
+                        shell.refresh_tray_panel_cover();
                     }
                 })
             },

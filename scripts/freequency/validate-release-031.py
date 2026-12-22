@@ -410,3 +410,56 @@ assert pt[(None, "Clear rating")][1] == ["Limpar avaliação"]
 assert pt[(None, "Refresh devices")][1] == ["Atualizar dispositivos"]
 assert "run_filter ui freequency_tray_output_guard_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows tray ratings, stable audio device IDs, shared output cache and settings, physical-output guard and translations; hardware tests pending.")
+
+# Windows quick panel must stay a companion of the existing Shell, with
+# privacy-safe static artwork and event-driven position instead of a timer.
+quick_panel = read("crates/ui/src/shell/player/desktop/quick_panel.rs")
+assert 'QUICK_PANEL_ID => TrayIntent::OpenQuickPanel' in tray_native
+assert 'MenuItem::with_id(QUICK_PANEL_ID, tr("Open quick panel"), true, None)' in tray_native
+assert 'TrayIntent::OpenQuickPanel => shell.open_tray_panel()' in tray_lifecycle
+for token in [
+    'quick_panel: RefCell<Option<Rc<quick_panel::QuickPanel>>>',
+    'let existing = self.desktop.quick_panel.borrow().clone()',
+    'panel.window.destroy();',
+    'self.close_tray_panel();',
+    'self.refresh_tray_panel();',
+]:
+    assert token in tray_lifecycle, token
+for token in [
+    'pub struct TrayPanelMedia',
+    'return empty("Private mode")',
+    'artwork_binding: None',
+    'pub enum TrayPanelPosition',
+    'TrayPanelPosition::Hidden',
+    'if media.live.is_some()',
+    'freequency_tray_panel_hides_identity_artwork_and_position_in_private_mode',
+]:
+    assert token in tray_playback, token
+for token in [
+    'let window = gtk::Window::builder()',
+    'connect_close_request',
+    'gdk::Key::Escape',
+    'shell.products.playback.play_pause()',
+    'shell.toggle_tray_favorite()',
+    'shell.player_ui.apply_user_volume(scale.value() / 100.0)',
+    '!panel.syncing_volume.get()',
+    '!fixed && controls.volume_percent.is_some()',
+    'self.cover.set_paintable(None::<&gdk::Texture>)',
+    'shell.cached_cover(media, super::THUMB_COVER_SIZE)',
+    'COVER_INPUT_LIMIT: u64 = 16 * 1024 * 1024',
+    'spawn_blocking(move || decode_cached_cover(path))',
+    'generation != panel.cover_generation.get()',
+    'shell.settings.current.borrow().private()',
+    'widget_can_render(&self.window)',
+    'self.position.replace(Some(position)) == Some(position)',
+]:
+    assert token in quick_panel, token
+assert '.application(' not in quick_panel and 'timeout_add' not in quick_panel
+assert 'shell.refresh_tray_panel_position();' in tray_events
+assert 'shell.refresh_tray_panel_cover();' in read("crates/ui/src/shell/shell/build.rs")
+assert '.freequency-tray-panel .freequency-tray-cover' in read("crates/ui/resources/style.css")
+assert pt[(None, "Open quick panel")][1] == ["Abrir painel rápido"]
+assert pt[(None, "Quick panel")][1] == ["Painel rápido"]
+for test in ("desktop-integration freequency_tray_panel_", "ui freequency_tray_panel_cache_"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows companion quick panel, sole Shell ownership, privacy, bounded cached artwork and position updates; visual and hardware tests pending.")

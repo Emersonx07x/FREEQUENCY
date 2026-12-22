@@ -5158,3 +5158,28 @@ row .plugin-lines text { background: transparent; }
     outline-offset: -2px;
   }
 }
+
+/* The Windows tray companion inherits the live FREEQUENCY theme. Its cover is
+   a fixed-size overlay, and there are no animated background surfaces. */
+.freequency-tray-panel {
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+}
+.freequency-tray-panel .freequency-tray-cover {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--window-fg-color) 9%, var(--shell-frame-bg-color));
+  color: var(--window-fg-color);
+}
+.freequency-tray-panel .player-play-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.freequency-tray-panel progressbar trough {
+  min-height: 5px;
+  border-radius: 99px;
+}
+.freequency-tray-panel progressbar progress {
+  border-radius: 99px;
+  background: var(--accent-bg-color);
+}

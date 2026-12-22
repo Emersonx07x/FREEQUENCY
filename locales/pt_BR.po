@@ -4380,6 +4380,9 @@ msgstr "Abrir sala quando o FREEQUENCY iniciar"
 msgid "Open settings"
 msgstr "Abrir configurações"
 
+msgid "Open quick panel"
+msgstr "Abrir painel rápido"
+
 msgid "Open"
 msgstr "Abrir"
 
@@ -4839,6 +4842,9 @@ msgstr "Quick Connect"
 
 msgid "Quick Mix"
 msgstr "Mix rápido"
+
+msgid "Quick panel"
+msgstr "Painel rápido"
 
 msgid "Quit"
 msgstr "Sair"
