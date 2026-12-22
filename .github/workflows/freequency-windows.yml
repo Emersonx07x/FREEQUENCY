@@ -1,7 +1,13 @@
+
 name: FREEQUENCY - Windows x64
 
 on:
   workflow_dispatch:
+    inputs:
+      run_regression_tests:
+        description: "Run focused Rust regression tests (longer build)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +29,13 @@ jobs:
 
       - name: Validate source files
         shell: pwsh
-        run: python scripts/freequency/validate-source.py
+        run: |
+          python scripts/freequency/validate-source.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/validate-stage-030.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/validate-release-030.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSYS2 UCRT64
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
@@ -48,6 +60,13 @@ jobs:
           rustc --version
           cargo --version
 
+      - name: Check Portuguese catalog
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          msgfmt --check --check-format -o /dev/null locales/pt_BR.po
+          bash -n scripts/freequency/build-windows.sh
+
       - name: Restore Rust build cache
         uses: actions/cache/restore@v4
         with:
@@ -64,6 +83,11 @@ jobs:
         shell: msys2 {0}
         run: bash scripts/freequency/build-windows.sh
 
+      - name: Focused Rust regression tests
+        if: ${{ inputs.run_regression_tests }}
+        shell: msys2 {0}
+        run: bash scripts/freequency/test-release-windows.sh
+
       - name: Save Rust build cache
         if: ${{ !cancelled() && steps.build-env.outcome == 'success' }}
         uses: actions/cache/save@v4
@@ -75,9 +99,20 @@ jobs:
             ${{ github.workspace }}/target
           key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Verify installer and record checksum
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.3.0-setup.exe' -ErrorAction Stop
+          if ($file.Length -le 0) { throw "The installer is empty." }
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.3.0-setup.exe.sha256'
+          Write-Host "Installer: $($file.Length) bytes; SHA256: $hash"
+
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: FREEQUENCY-Windows-x64
-          path: dist/FREEQUENCY-0.2.1-setup.exe
+          path: |
+            dist/FREEQUENCY-0.3.0-setup.exe
+            dist/FREEQUENCY-0.3.0-setup.exe.sha256
           if-no-files-found: error
