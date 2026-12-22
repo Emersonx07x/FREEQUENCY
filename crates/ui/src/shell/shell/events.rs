@@ -1,5 +1,6 @@
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use gtk::gio::prelude::NetworkMonitorExt;
 use gtk::glib;
@@ -468,6 +469,7 @@ fn apply_source_discovery(shell: &Rc<Shell>, update: DiscoveryUpdate) {
 }
 
 fn apply_playback_projection(shell: &Rc<Shell>, projection: playback::PlaybackProjection) {
+    let observed_at = Instant::now();
     let previous_player = shell.player_ui.selected_playback().as_deref().cloned();
     let playback::PlaybackProjection { view, notices } = projection;
     let queue_window_changed = previous_player.as_ref().is_none_or(|previous| {
@@ -477,7 +479,14 @@ fn apply_playback_projection(shell: &Rc<Shell>, projection: playback::PlaybackPr
             || previous.queue_window != view.queue_window
     });
     shell.player_ui.replace_player(view.clone());
-    finish_playback_projection(shell, previous_player, view, notices, queue_window_changed);
+    finish_playback_projection(
+        shell,
+        previous_player,
+        view,
+        notices,
+        queue_window_changed,
+        observed_at,
+    );
 }
 
 fn finish_playback_projection(
@@ -486,6 +495,7 @@ fn finish_playback_projection(
     next_player: playback::PlaybackView,
     notices: Vec<playback::PlaybackNotice>,
     queue_window_changed: bool,
+    observed_at: Instant,
 ) {
     let previous_media = previous_player
         .as_ref()
@@ -512,7 +522,11 @@ fn finish_playback_projection(
         || previous_player
             .as_ref()
             .map(|player| player.transport.position_millis)
-            != Some(next_player.transport.position_millis);
+            != Some(next_player.transport.position_millis)
+        || previous_player
+            .as_ref()
+            .map(|player| player.transport.playback_rate)
+            != Some(next_player.transport.playback_rate);
     let fullscreen_refresh = fullscreen_playback_refresh(previous_player.as_ref(), &next_player);
     let static_playback_changed = matches!(fullscreen_refresh, FullscreenPlaybackRefresh::Static);
     let now_playing =
@@ -625,7 +639,10 @@ fn finish_playback_projection(
         shell.player_ui.sync_visualizer_state();
     }
     if lyrics_timing_changed {
-        shell.player_ui.update_lyrics_highlight();
+        shell.player_ui.cancel_scheduled_lyrics_highlight();
+        shell
+            .player_ui
+            .update_lyrics_highlight_at(next_player.transport.position_millis, observed_at);
     }
     shell.update_suspend_inhibit(&next_player);
     if media_controls_static_changed {

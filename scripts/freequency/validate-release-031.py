@@ -171,3 +171,27 @@ assert "currentColor" in icon_svg and "<image" not in icon_svg
 assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-symbolic.svg")
 assert icon in read("crates/ui/src/ui_resource.rs")
 print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
+
+# Lyrics follow uses an absolute timestamp deadline and widget-driven animation.
+timing = read("crates/ui/src/player/lyrics/timing.rs")
+lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
+lyrics_state = read("crates/ui/src/player/lyrics/state.rs")
+events = read("crates/ui/src/shell/shell/events.rs")
+assert "deadline.saturating_sub(elapsed)" in timing.replace("\n", "").replace(" ", "")
+assert "observed_at.elapsed()," in timing
+assert "let anchor_lyrics_position = self.lyrics_position_millis(position_millis);" in timing
+assert "let current_position = if self.playback_advancing()" in lyrics_state
+assert "let observed_at = Instant::now();" in events
+assert ".update_lyrics_highlight_at(next_player.transport.position_millis, observed_at);" in events
+scroll_animation = lyrics_view.split("fn animate_lyrics_scroll(", 1)[1].split("fn centered_scroll_target(", 1)[0]
+assert "scroller.add_tick_callback" in scroll_animation and "timeout_add_local" not in scroll_animation
+assert "scroll_generation.get() != generation || !scroller.is_mapped()" in scroll_animation
+assert "is_gtk_enable_animations()" in scroll_animation
+assert "gap.saturating_sub(LYRICS_SCROLL_MS)" in lyrics_view and ".min(gap)" in lyrics_view
+lyric_style = css.split("\n.lyrics-line,\n.lyrics-instrumental {", 1)[1].split("}", 1)[0]
+active_lyric_style = css.split("\n.lyrics-row-active .lyrics-line {", 1)[1].split("}", 1)[0]
+assert "opacity 120ms" in lyric_style and "transform 160ms" in lyric_style
+assert "color 180ms" not in lyric_style and "font-weight" not in active_lyric_style
+for test in ("lyric_deadline_", "lyrics_finish_line", "rapid_lyrics_do_not_fall_back_to_long_scrolls"):
+    assert f"run_filter ui {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: lyric deadline/rate/offset hooks, frame-driven finite scrolling and short stable-metric transitions; compiled regressions and visual/audio checks pending.")

@@ -31,4 +31,7 @@ run_filter rufin-core migrates_empty_and_upstream_ids_but_keeps_custom_ids
 run_filter rufin-core lastfm_requires_a_result_for_every_submitted_listen
 run_filter ui normalizes_names_without_guessing_codecs_or_quality
 run_filter ui artist_ambience_is_bounded_and_handles_missing_artwork
+run_filter ui lyric_deadline_
+run_filter ui lyrics_finish_line
+run_filter ui rapid_lyrics_do_not_fall_back_to_long_scrolls
 echo 'Focused Rust regression tests passed.'

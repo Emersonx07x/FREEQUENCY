@@ -60,15 +60,21 @@ impl PlayerUi {
         let Some(next_position_millis) = next_position else {
             return;
         };
-        let Ok(delay_millis) =
-            u64::try_from(i128::from(next_position_millis) - lyrics_position_millis)
-        else {
+        // Compute the deadline from the original playback anchor, not from
+        // the earlier highlight calculation. Updating the rows may have taken
+        // time, especially on a busy fullscreen surface.
+        drop(lyrics);
+        let anchor_lyrics_position = self.lyrics_position_millis(position_millis);
+        let Some(delay) = deadline_delay(
+            next_position_millis,
+            anchor_lyrics_position,
+            observed_at.elapsed(),
+            rate,
+        ) else {
             return;
         };
-        drop(lyrics);
 
         let shell = Rc::clone(self);
-        let delay = Duration::from_millis(delay_millis).div_f64(rate);
         let source = glib::timeout_add_local_once(delay, move || {
             let Some(lyrics) = shell.selected_lyrics() else {
                 return;
@@ -86,5 +92,58 @@ impl PlayerUi {
         if let Some(previous_source) = lyrics.timing_source.borrow_mut().replace(source) {
             previous_source.remove();
         }
+    }
+}
+
+/// Remaining real time to the next lyric timestamp, based on the original
+/// playback anchor. A late frame must not add its processing cost to the timer.
+fn deadline_delay(
+    next_position_millis: u64,
+    anchor_lyrics_position: i128,
+    elapsed: Duration,
+    rate: f64,
+) -> Option<Duration> {
+    if !rate.is_finite() || rate <= 0.0 {
+        return None;
+    }
+    let interval =
+        u64::try_from((i128::from(next_position_millis) - anchor_lyrics_position).max(0)).ok()?;
+    let deadline = Duration::from_millis(interval).div_f64(rate);
+    // GLib timers have millisecond granularity; avoid a zero-delay retry when
+    // a fractional millisecond remains.
+    Some(
+        deadline
+            .saturating_sub(elapsed)
+            .max(Duration::from_millis(1)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lyric_deadline_accounts_for_ui_work() {
+        assert_eq!(
+            deadline_delay(1_500, 1_000, Duration::from_millis(120), 1.0),
+            Some(Duration::from_millis(380)),
+        );
+        assert_eq!(
+            deadline_delay(1_500, 1_000, Duration::from_millis(550), 1.0),
+            Some(Duration::from_millis(1)),
+        );
+    }
+
+    #[test]
+    fn lyric_deadline_respects_rate_and_offset_anchor() {
+        assert_eq!(
+            deadline_delay(2_000, 1_200, Duration::from_millis(150), 2.0),
+            Some(Duration::from_millis(250)),
+        );
+        assert_eq!(
+            deadline_delay(200, -100, Duration::from_millis(100), 0.5),
+            Some(Duration::from_millis(500)),
+        );
+        assert_eq!(deadline_delay(200, 0, Duration::ZERO, 0.0), None);
     }
 }

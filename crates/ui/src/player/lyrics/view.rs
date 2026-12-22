@@ -1644,6 +1644,7 @@ fn scroll_row_into_view_after_layout(
             )
             .clamp(adjustment.lower(), upper.max(adjustment.lower()));
             animate_lyrics_scroll(
+                &scroller,
                 adjustment,
                 target,
                 if scroller.settings().is_gtk_enable_animations() {
@@ -1662,6 +1663,7 @@ fn scroll_row_into_view_after_layout(
 }
 
 fn animate_lyrics_scroll(
+    scroller: &gtk::ScrolledWindow,
     adjustment: gtk::Adjustment,
     target: f64,
     duration_millis: u64,
@@ -1674,17 +1676,20 @@ fn animate_lyrics_scroll(
         adjustment.set_value(target);
         return;
     }
-    let mut started_at = None;
-    glib::timeout_add_local(Duration::from_millis(16), move || {
-        if scroll_generation.get() != generation {
+    // Drive the finite animation from the widget's own frame clock so the
+    // adjustment changes at paint cadence, without an extra 16 ms timer.
+    let started_at = Instant::now();
+    scroller.add_tick_callback(move |scroller, _| {
+        if scroll_generation.get() != generation || !scroller.is_mapped() {
             return glib::ControlFlow::Break;
         }
-        let elapsed = started_at
-            .get_or_insert_with(Instant::now)
-            .elapsed()
-            .as_millis() as f64;
+        if !scroller.settings().is_gtk_enable_animations() {
+            adjustment.set_value(target);
+            return glib::ControlFlow::Break;
+        }
+        let elapsed = started_at.elapsed().as_secs_f64() * 1_000.0;
         let progress = (elapsed / duration_millis as f64).clamp(0.0, 1.0);
-        let eased = 1.0 - (1.0 - progress).powi(3);
+        let eased = progress * progress * (3.0 - 2.0 * progress);
         adjustment.set_value(start + delta * eased);
         if progress >= 1.0 {
             glib::ControlFlow::Break
@@ -1743,17 +1748,15 @@ pub fn lyrics_scroll_animation_millis(
         .filter(|line| lyric_line_has_text(line))
         .filter_map(|line| line.start_millis)
         .find(|start| i128::from(*start) > position_millis)
-        .and_then(|next_start| {
-            u64::try_from(i128::from(next_start) - position_millis)
-                .ok()
-                .and_then(|gap| gap.checked_sub(LYRICS_SCROLL_MS))
-        });
+        .and_then(|next_start| u64::try_from(i128::from(next_start) - position_millis).ok());
     budget
-        .map(|budget| {
-            budget.clamp(
-                MIN_LYRICS_SCROLL_ANIMATION_MS,
-                DEFAULT_LYRICS_SCROLL_ANIMATION_MS,
-            )
+        .map(|gap| {
+            gap.saturating_sub(LYRICS_SCROLL_MS)
+                .clamp(
+                    MIN_LYRICS_SCROLL_ANIMATION_MS,
+                    DEFAULT_LYRICS_SCROLL_ANIMATION_MS,
+                )
+                .min(gap)
         })
         .unwrap_or(DEFAULT_LYRICS_SCROLL_ANIMATION_MS)
 }
@@ -1852,6 +1855,13 @@ mod tests {
             lyrics_scroll_animation_millis(&lines, 0, 5_501),
             duration - 1
         );
+    }
+
+    #[test]
+    fn rapid_lyrics_do_not_fall_back_to_long_scrolls() {
+        let lines = vec![line("current", Some(1_000)), line("next", Some(1_150))];
+        assert_eq!(lyrics_scroll_animation_millis(&lines, 0, 1_000), 80);
+        assert_eq!(lyrics_scroll_animation_millis(&lines, 0, 1_130), 20);
     }
 
     #[test]
