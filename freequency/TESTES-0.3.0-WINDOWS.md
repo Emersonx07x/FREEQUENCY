@@ -1,0 +1,16 @@
+# FREEQUENCY 0.3.0 — validação no Windows
+
+## Sessão de 22/12/2026
+
+- Execução #7: artefato FREEQUENCY-Windows-x64 enviado; ID 17579816449.
+- SHA-256 da cópia local em captura do usuário coincide com o arquivo .sha256 do artefato: `3a3b0a045a3ae5571eacc53823ab27172fc27a2b7a1cbdba72b63f3433d6717f`. Igualdade confirma integridade frente ao checksum fornecido, não assinatura digital.
+- Captura após instalação mostra janela ocupando a área de trabalho sem ocultar barra de tarefas (aparentemente maximizada), página Início, biblioteca com capas, fila de 30 faixas, histórico de mais reproduzidas, Crucify em pausa a 4:58/4:59, quatro estrelas preenchidas, selo FLAC, imagem de artista com letras, botão Criar mix, logo com iluminação de contorno, barra flutuante e ícone de saída de áudio. Não comprova persistência após novo reinício, integridade de toda a biblioteca, reprodução efetiva, precisão do medidor/cores ativas, versão em Sobre ou aprovação de testes de regressão.
+- Próxima verificação: diálogo Sobre (0.3.0), tocar faixa, conferir som/avanço, fechar completamente e reabrir, confirmar maximização e persistência de estrelas. Testar os módulos restantes sequencialmente.
+
+| Teste | Resultado |
+|---|---|
+| Integridade do EXE | Confirmada pelo usuário (imagem dos dois hashes) |
+| Instalação/abertura | Interface aberta após instrução de instalação; versão em Sobre pendente |
+| Biblioteca, fila e reprodução anterior | Visíveis na captura; conferência completa pendente |
+| Layout / controles | Alterações visíveis; funções pendentes |
+| Reinício, ratings, áudio, letras, mix, rádio, integrações, performance | Pendentes de teste funcional |
