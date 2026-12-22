@@ -25,7 +25,7 @@ Estado: código em desenvolvimento, sem binário validado e sem publicação. N�
 | 7 — Tray / Recognition | Planejado | Recuperação de janela e reprodução; identificação sob demanda, sem captura contínua ou envio sem consentimento |
 | 8 — Integração / RC | Bloqueado até o teste da 0.3.0 | Correções incorporadas, testes Rust e instalação Windows, backup/restauração, nota de release |
 
-A aprovação de uma ideia não encerra o item de implementação. Os checkpoints são incrementais; recursos de reconhecimento acústico, transparência externa e outras provas de conceito permanecem condicionais. YouTube e Artist Motion MP4 permanecem adiados.
+A aprovação de uma ideia não encerra o item de implementação. Os checkpoints são incrementais; recursos de reconhecimento acústico, transparência externa e outras provas de conceito permanecem condicionais. YouTube permanece adiado. Artist Motion MP4/WebM passa à preparação por solicitação do usuário, ainda sem implementação de vídeo decorativo.
 
 ## Fluxo após testar 0.3.0
 
@@ -45,3 +45,9 @@ A aprovação de uma ideia não encerra o item de implementação. Os checkpoint
 ### Correção de estabilidade adicional — miniaturas de arraste
 - Relato Windows de 22/12: previews flutuantes permanecem visíveis após arrastar capas. A dev agora limpa explicitamente o ícone compartilhado, por conclusão/cancelamento do GTK ou GDK e antes de outro arraste. Payload e destino não foram modificados.
 - Validação estática adicionada; execução Rust e teste no aplicativo Windows pendentes. Consulte o roteiro de regressão em TESTES-0.3.0-WINDOWS.md.
+
+
+### Busca interna e Artist Motion
+- Busca interna de imagens preparada em módulo dedicado, acionado pela superfície de letras e pelo menu do artista; a pesquisa no Wikimedia Commons retorna até 18 arquivos JPEG/PNG/WebP válidos, miniaturas e resolução. Usa o backend de metadados existente para respeitar modo privado/offline e opt-out de metadados externos. Aplica somente a foto confirmada ao perfil, mantendo o arquivo de música intacto.
+- Dependência externa: disponibilidade do catálogo Commons e acesso de rede. Sem pesquisa genérica em todos os sites; sem testar resposta online neste ambiente. Arquivos selecionados ficam em artist-images, fora da cache de capas; limpeza de versões antigas e inclusão no fluxo de backup/restauração devem ser consideradas posteriormente.
+- Adicionado teste Rust do parser de resultados e verificação estática; ambos os menus e a persistência precisam ser confirmados numa compilação Windows. A preparação de MP4/WebM foi confirmada como requisito, porém os vídeos ainda não estão implementados: os GIF/WebP anteriores continuam inalterados.

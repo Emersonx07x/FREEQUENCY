@@ -34,4 +34,5 @@ run_filter ui artist_ambience_is_bounded_and_handles_missing_artwork
 run_filter ui lyric_deadline_
 run_filter ui lyrics_finish_line
 run_filter ui rapid_lyrics_do_not_fall_back_to_long_scrolls
+run_filter metadata-lookup freequency_commons_search_filters_and_orders_images
 echo 'Focused Rust regression tests passed.'

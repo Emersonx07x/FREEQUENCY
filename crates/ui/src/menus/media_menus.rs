@@ -562,6 +562,14 @@ fn row_surface(
                 move || crate::library::artist_photo::choose(&photo_shell, &uri, role),
             );
             let uri = artist.media_uri.clone();
+            let name = artist.name.clone();
+            let web_shell = Rc::clone(shell);
+            surface.append_fixed_action(
+                msgid("Search images on the web"),
+                "rufin-image-x-generic-symbolic",
+                move || crate::library::artist_web::open(&web_shell, &uri, role, &name),
+            );
+            let uri = artist.media_uri.clone();
             let motion_shell = Rc::clone(shell);
             surface.append_fixed_action(
                 msgid("Select animated artist image"),

@@ -7870,3 +7870,15 @@ msgstr ""
 
 msgid "Uses your configured FPS and animation settings."
 msgstr ""
+
+msgid "Search images on the web"
+msgstr ""
+
+msgid "Use artist image"
+msgstr ""
+
+msgid "Enable external metadata lookup and leave private/offline mode to search images."
+msgstr ""
+
+msgid "Could not save artist image"
+msgstr ""

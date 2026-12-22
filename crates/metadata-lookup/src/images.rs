@@ -26,6 +26,8 @@ pub enum ArtworkQuery {
         name: String,
         musicbrainz_id: Option<String>,
     },
+    /// Explicit, editable search of the public Wikimedia Commons file catalog.
+    ArtistWeb { query: String },
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +178,85 @@ pub fn search_artwork(query: &ArtworkQuery) -> Result<Vec<ArtworkResult>, String
             name,
             musicbrainz_id,
         } => artist_results(name, musicbrainz_id.as_deref(), Some(512)),
+        ArtworkQuery::ArtistWeb { query } => commons_search(query),
+    }
+}
+
+const COMMONS_SEARCH_LIMIT: usize = 18;
+
+fn commons_search(query: &str) -> Result<Vec<ArtworkResult>, String> {
+    if query.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let url = Url::parse_with_params(
+        "https://commons.wikimedia.org/w/api.php",
+        [("action", "query"), ("format", "json"), ("formatversion", "2"),
+         ("generator", "search"), ("gsrnamespace", "6"), ("gsrlimit", "18"),
+         ("gsrsearch", query.trim()), ("prop", "imageinfo"),
+         ("iiprop", "url|size|mime"), ("iiurlwidth", "320")],
+    ).map_err(|error| error.to_string())?;
+    let data = fetch_json(client()?, url, "Wikimedia Commons image search")?;
+    if data.get("error").is_some() {
+        return Err("Wikimedia Commons search failed".into());
+    }
+    Ok(commons_search_results(&data))
+}
+
+fn commons_upload_url(value: &Value) -> Option<&str> {
+    let raw = value.as_str()?;
+    let url = Url::parse(raw).ok()?;
+    (url.scheme() == "https" && url.host_str() == Some("upload.wikimedia.org")
+        && url.username().is_empty() && url.password().is_none()).then_some(raw)
+}
+
+fn commons_search_results(data: &Value) -> Vec<ArtworkResult> {
+    let mut pages: Vec<_> = data["query"]["pages"].as_array().into_iter().flatten().collect();
+    pages.sort_by_key(|page| page["index"].as_u64().unwrap_or(u64::MAX));
+    let mut results = Vec::new();
+    for page in pages {
+        let Some(info) = page["imageinfo"].as_array().and_then(|items| items.first()) else { continue };
+        if !matches!(info["mime"].as_str(), Some("image/jpeg" | "image/png" | "image/webp")) {
+            continue;
+        }
+        let (Some(original), Some(thumbnail)) =
+            (commons_upload_url(&info["url"]), commons_upload_url(&info["thumburl"]))
+        else { continue };
+        if results.iter().any(|result: &ArtworkResult| result.image_url == original) {
+            continue;
+        }
+        let (Some(width), Some(height)) = (info["width"].as_u64(), info["height"].as_u64()) else { continue };
+        if width == 0 || height == 0 || info["size"].as_u64().unwrap_or(u64::MAX) > crate::http::IMAGE_MAX_BYTES as u64 {
+            continue;
+        }
+        let Some(title) = page["title"].as_str() else { continue };
+        results.push(ArtworkResult {
+            title: title.strip_prefix("File:").unwrap_or(title).replace('_', " "),
+            detail: format!("{width} × {height} · Wikimedia Commons"),
+            thumbnail_url: thumbnail.into(),
+            image_url: original.into(),
+            source_url: info["descriptionurl"].as_str().unwrap_or("https://commons.wikimedia.org").into(),
+        });
+        if results.len() >= COMMONS_SEARCH_LIMIT { break; }
+    }
+    results
+}
+
+#[cfg(test)]
+mod commons_search_tests {
+    use super::*;
+    #[test]
+    fn freequency_commons_search_filters_and_orders_images() {
+        let data = serde_json::json!({"query":{"pages":[
+            {"index":2,"title":"File:Second.jpg","imageinfo":[{"url":"https://upload.wikimedia.org/b.jpg","thumburl":"https://upload.wikimedia.org/b-small.jpg","width":800,"height":1000,"size":300000,"mime":"image/jpeg"}]},
+            {"index":1,"title":"File:First.jpg","imageinfo":[{"url":"https://upload.wikimedia.org/a.jpg","thumburl":"https://upload.wikimedia.org/a-small.jpg","width":800,"height":1000,"size":300000,"mime":"image/jpeg"}]},
+            {"index":3,"title":"File:Unsupported.svg","imageinfo":[{"url":"https://upload.wikimedia.org/c.svg","thumburl":"https://upload.wikimedia.org/c-small.png","width":800,"height":1000,"size":300000,"mime":"image/svg+xml"}]},
+            {"index":4,"title":"File:Untrusted.jpg","imageinfo":[{"url":"https://example.com/d.jpg","thumburl":"https://upload.wikimedia.org/d-small.jpg","width":800,"height":1000,"size":300000,"mime":"image/jpeg"}]}
+        ]}});
+        let results = commons_search_results(&data);
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].title, "First.jpg");
+        assert_eq!(results[1].title, "Second.jpg");
+        assert_eq!(results[0].detail, "800 × 1000 · Wikimedia Commons");
     }
 }
 

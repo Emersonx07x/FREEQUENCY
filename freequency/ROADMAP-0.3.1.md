@@ -191,4 +191,12 @@ Reutilizar os editores individuais/em massa, revisão de pesquisa, artwork e let
 - [ ] Discografia 2.0: carrosséis por categoria, Ver todos e ordenação por seção.
 - [ ] Letras sincronizadas: contraste, tipografia e intensidade do destaque.
 
-Video Connect (YouTube) e Artist Motion MP4 continuam separados para uma fase futura. Nenhum item deste documento implica que o código já foi implementado ou distribuído.
+Video Connect (YouTube) continua separado para uma fase futura. Artist Motion MP4/WebM foi solicitado novamente pelo usuário em 22/12/2026 e passa a integrar a preparação do 0.3.1, condicionado à validação do decodificador independente. Nenhum item deste documento implica que o código já foi implementado ou distribuído.
+
+## Pesquisa de imagens integrada e Artist Motion — solicitado em 22/12/2026
+
+- [x] Preparar busca interna nos dois menus do artista, usando pesquisa editável no catálogo Wikimedia Commons: miniaturas, resolução, prévia, confirmação e persistência na pasta de dados do perfil. Sem navegador externo, sem editar tags/capas de álbum. Código preparado; teste online e visual pendente. O catálogo é limitado às imagens disponíveis na fonte, não equivale ao Google Imagens.
+- [ ] Validar resultados e identificação, falhas de rede, fechamento/cancelamento durante download, consulta sem resultados, modo privado/offline e metadados externos desativados; confirmar que a imagem permanece após reiniciar, que a foto automática/local e GIF continuam funcionando.
+- [ ] Artist Motion: estender seleção local a vídeos curtos MP4 (H.264) e WebM, sem exigir conversão manual, manter GIF/WebP e foto estática de fallback. Avaliar MOV conforme codecs disponíveis no pacote Windows. Reproduzir em loop sem áudio, sem alterar música, fila, dispositivo de saída ou modo bit-perfect.
+- [ ] Implementar decodificação decorativa independente do motor de reprodução musical, reutilizando GStreamer já distribuído. Decidir limites de duração/resolução/fps e testar consumo antes de finalizar; sugestão inicial de 15 s, 720p e 30 fps no perfil Completo, taxas menores nos demais. Se a solução exigir conversão interna, explicitar o formato, armazenamento e qualidade, sem alterar/deletar o vídeo original.
+- [ ] Usar a mesma identidade por artista e compartilhar frames entre painéis; suspender em superfícies ocultas, janela minimizada, modo Econômico/redução de movimento. Validar arquivos incompatíveis/corrompidos, troca de artista, persistência, cancelamento, retomada e regressão de reprodução.

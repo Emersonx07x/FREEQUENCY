@@ -234,3 +234,19 @@ for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performe
 assert "dismiss_last_media_drag_icon();" in media_drag
 assert "media_drag_content_provider(capture_collection_selection(" in media_drag
 print("PASS: shared media drag preview dismissal hooks and preserved drag payload; Windows drag lifecycle check pending.")
+
+web_artist = read("crates/ui/src/library/artist_web.rs")
+web_panel = read("crates/ui/src/player/right_panel.rs")
+web_menu = read("crates/ui/src/menus/media_menus.rs")
+web_backend = read("crates/metadata-lookup/src/images.rs")
+assert "artist_web::open" in web_panel and "artist_web::open" in web_menu
+assert "google.com/search?tbm=isch" not in web_panel
+assert "ArtworkQuery::ArtistWeb" in web_artist and "ArtworkQuery::ArtistWeb" in web_backend
+assert "allows_external_metadata_lookup()" in web_artist
+assert "freequency_artist_images.insert" in web_artist and 'join("artist-images")' in web_artist
+assert "metadata::download_artwork" in web_artist and "generation.get() != sequence" in web_artist
+assert "UriLauncher" not in web_artist
+assert pt[(None, "Search images on the web")][1] == ["Buscar imagens na web"]
+assert pt[(None, "Use artist image")][1] == ["Usar imagem do artista"]
+assert "run_filter metadata-lookup freequency_commons_search_filters_and_orders_images" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: native artist image search wiring, authorized network policy, selected image persistence and translations; online/Windows checks pending.")

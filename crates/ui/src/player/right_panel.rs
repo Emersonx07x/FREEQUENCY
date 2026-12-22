@@ -673,7 +673,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     box_.set_margin_start(8); box_.set_margin_end(8);
     let local = gtk::Button::with_label("Escolher imagem local…");
     let automatic = gtk::Button::with_label("Buscar imagem automaticamente");
-    let web = gtk::Button::with_label("Buscar imagens na web");
+    let web = gtk::Button::with_label(&tr("Search images on the web"));
     let motion = gtk::Button::with_label(&tr("Select animated artist image"));
     let remove_motion = gtk::Button::with_label(&tr("Remove animated artist image"));
     box_.append(&local); box_.append(&motion); box_.append(&remove_motion);
@@ -733,15 +733,11 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
         if let Some(popover) = popup.upgrade() { popover.popdown(); }
         let Some(player) = weak.upgrade() else { return };
         let Some(shell) = player.shell() else { return };
-        if shell.settings.current.borrow().no_third_parties() {
-            shell.control_feedback.show_feedback_toast("Desative o modo privado/offline para pesquisar imagens na web.".into());
+        let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() else {
+            shell.control_feedback.show_feedback_toast("O artista precisa estar identificado na biblioteca.".into());
             return;
-        }
-        let artist = player.right_panel.artist_name.text();
-        if artist.is_empty() { return; }
-        let query = gtk::glib::uri_escape_string(&format!("{artist} musician portrait"), None::<&str>, false);
-        let url = format!("https://www.google.com/search?tbm=isch&q={query}");
-        gtk::UriLauncher::new(&url).launch(Some(&shell.chrome.window), None::<&gtk::gio::Cancellable>, |_| {});
+        };
+        crate::library::artist_web::open(&shell, &uri, album_artist, &player.right_panel.artist_name.text());
     });
 }
 

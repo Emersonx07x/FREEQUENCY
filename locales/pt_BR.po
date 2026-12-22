@@ -7553,6 +7553,18 @@ msgstr "Primeiro informe a chave de API e o segredo compartilhado do Last.fm."
 msgid "Queue a track to begin"
 msgstr "Adicione uma faixa à fila para começar"
 
+msgid "Search images on the web"
+msgstr "Buscar imagens na web"
+
+msgid "Use artist image"
+msgstr "Usar imagem do artista"
+
+msgid "Enable external metadata lookup and leave private/offline mode to search images."
+msgstr "Ative a busca externa de metadados e saia do modo privado/offline para pesquisar imagens."
+
+msgid "Could not save artist image"
+msgstr "Não foi possível salvar a imagem do artista"
+
 #~ msgid "Add a matching server prefix"
 #~ msgstr "Adicionar um prefixo de servidor correspondente"
 
