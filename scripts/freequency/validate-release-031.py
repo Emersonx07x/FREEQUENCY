@@ -150,13 +150,24 @@ assert "box-shadow: inset 0 0 0 2px var(--accent-fg-color);" in focus
 assert ".freequency-floating-player .player-play-button {" in css
 print("PASS: round play/pause box, glow and explicit keyboard focus style; rendered Windows check pending.")
 
-# Compact action: avoid hyphenating the long Portuguese label, preserve full name.
+
+# Both sidebar modes point to the same independent Now Playing action.
+from xml.etree import ElementTree as ET
 nav = read("crates/ui/src/shell/shell/navigation.rs")
-assert re.search(r'let vinyl = rail_item_button\(\s*"Visualization",\s*"rufin-audio-x-generic-symbolic",\s*Some\("View"\),\s*\);', nav)
-assert 'vinyl.set_tooltip_text(Some(&tr("Visualization")));' in nav
+assert 'adw::SidebarItem::new(&tr("Now Playing"))' in nav
+assert 'vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));' in nav
+assert 'let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");' in nav
+assert 'vinyl.set_tooltip_text(Some(&tr("Now Playing")));' in nav
 assert 'let accessible_label = tr(title);' in nav
 assert 'gtk::accessible::Property::Label(&accessible_label)' in nav
-assert 'Some(short) => tr(short),' in nav
-assert re.search(r'if short_title.is_some\(\) \{\s*text.set_wrap\(false\);\s*text.set_lines\(1\);', nav)
-assert pt[(None, "View")][1] == ["Visualizar"]
-print("PASS: compact visualization action uses a one-line short label and full accessible name; Windows layout check pending.")
+assert 'translated.split_whitespace().collect::<Vec<_>>()' in nav
+assert 'Some(format!("{}\\n{}", words[0], words[1]))' in nav
+assert pt[(None, "Now Playing")][1] == ["Em execução"]
+icon = "scalable/actions/rufin-vinyl-symbolic.svg"
+icon_svg = read(f"resources/icons/hicolor/{icon}")
+root = ET.fromstring(icon_svg)
+assert root.attrib["viewBox"] == "0 0 16 16"
+assert "currentColor" in icon_svg and "<image" not in icon_svg
+assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-symbolic.svg")
+assert icon in read("crates/ui/src/ui_resource.rs")
+print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")

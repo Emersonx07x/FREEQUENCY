@@ -233,8 +233,8 @@ pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
         sidebar_item.set_icon_name(Some(descriptor.icon_name));
         section.append(sidebar_item);
     }
-    let vinyl = adw::SidebarItem::new(&tr("Visualization"));
-    vinyl.set_icon_name(Some("rufin-audio-x-generic-symbolic"));
+    let vinyl = adw::SidebarItem::new(&tr("Now Playing"));
+    vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));
     section.append(vinyl);
     shell.navigation_view.normal_nav_routes.append(section);
     append_sidebar_pins(shell);
@@ -255,12 +255,8 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
             .compact_nav
             .append(&rail_button(shell, entry.item));
     }
-    let vinyl = rail_item_button(
-        "Visualization",
-        "rufin-audio-x-generic-symbolic",
-        Some("View"),
-    );
-    vinyl.set_tooltip_text(Some(&tr("Visualization")));
+    let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");
+    vinyl.set_tooltip_text(Some(&tr("Now Playing")));
     vinyl.set_action_name(Some("win.toggle-vinyl-player"));
     shell.navigation_view.compact_nav.append(&vinyl);
     append_compact_sidebar_pins(shell);
@@ -2162,7 +2158,7 @@ fn sidebar_route_at_position_in(
 
 fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
     let descriptor = rufin_core::route::sidebar_route_descriptor(item);
-    let button = rail_item_button(descriptor.title, descriptor.icon_name, None);
+    let button = rail_item_button(descriptor.title, descriptor.icon_name);
     button.add_css_class(sidebar_route_css_class(item));
     button.set_widget_name(descriptor.stable_id);
     let shell = Rc::clone(shell);
@@ -2178,7 +2174,7 @@ fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
 
 /// One icon/label layout for navigation entries and stand-alone rail actions.
 /// Keep the vinyl action independent of route selection and persisted route order.
-fn rail_item_button(title: &str, icon_name: &str, short_title: Option<&str>) -> gtk::Button {
+fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
     let button = gtk::Button::new();
     button.add_css_class("nav-button");
     button.add_css_class("flat");
@@ -2195,17 +2191,8 @@ fn rail_item_button(title: &str, icon_name: &str, short_title: Option<&str>) -> 
     icon.set_halign(gtk::Align::Center);
     icon.set_valign(gtk::Align::Center);
     content.append(&icon);
-    // Keep compact-only names short without changing the full accessible name.
-    let label = match short_title {
-        Some(short) => tr(short),
-        None => compact_sidebar_label_text(title),
-    };
-    let text = gtk::Label::new(Some(&label));
+    let text = gtk::Label::new(Some(&compact_sidebar_label_text(title)));
     configure_rail_label(&text);
-    if short_title.is_some() {
-        text.set_wrap(false);
-        text.set_lines(1);
-    }
     content.append(&text);
     button.set_child(Some(&content));
     button

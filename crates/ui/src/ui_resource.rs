@@ -99,6 +99,7 @@ mod tests {
             "scalable/actions/rufin-go-last-symbolic.svg",
             "scalable/actions/rufin-activity-overview-symbolic.svg",
             "scalable/actions/rufin-audio-only-symbolic.svg",
+            "scalable/actions/rufin-vinyl-symbolic.svg",
             "scalable/actions/rufin-library-music-symbolic.svg",
             "scalable/actions/rufin-mail-forward-symbolic.svg",
             "scalable/actions/rufin-media-playback-start-symbolic.svg",

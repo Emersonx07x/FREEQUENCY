@@ -4206,7 +4206,7 @@ msgid "November {year}"
 msgstr "Novembro de {year}"
 
 msgid "Now Playing"
-msgstr "Nova playlist"
+msgstr "Em execução"
 
 msgid "Now playing files"
 msgstr "Arquivos de reprodução atual"
@@ -8308,11 +8308,6 @@ msgstr "Artist Motion"
 
 msgid "Animate selected artist portraits; keep the still image when disabled."
 msgstr "Animar as imagens escolhidas dos artistas; manter a foto estática ao desativar."
-
-
-#: crates/ui/src/shell/shell/navigation.rs
-msgid "Visualization"
-msgstr "Visualização"
 
 
 msgid "Discreet"

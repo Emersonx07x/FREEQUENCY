@@ -99,9 +99,11 @@ Priorizar o estilo Album & Vinyl e aproveitar as artes personalizadas do usuári
 - [ ] Opções para desligar espectro/movimento, respeitar redução de movimento e perfis de desempenho, cache de texturas/superfícies e suspender a animação/medição quando oculta.
 - [ ] Testar persistência da arte, importação/corte em transparência, fallback, tela cheia, ultrawide, pausa, troca de faixa/disco e desempenho Windows.
 
-## Now Playing 2.0 — tela Visualização aprovada pelo usuário
+## Now Playing 2.0 — tela Em execução aprovada pelo usuário
 
 Complementar Vinyl Experience 2.0 e Lyrics Experience 2.0 com o mesmo padrão visual dos demais módulos.
+
+- [x] Nome aprovado **Em execução** no menu lateral expandido e compacto (duas linhas naturais no compacto), novo ícone de disco com braço de toca-discos, distinto de Álbuns. Código preparado, teste visual Windows pendente.
 
 - [ ] Layout Equilibrado padrão: composição centralizada do vinil/capa e informações da faixa abaixo, aproximadamente 60% da área para visualização e 40% para letras. Eliminar fundo cinza plano e espaço vazio desnecessário; fundo grafite com gradiente derivado da capa e iluminação ambiente ajustável.
 - [ ] Modos Imersivo (visual central), Letras (letra em destaque), Ultrawide (visual, letras e fila) e Cinema (controles ocultáveis com acesso fácil). Ajustes responsivos e foco/teclado acessíveis; não confundir tela cheia com janela maximizada.

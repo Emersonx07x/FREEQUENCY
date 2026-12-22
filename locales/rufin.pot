@@ -7816,11 +7816,6 @@ msgid "Animate selected artist portraits; keep the still image when disabled."
 msgstr ""
 
 
-#: crates/ui/src/shell/shell/navigation.rs
-msgid "Visualization"
-msgstr ""
-
-
 msgid "Discreet"
 msgstr ""
 
