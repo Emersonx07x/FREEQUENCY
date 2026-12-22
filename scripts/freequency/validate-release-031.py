@@ -149,3 +149,14 @@ assert "border-radius: 999px;" in play and "radial-gradient(circle closest-side"
 assert "box-shadow: inset 0 0 0 2px var(--accent-fg-color);" in focus
 assert ".freequency-floating-player .player-play-button {" in css
 print("PASS: round play/pause box, glow and explicit keyboard focus style; rendered Windows check pending.")
+
+# Compact action: avoid hyphenating the long Portuguese label, preserve full name.
+nav = read("crates/ui/src/shell/shell/navigation.rs")
+assert re.search(r'let vinyl = rail_item_button\(\s*"Visualization",\s*"rufin-audio-x-generic-symbolic",\s*Some\("View"\),\s*\);', nav)
+assert 'vinyl.set_tooltip_text(Some(&tr("Visualization")));' in nav
+assert 'let accessible_label = tr(title);' in nav
+assert 'gtk::accessible::Property::Label(&accessible_label)' in nav
+assert 'Some(short) => tr(short),' in nav
+assert re.search(r'if short_title.is_some\(\) \{\s*text.set_wrap\(false\);\s*text.set_lines\(1\);', nav)
+assert pt[(None, "View")][1] == ["Visualizar"]
+print("PASS: compact visualization action uses a one-line short label and full accessible name; Windows layout check pending.")

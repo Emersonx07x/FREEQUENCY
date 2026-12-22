@@ -255,7 +255,11 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
             .compact_nav
             .append(&rail_button(shell, entry.item));
     }
-    let vinyl = rail_item_button("Visualization", "rufin-audio-x-generic-symbolic");
+    let vinyl = rail_item_button(
+        "Visualization",
+        "rufin-audio-x-generic-symbolic",
+        Some("View"),
+    );
     vinyl.set_tooltip_text(Some(&tr("Visualization")));
     vinyl.set_action_name(Some("win.toggle-vinyl-player"));
     shell.navigation_view.compact_nav.append(&vinyl);
@@ -2158,7 +2162,7 @@ fn sidebar_route_at_position_in(
 
 fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
     let descriptor = rufin_core::route::sidebar_route_descriptor(item);
-    let button = rail_item_button(descriptor.title, descriptor.icon_name);
+    let button = rail_item_button(descriptor.title, descriptor.icon_name, None);
     button.add_css_class(sidebar_route_css_class(item));
     button.set_widget_name(descriptor.stable_id);
     let shell = Rc::clone(shell);
@@ -2174,7 +2178,7 @@ fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
 
 /// One icon/label layout for navigation entries and stand-alone rail actions.
 /// Keep the vinyl action independent of route selection and persisted route order.
-fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
+fn rail_item_button(title: &str, icon_name: &str, short_title: Option<&str>) -> gtk::Button {
     let button = gtk::Button::new();
     button.add_css_class("nav-button");
     button.add_css_class("flat");
@@ -2191,8 +2195,17 @@ fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
     icon.set_halign(gtk::Align::Center);
     icon.set_valign(gtk::Align::Center);
     content.append(&icon);
-    let text = gtk::Label::new(Some(&compact_sidebar_label_text(title)));
+    // Keep compact-only names short without changing the full accessible name.
+    let label = match short_title {
+        Some(short) => tr(short),
+        None => compact_sidebar_label_text(title),
+    };
+    let text = gtk::Label::new(Some(&label));
     configure_rail_label(&text);
+    if short_title.is_some() {
+        text.set_wrap(false);
+        text.set_lines(1);
+    }
     content.append(&text);
     button.set_child(Some(&content));
     button
