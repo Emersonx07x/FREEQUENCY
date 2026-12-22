@@ -770,13 +770,13 @@ msgid "Album artist"
 msgstr "Artista do álbum"
 
 msgid "Album artists"
-msgstr "Artistas do álbuns"
+msgstr "Artistas do álbum"
 
 msgid "Album comment"
 msgstr "Comentário do álbum"
 
 msgid "Album covers"
-msgstr "Ordenação do álbum"
+msgstr "Capas dos álbuns"
 
 msgid "Album date added"
 msgstr "Data de adição do álbum"
@@ -1034,7 +1034,7 @@ msgid "Artwork storage"
 msgstr "Armazenamento de capas"
 
 msgid "Artwork"
-msgstr "Capa de Álbum"
+msgstr "Imagem de capa"
 
 msgid "As you play"
 msgstr "Durante a reprodução"

@@ -211,3 +211,9 @@ assert pt[(None, "Show tray icon")][1] == ["Mostrar ícone na bandeja"]
 assert pt[(None, "Tray icon")][1] == ["Estilo do ícone da bandeja"]
 assert pt[(None, "Show star ratings")][1] == ["Mostrar avaliações por estrelas"]
 print("PASS: distinct Portuguese tray and star-rating settings labels.")
+
+# Metadata terminology: generic artwork does not imply an album-wide write.
+assert pt[(None, "Album artists")][1] == ["Artistas do álbum"]
+assert pt[(None, "Artwork")][1] == ["Imagem de capa"]
+assert pt[(None, "Album covers")][1] == ["Capas dos álbuns"]
+print("PASS: corrected Portuguese album artist and artwork terminology.")
