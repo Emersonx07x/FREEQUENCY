@@ -250,3 +250,27 @@ assert pt[(None, "Search images on the web")][1] == ["Buscar imagens na web"]
 assert pt[(None, "Use artist image")][1] == ["Usar imagem do artista"]
 assert "run_filter metadata-lookup freequency_commons_search_filters_and_orders_images" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: native artist image search wiring, authorized network policy, selected image persistence and translations; online/Windows checks pending.")
+
+# Windows no-argument shortcuts activate the existing local GUI before startup.
+cli_main = read("crates/cli/src/lib.rs")
+cli_client = read("crates/cli/src/client.rs")
+instance = read("crates/cli/src/windows_instance.rs")
+launcher = read("crates/rufin/src/main.rs")
+shell_build = read("crates/ui/src/shell/shell/build.rs")
+assert '#[cfg(not(windows))]\n    if arguments.is_empty()' in cli_main
+assert "None => open(&arguments)" in cli_main
+assert 'client::request(connection, "POST", "/api/open", Some(&body))' in cli_main
+assert "client::connect_for_open()" in cli_main
+assert "allow_server_foreground(&pipe)" in cli_client
+assert "GetNamedPipeServerProcessId" in instance and "AllowSetForegroundWindow(pid)" in instance
+assert 'format!(r"Local\\{profile}-gtk-instance")' in instance
+assert "WAIT_ABANDONED" in instance and "ReleaseMutex(self.mutex)" in instance
+assert "crate::open(open_arguments)" in instance
+assert launcher.index("cli::claim_gui_instance(") < launcher.index("app::runtime_inputs(")
+assert launcher.index("return rufin_controller::run") < launcher.index("cli::claim_gui_instance(")
+assert "shell.startup.window_waits.take();" in shell_build
+assert "shell.chrome.application.activate();" in shell_build and "if !files.is_empty()" in shell_build
+assert "StoreInUse" in read("crates/library/src/db.rs")
+assert "freequency_empty_open_payload_is_window_only" in read("scripts/freequency/test-release-windows.sh")
+assert "freequency_windows_gui_mutex_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows shortcut activation, profile-scoped startup mutex, foreground handoff and unchanged Store protection; compiled and interactive checks pending.")

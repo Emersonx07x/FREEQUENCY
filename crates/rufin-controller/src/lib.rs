@@ -110,6 +110,11 @@ fn run_inner(arguments: impl Iterator<Item = std::ffi::OsString>) -> Result<(), 
             Arc::new(move |request: web::OpenRequest| {
                 let products = products.clone();
                 Box::pin(async move {
+                    // The desktop's window-only request has no media to open on a
+                    // headless host. In particular it must not alter the queue.
+                    if request.files.is_empty() {
+                        return Ok(());
+                    }
                     let local = products.settings.local_configuration();
                     rufin_core::open::arguments(
                         Arc::clone(&products.playback),

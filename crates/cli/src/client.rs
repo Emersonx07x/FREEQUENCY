@@ -6,6 +6,14 @@ impl<T: Read + Write> Connection for T {}
 
 /// `None` when no Rufin runs on this profile.
 pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
+    connect_with_activation(false)
+}
+
+pub(crate) fn connect_for_open() -> io::Result<Option<Box<dyn Connection>>> {
+    connect_with_activation(true)
+}
+
+fn connect_with_activation(_activate_window: bool) -> io::Result<Option<Box<dyn Connection>>> {
     let Some(endpoint) = crate::endpoint() else {
         return Ok(None);
     };
@@ -29,7 +37,13 @@ pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
                 {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
-                opened => break opened.map(|pipe| Box::new(pipe) as Box<dyn Connection>),
+                Ok(pipe) => {
+                    if _activate_window {
+                        crate::windows_instance::allow_server_foreground(&pipe);
+                    }
+                    break Ok(Box::new(pipe) as Box<dyn Connection>);
+                }
+                Err(error) => break Err(error),
             }
         }
     };

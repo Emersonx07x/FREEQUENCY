@@ -35,4 +35,6 @@ run_filter ui lyric_deadline_
 run_filter ui lyrics_finish_line
 run_filter ui rapid_lyrics_do_not_fall_back_to_long_scrolls
 run_filter metadata-lookup freequency_commons_search_filters_and_orders_images
+run_filter cli freequency_empty_open_payload_is_window_only
+run_filter cli freequency_windows_gui_mutex_
 echo 'Focused Rust regression tests passed.'

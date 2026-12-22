@@ -476,11 +476,20 @@ pub async fn build(
             let Some(shell) = weak.upgrade() else {
                 break;
             };
+            if shell.quitting.get() {
+                if let Some((_, answer)) = opening.command {
+                    let _ = answer.send(Err("Rufin is closing".into()));
+                }
+                continue;
+            }
             let answer = opening.command.map(|(activation, answer)| {
                 // The desktop's opens come with the window already raised; a command's do not.
                 if let Some(activation) = activation {
                     shell.chrome.window.set_startup_id(&activation);
                 }
+                // A second shortcut is an explicit request to show the window.
+                // Do not let a pending initial "start minimized" restore hide it again.
+                let _ = shell.startup.window_waits.take();
                 shell.chrome.application.activate();
                 answer
             });
