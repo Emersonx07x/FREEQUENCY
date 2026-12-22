@@ -41,3 +41,5 @@
 - **Discord — diagnóstico da capa:** captura das integrações confirma ID oficial e os dois toggles de capa/logo ativos, mas seção Busca → Metadados mostra Desligado. Isto explica o fallback pelo requisito de política de rede do código atual. Orientado a ativar busca externa somente se o usuário desejar, manter MusicBrainz habilitado e testar nova faixa. Last.fm exibido como Não conectado, sem evidência de perda de configuração ou teste de scrobble.
 
 - **Discord — capa e identidade:** nova captura confirma capa de Gold Dust como imagem grande + escorpião como imagem pequena, título/artista/álbum e progresso. Aprovado nesse cenário. Usuário solicitou trocar o status abaixo do nome para artista; opção Nome do artista já existe. Captura do cartão não comprova a mudança do status compacto.
+
+- **Discord — artista no status compacto:** captura confirma Tori Amos abaixo do nome de usuário após selecionar Nome do artista. Aprovado.
