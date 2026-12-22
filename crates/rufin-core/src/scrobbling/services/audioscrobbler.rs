@@ -246,12 +246,23 @@ pub(crate) fn submit(
             service.name()
         )));
     }
+    // Only Last.fm is required to use its official per-scrobble response shape.
+    // GNU FM-compatible servers are not all identical. A 2xx from Last.fm without
+    // complete confirmation must not mark the persistent outbox delivered.
+    let reported = match submission {
+        Submission::Scrobbles(scrobbles) if service.api_url() == LASTFM_API_URL => {
+            confirmed_lastfm_scrobbles(&value, scrobbles.len()).ok_or_else(|| {
+                DeliveryError::retry("Last.fm returned incomplete scrobble confirmation")
+            })?
+        }
+        _ => ignored(&value),
+    };
     debug!(
         service = service.name(),
         operation, "submitted remote playback event"
     );
     let mut put_off = Vec::new();
-    for (index, code, message) in ignored(&value) {
+    for (index, code, message) in reported {
         if code == DAILY_LIMIT_EXCEEDED {
             put_off.push(index);
         } else {
@@ -262,6 +273,53 @@ pub(crate) fn submit(
         }
     }
     Ok(put_off)
+}
+
+fn response_number(value: &Value) -> Option<i64> {
+    match value {
+        Value::String(number) => number.parse().ok(),
+        value => value.as_i64(),
+    }
+}
+
+/// Confirms that every item sent to Last.fm has an explicit result in the response.
+/// A single scrobble may be an object; a batch is an array. Never infer acceptance
+/// from HTTP success, an empty body or a partial batch.
+fn confirmed_lastfm_scrobbles(value: &Value, expected: usize) -> Option<Vec<(usize, i64, String)>> {
+    let scrobbles = value.pointer("/scrobbles/scrobble")?;
+    let items = match scrobbles {
+        Value::Array(items) => items.iter().collect::<Vec<_>>(),
+        Value::Object(_) => vec![scrobbles],
+        _ => return None,
+    };
+    if expected == 0 || items.len() != expected {
+        return None;
+    }
+    let mut rejected = Vec::new();
+    for (index, item) in items.into_iter().enumerate() {
+        let message = item.get("ignoredMessage")?;
+        let code = response_number(message.get("code")?)?;
+        if !(0..=DAILY_LIMIT_EXCEEDED).contains(&code) {
+            // An unknown status is not an acknowledgement.
+            return None;
+        }
+        if code != 0 {
+            let text = message.get("#text").and_then(Value::as_str).unwrap_or("");
+            rejected.push((index, code, text.to_owned()));
+        }
+    }
+    // When the service also returns aggregate counts, they must agree with the
+    // per-item confirmations. Both JSON string and number representations occur.
+    if let Some(totals) = value.pointer("/scrobbles/@attr") {
+        let accepted = response_number(totals.get("accepted")?)?;
+        let ignored = response_number(totals.get("ignored")?)?;
+        if usize::try_from(accepted).ok()? != expected - rejected.len()
+            || usize::try_from(ignored).ok()? != rejected.len()
+        {
+            return None;
+        }
+    }
+    Some(rejected)
 }
 
 /// The scrobbles an answer to `track.scrobble` says were ignored: their position, the code and
@@ -277,10 +335,7 @@ fn ignored(value: &Value) -> Vec<(usize, i64, String)> {
         .enumerate()
         .filter_map(|(index, scrobble)| {
             let message = scrobble.get("ignoredMessage")?;
-            let code = match message.get("code")? {
-                Value::String(code) => code.parse().ok()?,
-                code => code.as_i64()?,
-            };
+            let code = response_number(message.get("code")?)?;
             let text = message.get("#text").and_then(Value::as_str).unwrap_or("");
             (code != 0).then(|| (index, code, text.to_owned()))
         })
@@ -409,7 +464,7 @@ fn api_error(value: &Value, service: &str) -> Result<(), String> {
 }
 
 fn api_error_value(value: &Value) -> Option<(i64, String)> {
-    let code = value.get("error").and_then(Value::as_i64)?;
+    let code = response_number(value.get("error")?)?;
     let message = value
         .get("message")
         .and_then(Value::as_str)
@@ -532,6 +587,37 @@ mod tests {
             auth_url(&Service::librefm(), RUFIN_API_KEY, "auth-token"),
             "https://libre.fm/api/auth/?api_key=rufin&token=auth-token"
         );
+    }
+
+    #[test]
+    fn lastfm_requires_a_result_for_every_submitted_listen() {
+        let single = json!({"scrobbles": {
+            "scrobble": {"ignoredMessage": {"code": "0", "#text": ""}},
+            "@attr": {"accepted": "1", "ignored": "0"}
+        }});
+        assert_eq!(confirmed_lastfm_scrobbles(&single, 1), Some(vec![]));
+        let batch = json!({"scrobbles": {"scrobble": [
+            {"ignoredMessage": {"code": 0}},
+            {"ignoredMessage": {"code": "5", "#text": "limit"}},
+            {"ignoredMessage": {"code": "2", "#text": "ignored"}}
+        ], "@attr": {"accepted": 1, "ignored": 2}}});
+        assert_eq!(confirmed_lastfm_scrobbles(&batch, 3), Some(vec![
+            (1, DAILY_LIMIT_EXCEEDED, "limit".into()),
+            (2, 2, "ignored".into()),
+        ]));
+        assert!(confirmed_lastfm_scrobbles(&single, 2).is_none());
+        assert!(confirmed_lastfm_scrobbles(&Value::Null, 1).is_none());
+        let malformed = json!({"scrobbles": {"scrobble": {}}});
+        assert!(confirmed_lastfm_scrobbles(&malformed, 1).is_none());
+        let unknown = json!({"scrobbles": {"scrobble": {"ignoredMessage":{"code": 99}}}});
+        assert!(confirmed_lastfm_scrobbles(&unknown, 1).is_none());
+        let inconsistent = json!({"scrobbles": {
+            "scrobble": {"ignoredMessage": {"code": "0"}},
+            "@attr": {"accepted": 0, "ignored": 1}
+        }});
+        assert!(confirmed_lastfm_scrobbles(&inconsistent, 1).is_none());
+        assert_eq!(api_error_value(&json!({"error": "9", "message": "session"})),
+            Some((9, "session".into())));
     }
 
     #[test]

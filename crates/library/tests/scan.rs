@@ -907,7 +907,25 @@ async fn artwork_publication_keeps_one_effective_binding_per_entity() {
         )
     );
 
+    // The editor reads the track's own artwork even while its row uses the album cover.
+    let uri = library::cue_media_uri(
+        "track-one", "file:///music/track-one.flac", 1000, 181000,
+    );
+    let cancel = ReadCancellation::new();
+    let row = catalog.track(&uri, &cancel).await.unwrap().unwrap();
+    let own = catalog
+        .track_own_artwork_binding(row.track_key, &cancel)
+        .await.unwrap().unwrap();
+    assert_ne!(row.artwork_binding.as_ref(), Some(&own));
+    let candidates: Vec<library::ArtworkCandidate> = serde_json::from_slice(&own).unwrap();
+    assert!(matches!(
+        &candidates[0].image,
+        library::ArtworkImage::Native { item_id, .. } if item_id == "art-track-one"
+    ));
+
     catalog.set_distinct_track_covers(true);
+    let row = catalog.track(&uri, &cancel).await.unwrap().unwrap();
+    assert_eq!(row.artwork_binding.as_ref(), Some(&own));
     assert_eq!(
         (&catalog)
             .accept_freshness(

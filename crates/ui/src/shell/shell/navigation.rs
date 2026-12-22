@@ -233,7 +233,7 @@ pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
         sidebar_item.set_icon_name(Some(descriptor.icon_name));
         section.append(sidebar_item);
     }
-    let vinyl = adw::SidebarItem::new("Visualização");
+    let vinyl = adw::SidebarItem::new(&tr("Visualization"));
     vinyl.set_icon_name(Some("rufin-audio-x-generic-symbolic"));
     section.append(vinyl);
     shell.navigation_view.normal_nav_routes.append(section);
@@ -255,11 +255,8 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
             .compact_nav
             .append(&rail_button(shell, entry.item));
     }
-    let vinyl = gtk::Button::from_icon_name("rufin-audio-x-generic-symbolic");
-    vinyl.add_css_class("flat");
-    vinyl.add_css_class("rail-button");
-    vinyl.set_tooltip_text(Some("Visualização · Vinyl Experience"));
-    vinyl.update_property(&[gtk::accessible::Property::Label("Visualização")]);
+    let vinyl = rail_item_button("Visualization", "rufin-audio-x-generic-symbolic");
+    vinyl.set_tooltip_text(Some(&tr("Visualization")));
     vinyl.set_action_name(Some("win.toggle-vinyl-player"));
     shell.navigation_view.compact_nav.append(&vinyl);
     append_compact_sidebar_pins(shell);
@@ -278,6 +275,10 @@ pub(super) fn rebuild_navigation(shell: &Rc<Shell>) {
 }
 
 impl Shell {
+    pub(crate) fn refresh_brand_glow(&self) {
+        self.navigation_view.brand_neon.queue_draw();
+    }
+
     pub(crate) fn follow_settings(self: &Rc<Self>) {
         request_sidebar_pins(self);
         let weak = Rc::downgrade(self);
@@ -303,7 +304,7 @@ impl Shell {
         let lyrics_shown = previous.lyrics.preferences != current.lyrics.preferences;
         if previous.appearance != current.appearance
             || lyrics_shown
-            || previous.application.reduce_motion != current.application.reduce_motion
+            || previous.application.decorative_motion_reduced() != current.application.decorative_motion_reduced()
             || previous.application.grid_favorite_badges != current.application.grid_favorite_badges
             || previous.application.grid_star_ratings != current.application.grid_star_ratings
             || previous.application.fit_covers != current.application.fit_covers
@@ -312,6 +313,17 @@ impl Shell {
             self.player_ui.refresh_fullscreen_background();
             self.player_ui.refresh_freequency_artist_photo();
             self.publish_controller_appearance();
+        }
+        if previous.application.decorative_motion_reduced() != current.application.decorative_motion_reduced()
+            || previous.appearance.freequency_artist_motion != current.appearance.freequency_artist_motion
+            || previous.appearance.freequency_artist_motion_images != current.appearance.freequency_artist_motion_images
+        {
+            self.artwork.refresh_animation_policy();
+            self.player_ui.reload_freequency_artist();
+            self.refresh_mounted_catalog();
+        }
+        if previous.application.freequency_performance_profile != current.application.freequency_performance_profile {
+            self.artwork.refresh_animation_policy();
         }
         if previous.layout != current.layout {
             self.update_layout();
@@ -583,52 +595,7 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
 }
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
-    let neon = &shell.navigation_view.brand_neon;
-    let weak = Rc::downgrade(shell);
-    neon.set_draw_func(move |area, cr, width, height| {
-        let Some(shell) = weak.upgrade() else { return };
-        let settings = shell.settings.current.borrow();
-        if !settings.appearance.freequency_neon { return; }
-        let color = shell.player_ui.freequency_highlight();
-        let [r,g,b] = color.map(f64::from);
-        let radius = f64::from(width.min(height))/2.0 - 7.0;
-        if radius <= 0.0 { return; }
-        let (x,y) = (f64::from(width)/2.0, f64::from(height)/2.0);
-        let animated = settings.appearance.freequency_neon_animated && area.settings().is_gtk_enable_animations();
-        let phase = if animated { area.frame_clock().map_or(0, |c| c.frame_time()) as f64 / 1e6 * 1.4 } else { 0.0 };
-        cr.set_source_rgba(r,g,b,0.15);
-        cr.set_line_width(1.5);
-        cr.arc(x,y,radius,0.0,std::f64::consts::TAU);
-        let _ = cr.stroke();
-        cr.set_line_cap(gtk::cairo::LineCap::Round);
-        for (width,alpha) in [(11.0,0.045),(7.0,0.09),(4.0,0.22),(1.7,0.98)] {
-            cr.set_source_rgba(r,g,b,alpha);
-            cr.set_line_width(width);
-            cr.arc(x,y,radius,phase,phase+1.5);
-            let _ = cr.stroke();
-        }
-    });
-    let last_frame = Cell::new(0i64);
-    let last_style = Cell::new(None);
-    let weak = Rc::downgrade(shell);
-    neon.add_tick_callback(move |area, clock| {
-        let Some(shell) = weak.upgrade() else { return glib::ControlFlow::Break };
-        if !crate::player::window_can_render(&shell.chrome.window) {
-            return glib::ControlFlow::Continue;
-        }
-        let settings = shell.settings.current.borrow();
-        let enabled = settings.appearance.freequency_neon;
-        let animated = enabled && settings.appearance.freequency_neon_animated
-            && area.settings().is_gtk_enable_animations();
-        let style = (enabled, animated, shell.player_ui.freequency_highlight());
-        let changed = last_style.replace(Some(style)) != Some(style);
-        let now = clock.frame_time();
-        if changed || (animated && now - last_frame.get() >= 33_333) {
-            last_frame.set(now);
-            area.queue_draw();
-        }
-        glib::ControlFlow::Continue
-    });
+    super::brand_glow::install(shell, &shell.navigation_view.brand_neon);
     let weak_shell = Rc::downgrade(shell);
     shell
         .navigation_view
@@ -2191,29 +2158,9 @@ fn sidebar_route_at_position_in(
 
 fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
     let descriptor = rufin_core::route::sidebar_route_descriptor(item);
-    let button = gtk::Button::new();
-    button.add_css_class("nav-button");
-    button.add_css_class("flat");
+    let button = rail_item_button(descriptor.title, descriptor.icon_name);
     button.add_css_class(sidebar_route_css_class(item));
-    button.add_css_class("rail-button");
     button.set_widget_name(descriptor.stable_id);
-    let accessible_label = tr(descriptor.title);
-    button.update_property(&[gtk::accessible::Property::Label(&accessible_label)]);
-
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_halign(gtk::Align::Center);
-    let icon = gtk::Image::from_icon_name(descriptor.icon_name);
-    icon.add_css_class("nav-icon");
-    icon.set_pixel_size(COMPACT_NAV_ICON_SIZE);
-    icon.set_size_request(COMPACT_NAV_ICON_SIZE, COMPACT_NAV_ICON_SIZE);
-    icon.set_halign(gtk::Align::Center);
-    icon.set_valign(gtk::Align::Center);
-    content.append(&icon);
-    let text = gtk::Label::new(Some(&compact_sidebar_label_text(descriptor.title)));
-    configure_rail_label(&text);
-    content.append(&text);
-    button.set_child(Some(&content));
-
     let shell = Rc::clone(shell);
     let route = descriptor.root_route;
     button.connect_clicked(move |_| {
@@ -2222,6 +2169,32 @@ fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
         }
         shell.navigate(route.clone());
     });
+    button
+}
+
+/// One icon/label layout for navigation entries and stand-alone rail actions.
+/// Keep the vinyl action independent of route selection and persisted route order.
+fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
+    let button = gtk::Button::new();
+    button.add_css_class("nav-button");
+    button.add_css_class("flat");
+    button.add_css_class("rail-button");
+    let accessible_label = tr(title);
+    button.update_property(&[gtk::accessible::Property::Label(&accessible_label)]);
+
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    content.set_halign(gtk::Align::Center);
+    let icon = gtk::Image::from_icon_name(icon_name);
+    icon.add_css_class("nav-icon");
+    icon.set_pixel_size(COMPACT_NAV_ICON_SIZE);
+    icon.set_size_request(COMPACT_NAV_ICON_SIZE, COMPACT_NAV_ICON_SIZE);
+    icon.set_halign(gtk::Align::Center);
+    icon.set_valign(gtk::Align::Center);
+    content.append(&icon);
+    let text = gtk::Label::new(Some(&compact_sidebar_label_text(title)));
+    configure_rail_label(&text);
+    content.append(&text);
+    button.set_child(Some(&content));
     button
 }
 

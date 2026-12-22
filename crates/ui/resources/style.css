@@ -3,6 +3,9 @@
 :root {
   --theme-accent-bg-color: var(--accent-bg-color);
   --theme-accent-fg-color: var(--accent-fg-color);
+  --freequency-surface-tint: 9%;
+  --freequency-glow-tint: 22%;
+  --freequency-lyrics-tint: 82%;
 }
 
 
@@ -1173,6 +1176,43 @@ flowbox.album-grid > flowboxchild:focus-visible:not(:selected) {
 .album-grid > child.collection-grid-empty,
 .album-grid > flowboxchild.collection-grid-empty {
   background-color: transparent;
+}
+
+/* Compact file-format badges: subdued, readable colors independent of the current
+   album accent. The text is always the actual reported format, not a quality score. */
+label.freequency-format-badge {
+  min-width: 36px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.88em;
+  font-weight: 650;
+  color: color-mix(in srgb, var(--window-fg-color) 92%, var(--window-bg-color));
+  background: color-mix(in srgb, var(--window-fg-color) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 22%, transparent);
+}
+
+label.freequency-format-badge.format-badge-lossless {
+  color: color-mix(in srgb, #57bd98 53%, var(--window-fg-color));
+  background: color-mix(in srgb, #57bd98 13%, transparent);
+  border-color: color-mix(in srgb, #57bd98 32%, transparent);
+}
+
+label.freequency-format-badge.format-badge-pcm {
+  color: color-mix(in srgb, #76a7ed 53%, var(--window-fg-color));
+  background: color-mix(in srgb, #76a7ed 13%, transparent);
+  border-color: color-mix(in srgb, #76a7ed 32%, transparent);
+}
+
+label.freequency-format-badge.format-badge-compressed {
+  color: color-mix(in srgb, #d9b16b 53%, var(--window-fg-color));
+  background: color-mix(in srgb, #d9b16b 13%, transparent);
+  border-color: color-mix(in srgb, #d9b16b 32%, transparent);
+}
+
+label.freequency-format-badge.format-badge-container {
+  color: color-mix(in srgb, #b491e5 53%, var(--window-fg-color));
+  background: color-mix(in srgb, #b491e5 13%, transparent);
+  border-color: color-mix(in srgb, #b491e5 32%, transparent);
 }
 
 /* The queue marks its current row also while nothing plays, as after a restored start. */
@@ -2432,7 +2472,7 @@ button.favorite-heart.pop image.favorite-burst-6 {
 
 .player-title {
   color: var(--window-fg-color);
-  font-weight: 475;
+  font-weight: 650;
 }
 
 .album-title {
@@ -2855,7 +2895,8 @@ scale.volume-slider.vertical trough fill {
 }
 
 .lyrics-row-active .lyrics-line {
-  color: var(--window-fg-color);
+  color: color-mix(in srgb,
+    var(--lyrics-highlight-color, var(--accent-color)) var(--freequency-lyrics-tint), var(--window-fg-color));
   font-weight: 800;
 }
 
@@ -3630,6 +3671,123 @@ entry.lyrics-offset-value.flat:focus-within {
   border-top: 1px solid var(--shell-separator-color);
 }
 
+/* FREEQUENCY: a floating desktop playback surface, using the active theme.
+   Compact/mini players and artwork-focused fullscreen keep their original bar. */
+.bottom-player.freequency-floating-player {
+  padding: 4px 8px;
+  border: 1px solid var(--shell-separator-color);
+  border-radius: 18px;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--shell-frame-bg-color) 92%, var(--window-fg-color)),
+    color-mix(in srgb, var(--shell-frame-bg-color) 98%, var(--window-fg-color)));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.20);
+}
+
+/* The desktop local-device selector is separate from the casting button. */
+.freequency-local-output-button {
+  border-radius: 8px;
+}
+
+.freequency-local-output-button.local-output-selected {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+}
+
+.freequency-local-output-popover > contents {
+  border-radius: 12px;
+  padding: 8px;
+}
+
+/* Quick equalizer: short, theme-aware faders with a visible zero reference. */
+.freequency-quick-eq-popover > contents {
+  border-radius: 14px;
+  padding: 8px;
+  border: 1px solid var(--shell-separator-color);
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--popover-bg-color) 94%, var(--window-fg-color)),
+    var(--popover-bg-color));
+}
+.freequency-quick-eq-button > button {
+  border-radius: 8px;
+  padding: 0;
+}
+.freequency-quick-eq-button > button:checked {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+}
+.freequency-quick-eq { padding: 4px; }
+.freequency-quick-eq-bands {
+  padding: 8px 3px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--popover-bg-color) 86%, var(--view-bg-color));
+}
+.freequency-quick-eq .quick-eq-value {
+  color: var(--accent-color);
+  font-size: 9pt;
+  font-weight: 600;
+}
+.freequency-quick-eq .quick-eq-frequency {
+  font-size: 8.5pt;
+  color: var(--window-fg-color);
+}
+scale.quick-eq-scale {
+  min-width: 0;
+  padding: 0 3px;
+}
+scale.quick-eq-scale > trough {
+  min-width: 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+scale.quick-eq-scale > trough > highlight {
+  min-width: 5px;
+  border-radius: 5px;
+  background: var(--accent-color);
+}
+scale.quick-eq-scale > trough > slider {
+  min-width: 10px;
+  min-height: 10px;
+  margin: -3px;
+  padding: 0;
+  border: 1px solid var(--accent-color);
+  border-radius: 50%;
+  background: var(--accent-color);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--accent-color) 40%, transparent);
+}
+scale.quick-eq-scale marks indicator {
+  color: var(--window-fg-color);
+  min-width: 4px;
+  min-height: 1px;
+}
+scale.quick-eq-scale marks label { font-size: 8pt; }
+scale.quick-eq-scale:disabled { opacity: 0.5; }
+
+.freequency-floating-player .player-play-button {
+  box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) var(--freequency-glow-tint), transparent);
+}
+
+.freequency-identity-actions .player-favorite-button {
+  padding: 0;
+  min-width: 20px;
+  min-height: 20px;
+}
+
+.freequency-identity-actions .player-favorite-button label {
+  margin-top: 0;
+}
+
+label.freequency-player-format.freequency-format-badge {
+  min-width: 0;
+  padding: 1px 5px;
+  font-size: 0.76em;
+  border-radius: 5px;
+}
+
+.freequency-floating-player scale.player-progress:not(.player-live) trough highlight,
+.freequency-floating-player scale.volume-slider trough highlight {
+  background: var(--accent-color);
+}
+
 .app-content-stack {
   background: transparent;
 }
@@ -4396,6 +4554,20 @@ button.menu-preview-entry:not(.menu-preview-shown) label {
   background-size: 50% 50%;
 }
 
+/* Radio placeholders are monograms, not fabricated station logos. */
+.cover-tile.cover-fallback.station-cover.station-monogram-cover {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--accent-bg-color) 18%, var(--view-bg-color));
+}
+.station-monogram {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--view-fg-color);
+}
+.detail-showcase-cover .station-monogram {
+  font-size: 32px;
+}
+
 /* What a plugin found without a picture shows the plugin icon on the fallback tile. */
 .cover-tile.cover-fallback.plugin-cover {
   background-image: -gtk-icontheme("rufin-insert-object-symbolic");
@@ -4921,6 +5093,7 @@ row .plugin-lines text { background: transparent; }
 
 /* FREEQUENCY: a compact digital-signal peak meter, driven by the playback engine. */
 .freequency-peak-meter { font-size: 9px; color: var(--window-fg-color); }
+.freequency-peak-channel { font-size: 8px; opacity: 0.8; }
 .freequency-peak-meter progressbar trough { min-height: 4px; border-radius: 2px; }
 .freequency-peak-meter progressbar progress { min-height: 4px; border-radius: 2px; background: #7fbba5; }
 .freequency-peak-meter progressbar.hot progress { background: #dfb573; }
@@ -4935,3 +5108,36 @@ row .plugin-lines text { background: transparent; }
 .freequency-lastfm.disconnected image { opacity: 0.45; }
 .freequency-lastfm.disabled image { opacity: 0.65; }
 .freequency-lastfm.needs-attention { background: alpha(#e6aa43, 0.14); }
+
+
+/* Adaptive identity: use the existing semantic accent, never the meter's
+   safety colours or the original album/artist artwork. */
+.nav-button.rail-button.selected {
+  background: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
+.nav-button.rail-button.selected .sidebar-entry-label {
+  color: var(--accent-color);
+}
+.wide-sidebar sidebar list.navigation-sidebar > row:selected {
+  background: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
+.wide-sidebar sidebar list.navigation-sidebar > row:selected image {
+  color: var(--accent-color);
+}
+.cover-tile.freequency-playing-cover {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+.cover-playing.cover-glass {
+  color: color-mix(in srgb, var(--accent-color) 62%, white);
+  background: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), rgb(0 0 0 / 74%));
+}
+
+
+@media (prefers-contrast: more) {
+  .nav-button.rail-button.selected,
+  .wide-sidebar sidebar list.navigation-sidebar > row:selected {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+  }
+}

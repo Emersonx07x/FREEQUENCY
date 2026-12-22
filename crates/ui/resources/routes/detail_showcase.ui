@@ -287,14 +287,14 @@
                     <child>
                       <object class="GtkButton" id="radio">
                         <property name="visible">false</property>
-                        <property name="tooltip-text" translatable="yes">Play radio</property>
+                        <property name="tooltip-text" translatable="yes">Create mix</property>
                         <style><class name="detail-pill"/></style>
                         <property name="child">
                           <object class="GtkBox">
                             <property name="spacing">7</property>
                             <property name="halign">center</property>
-                            <child><object class="GtkImage"><property name="icon-name">rufin-audio-only-symbolic</property></object></child>
-                            <child><object class="GtkLabel" id="radio_text"><property name="label" translatable="yes">Radio</property></object></child>
+                            <child><object class="GtkImage"><property name="icon-name">rufin-mix-symbolic</property></object></child>
+                            <child><object class="GtkLabel" id="radio_text"><property name="label" translatable="yes">Create mix</property></object></child>
                           </object>
                         </property>
                       </object>

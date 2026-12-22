@@ -869,8 +869,8 @@ impl Shell {
             mini != crate::player::MiniPlayer::Off,
             &self.player_ui.views.fullscreen_player.playback_targets_host,
         );
-        // The bar spans the window, so it follows the size chosen here rather than its own
-        // allocation, which stays at its old minimum until this layout takes effect.
+        // Pass the window width, rather than the old bar allocation: the bottom player accounts
+        // for its floating insets when deciding which controls fit.
         let width_changed = self.player_ui.views.player_controls.width.replace(width) != width;
         if mini != crate::player::MiniPlayer::Off
             && self.player_ui.mini.get() == crate::player::MiniPlayer::Off

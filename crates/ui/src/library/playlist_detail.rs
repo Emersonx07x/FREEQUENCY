@@ -79,11 +79,14 @@ impl PlaylistDetailOwner {
         }
     }
 
-    fn name(&self) -> &str {
+    fn name(&self) -> String {
         match self {
-            Self::Saved { summary, .. } => &summary.name,
-            Self::Smart { summary, .. } => &summary.name,
-            Self::QuickMix { summary } => &summary.name,
+            Self::Saved { summary, .. } => summary.name.clone(),
+            Self::Smart { summary, .. } => rufin_core::playlists::smart_playlist_display_name(
+                &summary.object_id,
+                &summary.name,
+            ),
+            Self::QuickMix { summary } => summary.name.clone(),
         }
     }
 
@@ -263,7 +266,7 @@ impl CatalogUi {
         let rows = Rows::over_view(self.products.runtime.clone(), &mut read);
         let entries = Rc::new(self.playlist_entries_view(
             key,
-            owner.name().to_string(),
+            owner.name(),
             writable,
             rows.clone(),
         ));
@@ -376,7 +379,7 @@ impl CatalogUi {
             false,
         );
         cover.add_css_class("playlist-detail-cover");
-        let showcase_view = DetailShowcaseView::new(owner.name());
+        let showcase_view = DetailShowcaseView::new(&owner.name());
         showcase_view.give_genres_own_row();
         showcase_view.replace_summary(&owner.summary());
         showcase_view.replace_external_links(Some(owner.source(self)));
@@ -484,7 +487,7 @@ impl CatalogUi {
                 if *owner.borrow() == next {
                     return;
                 }
-                showcase.set_title(next.name());
+                showcase.set_title(&next.name());
                 showcase.replace_summary(&next.summary());
                 showcase.replace_external_links(Some(next.source(&shell)));
                 showcase.set_genres(&shell, next.genres());

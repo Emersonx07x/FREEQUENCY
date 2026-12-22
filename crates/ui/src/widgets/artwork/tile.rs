@@ -67,12 +67,13 @@ struct BoundRequest {
     request: rufin_core::artwork::ArtworkRequest,
     key: rufin_core::artwork::ArtworkKey,
     playback: bool,
+    mirrors: bool,
     display_size: i32,
 }
 
 impl BoundRequest {
     fn immediate(&self) -> bool {
-        self.playback || self.request.cache_only
+        self.playback || self.mirrors || self.request.cache_only
     }
 }
 
@@ -97,6 +98,7 @@ pub struct ArtworkTile {
     animated: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
+    animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
     /// The video that plays over the cover, with what follows its size.
     video: Rc<RefCell<Option<(gtk::Picture, glib::SignalHandlerId, gtk::WidgetPaintable)>>>,
     /// What the tile showed before a video's picture came or went, kept over the cover until
@@ -126,6 +128,7 @@ pub struct ArtworkTileWeak {
     animated: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
+    animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
     video: Rc<RefCell<Option<(gtk::Picture, glib::SignalHandlerId, gtk::WidgetPaintable)>>>,
     /// What the tile showed before a video's picture came or went, kept over the cover until
     /// what follows is there, with the video shape it had and the cover it lay over; and
@@ -206,6 +209,7 @@ impl ArtworkTile {
             transition: Rc::new(RefCell::new(None)),
             animated: Rc::new(Cell::new(false)),
             presenting_frame: Rc::new(Cell::new(false)),
+            animation_mirrors: Rc::default(),
             video: Rc::default(),
             held: Rc::default(),
             awaited: Rc::default(),
@@ -416,6 +420,7 @@ impl ArtworkTile {
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
             presenting_frame: Rc::clone(&self.presenting_frame),
+            animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),
             held: Rc::clone(&self.held),
             awaited: Rc::clone(&self.awaited),
@@ -496,6 +501,27 @@ impl ArtworkTile {
                 request.abort();
             }
         });
+    }
+
+    /// Hidden source tile for artist portraits: share one decoded animation
+    /// with the visible lyrics background, portrait and fullscreen picture.
+    /// Install once, before binding artwork. Mirrors do not emit cover events.
+    pub(crate) fn set_animation_mirrors(&self, pictures: &[&gtk::Picture]) {
+        self.animation_mirrors.replace(pictures.iter().map(|p| p.downgrade()).collect());
+        for picture in pictures {
+            let tile = self.downgrade();
+            picture.connect_map(move |_| {
+                if let Some(tile) = tile.upgrade() { tile.refresh_animation(); }
+            });
+            let tile = self.downgrade();
+            picture.connect_unmap(move |_| {
+                if let Some(tile) = tile.upgrade() { tile.refresh_animation(); }
+            });
+        }
+    }
+
+    pub(super) fn has_animation_mirrors(&self) -> bool {
+        !self.animation_mirrors.borrow().is_empty()
     }
 
     fn refresh_animation(&self) {
@@ -597,6 +623,7 @@ impl ArtworkTile {
             key,
             request,
             playback,
+            mirrors: self.has_animation_mirrors(),
             display_size,
         }));
         if !same_artwork && !playback {
@@ -637,6 +664,7 @@ impl ArtworkTile {
             size: Rc::clone(&self.size),
             scale: Cell::new(scale),
             presenting_frame: Rc::clone(&self.presenting_frame),
+            animation_mirrors: Rc::clone(&self.animation_mirrors),
         }
     }
 
@@ -729,7 +757,9 @@ impl ArtworkTile {
         }
     }
 
-    fn refresh_bound_artwork_size(&self) {
+    /// Re-evaluate the request key after a source's artwork cache was invalidated.
+    /// Unchanged requests keep their current paintable and animation.
+    pub(crate) fn refresh_bound_artwork_size(&self) {
         let size = self
             .bound_request
             .borrow()
@@ -776,6 +806,21 @@ impl ArtworkTile {
             }
             if let Some(texture) = picture.paintable().and_downcast::<gtk::gdk::Texture>() {
                 shown(&texture);
+            }
+        });
+    }
+
+    /// Like connect_texture, but also reports a cleared picture and the current still.
+    /// Animation frames do not invalidate a cached backdrop.
+    pub(crate) fn connect_static_texture_state(
+        &self,
+        shown: std::rc::Rc<dyn Fn(Option<gtk::gdk::Texture>)>,
+    ) {
+        shown(self.image.paintable().and_downcast::<gtk::gdk::Texture>());
+        let presenting_frame = Rc::clone(&self.presenting_frame);
+        self.image.connect_paintable_notify(move |picture| {
+            if !presenting_frame.get() {
+                shown(picture.paintable().and_downcast::<gtk::gdk::Texture>());
             }
         });
     }
@@ -1046,6 +1091,7 @@ impl ArtworkTileWeak {
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
             presenting_frame: Rc::clone(&self.presenting_frame),
+            animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),
             held: Rc::clone(&self.held),
             awaited: Rc::clone(&self.awaited),

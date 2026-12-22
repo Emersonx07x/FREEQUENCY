@@ -946,7 +946,7 @@ pub fn artist_image_column(shell: &Rc<CatalogUi>) -> gtk::ColumnViewColumn {
         let cover = cell.artwork();
         let Some(artwork) = item.item().and_then(|object| {
             object_item::<ArtistRow, _>(object, |row| {
-                opaque_artwork(row.artwork_binding.as_deref())
+                super::artist_photo::binding(&bind_shell, row)
             })
         }) else {
             set_cover_placeholder(&bind_shell, &cover, true);
@@ -1184,6 +1184,11 @@ where
             label.add_css_class("track-list-title");
         }
         label.set_xalign(xalign);
+        if field == LibraryField::Format {
+            label.set_xalign(0.5);
+            label.set_valign(gtk::Align::Center);
+            label.set_halign(gtk::Align::Start);
+        }
         install_track_list_item_context_menu(
             &child,
             &setup_shell,
@@ -1211,13 +1216,21 @@ where
                 )
             })
         }) else {
-            label.set_text("");
+            if field == LibraryField::Format {
+                bind_format_badge(&label, "");
+            } else {
+                label.set_text("");
+            }
             if let Some(playing) = bind_playing.as_ref() {
                 playing.unbind(label.upcast_ref());
             }
             return;
         };
-        label.set_text(&text);
+        if field == LibraryField::Format {
+            bind_format_badge(&label, &text);
+        } else {
+            label.set_text(&text);
+        }
         if let Some(playing) = bind_playing.as_ref() {
             if let Some(uri) = track {
                 playing.bind(label.upcast_ref(), item.position(), &uri);
@@ -1229,7 +1242,11 @@ where
         if let Some(item) = item.downcast_ref::<gtk::ListItem>()
             && let Some(label) = list_text_cell(item)
         {
-            label.set_text("");
+            if field == LibraryField::Format {
+                bind_format_badge(&label, "");
+            } else {
+                label.set_text("");
+            }
             if let Some(playing) = playing.as_ref() {
                 playing.unbind(label.upcast_ref());
             }
@@ -1239,6 +1256,83 @@ where
     let column = localized_column(title, &factory);
     column.set_fixed_width(width);
     column
+}
+
+// Format badges only change presentation; the stored format and sort keys are untouched.
+const FORMAT_BADGE_PALETTES: [&str; 5] = [
+    "format-badge-lossless",
+    "format-badge-pcm",
+    "format-badge-compressed",
+    "format-badge-container",
+    "format-badge-neutral",
+];
+
+fn format_badge(format: &str) -> (String, &'static str) {
+    let original = format.trim();
+    if original.is_empty() {
+        return (String::new(), "format-badge-neutral");
+    }
+    let normalized = original.to_ascii_lowercase();
+    // Do not infer a specific codec from an ambiguous container or MIME type.
+    let (name, palette) = match normalized.as_str() {
+        "flac" | "audio/flac" | "audio/x-flac" => ("FLAC", "format-badge-lossless"),
+        "alac" | "audio/alac" | "audio/x-alac" => ("ALAC", "format-badge-lossless"),
+        "ape" | "audio/ape" | "audio/x-ape" => ("APE", "format-badge-lossless"),
+        "wav" | "wave" | "audio/wav" | "audio/x-wav" | "audio/vnd.wave" => {
+            ("WAV", "format-badge-pcm")
+        }
+        "aiff" | "aif" | "audio/aiff" | "audio/x-aiff" => ("AIFF", "format-badge-pcm"),
+        "dsf" | "dff" | "dsd" => (normalized.as_str(), "format-badge-pcm"),
+        "aac" | "audio/aac" | "audio/x-aac" => ("AAC", "format-badge-compressed"),
+        "opus" | "audio/opus" | "audio/ogg; codecs=opus" => ("OPUS", "format-badge-compressed"),
+        "vorbis" | "audio/vorbis" | "audio/ogg; codecs=vorbis" => {
+            ("VORBIS", "format-badge-compressed")
+        }
+        "mp3" | "audio/mp3" => ("MP3", "format-badge-neutral"),
+        "audio/mpeg" => ("MPEG", "format-badge-neutral"),
+        "ogg" | "audio/ogg" | "application/ogg" => ("OGG", "format-badge-neutral"),
+        "m4a" | "audio/x-m4a" => ("M4A", "format-badge-neutral"),
+        "mp4" | "video/mp4" | "audio/mp4" => ("MP4", "format-badge-container"),
+        "mkv" | "video/x-matroska" => ("MKV", "format-badge-container"),
+        "webm" | "video/webm" | "audio/webm" => ("WEBM", "format-badge-container"),
+        _ => (original, "format-badge-neutral"),
+    };
+    (name.to_uppercase(), palette)
+}
+
+pub(crate) fn bind_format_badge(label: &gtk::Label, format: &str) {
+    // The label is recycled by GTK. Always clear its previous palette and tooltip.
+    for class in FORMAT_BADGE_PALETTES {
+        label.remove_css_class(class);
+    }
+    let (name, palette) = format_badge(format);
+    label.set_text(&name);
+    if name.is_empty() {
+        label.remove_css_class("freequency-format-badge");
+        label.set_tooltip_text(None);
+    } else {
+        label.add_css_class("freequency-format-badge");
+        label.add_css_class(palette);
+        label.set_tooltip_text(Some(format.trim()));
+    }
+}
+
+#[cfg(test)]
+mod format_badge_tests {
+    use super::format_badge;
+
+    #[test]
+    fn normalizes_names_without_guessing_codecs_or_quality() {
+        assert_eq!(format_badge(" flac "), ("FLAC".into(), "format-badge-lossless"));
+        assert_eq!(format_badge("audio/x-wav"), ("WAV".into(), "format-badge-pcm"));
+        assert_eq!(format_badge("Mp3"), ("MP3".into(), "format-badge-neutral"));
+        assert_eq!(format_badge("audio/mp4").0, "MP4");
+        assert_eq!(format_badge("audio/mpeg").0, "MPEG");
+        assert_eq!(format_badge("audio/ogg").0, "OGG");
+        assert_eq!(format_badge("audio/ogg; codecs=opus").0, "OPUS");
+        assert_eq!(format_badge("custom").0, "CUSTOM");
+        assert!(format_badge(" ").0.is_empty());
+    }
 }
 
 pub struct TrackMergedColumnValues<

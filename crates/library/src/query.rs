@@ -95,7 +95,14 @@ pub enum ListKind {
         artist: ArtistKey,
         album_artist: bool,
         release_class: Option<AlbumReleaseClass>,
+        #[serde(default, deserialize_with = "crate::collections::deserialize_artist_release_filters_arc")]
         filters: Option<Arc<[String; crate::ARTIST_RELEASE_GROUPS]>>,
+        /// Presentation-only preferences, keyed by the same source-qualified media URI as a row.
+        #[serde(default)]
+        manual_categories: Arc<DiscographyOverrides>,
+        /// A discography category (or Appears On) selected by the page.
+        #[serde(default)]
+        release_group: Option<usize>,
     },
     Artists {
         album_artist: bool,

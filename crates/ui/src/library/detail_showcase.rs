@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use ::library::{AlbumRow, AlbumView, ArtistView, PlaylistListRow, Row};
+use ::library::{AlbumRow, AlbumView, ArtistView, PlaylistListRow, RadioSeed, Row};
 use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{CompositeTemplate, TemplateChild, glib, subclass::prelude::*};
@@ -21,12 +21,13 @@ use crate::library::route_layout::{
 };
 use crate::menus::media_menus::{CollectionPlay, row_favorite};
 use crate::widgets::artwork::{ArtworkTile, CoverGroupProjection};
-use crate::widgets::interactions::{ContextMenuOpen, install_context_menu_openers};
+use crate::widgets::interactions::{ContextMenuOpen, ContextMenuSurface, install_context_menu_openers};
 use crate::widgets::layout::{AllocationOwner, width_allocation_owner};
 use crate::widgets::localization::bind_label_text_with;
 use crate::widgets::media_drag::MediaDragSource;
 use crate::widgets::view_model::Rows;
 use rufin_core::route::Route;
+use rufin_core::view::PlayTarget;
 
 /// From this width titles take their largest size.
 const LARGE_WIDTH: i32 = 840;
@@ -148,6 +149,8 @@ mod showcase_imp {
         pub labelled_radio: Cell<i32>,
         /// The band's gradient stops, from the cover once it shows.
         pub band_stops: Cell<[[u8; 3]; 3]>,
+        /// Small, static backing image only for the artist's detail header.
+        pub artist_ambience: RefCell<Option<gtk::cairo::ImageSurface>>,
         /// The shape and width last laid out, to fit the text again when it changes.
         pub fitted: Cell<Option<(ShowcaseShape, i32)>>,
         /// Whether the line starts with facts: a summary's, or an artist's counts.
@@ -468,6 +471,63 @@ impl ShowcaseCover {
     }
 }
 
+fn append_shuffled_mix(
+    surface: &ContextMenuSurface,
+    shell: &Rc<CatalogUi>,
+    title: &str,
+    icon: &str,
+    route: Route,
+) {
+    let weak = Rc::downgrade(shell);
+    surface.append_fixed_action(title, icon, move || {
+        if let Some(shell) = weak.upgrade() {
+            crate::menus::media_menus::play_target(
+                shell.shell(), &PlayTarget::Route(route.clone()), QueuePlacement::Now, true,
+            );
+        }
+    });
+}
+
+fn mix_decade(year: i64) -> Option<(u16, u16)> {
+    // Match the existing Mix year's supported range, with complete decades.
+    if !(1850..=2049).contains(&year) {
+        return None;
+    }
+    let first = (year / 10 * 10) as u16;
+    Some((first, first + 9))
+}
+
+fn play_decade_mix(shell: &CatalogUi, first: u16, last: u16) {
+    let settings = rufin_core::settings::MixSettings {
+        limit: 20,
+        min_year: Some(first),
+        max_year: Some(last),
+        ..Default::default()
+    };
+    let queue = Arc::clone(&shell.products.playback);
+    let feedback = Rc::clone(&shell.control_feedback);
+    glib::spawn_future_local(async move {
+        match rufin_core::mix::play_saved_mix(&queue, settings, QueuePlacement::Now).await {
+            Ok(true) => feedback.show_feedback_toast(tr("No matching tracks found")),
+            Ok(false) => {}
+            Err(error) => feedback.show_feedback_toast(error),
+        }
+    });
+}
+
+#[cfg(test)]
+mod mix_decade_tests {
+    use super::mix_decade;
+    #[test]
+    fn uses_complete_decades_and_rejects_invalid_years() {
+        assert_eq!(mix_decade(2014), Some((2010, 2019)));
+        assert_eq!(mix_decade(1990), Some((1990, 1999)));
+        assert_eq!(mix_decade(1999), Some((1990, 1999)));
+        assert_eq!(mix_decade(0), None);
+        assert_eq!(mix_decade(2050), None);
+    }
+}
+
 /// What a header's buttons act on.
 #[derive(Clone)]
 pub enum ShowcaseSubject {
@@ -503,6 +563,95 @@ impl ShowcaseSubject {
             }
             Self::QuickMix { rows, .. } => rows.whole_selection().map(MediaDragSource::selection),
         }
+    }
+
+    /// Opens library mixes, not the separate Internet radio page. Reuses the existing queue,
+    /// catalog filters and recommendation engine instead of adding another playback backend.
+    fn open_mix_menu(&self, shell: &Rc<CatalogUi>, anchor: &gtk::Button) {
+        let surface = ContextMenuSurface::new(anchor.upcast_ref(), "showcase-mix", None);
+        let subject = self.clone();
+        let weak = Rc::downgrade(shell);
+        let inspired = match self.row() {
+            Some(Row::Album(_) | Row::AlbumHeading(_)) => msgid("Mix inspired by album"),
+            Some(Row::Artist(_)) => msgid("Mix of similar artists"),
+            _ => msgid("Mix inspired by selection"),
+        };
+        surface.append_fixed_action(inspired, "rufin-mix-symbolic", move || {
+            if let Some(shell) = weak.upgrade() {
+                subject.play_radio(&shell);
+            }
+        });
+
+        match self.row() {
+            Some(Row::Album(album) | Row::AlbumHeading(album)) => {
+                // Expose each credited artist and genre; do not silently select the first one.
+                for artist in &album.links.album_artists {
+                    let title = format!("{} · {}", tr("Artist mix"), artist.name);
+                    append_shuffled_mix(
+                        &surface, shell, &title, "rufin-artists-symbolic",
+                        Route::AlbumArtistTracks(artist.media_uri.clone()),
+                    );
+                    let title = format!("{} · {}", tr("Mix of similar artists"), artist.name);
+                    let seed = RadioSeed::AlbumArtist(artist.artist_key);
+                    let weak = Rc::downgrade(shell);
+                    surface.append_fixed_action(&title, "rufin-mix-symbolic", move || {
+                        if let Some(shell) = weak.upgrade() {
+                            shell.products.playback.play_radio(RadioPlayRequest::now(seed.clone()));
+                        }
+                    });
+                }
+                for genre in &album.links.genres {
+                    let title = format!("{} · {}", tr("Genre mix"), genre.name);
+                    append_shuffled_mix(
+                        &surface, shell, &title, "rufin-mix-symbolic",
+                        Route::GenreDetail(genre.genre_key),
+                    );
+                }
+                // Era means the decade of the release. Keep the existing source/folder scope,
+                // don't invent a year when the album has no year, and don't overwrite Mix presets.
+                if let Some((first, last)) = album.year.and_then(mix_decade)
+                    && shell.selected_library().is_some_and(|selected| selected.source_key == album.source_key)
+                {
+                    let title = format!("{} · {first}–{last}", tr("Mix by decade"));
+                    let source = album.source_key;
+                    let weak = Rc::downgrade(shell);
+                    surface.append_fixed_action(&title, "rufin-mix-symbolic", move || {
+                        if let Some(shell) = weak.upgrade()
+                            && shell.selected_library().is_some_and(|selected| selected.source_key == source)
+                        {
+                            play_decade_mix(&shell, first, last);
+                        }
+                    });
+                }
+            }
+            Some(Row::Artist(artist)) => {
+                let route = if artist.album_artist {
+                    Route::AlbumArtistTracks(artist.media_uri.clone())
+                } else {
+                    Route::ArtistTracks(artist.media_uri.clone())
+                };
+                append_shuffled_mix(&surface, shell, &tr("Artist mix"), "rufin-artists-symbolic", route);
+            }
+            Some(Row::Tag(tag)) if tag.kind == library::TagKind::Genre => {
+                append_shuffled_mix(
+                    &surface, shell, &tr("Genre mix"), "rufin-mix-symbolic",
+                    Route::GenreDetail(library::GenreKey::from_raw(tag.key)),
+                );
+            }
+            _ => {}
+        }
+
+        // Auto DJ is an independent playback setting: it continues the current queue and stays
+        // on for subsequent mixes. Do not race an asynchronous Radio replacement with a refill.
+        if let Some(enabled) = shell.player_ui.selected_playback().map(|view| view.controls.auto_dj_enabled) {
+            let weak = Rc::downgrade(shell);
+            surface.append_fixed_choice(&tr("Continuous playback (Auto DJ)"), enabled, move || {
+                if let Some(shell) = weak.upgrade() {
+                    shell.products.playback.set_auto_dj(!enabled);
+                }
+            });
+        }
+        surface.popup();
     }
 
     fn play_radio(&self, shell: &CatalogUi) {
@@ -603,6 +752,9 @@ impl DetailShowcaseView {
                     f64::from(height),
                     view.imp().band_stops.get(),
                 );
+                if let Some(surface) = &*view.imp().artist_ambience.borrow() {
+                    paint_artist_ambience(cairo, f64::from(width), f64::from(height), surface);
+                }
             }
         });
         view.set_title(title);
@@ -631,6 +783,34 @@ impl DetailShowcaseView {
             if let Some(strip) = &*imp.strip.borrow() {
                 strip.band.queue_draw();
             }
+        }
+    }
+
+    /// Derive the backdrop from the already displayed still, without a second artwork
+    /// request, and discard it when the picture is cleared.
+    fn take_artist_band(&self, texture: Option<gtk::gdk::Texture>) {
+        let imp = self.imp();
+        let Some(texture) = texture else {
+            imp.artist_ambience.borrow_mut().take();
+            imp.band_stops.set(rufin_core::artwork::showcase_band(&[], 0, 0, 0));
+            imp.band.queue_draw();
+            if let Some(strip) = &*imp.strip.borrow() {
+                strip.band.queue_draw();
+            }
+            return;
+        };
+        let mut downloader = gtk::gdk::TextureDownloader::new(&texture);
+        downloader.set_format(gtk::gdk::MemoryFormat::R8g8b8a8);
+        let (pixels, stride) = downloader.download_bytes();
+        let width = texture.width().max(0) as usize;
+        let height = texture.height().max(0) as usize;
+        imp.band_stops.set(rufin_core::artwork::showcase_band(
+            &pixels, width as u32, height as u32, stride as u32,
+        ));
+        imp.artist_ambience.replace(artist_ambience_surface(&pixels, width, height, stride));
+        imp.band.queue_draw();
+        if let Some(strip) = &*imp.strip.borrow() {
+            strip.band.queue_draw();
         }
     }
 
@@ -880,11 +1060,19 @@ impl DetailShowcaseView {
         } = mount;
         cover.set_animated();
         let weak = self.downgrade();
-        cover.connect_texture(Rc::new(move |texture| {
-            if let Some(view) = weak.upgrade() {
-                view.take_band_colours(texture);
-            }
-        }));
+        if let (ShowcaseSubject::Row(Row::Artist(_)), ShowcaseCover::Single(artist)) = (&subject, &cover) {
+            artist.tile.connect_static_texture_state(Rc::new(move |texture| {
+                if let Some(view) = weak.upgrade() {
+                    view.take_artist_band(texture);
+                }
+            }));
+        } else {
+            cover.connect_texture(Rc::new(move |texture| {
+                if let Some(view) = weak.upgrade() {
+                    view.take_band_colours(texture);
+                }
+            }));
+        }
         let (slot, button) = match &cover {
             ShowcaseCover::Single(cover) => (cover.tile.slot(), cover.button()),
             ShowcaseCover::Group(cover, open) => {
@@ -1081,9 +1269,9 @@ impl DetailShowcaseView {
             menu(row.upcast_ref(), point);
         });
         let view = self.downgrade();
-        imp.radio.connect_clicked(move |_| {
+        imp.radio.connect_clicked(move |button| {
             if let Some((shell, subject)) = view.upgrade().and_then(|view| view.subject()) {
-                subject.play_radio(&shell);
+                subject.open_mix_menu(&shell, button);
             }
         });
         let view = self.downgrade();
@@ -1414,6 +1602,83 @@ pub(crate) fn paint_band(
     cairo.new_path();
 }
 
+/// Cache only a soft thumbnail (at most 40×40 pixels). Averaging neighboring samples
+/// and bilinear enlargement give an ambient portrait instead of a costly live blur.
+fn artist_ambience_surface(
+    pixels: &[u8], width: usize, height: usize, stride: usize,
+) -> Option<gtk::cairo::ImageSurface> {
+    use gtk::cairo::{Format, ImageSurface};
+    if width == 0 || height == 0 || stride < width.checked_mul(4)?
+        || pixels.len() < stride.checked_mul(height)?
+    {
+        return None;
+    }
+    let longest = width.max(height);
+    let w = (width * 40 / longest).max(1).min(width);
+    let h = (height * 40 / longest).max(1).min(height);
+    let output_stride = Format::ARgb32.stride_for_width(w as u32).ok()?;
+    let mut data = vec![0u8; output_stride as usize * h];
+    for y in 0..h {
+        for x in 0..w {
+            let mut sums = [0u32; 4];
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let px = ((x * 4 + sx) * width / (w * 4)).min(width - 1);
+                    let py = ((y * 4 + sy) * height / (h * 4)).min(height - 1);
+                    let i = py * stride + px * 4;
+                    let a = u32::from(pixels[i + 3]);
+                    for channel in 0..3 {
+                        sums[channel] += u32::from(pixels[i + channel]) * a / 255;
+                    }
+                    sums[3] += a;
+                }
+            }
+            let argb = (sums[3] / 16) << 24 | (sums[0] / 16) << 16
+                | (sums[1] / 16) << 8 | (sums[2] / 16);
+            let i = y * output_stride as usize + x * 4;
+            data[i..i + 4].copy_from_slice(&argb.to_ne_bytes());
+        }
+    }
+    ImageSurface::create_for_data(data, Format::ARgb32, w as i32, h as i32, output_stride).ok()
+}
+
+/// A softly faded right-side portrait, under the original, legible foreground text.
+fn paint_artist_ambience(
+    cairo: &gtk::cairo::Context, width: f64, height: f64, surface: &gtk::cairo::ImageSurface,
+) {
+    use std::f64::consts::{FRAC_PI_2, PI};
+    if width <= 0.0 || height <= 0.0 || cairo.save().is_err() {
+        return;
+    }
+    let radius = 8.0_f64.min(height / 2.0).min(width / 2.0);
+    cairo.new_sub_path();
+    cairo.arc(width - radius, radius, radius, -FRAC_PI_2, 0.0);
+    cairo.arc(width - radius, height - radius, radius, 0.0, FRAC_PI_2);
+    cairo.arc(radius, height - radius, radius, FRAC_PI_2, PI);
+    cairo.arc(radius, radius, radius, PI, 3.0 * FRAC_PI_2);
+    cairo.close_path();
+    cairo.clip();
+    let w = f64::from(surface.width());
+    let h = f64::from(surface.height());
+    let region = width * 0.62;
+    let scale = (region / w).max(height / h);
+    let left = width - region / 2.0 - w * scale / 2.0;
+    let top = (height - h * scale) * 0.30;
+    cairo.translate(left, top);
+    cairo.scale(scale, scale);
+    if cairo.set_source_surface(surface, 0.0, 0.0).is_ok() {
+        cairo.source().set_filter(gtk::cairo::Filter::Bilinear);
+        let fade = gtk::cairo::LinearGradient::new(
+            (width - region - left) / scale, 0.0, (width - left) / scale, 0.0,
+        );
+        fade.add_color_stop_rgba(0.0, 0.0, 0.0, 0.0, 0.0);
+        fade.add_color_stop_rgba(0.48, 0.0, 0.0, 0.0, 0.15);
+        fade.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 0.38);
+        let _ = cairo.mask(&fade);
+    }
+    let _ = cairo.restore();
+}
+
 /// A band's colours from the texture its cover shows.
 pub(crate) fn band_stops(texture: &gtk::gdk::Texture) -> [[u8; 3]; 3] {
     let mut downloader = gtk::gdk::TextureDownloader::new(texture);
@@ -1581,6 +1846,17 @@ pub fn source_link(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn artist_ambience_is_bounded_and_handles_missing_artwork() {
+        assert!(super::artist_ambience_surface(&[], 0, 0, 0).is_none());
+        assert!(super::artist_ambience_surface(&[255; 3], 1, 1, 4).is_none());
+        let pixel = super::artist_ambience_surface(&[255, 128, 0, 255], 1, 1, 4).unwrap();
+        assert_eq!((pixel.width(), pixel.height()), (1, 1));
+        let image = vec![255u8; 200 * 100 * 4];
+        let surface = super::artist_ambience_surface(&image, 200, 100, 200 * 4).unwrap();
+        assert_eq!((surface.width(), surface.height()), (40, 20));
+    }
+
     use super::*;
 
     #[test]

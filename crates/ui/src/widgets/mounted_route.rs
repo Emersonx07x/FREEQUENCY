@@ -13,6 +13,7 @@ pub struct RouteCurrentTrackContext {
 pub struct RouteCurrentTrack {
     pub track_key: Option<library::TrackKey>,
     pub media_uri: String,
+    pub album_uri: Option<String>,
     pub context: Option<RouteCurrentTrackContext>,
     pub paused: bool,
 }
@@ -37,6 +38,7 @@ pub fn route_current_track(player: Option<&playback::PlaybackView>) -> Option<Ro
     Some(RouteCurrentTrack {
         track_key: Some(entry.row.track.track_key),
         media_uri: entry.row.track.media_uri.clone(),
+        album_uri: entry.row.track.links.album_media_uri.clone(),
         context,
         paused: !matches!(
             player.transport.effective_state(),

@@ -113,13 +113,21 @@ impl ActivePass {
     }
 }
 
+/// One worker for the near queue; changes during a pass coalesce into the next pass.
+#[derive(Default)]
+struct NearWork {
+    tracks: Vec<TrackKey>,
+    pending: bool,
+    running: bool,
+}
+
 /// The analysis state a `SourceOwner` holds.
 pub(crate) struct Analysis {
     /// One decode at a time for one audio: who asks second waits, then finds it stored.
     gates: Mutex<HashMap<[u8; 32], Arc<tokio::sync::Mutex<()>>>>,
     library: Mutex<Option<ActivePass>>,
     /// The playing track and the ones after it, as playback last named them.
-    near: Mutex<Vec<TrackKey>>,
+    near: Mutex<NearWork>,
     /// Tracks analysis just stored something of: playback reads it again for the playing
     /// track and the next one.
     measured: (
@@ -222,7 +230,7 @@ impl SourceOwner {
     /// The playing track and the ones after it: each is analysed while analysis is on.
     pub(crate) fn analyze_near(&self, tracks: Vec<TrackKey>) {
         let analysis = &self.shared.analysis;
-        *analysis.near.lock() = tracks;
+        analysis.near.lock().tracks = tracks;
         self.analyze_near_again();
     }
 
@@ -232,19 +240,49 @@ impl SourceOwner {
         if !near_wanted(&self.shared.settings.load().ui) {
             return;
         }
-        let near = (self.shared.analysis.near.lock()).clone();
-        for track in near {
-            let owner = self.clone();
-            self.shared.runtime.spawn(async move {
-                if let Err(error) = owner.analyze(track, Ask::Near, Arc::default()).await {
-                    debug!(%track, %error, "could not analyze a track of the near queue");
-                }
-            });
+        {
+            let mut near = self.shared.analysis.near.lock();
+            near.pending = true;
+            if near.running {
+                return;
+            }
+            near.running = true;
         }
+        let owner = self.clone();
+        self.shared.runtime.spawn(async move {
+            loop {
+                let tracks = {
+                    let mut near = owner.shared.analysis.near.lock();
+                    if !near.pending || !near_wanted(&owner.shared.settings.load().ui) {
+                        near.pending = false;
+                        near.running = false;
+                        return;
+                    }
+                    near.pending = false;
+                    near.tracks.clone()
+                };
+                let mut seen = Vec::new();
+                for track in tracks {
+                    if !near_wanted(&owner.shared.settings.load().ui) {
+                        break;
+                    }
+                    if seen.contains(&track) || !owner.shared.analysis.near.lock().tracks.contains(&track) {
+                        continue;
+                    }
+                    seen.push(track);
+                    if let Err(error) = owner.analyze(track, Ask::Near, Arc::default()).await {
+                        debug!(%track, %error, "could not analyze a track of the near queue");
+                    }
+                }
+            }
+        });
     }
 
     /// Analyzes what the selected source misses, unless that runs already.
     fn start_library_analysis(&self) {
+        if self.shared.settings.load().ui.application.analysis_form != AnalysisForm::WholeLibrary {
+            return;
+        }
         let Some(selected) = self.selected_library() else {
             self.cancel_library_analysis();
             return;
@@ -346,11 +384,16 @@ impl SourceOwner {
     ) -> Result<(), String> {
         let catalog = &self.shared.catalog;
         let settings = &self.shared.settings;
-        let stops = || cancelled.load(Ordering::Acquire) || waits_for_charger(settings);
+        let stops = || cancelled.load(Ordering::Acquire)
+            || settings.load().ui.application.analysis_form != AnalysisForm::WholeLibrary
+            || waits_for_charger(settings);
         // Albums no decode here completed: a track's audio in two albums, or results a
         // paired device sent.
         let mut after = None;
         loop {
+            if stops() {
+                return Ok(());
+            }
             let page = catalog
                 .album_loudness_work(source_key, after, 64)
                 .await
@@ -368,6 +411,9 @@ impl SourceOwner {
         }
         let mut after = None;
         loop {
+            if stops() {
+                return Ok(());
+            }
             let page = catalog
                 .analysis_work(source_key, ANALYSIS_PASS, after, 64)
                 .await
@@ -379,6 +425,9 @@ impl SourceOwner {
             // One track at a time: several at once read the disk and take the processor hard
             // enough to starve the player and whatever else the device is doing.
             for track in page {
+                if stops() {
+                    return Ok(());
+                }
                 let analyzed = self.analyze(track, Ask::Library, Arc::clone(cancelled));
                 if let Err(error) = analyzed.await
                     && !cancelled.load(Ordering::Acquire)

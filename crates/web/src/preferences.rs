@@ -121,6 +121,8 @@ const SETTINGS: &[&str] = &[
     "/accent_preference",
     "/discord_presence_enabled",
     "/discord_display_type",
+    "/discord_show_covers",
+    "/discord_show_logo",
     "/discord_links",
     "/discord_show_paused",
     "/discord_show_as_listening",

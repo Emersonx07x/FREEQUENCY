@@ -581,6 +581,19 @@
                             <child>
                               <object class="AdwComboRow" id="display_row">
                                 <property name="title" translatable="yes">Status display</property>
+                                <property name="subtitle" translatable="yes">Text shown under your username, when supported by Discord</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="discord_covers_row">
+                                <property name="title" translatable="yes">Show album covers on Discord</property>
+                                <property name="subtitle" translatable="yes">Uses public images when external metadata lookup is allowed</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwSwitchRow" id="discord_logo_row">
+                                <property name="title" translatable="yes">Show FREEQUENCY logo with cover</property>
+                                <property name="subtitle" translatable="yes">Use the application logo as the small image</property>
                               </object>
                             </child>
                             <child>

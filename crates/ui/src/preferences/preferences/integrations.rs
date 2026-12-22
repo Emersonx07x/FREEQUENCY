@@ -1896,6 +1896,8 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
         presence_row: adw::SwitchRow,
         freequency_discord_id: adw::EntryRow,
         display_row: adw::ComboRow,
+        discord_covers_row: adw::SwitchRow,
+        discord_logo_row: adw::SwitchRow,
         discord_links_row: adw::SwitchRow,
         paused_row: adw::SwitchRow,
         listening_row: adw::SwitchRow,
@@ -1939,8 +1941,8 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
         show_discord_flatpak_help(row);
     });
     let displays = [
-        (DisplayType::Application, tr("Application name")),
         (DisplayType::Track, tr("Song title")),
+        (DisplayType::Application, tr("Application name")),
         (DisplayType::Artist, tr("Artist name")),
     ];
     display_row.set_model(Some(&gtk::StringList::new(
@@ -1966,6 +1968,18 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
                 &mut settings.rich_presence.display_type
             });
     });
+    shell.settings.bind_switch(
+        &discord_covers_row,
+        "Discord cover setting",
+        |settings| &mut settings.rich_presence.show_covers,
+        |_| {},
+    );
+    shell.settings.bind_switch(
+        &discord_logo_row,
+        "Discord logo setting",
+        |settings| &mut settings.rich_presence.show_logo,
+        |_| {},
+    );
     shell.settings.bind_switch(
         &discord_links_row,
         "Discord link setting",

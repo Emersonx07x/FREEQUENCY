@@ -80,6 +80,8 @@ pub struct RadioSettings {
     pub show_heard: bool,
     /// Cards with the name and the channels, without the genres and the description.
     pub compact_cards: bool,
+    /// Explicitly allow direct radio logos even when metadata lookups are disabled.
+    pub independent_logos: bool,
 }
 
 impl Default for RadioSettings {
@@ -88,6 +90,7 @@ impl Default for RadioSettings {
             show_suggested: true,
             show_heard: true,
             compact_cards: false,
+            independent_logos: false,
         }
     }
 }
@@ -292,6 +295,40 @@ macro_rules! preference_group {
     };
 }
 
+/// Limits UI work only; never changes audio or individual visualizer preferences.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(uniffi::Enum))]
+#[serde(rename_all = "snake_case")]
+pub enum FreequencyPerformanceProfile {
+    Economical,
+    #[default]
+    Balanced,
+    Complete,
+}
+
+impl FreequencyPerformanceProfile {
+    pub const ALL: [Self; 3] = [Self::Economical, Self::Balanced, Self::Complete];
+
+    pub fn visualizer_fps(self, configured: u32) -> u32 {
+        let fps = configured.clamp(1, 180);
+        match self {
+            Self::Economical => fps.min(20),
+            Self::Balanced => fps.min(30),
+            Self::Complete => fps,
+        }
+    }
+
+    pub fn reduces_decorative_motion(self) -> bool {
+        self == Self::Economical
+    }
+}
+
+impl ApplicationPreferences {
+    pub fn decorative_motion_reduced(&self) -> bool {
+        self.reduce_motion || self.freequency_performance_profile.reduces_decorative_motion()
+    }
+}
+
 preference_group!(#[cfg_attr(feature = "bindings", derive(uniffi::Record))] ApplicationPreferences, application, {
     /// The page Rufin opens on.
     #[serde(default = "default_starting_page")]
@@ -369,6 +406,8 @@ preference_group!(#[cfg_attr(feature = "bindings", derive(uniffi::Record))] Appl
     release_check_interval_hours: u32 = default_release_check_interval_hours() => set_release_check_interval_hours;
     #[serde(default)]
     reduce_motion: bool = false => set_reduce_motion;
+    #[serde(default)]
+    freequency_performance_profile: FreequencyPerformanceProfile = FreequencyPerformanceProfile::Balanced => set_freequency_performance_profile;
     /// Whose queue Rufin offers or restores when it starts.
     #[serde(default)]
     start_queue: StartQueue = StartQueue::default() => set_start_queue;
@@ -517,11 +556,67 @@ preference_group!(#[cfg_attr(feature = "bindings", derive(uniffi::Record))] Play
     seekbar_waveform_enabled: bool = false => set_seekbar_waveform_enabled;
 });
 
+/// How strongly artwork colours and decorative illumination affect the interface.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FreequencyIntensity {
+    Discreet,
+    #[default]
+    Balanced,
+    Immersive,
+}
+
+impl FreequencyIntensity {
+    pub const ALL: [Self; 3] = [Self::Discreet, Self::Balanced, Self::Immersive];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Discreet => localization::msgid("Discreet"),
+            Self::Balanced => localization::msgid("Balanced"),
+            Self::Immersive => localization::msgid("Immersive"),
+        }
+    }
+
+    pub const fn artwork_share(self) -> f32 {
+        match self {
+            Self::Discreet => 0.48,
+            Self::Balanced => 0.82,
+            Self::Immersive => 1.0,
+        }
+    }
+
+    pub const fn glow_strength(self) -> f64 {
+        match self {
+            Self::Discreet => 0.40,
+            Self::Balanced => 0.72,
+            Self::Immersive => 1.0,
+        }
+    }
+
+    pub const fn surface_tint(self) -> u8 {
+        match self {
+            Self::Discreet => 4,
+            Self::Balanced => 9,
+            Self::Immersive => 16,
+        }
+    }
+
+    pub const fn lyrics_share(self) -> u8 {
+        match self {
+            Self::Discreet => 62,
+            Self::Balanced => 82,
+            Self::Immersive => 100,
+        }
+    }
+}
+
 preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     theme_preference: ThemePreference = ThemePreference::Named("builtin:freequency-premium".to_owned()) => set_theme;
     /// Artwork accent and logo animation are independent from the base theme.
     #[serde(default = "default_true")]
     freequency_dynamic_accent: bool = true;
+    #[serde(default)]
+    freequency_intensity: FreequencyIntensity = FreequencyIntensity::Balanced;
     #[serde(default = "default_true")]
     freequency_neon: bool = true;
     #[serde(default = "default_true")]
@@ -533,6 +628,11 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     /// Private local image paths, indexed by the library's artist identity.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     freequency_artist_images: std::collections::BTreeMap<String, String> = Default::default();
+    /// Optional animated portraits, independent of the artist's still image.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    freequency_artist_motion_images: std::collections::BTreeMap<String, String> = Default::default();
+    #[serde(default = "default_true")]
+    freequency_artist_motion: bool = true;
     #[serde(default)]
     accent_preference: AccentPreference = AccentPreference::System => set_accent;
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -629,6 +729,9 @@ pub struct Settings {
     pub keep_running_after_close: bool,
     #[serde(default)]
     pub start_minimized: bool,
+    /// Start the main desktop window maximized, not fullscreen.
+    #[serde(default = "default_start_maximized")]
+    pub freequency_start_maximized: bool,
     #[serde(default = "default_true")]
     pub type_to_search_enabled: bool,
     #[serde(default)]
@@ -667,6 +770,12 @@ pub struct Settings {
     pub fullscreen_pane: FullscreenPaneSettings,
     #[serde(default)]
     pub library_lists: Vec<LibraryListSettingsEntry>,
+    /// Local discography presentation; never writes to audio tags.
+    #[serde(default)]
+    pub freequency_album_categories: std::sync::Arc<library::DiscographyOverrides>,
+    /// Radio favorites are local preferences, not favorites of library tracks.
+    #[serde(default)]
+    pub freequency_radio_favorites: std::collections::BTreeSet<String>,
 }
 
 impl Default for Settings {
@@ -697,6 +806,7 @@ impl Default for Settings {
             symbolic_tray_icon: false,
             keep_running_after_close: false,
             start_minimized: false,
+            freequency_start_maximized: default_start_maximized(),
             type_to_search_enabled: true,
             input: super::shortcuts::InputSettings::default(),
             rich_presence: RichPresenceSettings::default(),
@@ -716,11 +826,30 @@ impl Default for Settings {
             right_panel: super::right_panel::RightPanelSettings::default(),
             fullscreen_pane: FullscreenPaneSettings::default(),
             library_lists: default_library_list_settings(),
+            freequency_album_categories: Default::default(),
+            freequency_radio_favorites: Default::default(),
         }
     }
 }
 
 impl Settings {
+    pub fn set_discography_category(
+        &mut self, uri: &str, category: Option<library::DiscographyCategory>,
+    ) -> bool {
+        if !library::source_entity_parts(uri).is_some_and(|(_, kind, _)| kind == "album")
+            || self.freequency_album_categories.get(uri).copied() == category
+        {
+            return false;
+        }
+        let manual = std::sync::Arc::make_mut(&mut self.freequency_album_categories);
+        if let Some(category) = category {
+            manual.insert(uri.to_owned(), category);
+        } else {
+            manual.remove(uri);
+        }
+        true
+    }
+
     /// Keep opened or played results in recency order, identified by their media URI.
     pub fn remember_search_result(&mut self, result: RecentSearchResult) -> bool {
         if self.recent_search_results.first() == Some(&result) {
@@ -783,6 +912,9 @@ impl Settings {
             self.application.external_metadata_enabled,
             self.allows_external_metadata_lookup(),
             self.lookup_policy(),
+        ).with_station_logos(
+            self.application.radio.independent_logos,
+            self.application.radio.independent_logos && !self.no_third_parties(),
         )
     }
 
@@ -1045,6 +1177,10 @@ fn default_volume_step() -> u8 {
     DEFAULT_VOLUME_STEP
 }
 
+fn default_start_maximized() -> bool {
+    cfg!(target_os = "windows")
+}
+
 fn default_true() -> bool {
     true
 }
@@ -1138,6 +1274,69 @@ mod tests {
         ApplicationPreferences, PlayerDisplayPreferences, RecentSearchKind, RecentSearchResult,
         Settings,
     };
+
+    #[test]
+    fn start_maximized_defaults_on_windows_and_keeps_explicit_choices() {
+        let mut original = Settings::default();
+        assert_eq!(original.freequency_start_maximized, cfg!(target_os = "windows"));
+        original.freequency_start_maximized = false;
+        original.tray_enabled = true;
+        original.start_minimized = true;
+        let stored = serde_json::to_value(&original).unwrap();
+        let restored: Settings = serde_json::from_value(stored.clone()).unwrap();
+        assert!(!restored.freequency_start_maximized);
+        assert!(restored.start_minimized);
+        let mut old = stored;
+        old.as_object_mut().unwrap().remove("freequency_start_maximized");
+        let migrated: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(migrated.freequency_start_maximized, cfg!(target_os = "windows"));
+        assert!(migrated.start_minimized);
+    }
+
+    #[test]
+    fn performance_profile_limits_and_migrates_without_rewriting_preferences() {
+        use super::FreequencyPerformanceProfile as Profile;
+        assert_eq!(Profile::Economical.visualizer_fps(120), 20);
+        assert_eq!(Profile::Balanced.visualizer_fps(120), 30);
+        assert_eq!(Profile::Complete.visualizer_fps(120), 120);
+        for profile in Profile::ALL {
+            assert_eq!(profile.visualizer_fps(10), 10);
+            assert_eq!(profile.visualizer_fps(0), 1);
+        }
+        assert_eq!(Profile::Complete.visualizer_fps(u32::MAX), 180);
+
+        let mut original = Settings::default();
+        original.visualizer.fps_limit = 120;
+        original.application.reduce_motion = true;
+        let mut old = serde_json::to_value(&original).unwrap();
+        old.as_object_mut().unwrap().remove("freequency_performance_profile");
+        let mut restored: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(restored.application.freequency_performance_profile, Profile::Balanced);
+        for profile in Profile::ALL {
+            restored.application.freequency_performance_profile = profile;
+            assert!(restored.application.decorative_motion_reduced());
+            assert_eq!(restored.visualizer.fps_limit, 120);
+        }
+        restored.application.reduce_motion = false;
+        restored.application.freequency_performance_profile = Profile::Economical;
+        assert!(restored.application.decorative_motion_reduced());
+        let mut again: Settings = serde_json::from_value(serde_json::to_value(&restored).unwrap()).unwrap();
+        assert_eq!(again.application.freequency_performance_profile, Profile::Economical);
+        assert_eq!(again.visualizer.fps_limit, 120);
+        again.application.freequency_performance_profile = Profile::Complete;
+        assert!(!again.application.decorative_motion_reduced());
+    }
+
+    #[test]
+    fn radio_favorites_migrate_and_survive_settings_reload() {
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("freequency_radio_favorites");
+        let mut restored: Settings = serde_json::from_value(old).unwrap();
+        assert!(restored.freequency_radio_favorites.is_empty());
+        restored.freequency_radio_favorites.insert("listed:fip".into());
+        let again: Settings = serde_json::from_value(serde_json::to_value(&restored).unwrap()).unwrap();
+        assert_eq!(again.freequency_radio_favorites, restored.freequency_radio_favorites);
+    }
 
     #[test]
     fn recent_search_results_keep_exact_items_in_recency_order_and_round_trip() {
@@ -1285,5 +1484,53 @@ mod tests {
             let restored: Settings = serde_json::from_slice(&saved).unwrap();
             assert_eq!(restored.application.release_check_interval_hours, hours);
         }
+    }
+}
+
+#[cfg(test)]
+mod freequency_discography_tests {
+    use super::*;
+
+    #[test]
+    fn category_preferences_round_trip_and_reset_without_album_tags() {
+        let source = library::SourceId::new("source");
+        let uri = library::source_entity_uri(&source, "album", "album-a");
+        let mut settings = Settings::default();
+        assert!(settings.freequency_album_categories.is_empty());
+        assert!(settings.set_discography_category(&uri, Some(library::DiscographyCategory::Live)));
+        assert!(!settings.set_discography_category(&uri, Some(library::DiscographyCategory::Live)));
+        let mut encoded = serde_json::to_value(&settings).unwrap();
+        let mut restored: Settings = serde_json::from_value(encoded.clone()).unwrap();
+        assert_eq!(restored.freequency_album_categories.get(&uri), Some(&library::DiscographyCategory::Live));
+        assert!(restored.set_discography_category(&uri, None));
+        assert!(restored.freequency_album_categories.is_empty());
+        encoded.as_object_mut().unwrap().remove("freequency_album_categories");
+        let old: Settings = serde_json::from_value(encoded).unwrap();
+        assert!(old.freequency_album_categories.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod freequency_radio_settings_tests {
+    use super::*;
+
+    #[test]
+    fn radio_logo_opt_in_respects_private_and_offline_and_migrates() {
+        let mut settings = Settings::default();
+        settings.application.external_metadata_enabled = false;
+        assert!(!settings.artwork_policy().allow_station_logos_network);
+        settings.application.radio.independent_logos = true;
+        assert!(settings.artwork_policy().allow_station_logos_network);
+        assert!(!settings.artwork_policy().allow_network);
+        settings.application.private_mode = true;
+        assert!(!settings.artwork_policy().allow_station_logos_network);
+        settings.application.private_mode = false;
+        settings.application.offline = true;
+        assert!(!settings.artwork_policy().allow_station_logos_network);
+        assert!(settings.artwork_policy().allow_station_logos_cached);
+        let legacy: RadioSettings = serde_json::from_value(serde_json::json!({
+            "show_suggested":true, "show_heard":true, "compact_cards":false
+        })).unwrap();
+        assert!(!legacy.independent_logos);
     }
 }

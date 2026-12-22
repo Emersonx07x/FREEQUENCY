@@ -109,12 +109,37 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
     });
 
     let fullscreen = gio::SimpleAction::new("toggle-fullscreen", None);
-    let fullscreen_shell = Rc::clone(shell);
+    // On Windows, leaving fullscreen can restore a previously maximized window
+    // to its normal geometry. Remember the state before requesting fullscreen.
+    let restore_maximized = Rc::new(std::cell::Cell::new(None::<bool>));
+    let pending_restore = Rc::clone(&restore_maximized);
+    shell.chrome.window.connect_notify_local(Some("fullscreened"), move |window, _| {
+        if window.is_fullscreen() {
+            return;
+        }
+        if pending_restore.take() == Some(true) {
+            // Let GTK finish applying the fullscreen transition before maximizing.
+            let window = window.downgrade();
+            glib::idle_add_local_once(move || {
+                if let Some(window) = window.upgrade()
+                    && !window.is_fullscreen()
+                    && !window.is_maximized()
+                {
+                    window.maximize();
+                }
+            });
+        }
+    });
+    let fullscreen_window = shell.chrome.window.downgrade();
     fullscreen.connect_activate(move |_, _| {
-        if fullscreen_shell.chrome.window.is_fullscreen() {
-            fullscreen_shell.chrome.window.unfullscreen();
+        let Some(window) = fullscreen_window.upgrade() else {
+            return;
+        };
+        if window.is_fullscreen() {
+            window.unfullscreen();
         } else {
-            fullscreen_shell.chrome.window.fullscreen();
+            restore_maximized.set(Some(window.is_maximized()));
+            window.fullscreen();
         }
     });
     shell.chrome.window.add_action(&fullscreen);

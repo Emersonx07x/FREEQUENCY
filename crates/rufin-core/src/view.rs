@@ -58,7 +58,9 @@ pub struct OpenOptions {
     pub filters: ListFilters,
     /// The one source History lists; every source when `None`.
     pub history_source: Option<sources::SourceId>,
+    #[serde(default, deserialize_with = "library::deserialize_artist_release_filters")]
     pub release_filters: Option<[String; library::ARTIST_RELEASE_GROUPS]>,
+    pub release_group: Option<usize>,
     /// When a Smart Playlist page first opened. Reopening the page with it keeps the members
     /// the page opened with; plays and syncs change them on the next visit.
     pub smart_opened: Option<i64>,
@@ -80,6 +82,7 @@ impl Default for OpenOptions {
             filters: ListFilters::default(),
             history_source: None,
             release_filters: None,
+            release_group: None,
             smart_opened: None,
             layout: None,
             read: None,
@@ -740,6 +743,8 @@ impl SourceOwner {
                                 album_artist,
                                 release_class: None,
                                 filters: None,
+                                manual_categories: Default::default(),
+                                release_group: None,
                             });
                             read.source = Some(artist_source);
                             // The track sections keep the page's search; its order is the
@@ -1982,6 +1987,17 @@ impl View {
             let (read, current) = lists(key);
             read.sort_key != current.sort_key || read.descending != current.descending
         };
+        if matches!(self.body, Body::Releases { .. })
+            && self.settings.freequency_album_categories != current.freequency_album_categories
+        {
+            return Some(if matches!(self.route, Route::ArtistDetail(_) | Route::AlbumArtistDetail(_))
+                && order(LibraryListKey::ArtistTracks)
+            {
+                Reread::Page
+            } else {
+                Reread::Releases
+            });
+        }
         let key = library_list_key(&self.route, self.options.category);
         let changed = match &self.body {
             Body::Rows { .. } | Body::Folders { .. } => {
@@ -2528,6 +2544,8 @@ fn artist_tracks(route: &Route, releases: &ListRead, settings: &Settings) -> Opt
         album_artist,
         release_class,
         filters,
+        release_group,
+        ..
     } = &releases.kind
     else {
         return None;
@@ -2561,6 +2579,7 @@ fn artist_tracks(route: &Route, releases: &ListRead, settings: &Settings) -> Opt
     let filtered = !releases.filter.trim().is_empty()
         || !releases.filters.is_empty()
         || release_class.is_some()
+        || release_group.is_some()
         || filters
             .as_deref()
             .is_some_and(|filters| filters.iter().any(|filter| !filter.trim().is_empty()));
@@ -3016,8 +3035,10 @@ fn release_query(
     options: &OpenOptions,
     settings: &Settings,
 ) -> ListRead {
-    if let ListKind::ArtistAlbums { filters, .. } = &mut query.kind {
+    if let ListKind::ArtistAlbums { filters, manual_categories, release_group, .. } = &mut query.kind {
         *filters = options.release_filters.clone().map(Arc::new);
+        *manual_categories = Arc::clone(&settings.freequency_album_categories);
+        *release_group = options.release_group.filter(|group| *group < library::ARTIST_RELEASE_GROUPS);
     }
     let releases = OpenOptions {
         category: CollectionCategory::Albums,

@@ -14,6 +14,18 @@
         <child><object class="AdwSwitchRow" id="show_heard">
           <property name="title" translatable="yes">Recently heard songs</property>
         </object></child>
+        <child><object class="AdwSwitchRow" id="independent_logos">
+          <property name="title" translatable="yes">Load radio logos independently</property>
+          <property name="subtitle" translatable="yes">Load station images even with external metadata disabled. Private and offline modes prevent downloads.</property>
+        </object></child>
+        <child><object class="AdwActionRow">
+          <property name="title" translatable="yes">Unavailable images</property>
+          <property name="subtitle" translatable="yes">Retry failed image downloads without deleting saved images.</property>
+          <child type="suffix"><object class="GtkButton" id="retry_images">
+            <property name="label" translatable="yes">Retry</property>
+            <property name="valign">center</property>
+          </object></child>
+        </object></child>
         <child><object class="AdwSwitchRow" id="compact_cards">
           <property name="title" translatable="yes">Compact cards</property>
           <property name="subtitle" translatable="yes">Without genres and descriptions</property>

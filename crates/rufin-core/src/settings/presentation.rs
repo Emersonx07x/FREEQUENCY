@@ -213,7 +213,10 @@ pub fn output_verdict(media: Option<&playback::CurrentMedia>) -> Option<VerdictL
         playback::OutputVerdict::Altered { changes } => VerdictLine {
             label,
             tone: VerdictTone::Altered,
-            detail: Some(output_alterations_text(changes)),
+            detail: Some(match stream.held_format.as_ref().map(held_format_text) {
+                Some(format) => format!("{format} · {}", output_alterations_text(changes)),
+                None => output_alterations_text(changes),
+            }),
         },
         _ => VerdictLine {
             label,
@@ -614,17 +617,22 @@ pub fn album_release_title(value: library::AlbumReleaseClass) -> &'static str {
 
 /// An artist page's release groups in their order: each release class, then Appears On.
 pub const ARTIST_RELEASE_TITLES: [&str; library::ARTIST_RELEASE_GROUPS] = [
-    msgid("Albums"),
+    msgid("Studio albums"),
+    msgid("Live albums"),
     msgid("EPs"),
     msgid("Singles"),
-    msgid("Live"),
-    msgid("Collections"),
+    msgid("Compilations"),
+    msgid("B-Sides"),
     msgid("Soundtracks"),
     msgid("Remixes"),
     msgid("Demos"),
     msgid("Other releases"),
     msgid("Appears On"),
 ];
+
+pub fn discography_category_title(category: library::DiscographyCategory) -> &'static str {
+    ARTIST_RELEASE_TITLES[category.index()]
+}
 
 /// The title of an artist page's track section, over it and on the page that lists it.
 pub fn artist_track_section_title(section: crate::view::ArtistTrackSection) -> &'static str {
@@ -1151,6 +1159,29 @@ mod tests {
             "2026-09-22 14:30"
         );
         assert_eq!(super::display_unix_date(None), "");
+    }
+
+    #[test]
+    fn held_output_format_uses_negotiated_valid_bits_and_rate() {
+        let pcm = playback::HeldFormat::Pcm {
+            tuple: playback::OutputTuple {
+                format: playback::SampleFormat::S32,
+                valid_bits: 24,
+                rate: 96_000,
+                channels: 2,
+                channel_mask: None,
+            },
+        };
+        let text = super::held_format_text(&pcm);
+        assert!(text.contains("24"));
+        assert!(text.contains("96"));
+        assert!(!text.contains("32"));
+        assert_eq!(
+            super::held_format_text(&playback::HeldFormat::Dsd {
+                tuple: playback::DsdTuple { rate: 2_822_400, channels: 2 }
+            }),
+            "DSD64"
+        );
     }
 
     #[test]

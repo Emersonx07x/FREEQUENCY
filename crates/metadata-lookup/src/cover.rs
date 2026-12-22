@@ -167,47 +167,68 @@ pub fn lookup_song_cover(
     })
 }
 
-/// Finds a public cover URL for Discord, which cannot use Rufin's cached bytes: the album's
-/// Cover Art Archive listing.
-pub fn public_album_cover_url(album: &AlbumCover) -> Result<Option<String>, String> {
+/// Finds a public cover URL for Discord, which cannot use private cached image bytes.
+/// Prefer the exact tagged release. If there are no usable IDs, search by album and
+/// album artist using the same strict identity matching as the artwork provider.
+pub fn public_album_cover_url(
+    album: &AlbumCover,
+    policy: &LookupPolicy,
+) -> Result<Option<String>, String> {
+    if !policy.covers.iter().any(|id| id == MUSICBRAINZ) {
+        return Ok(None);
+    }
     let mut failures = Vec::new();
+    let tagged = album.release_id().is_some() || album.release_group_id().is_some();
     for (root, id) in [
-        (RELEASE_GROUP_URL, album.release_group_id()),
         (RELEASE_URL, album.release_id()),
+        (RELEASE_GROUP_URL, album.release_group_id()),
     ] {
-        let Some(id) = id else {
-            continue;
-        };
-        match listed_front_url(root, id) {
-            Ok(Some(url)) => return Ok(Some(url)),
-            Ok(None) => {}
-            Err(error) => failures.push(error),
+        if let Some(id) = id {
+            match listed_front_url(root, id) {
+                Ok(Some(url)) => return Ok(Some(url)),
+                Ok(None) => {}
+                Err(error) => failures.push(error),
+            }
+        }
+    }
+    if !tagged && let Some((artist, title)) = album.text() {
+        for (search, root) in [
+            (search_album_release_group_ids as fn(&str, &str) -> Result<Vec<String>, String>, RELEASE_GROUP_URL),
+            (search_album_release_ids, RELEASE_URL),
+        ] {
+            match search(artist, title) {
+                Ok(ids) => {
+                    for id in ids {
+                        let Some(id) = AlbumCover::usable_mbid(&id) else { continue };
+                        match listed_front_url(root, id) {
+                            Ok(Some(url)) => return Ok(Some(url)),
+                            Ok(None) => {}
+                            Err(error) => failures.push(error),
+                        }
+                    }
+                }
+                Err(error) => failures.push(error),
+            }
         }
     }
     missing_or_errors(failures)
 }
 
-/// The address of the front cover the Cover Art Archive lists for a release or release group.
+/// Resolve the existence of a front image, then use the archive's public HTTPS
+/// endpoint instead of exposing an arbitrary URL from a remote JSON response.
 fn listed_front_url(root: &str, id: &str) -> Result<Option<String>, String> {
+    let Some(id) = AlbumCover::usable_mbid(id) else { return Ok(None) };
     let url = Url::parse(&format!("{root}/{id}")).map_err(|error| error.to_string())?;
-    Ok(
-        fetch_optional_json(client()?, url, "Cover Art Archive listing")?.and_then(|listing| {
-            listing
-                .get("images")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|image| image.get("front").and_then(Value::as_bool) == Some(true))
-                .find_map(|image| {
-                    image
-                        .pointer("/thumbnails/250")
-                        .or_else(|| image.get("image"))
-                        .and_then(Value::as_str)
-                        .filter(|url| !url.is_empty())
-                        .map(str::to_string)
-                })
-        }),
-    )
+    Ok(fetch_optional_json(client()?, url, "Cover Art Archive listing")?
+        .as_ref()
+        .and_then(|listing| public_front_from_listing(root, id, listing)))
+}
+
+fn public_front_from_listing(root: &str, id: &str, listing: &Value) -> Option<String> {
+    listing.get("images").and_then(Value::as_array)?
+        .iter()
+        .any(|image| image.get("front").and_then(Value::as_bool) == Some(true))
+        .then(|| cover_art_url(root, id, Some(500)))
 }
 
 /// Finds a public cover URL for a song a radio stream announced, as `lookup_song_cover` finds
@@ -284,9 +305,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn public_front_uses_archive_https_not_a_supplied_image_url() {
+        let listing = serde_json::json!({"images": [{"front": true, "image": "http://private.invalid/image"}]});
+        assert_eq!(public_front_from_listing(RELEASE_URL, "test", &listing),
+            Some(format!("{RELEASE_URL}/test/front-500")));
+        let back = serde_json::json!({"images": [{"front": false}]});
+        assert_eq!(public_front_from_listing(RELEASE_URL, "test", &back), None);
+    }
+
+    #[test]
     fn artwork_urls_preserve_requested_sizes_and_provider_availability() {
         let album = AlbumCover::new("Artist", "Album", None, None).expect("album cover");
-        assert_eq!(public_album_cover_url(&album), Ok(None));
+        assert_eq!(public_album_cover_url(&album, &LookupPolicy::default()), Ok(None));
         for (size, suffix) in [
             (Some(96), "front-250"),
             (Some(250), "front-250"),

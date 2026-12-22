@@ -107,11 +107,18 @@ pub fn install_grid_play<T: 'static>(
         let shell = Rc::downgrade(shell);
         let current = Rc::clone(current);
         let play = Rc::clone(&play);
-        button.connect_clicked(move |_| {
+        button.connect_clicked(move |button| {
             let Some(shell) = shell.upgrade() else { return };
             let current = current.borrow();
             if let Some(row) = current.as_ref() {
-                play(&shell, row, placement);
+                // Pause/resume the active target in place. Side buttons still enqueue it.
+                if matches!(placement, QueuePlacement::Now)
+                    && button.has_css_class("freequency-current-target")
+                {
+                    shell.products.playback.play_pause();
+                } else {
+                    play(&shell, row, placement);
+                }
             }
         });
     }
@@ -859,7 +866,7 @@ impl ReusableCollectionGridCell<ArtistRow> for ArtistGridCell {
             .bind_playing_target(&shell, Some(PlayTarget::of_artist(&row)));
         shell.artwork.bind_artwork_tile(
             &self.cover,
-            opaque_artwork(row.artwork_binding.as_deref()),
+            super::artist_photo::binding(&shell, &row),
             COLLECTION_GRID_MAX_CARD_WIDTH,
         );
         self.body.bind(&row.name, |field| {
@@ -960,6 +967,7 @@ fn album_field_links(row: &AlbumRow, field: LibraryField) -> DetailLinks {
 
 enum MediaPlayingTarget {
     Track(library::TrackKey),
+    Album(String),
     Collection(String),
 }
 
@@ -983,6 +991,9 @@ impl MediaPlayingBinding {
     pub fn bind(&self, shell: &CatalogUi, target: Option<PlayTarget>) {
         self.target.replace(target.map(|target| match target {
             PlayTarget::Track(key) => MediaPlayingTarget::Track(key),
+            PlayTarget::Route(rufin_core::route::Route::AlbumDetail(uri)) => {
+                MediaPlayingTarget::Album(uri)
+            }
             PlayTarget::Route(route) => {
                 MediaPlayingTarget::Collection(rufin_core::view::context_base(&route))
             }
@@ -996,6 +1007,21 @@ impl MediaPlayingBinding {
         };
         let playing = current.is_some_and(|current| match self.target.borrow().as_ref() {
             Some(MediaPlayingTarget::Track(key)) => Some(*key) == current.track_key,
+            Some(MediaPlayingTarget::Album(uri)) => {
+                // The current track can come from a playlist, search or a manual queue.
+                // Match its library album, not just the context used to start playback.
+                current.album_uri.as_deref() == Some(uri.as_str())
+                    || (current.album_uri.is_none()
+                        && current.context.as_ref().is_some_and(|context| {
+                            let expected = rufin_core::view::context_base(
+                                &rufin_core::route::Route::AlbumDetail(uri.clone()),
+                            );
+                            rufin_core::collection_context::plays_context(
+                                &expected,
+                                &context.context_id,
+                            )
+                        }))
+            }
             Some(MediaPlayingTarget::Collection(expected)) => {
                 current.context.as_ref().is_some_and(|context| {
                     rufin_core::collection_context::plays_context(expected, &context.context_id)

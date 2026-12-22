@@ -827,6 +827,14 @@ impl Sequence {
             .any(|row| keys.contains(&row.track.track_key))
     }
 
+    /// A changed collection or sibling track can change a cover borrowed by a shown row.
+    /// Only the hydrated queue window is inspected; do not scan or rebuild the whole queue.
+    pub(super) fn shows_source(&self, source: library::SourceKey) -> bool {
+        self.rows
+            .iter()
+            .any(|row| row.track.source_key == Some(source))
+    }
+
     pub(super) fn need_metadata(&mut self) {
         self.metadata_read.get_or_insert(MetadataRead::Missing);
     }
@@ -943,6 +951,18 @@ mod tests {
         s.take_persistence();
         s
     }
+    #[test]
+    fn source_refresh_is_limited_to_shown_queue_rows() {
+        let mut s = Sequence::new();
+        let mut batch = page(0, 3);
+        let source = library::SourceKey::from_raw(1);
+        let other = library::SourceKey::from_raw(2);
+        Arc::make_mut(&mut batch.rows[0]).track.source_key = Some(source);
+        s.add_page(batch, QueueReorderTarget::End, true);
+        assert!(s.shows_source(source));
+        assert!(!s.shows_source(other));
+    }
+
     #[test]
     fn restored_membership_hydrates_a_later_duplicate_on_navigation() {
         let mut s = Sequence::from_window(sequence(10_000).snapshot(), 1, 0).unwrap();

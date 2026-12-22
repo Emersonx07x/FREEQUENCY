@@ -4,13 +4,14 @@ mod ipc;
 pub(super) use ipc::SUPPORTED;
 
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::{
     Arc, Weak,
     mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel},
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use playback::{PlaybackProjection, TransportStatus, TransportView};
+use playback::{PlaybackProjection, TransportView};
 use tracing::debug;
 
 use super::{APP_ICON_ASSET, Activity, Settings, visible_playback_state};
@@ -111,8 +112,21 @@ impl ArtworkRequest {
         self.queued_at.elapsed()
     }
 
+    pub fn still_allowed(&self) -> bool {
+        self.owner.upgrade().is_some_and(|owner| {
+            let stored = owner.settings.load();
+            stored.ui.rich_presence.enabled
+                && stored.ui.rich_presence.show_covers
+                && stored.ui.allows_external_metadata_lookup()
+                && stored.ui.lookup_policy() == self.key.lookups
+                && matches!(&owner.state.lock().artwork,
+                    ArtworkState::Pending { revision, key }
+                        if *revision == self.revision && key == &self.key)
+        })
+    }
+
     pub fn complete(self, result: Result<Option<String>, String>) {
-        if let Some(owner) = self.owner.upgrade() {
+        if self.still_allowed() && let Some(owner) = self.owner.upgrade() {
             owner.complete_artwork(self.revision, &self.key, result);
         }
     }
@@ -136,6 +150,7 @@ pub(super) struct Discord {
 struct Inner {
     state: Mutex<State>,
     artwork: LatestSender<ArtworkRequest>,
+    settings: SettingsFile,
 }
 
 #[derive(Default)]
@@ -143,6 +158,7 @@ struct State {
     activity: Option<Arc<Activity>>,
     artwork: ArtworkState,
     next_artwork_revision: u64,
+    recent_artwork: VecDeque<CachedCover>,
     worker: Option<ipc::Worker>,
 }
 
@@ -160,10 +176,29 @@ enum ArtworkState {
     },
 }
 
+/// Small in-memory URL cache: no image bytes, no persistent history.
+const COVER_CACHE_LIMIT: usize = 32;
+const FOUND_TTL: Duration = Duration::from_secs(2 * 60 * 60);
+const MISSING_TTL: Duration = Duration::from_secs(5 * 60);
+
+struct CachedCover {
+    key: ArtworkKey,
+    url: Option<String>,
+    saved: Instant,
+}
+
+impl CachedCover {
+    fn fresh(&self) -> bool {
+        self.saved.elapsed() < if self.url.is_some() { FOUND_TTL } else { MISSING_TTL }
+    }
+}
+
 /// The presence settings and the cover providers, as committed.
 struct Committed {
     settings: Settings,
     lookups: metadata_lookup::LookupPolicy,
+    allow_covers: bool,
+    allow_station_logo: bool,
 }
 
 impl Discord {
@@ -172,6 +207,7 @@ impl Discord {
         let inner = Arc::new(Inner {
             state: Mutex::new(State::default()),
             artwork,
+            settings: settings.clone(),
         });
         cover::start(ArtworkRequests { receiver });
         Self { inner, settings }
@@ -181,7 +217,11 @@ impl Discord {
         let stored = self.settings.load();
         let mut settings = stored.ui.rich_presence.clone();
         settings.enabled &= !stored.ui.no_third_parties();
+        let policy = stored.ui.artwork_policy();
         Committed {
+            allow_covers: settings.enabled && settings.show_covers && policy.allow_network,
+            allow_station_logo: settings.enabled && settings.show_covers
+                && (policy.allow_network || policy.allow_station_logos_network),
             settings,
             lookups: stored.ui.lookup_policy(),
         }
@@ -227,27 +267,6 @@ impl Discord {
             self.clear(state);
             return;
         };
-        if committed.settings.enabled
-            && matches!(
-                view.state,
-                TransportStatus::Resolving | TransportStatus::Buffering
-            )
-        {
-            if view.state == TransportStatus::Resolving
-                && matches!(
-                    &state.artwork,
-                    ArtworkState::Pending { key, .. }
-                        if Some(key) != ArtworkKey::from_view(
-                            view,
-                            &committed.lookups,
-                        ).as_ref()
-                )
-            {
-                state.artwork = ArtworkState::Empty;
-                self.inner.artwork.clear();
-            }
-            return;
-        }
         let Some(mut activity) = Activity::new(
             &committed.settings,
             view,
@@ -257,12 +276,12 @@ impl Discord {
             self.clear(state);
             return;
         };
-        activity.large_image = self.artwork_image(state, &committed.lookups, view);
+        activity.large_image = self.artwork_image(state, committed, view);
         let activity = Arc::new(activity);
         state.activity = Some(Arc::clone(&activity));
-        if !matches!(state.artwork, ArtworkState::Pending { .. }) {
-            state.publish(Some(activity));
-        }
+        // Send the new track immediately instead of leaving an old track visible while
+        // MusicBrainz responds. A matching cover result updates this activity later.
+        state.publish(Some(activity));
     }
 
     fn clear(&self, state: &mut State) {
@@ -278,13 +297,15 @@ impl Discord {
     fn artwork_image(
         &self,
         state: &mut State,
-        lookups: &metadata_lookup::LookupPolicy,
+        committed: &Committed,
         view: &TransportView,
     ) -> String {
-        // A radio station without an announced song shows the picture its stream or its list
-        // names; with one, that picture until the song's cover is found.
-        let station = station_picture(view);
-        let Some(key) = ArtworkKey::from_view(view, lookups) else {
+        // Only curated logos can be shared; never publish private source image URLs.
+        let station = committed.allow_station_logo.then(|| station_picture(view)).flatten();
+        let key = committed.allow_covers.then(|| {
+            ArtworkKey::from_view(view, &committed.lookups, station.clone())
+        }).flatten();
+        let Some(key) = key else {
             state.artwork = ArtworkState::Empty;
             self.inner.artwork.clear();
             return station.unwrap_or_else(|| APP_ICON_ASSET.to_string());
@@ -295,11 +316,7 @@ impl Discord {
         };
         match &state.artwork {
             ArtworkState::Pending { key: pending, .. } if pending == &key => {
-                return state
-                    .activity
-                    .as_ref()
-                    .map(|activity| activity.large_image.clone())
-                    .unwrap_or_else(|| shown(None));
+                return shown(None);
             }
             ArtworkState::Ready { key: ready, url } if ready == &key => {
                 return shown(url.clone());
@@ -307,6 +324,12 @@ impl Discord {
             ArtworkState::Empty | ArtworkState::Pending { .. } | ArtworkState::Ready { .. } => {}
         }
 
+        // A short bounded cache avoids repeating lookups while switching albums or radio songs.
+        if let Some(url) = state.cached_artwork(&key) {
+            self.inner.artwork.clear();
+            state.artwork = ArtworkState::Ready { key, url: url.clone() };
+            return shown(url);
+        }
         state.next_artwork_revision = state.next_artwork_revision.wrapping_add(1);
         let revision = state.next_artwork_revision;
         state.artwork = ArtworkState::Pending {
@@ -336,8 +359,29 @@ impl State {
                         .and_then(|media| media.id.run)
                         .is_none()
             }
-            (Some(activity), Some(view)) => activity.matches(view),
+            (Some(activity), Some(view)) => activity.settings == *settings && activity.matches(view),
         }
+    }
+
+    fn cached_artwork(&mut self, key: &ArtworkKey) -> Option<Option<String>> {
+        self.recent_artwork.retain(CachedCover::fresh);
+        let index = self.recent_artwork.iter().position(|entry| &entry.key == key)?;
+        let entry = self.recent_artwork.remove(index)?;
+        let url = entry.url.clone();
+        self.recent_artwork.push_back(entry);
+        Some(url)
+    }
+
+    fn remember_artwork(&mut self, key: &ArtworkKey, url: Option<String>) {
+        self.recent_artwork.retain(|entry| &entry.key != key && entry.fresh());
+        while self.recent_artwork.len() >= COVER_CACHE_LIMIT {
+            self.recent_artwork.pop_front();
+        }
+        self.recent_artwork.push_back(CachedCover {
+            key: key.clone(),
+            url,
+            saved: Instant::now(),
+        });
     }
 
     fn publish(&mut self, activity: Option<Arc<Activity>>) {
@@ -374,6 +418,7 @@ impl State {
                 None
             }
         };
+        self.remember_artwork(key, url.clone());
         self.artwork = ArtworkState::Ready {
             key: key.clone(),
             url: url.clone(),
@@ -389,15 +434,20 @@ impl State {
 
 /// The public picture of the radio station that plays.
 fn station_picture(view: &TransportView) -> Option<String> {
-    view.current
-        .as_ref()
-        .filter(|media| media.live.is_some())
-        .and_then(|media| media.row.track.artwork_binding.as_deref())
-        .and_then(library::station_picture_url)
+    let media = view.current.as_ref().filter(|media| media.live.is_some())?;
+    let stream = library::station_stream(&media.id.media_uri)?;
+    crate::stations::public_station_logo(&stream)
 }
 
 impl ArtworkKey {
-    fn from_view(view: &TransportView, lookups: &metadata_lookup::LookupPolicy) -> Option<Self> {
+    fn from_view(
+        view: &TransportView,
+        lookups: &metadata_lookup::LookupPolicy,
+        fallback: Option<String>,
+    ) -> Option<Self> {
+        if !lookups.covers.iter().any(|id| id == metadata_lookup::MUSICBRAINZ) {
+            return None;
+        }
         let track = &view.current.as_ref()?;
         if let Some(live) = &track.live {
             let metadata = &track.row.track.metadata;
@@ -410,7 +460,7 @@ impl ArtworkKey {
                     artist: metadata.artist.clone(),
                     title: metadata.title.clone(),
                 },
-                fallback: station_picture(view),
+                fallback,
                 lookups: lookups.clone(),
             });
         }
@@ -448,6 +498,14 @@ impl Inner {
         result: Result<Option<String>, String>,
     ) {
         let mut state = self.state.lock();
+        let stored = self.settings.load();
+        if !stored.ui.rich_presence.enabled
+            || !stored.ui.rich_presence.show_covers
+            || !stored.ui.allows_external_metadata_lookup()
+            || stored.ui.lookup_policy() != key.lookups
+        {
+            return;
+        }
         if let Some(activity) = state.complete_artwork(revision, key, result) {
             state.publish(Some(activity));
         }
@@ -469,6 +527,50 @@ pub(crate) mod tests {
         ControlsView, CurrentMedia, CurrentMediaId, PlaybackView, QueueProvenance, QueueRepeatMode,
         QueueRow, QueueSummaryView, RunId, TrackReference, TransportStatus, TransportView,
     };
+
+    #[test]
+    fn cover_cache_is_bounded_and_scoped_to_the_album_and_policy() {
+        use super::{ArtworkKey, State, COVER_CACHE_LIMIT};
+        let policy = metadata_lookup::LookupPolicy {
+            covers: vec![metadata_lookup::MUSICBRAINZ.into()],
+            ..Default::default()
+        };
+        let key_for = |n: usize| {
+            let view = test_view(n as u64, &format!("Album {n}"), TransportStatus::Playing, 0);
+            ArtworkKey::from_view(&view.transport, &policy, None).unwrap()
+        };
+        let mut state = State::default();
+        for n in 0..=COVER_CACHE_LIMIT {
+            state.remember_artwork(&key_for(n), Some(format!("https://example.invalid/{n}")));
+        }
+        assert_eq!(state.recent_artwork.len(), COVER_CACHE_LIMIT);
+        assert_eq!(state.cached_artwork(&key_for(0)), None);
+        assert_eq!(state.cached_artwork(&key_for(COVER_CACHE_LIMIT)),
+            Some(Some(format!("https://example.invalid/{COVER_CACHE_LIMIT}"))));
+        let missing = key_for(COVER_CACHE_LIMIT + 1);
+        state.remember_artwork(&missing, None);
+        assert_eq!(state.cached_artwork(&missing), Some(None));
+        let view = test_view(1, "Album", TransportStatus::Playing, 0);
+        assert!(ArtworkKey::from_view(&view.transport, &Default::default(), None).is_none());
+    }
+
+    #[test]
+    fn stale_cover_cannot_replace_the_current_track() {
+        use super::{ArtworkKey, ArtworkState, State};
+        let policy = metadata_lookup::LookupPolicy {
+            covers: vec![metadata_lookup::MUSICBRAINZ.into()],
+            ..Default::default()
+        };
+        let view = test_view(2, "New album", TransportStatus::Playing, 0);
+        let key = ArtworkKey::from_view(&view.transport, &policy, None).unwrap();
+        let mut state = State {
+            artwork: ArtworkState::Pending { revision: 2, key: key.clone() },
+            ..Default::default()
+        };
+        assert!(state.complete_artwork(1, &key, Ok(Some("old".into()))).is_none());
+        assert!(matches!(state.artwork, ArtworkState::Pending { revision: 2, .. }));
+        assert!(state.recent_artwork.is_empty());
+    }
 
     pub(crate) fn test_view(
         run: u64,

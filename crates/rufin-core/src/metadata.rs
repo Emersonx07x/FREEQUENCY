@@ -417,15 +417,8 @@ async fn track_artwork_binding(
     catalog: &Catalog,
     track: &library::TrackView,
 ) -> Result<Option<Vec<u8>>, SourceMetadataError> {
-    if track.artwork_binding.is_some() {
-        return Ok(track.artwork_binding.clone());
-    }
-    let Some(uri) = &track.links.album_media_uri else {
-        return Ok(None);
-    };
-    Ok(catalog
-        .album(uri, false, &library::ReadCancellation::new())
+    catalog
+        .track_own_artwork_binding(track.track_key, &library::ReadCancellation::new())
         .await
-        .map_err(|error| SourceMetadataError::Write(error.to_string()))?
-        .and_then(|album| album.row.artwork_binding))
+        .map_err(|error| SourceMetadataError::Write(error.to_string()))
 }

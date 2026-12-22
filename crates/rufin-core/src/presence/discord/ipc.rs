@@ -402,6 +402,47 @@ mod tests {
     use playback::TransportStatus;
 
     #[test]
+    fn title_status_and_cover_with_logo_use_the_existing_app_asset() {
+        let view = super::super::tests::test_view(1, "Album", TransportStatus::Playing, 5_000);
+        let cover = "https://coverartarchive.org/release/test/front-500".to_owned();
+        let settings = Settings { enabled: true, ..Settings::default() };
+        let activity = Activity::new(&settings, &view.transport, 10_000, cover.clone()).unwrap();
+        let payload = activity.json();
+        assert_eq!(payload["status_display_type"], 2);
+        assert_eq!(payload["details"], "Track");
+        assert_eq!(payload["state"], "Artist");
+        assert_eq!(payload["assets"]["large_image"], cover);
+        assert_eq!(payload["assets"]["small_image"], APP_ICON_ASSET);
+        assert_eq!(payload["assets"]["large_text"], "Album");
+        assert_eq!(payload["timestamps"]["start"], 5);
+        let fallback = Activity::new(&settings, &view.transport, 10_000, APP_ICON_ASSET.into()).unwrap();
+        assert_eq!(fallback.json()["assets"]["small_image"], "playing");
+        let without_logo = Activity::new(
+            &Settings { show_logo: false, ..settings },
+            &view.transport, 10_000, cover,
+        ).unwrap();
+        assert_eq!(without_logo.json()["assets"]["small_image"], "playing");
+    }
+
+    #[test]
+    fn radio_without_announced_song_has_no_misleading_links_or_timer() {
+        let mut view = super::super::tests::test_view(1, "Station", TransportStatus::Playing, 5_000);
+        view.transport.current.as_mut().unwrap().live = Some(playback::LiveStream {
+            station: "Station".into(), announced: false, timed: false,
+            also_titled: Vec::new(), also_credited: Vec::new(), codec: None, bitrate: None,
+        });
+        let activity = Activity::new(
+            &Settings { enabled: true, ..Settings::default() },
+            &view.transport, 10_000, APP_ICON_ASSET.into(),
+        ).unwrap().json();
+        assert_eq!(activity["details"], "Station");
+        assert!(activity.get("details_url").is_none());
+        assert!(activity.get("state_url").is_none());
+        assert!(activity["timestamps"].get("end").is_none());
+        assert!(activity["timestamps"].get("start").is_none());
+    }
+
+    #[test]
     fn lastfm_album_url_uses_the_album_display_artist() {
         let mut view = super::super::tests::test_view(1, "Album", TransportStatus::Playing, 0);
         let current = view.transport.current.as_mut().expect("current track");

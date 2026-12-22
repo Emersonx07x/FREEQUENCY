@@ -630,17 +630,12 @@ impl FileEditSession {
                     .await
                     .map_err(failure)?;
                 let (file, base, binding) = if let Some(row) = row {
-                    let binding = if row.artwork_binding.is_some() {
-                        row.artwork_binding.clone()
-                    } else if let Some(album) = &row.links.album_media_uri {
-                        catalog
-                            .album(&(album), false, &cancel)
-                            .await
-                            .map_err(failure)?
-                            .and_then(|album| album.row.artwork_binding)
-                    } else {
-                        None
-                    };
+                    // Editing one file must not use another track's embedded cover or an
+                    // artist/album fallback as the editable artwork.
+                    let binding = catalog
+                        .track_own_artwork_binding(row.track_key, &cancel)
+                        .await
+                        .map_err(failure)?;
                     let file = if let Some(source) = &source {
                         source.resolved_track(catalog, &media_uri).await?.0
                     } else {
@@ -691,24 +686,12 @@ impl FileEditSession {
             {
                 let path = path.clone();
                 binding = tokio::task::spawn_blocking(move || {
-                    let image = path
-                        .parent()
-                        .and_then(crate::file::local::artwork::directory_image)
-                        .map(|image| {
-                            crate::file::local::artwork::file_reference(
-                                "local",
-                                &image,
-                                tags::revision(&image).unwrap_or_default(),
-                            )
-                        })
-                        .or_else(|| {
-                            crate::file::local::artwork::inspect_embedded(
-                                "local",
-                                &mut crate::file::discovery::Reader::default(),
-                                &path,
-                                tags::revision(&path).unwrap_or_default(),
-                            )
-                        });
+                    let image = crate::file::local::artwork::inspect_embedded(
+                        "local",
+                        &mut crate::file::discovery::Reader::default(),
+                        &path,
+                        tags::revision(&path).unwrap_or_default(),
+                    );
                     image.map(|image| image.artwork_binding())
                 })
                 .await
@@ -746,6 +729,11 @@ impl FileEditSession {
         }
         draft.revision = session.expected.clone();
         draft.artwork = draft.artwork.with_binding(binding, false);
+        // A new individual cover belongs in the file when its tag writer supports it.
+        // Folder artwork is still an explicit choice, and album/artist defaults stay as before.
+        if kind == SourceEntityKind::Track && draft.artwork.can_embed {
+            draft.artwork.storage = crate::ArtworkStorage::Embedded;
+        }
         Ok((session, draft))
     }
 

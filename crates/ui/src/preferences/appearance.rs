@@ -1,4 +1,4 @@
-use rufin_core::settings::{AccentPreference, Settings, ThemePreference};
+use rufin_core::settings::{AccentPreference, Settings, ThemePreference, app::FreequencyIntensity};
 
 use rufin_core::themes::{Mode, Theme};
 use std::{cell::RefCell, path::PathBuf};
@@ -7,6 +7,7 @@ pub struct ApplicationAppearance {
     override_provider: gtk::CssProvider,
     dynamic_provider: gtk::CssProvider,
     dynamic_palette: RefCell<Option<([u8;3], [u8;3])>>,
+    dynamic_intensity: std::cell::Cell<Option<(FreequencyIntensity, bool)>>,
     pub themes: RefCell<Vec<Theme>>,
     pub errors: RefCell<Vec<String>>,
     pub system_style: adw::StyleManager,
@@ -18,6 +19,7 @@ impl ApplicationAppearance {
             override_provider: gtk::CssProvider::new(),
             dynamic_provider: gtk::CssProvider::new(),
             dynamic_palette: RefCell::new(None),
+            dynamic_intensity: std::cell::Cell::new(None),
             themes: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             // A manager without a display observes the OS without forcing its scheme on the app.
@@ -124,17 +126,75 @@ impl ApplicationAppearance {
         appearance
     }
 
-    pub(crate) fn set_freequency_accent(&self, colors: Option<([f32;3], [f32;3])>) {
+    /// Returns the published, contrast-adjusted album accent without looking at
+    /// artwork again. The glow and vinyl surfaces can reuse it at frame rate.
+    pub(crate) fn freequency_accent(&self) -> Option<[f32; 3]> {
+        self.dynamic_palette.borrow().as_ref().map(|(accent, _)|
+            accent.map(|c| f32::from(c) / 255.0))
+    }
+
+    pub(crate) fn set_freequency_accent(
+        &self, colors: Option<([f32; 3], [f32; 3])>,
+        intensity: FreequencyIntensity, high_contrast: bool,
+    ) {
         let palette = colors.map(|(accent, foreground)| (
-            accent.map(|c| (c.clamp(0.0,1.0)*255.0).round() as u8),
-            foreground.map(|c| (c.clamp(0.0,1.0)*255.0).round() as u8),
+            accent.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
+            foreground.map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8),
         ));
-        if *self.dynamic_palette.borrow() == palette { return; }
+        let profile = Some((intensity, high_contrast));
+        if *self.dynamic_palette.borrow() == palette
+            && self.dynamic_intensity.get() == profile
+        {
+            return;
+        }
         self.dynamic_palette.replace(palette);
-        let css = palette.map_or_else(String::new, |([r,g,b],[fr,fg,fb])| format!(
-            ".app-root {{ --accent-bg-color: rgb({r}, {g}, {b}); --accent-color: rgb({r}, {g}, {b}); --accent-fg-color: rgb({fr}, {fg}, {fb}); }}"
+        self.dynamic_intensity.set(profile);
+        let (tint, glow, lyrics) = if high_contrast {
+            (0, 0, 72)
+        } else {
+            (intensity.surface_tint(), (intensity.glow_strength() * 35.0).round() as u8,
+                intensity.lyrics_share())
+        };
+        let accent = palette.map_or_else(String::new, |([r,g,b],[fr,fg,fb])| format!(
+            "--accent-bg-color: rgb({r}, {g}, {b}); --accent-color: rgb({r}, {g}, {b}); --accent-fg-color: rgb({fr}, {fg}, {fb});"
         ));
+        let css = format!(
+            ".app-root {{ {accent} --freequency-surface-tint: {tint}%; --freequency-glow-tint: {glow}%; --freequency-lyrics-tint: {lyrics}%; }}"
+        );
         self.dynamic_provider.load_from_string(&css);
+    }
+
+    /// Base theme colour, independent of our dynamic CSS provider.
+    pub(crate) fn freequency_theme_accent(&self, settings: &Settings) -> [f32; 3] {
+        let themes = self.themes.borrow();
+        let theme = settings.appearance.theme_preference.selected(&themes);
+        let selected = theme.and_then(|theme| theme.accent(
+            settings.appearance.theme_accents.get(&theme.id).map(String::as_str)))
+            .map(|accent| accent.color.as_str())
+            .or_else(|| settings.appearance.accent_preference.color())
+            .or_else(|| theme.and_then(|theme| theme.colors.get("accent-bg-color").map(String::as_str)));
+        let color = selected.and_then(|value| gtk::gdk::RGBA::parse(value).ok())
+            .unwrap_or_else(|| adw::StyleManager::default().accent_color_rgba());
+        [color.red(), color.green(), color.blue()]
+    }
+
+    /// Compare accent text with the actual pane colours of the selected theme.
+    /// Unparseable CSS expressions fall back to the relevant light/dark surface.
+    pub(crate) fn freequency_contrast_surfaces(&self, settings: &Settings) -> Vec<[f32; 3]> {
+        let themes = self.themes.borrow();
+        let dark = adw::StyleManager::default().is_dark();
+        let fallback = if dark { [0.15; 3] } else { [0.94; 3] };
+        let theme = settings.appearance.theme_preference.selected(&themes)
+            .or_else(|| themes.get(usize::from(dark)));
+        let Some(theme) = theme else { return vec![fallback] };
+        let colors = theme.colors(&themes, settings.appearance.theme_accents
+            .get(&theme.id).map(String::as_str));
+        ["window-bg-color", "view-bg-color", "card-bg-color", "sidebar-bg-color",
+         "secondary-sidebar-bg-color", "shell-panes-bg-color"]
+            .into_iter()
+            .map(|key| colors.get(key).and_then(|value| gtk::gdk::RGBA::parse(value).ok())
+                .map_or(fallback, |color| [color.red(), color.green(), color.blue()]))
+            .collect()
     }
 
     pub fn folder() -> PathBuf {
@@ -186,7 +246,7 @@ impl ApplicationAppearance {
 
     pub fn apply(&self, settings: &Settings) {
         if let Some(gtk_settings) = gtk::Settings::default() {
-            if settings.application.reduce_motion {
+            if settings.application.decorative_motion_reduced() {
                 gtk_settings.set_gtk_enable_animations(false);
             } else {
                 gtk_settings.reset_property("gtk-enable-animations");

@@ -42,6 +42,26 @@
       </object>
     </child>
     <child>
+      <object class="AdwPreferencesGroup">
+        <property name="title" translatable="yes">Performance</property>
+        <child>
+          <object class="AdwComboRow" id="performance_profile_row">
+            <property name="title" translatable="yes">Performance profile</property>
+            <property name="subtitle" translatable="yes">Limit visual work without changing your audio settings.</property>
+            <property name="model">
+              <object class="GtkStringList">
+                <items>
+                  <item translatable="yes">Economical</item>
+                  <item translatable="yes">Balanced</item>
+                  <item translatable="yes">Complete</item>
+                </items>
+              </object>
+            </property>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
       <object class="AdwPreferencesGroup" id="window_group">
         <property name="title" translatable="yes">App settings</property>
         <child>
@@ -70,6 +90,11 @@
         <child>
           <object class="AdwSwitchRow" id="keep_running_row">
             <property name="title" translatable="yes">Keep Rufin running after closing the window</property>
+          </object>
+        </child>
+        <child>
+          <object class="AdwSwitchRow" id="start_maximized_row">
+            <property name="title" translatable="yes">Start maximized</property>
           </object>
         </child>
         <child>

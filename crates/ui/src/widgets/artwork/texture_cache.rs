@@ -10,6 +10,8 @@ use rufin_core::artwork::{ArtworkKey, DecodedImage};
 // still bounding anomalous sub-32px texture/object metadata.
 const MAX_TEXTURES: usize = 8_192;
 const MAX_TEXTURE_BYTES: usize = 32 * 1024 * 1024;
+const ECONOMICAL_MAX_TEXTURES: usize = 4_096;
+const ECONOMICAL_MAX_TEXTURE_BYTES: usize = 16 * 1024 * 1024;
 
 pub struct TextureCache {
     entries: HashMap<ArtworkKey, TextureEntry>,
@@ -64,6 +66,22 @@ impl TextureCache {
             max_textures,
             max_bytes,
         }
+    }
+
+    /// Limit retained textures, not the resolution or lifetime of visible covers.
+    pub(super) fn set_economical(&mut self, economical: bool) {
+        let (max_textures, max_bytes) = if economical {
+            (ECONOMICAL_MAX_TEXTURES, ECONOMICAL_MAX_TEXTURE_BYTES)
+        } else {
+            (MAX_TEXTURES, MAX_TEXTURE_BYTES)
+        };
+        if (self.max_textures, self.max_bytes) == (max_textures, max_bytes) {
+            return;
+        }
+        self.max_textures = max_textures;
+        self.max_bytes = max_bytes;
+        self.evict_to_limits();
+        self.live_textures.retain(|_, entry| entry.texture.upgrade().is_some());
     }
 
     fn get(&mut self, key: &ArtworkKey) -> Option<CachedTexture> {
@@ -305,6 +323,25 @@ mod tests {
             .expect("a mounted texture remains interned after LRU eviction");
         assert_eq!(revived.0.as_ptr(), second.as_ptr());
         assert_eq!(cache.bytes, 8);
+    }
+
+    #[test]
+    fn economical_budget_evicts_retained_textures_but_keeps_visible_ones() {
+        let keys = keys();
+        let visible = texture(1);
+        let mut cache = TextureCache::default();
+        cache.insert(keys[1].clone(), (visible.clone(), None), 12 * 1024 * 1024);
+        cache.insert(keys[2].clone(), (texture(2), None), 12 * 1024 * 1024);
+        assert_eq!(cache.bytes, 24 * 1024 * 1024);
+        cache.set_economical(true);
+        assert_eq!(cache.max_bytes, ECONOMICAL_MAX_TEXTURE_BYTES);
+        assert_eq!(cache.max_textures, ECONOMICAL_MAX_TEXTURES);
+        assert!(cache.get(&keys[1]).is_none());
+        assert_eq!(cache.cached_texture(&keys[1]).unwrap().0.as_ptr(), visible.as_ptr());
+        cache.assert_consistent();
+        cache.set_economical(false);
+        assert_eq!(cache.max_bytes, MAX_TEXTURE_BYTES);
+        assert_eq!(cache.max_textures, MAX_TEXTURES);
     }
 
     #[test]

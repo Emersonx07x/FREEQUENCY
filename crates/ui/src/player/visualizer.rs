@@ -21,6 +21,7 @@ pub struct VisualizerParts {
     pub targets: Rc<RefCell<Vec<f64>>>,
     pub generation: Rc<Cell<u64>>,
     pub tick: RefCell<Option<gtk::TickCallbackId>>,
+    tick_host: glib::WeakRef<gtk::Widget>,
     pub active: Cell<bool>,
     /// Keeps the engine measuring while a visualizer shows.
     observer: RefCell<Option<rufin_core::playback::VisualizerObserver>>,
@@ -279,6 +280,7 @@ pub fn build_visualizer() -> VisualizerParts {
         targets: Rc::new(RefCell::new(Vec::new())),
         generation: Rc::new(Cell::new(0)),
         tick: RefCell::new(None),
+        tick_host: glib::WeakRef::new(),
         active: Cell::new(false),
         observer: RefCell::new(None),
         appearance,
@@ -1018,20 +1020,44 @@ impl crate::player::PlayerUi {
         area.remove_css_class("fullscreen-player-visualizer-area");
         // The strip keeps its height; the settings under it take the rest.
         area.set_vexpand(false);
-        // Levels are analysed only while a visualizer shows, this one included.
+        // Follow the actual surface containing the preview, including a separate dialog.
+        let surface_watch = Rc::new(RefCell::new(
+            None::<(glib::WeakRef<gtk::gdk::Surface>, glib::SignalHandlerId)>,
+        ));
+        let mapped_watch = Rc::clone(&surface_watch);
         let weak = Rc::downgrade(self);
-        let sync = move |_: &Visualizer| {
-            if let Some(shell) = weak.upgrade() {
-                shell.sync_visualizer_state();
+        area.connect_map(move |area| {
+            if let Some(surface) = area.native().and_then(|native| native.surface())
+                && let Ok(toplevel) = surface.clone().dynamic_cast::<gtk::gdk::Toplevel>()
+            {
+                let stage_player = weak.clone();
+                let handler = toplevel.connect_notify_local(Some("state"), move |_, _| {
+                    if let Some(player) = stage_player.upgrade() {
+                        player.sync_visualizer_state();
+                    }
+                });
+                mapped_watch.replace(Some((surface.downgrade(), handler)));
             }
-        };
-        area.connect_map(sync.clone());
-        area.connect_unmap(sync);
-        parent.append(&area);
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+            }
+        });
+        let weak = Rc::downgrade(self);
+        area.connect_unmap(move |_| {
+            if let Some((surface, handler)) = surface_watch.borrow_mut().take()
+                && let Some(surface) = surface.upgrade()
+            {
+                surface.disconnect(handler);
+            }
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+            }
+        });
         visualizer.stage.replace(Some(VisualizerStage {
-            area,
+            area: area.clone(),
             host: host.clone(),
         }));
+        parent.append(&area);
         self.queue_visualizer_stage_draw();
     }
 
@@ -1075,36 +1101,16 @@ impl crate::player::PlayerUi {
                 .fullscreen_pane
                 .set_lyrics_visible(self.views.fullscreen_player.lyrics_enabled.get());
         }
-        let fullscreen_visible =
-            self.fullscreen_player_visible() && self.views.fullscreen_player.visualizer_shown();
-        let sidebar_visible = !self.fullscreen_player_visible()
-            && self.right_sidebar_visible()
-            && self.right_panel.visualizer_visible.get()
-            && !self.right_panel.video.is_visible();
         let playing = self
             .selected_playback()
             .as_deref()
             .is_some_and(|player| player.transport.current.is_some());
-        let stage = self
-            .views
-            .visualizer
-            .stage
-            .borrow()
-            .as_ref()
-            .map(|stage| (stage.host.clone(), stage.area.clone()));
-        let stage_visible = stage.is_some_and(|(host, area)| {
+        let stage_host = self.views.visualizer.stage.borrow().as_ref()
+            .map(|stage| stage.host.clone());
+        if let Some(host) = stage_host {
             host.set_visible(playing);
-            area.is_mapped()
-        });
-        // The standalone stage remains usable even when the library window is minimized.
-        let visible = ((fullscreen_visible || sidebar_visible)
-            && super::window_can_render(&shell.chrome.window))
-            || stage_visible;
-        let mut observer = self.views.visualizer.observer.borrow_mut();
-        if visible != observer.is_some() {
-            *observer = visible.then(|| shell.products.playback.observe_visualizer());
         }
-        drop(observer);
+        let visible = self.visualizer_tick_host().is_some();
         let active = visible
             && self.selected_playback().as_deref().is_some_and(|player| {
                 matches!(
@@ -1112,6 +1118,11 @@ impl crate::player::PlayerUi {
                     TransportStatus::Playing | TransportStatus::Buffering
                 )
             });
+        let mut observer = self.views.visualizer.observer.borrow_mut();
+        if active != observer.is_some() {
+            *observer = active.then(|| shell.products.playback.observe_visualizer());
+        }
+        drop(observer);
         let changed = self.views.visualizer.active.replace(active) != active;
         if active {
             self.start_visualizer_tick();
@@ -1123,13 +1134,42 @@ impl crate::player::PlayerUi {
         }
     }
 
+    /// Use one frame clock, on a surface that can actually present the spectrum.
+    fn visualizer_tick_host(&self) -> Option<gtk::Widget> {
+        let shell = self.shell()?;
+        let visualizer = &self.views.visualizer;
+        let fullscreen_visible = self.fullscreen_player_visible()
+            && self.views.fullscreen_player.visualizer_shown()
+            && super::widget_can_render(&visualizer.fullscreen_area);
+        let sidebar_visible = !self.fullscreen_player_visible()
+            && self.right_sidebar_visible()
+            && self.right_panel.visualizer_visible.get()
+            && !self.right_panel.video.is_visible()
+            && super::widget_can_render(&visualizer.sidebar_area);
+        if (fullscreen_visible || sidebar_visible) && super::window_can_render(&shell.chrome.window) {
+            return Some(shell.chrome.window.clone().upcast());
+        }
+        visualizer.stage.borrow().as_ref()
+            .filter(|stage| super::widget_can_render(&stage.area))
+            .map(|stage| stage.area.clone().upcast())
+    }
+
     fn start_visualizer_tick(self: &Rc<Self>) {
         let Some(shell) = self.shell() else {
             return;
         };
-        if self.views.visualizer.tick.borrow().is_some() {
+        let Some(host) = self.visualizer_tick_host() else {
+            self.stop_visualizer_tick();
+            return;
+        };
+        let visualizer = &self.views.visualizer;
+        if visualizer.tick.borrow().is_some()
+            && visualizer.tick_host.upgrade().as_ref() == Some(&host)
+        {
             return;
         }
+        self.stop_visualizer_tick();
+        visualizer.tick_host.set(Some(&host));
         let levels = Rc::clone(&self.views.visualizer.levels);
         let targets = Rc::clone(&self.views.visualizer.targets);
         let generation = Rc::clone(&self.views.visualizer.generation);
@@ -1138,8 +1178,7 @@ impl crate::player::PlayerUi {
         let fullscreen_area = self.views.visualizer.fullscreen_area.clone();
         let bar_area = self.views.visualizer.bar_area.clone();
         let sidebar_area = self.views.visualizer.sidebar_area.clone();
-        let stage = Rc::clone(&self.views.visualizer.stage);
-        let window = shell.chrome.window.clone();
+        let stage = Rc::downgrade(&self.views.visualizer.stage);
         let settings = Rc::clone(&shell.settings);
         let shell = Rc::downgrade(self);
         let seen_generation = Cell::new(generation.get());
@@ -1147,12 +1186,15 @@ impl crate::player::PlayerUi {
         let last_frame_time = Cell::new(None);
         let next_frame_time = Cell::new(None::<f64>);
         let last_limit = Cell::new(0);
-        let tick = window.add_tick_callback(move |_, clock| {
+        let tick = host.add_tick_callback(move |_, clock| {
             let now = clock.frame_time();
             if shell.strong_count() == 0 {
                 return glib::ControlFlow::Break;
             }
-            let limit = settings.current.borrow().visualizer.fps_limit.clamp(1, 180);
+            let preferences = settings.current.borrow();
+            let limit = preferences.application.freequency_performance_profile
+                .visualizer_fps(preferences.visualizer.fps_limit);
+            drop(preferences);
             if last_limit.replace(limit) != limit {
                 next_frame_time.set(None);
             }
@@ -1208,18 +1250,24 @@ impl crate::player::PlayerUi {
                     peaks[index] = Peak::default();
                 }
             }
-            if fullscreen_area.is_mapped() {
+            if super::widget_can_render(&fullscreen_area) {
                 fullscreen_area.queue_draw();
-                bar_area.queue_draw();
-            } else if sidebar_area.is_mapped() {
+                if super::widget_can_render(&bar_area) {
+                    bar_area.queue_draw();
+                }
+            } else if super::widget_can_render(&sidebar_area) {
                 sidebar_area.queue_draw();
             }
-            if let Some(stage) = stage.borrow().as_ref() {
+            if let Some(stage) = stage.upgrade()
+                && let Some(stage) = stage.borrow().as_ref()
+                && super::widget_can_render(&stage.area)
+            {
                 stage.area.queue_draw();
             }
             if stale && !changed {
                 if let Some(shell) = shell.upgrade() {
                     shell.views.visualizer.tick.borrow_mut().take();
+                    shell.views.visualizer.tick_host.set(None);
                 }
                 return glib::ControlFlow::Break;
             }
@@ -1229,6 +1277,7 @@ impl crate::player::PlayerUi {
     }
 
     fn stop_visualizer_tick(&self) {
+        self.views.visualizer.tick_host.set(None);
         if let Some(tick) = self.views.visualizer.tick.borrow_mut().take() {
             tick.remove();
         }
