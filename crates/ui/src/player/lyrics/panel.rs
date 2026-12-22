@@ -145,6 +145,9 @@ impl PlayerUi {
         let writable = current_media
             .as_ref()
             .is_some_and(|id| shell.products.lyrics.current_writable(id));
+        let radio = self.selected_playback().as_deref()
+            .and_then(|player| player.transport.current.as_ref())
+            .and_then(rufin_core::stations::now_playing);
         let seek_shell = Rc::downgrade(self);
         pane.render_projection(
             &projection,
@@ -153,6 +156,8 @@ impl PlayerUi {
             &settings,
             writable,
             offset,
+            radio,
+            &shell.artwork,
             Rc::new(move |position| {
                 if let Some(shell) = seek_shell.upgrade() {
                     shell.seek_to_lyrics_position(position);

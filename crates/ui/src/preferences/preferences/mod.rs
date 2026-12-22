@@ -1168,6 +1168,63 @@ fn page_size_controls(shell: &Rc<Shell>, row: &adw::ComboRow) {
     });
 }
 
+fn performance_profile_controls(shell: &Rc<Shell>, row: &adw::ComboRow) {
+    use rufin_core::settings::app::FreequencyPerformanceProfile as Profile;
+
+    fn show(row: &adw::ComboRow, profile: Profile) {
+        let index = Profile::ALL.iter().position(|value| *value == profile).unwrap_or(1);
+        row.set_selected(index as u32);
+        row.set_subtitle(&tr(match profile {
+            Profile::Economical => "Up to 20 FPS; decorative animations paused.",
+            Profile::Balanced => "Up to 30 FPS; animations follow your preferences.",
+            Profile::Complete => "Uses your configured FPS and animation settings.",
+        }));
+    }
+
+    let syncing = Rc::new(std::cell::Cell::new(false));
+    show(row, shell.settings.current.borrow().application.freequency_performance_profile);
+    let (shown_row, shown_syncing) = (row.downgrade(), Rc::clone(&syncing));
+    shell.settings.refresh_while_mapped(row, move |settings| {
+        if let Some(row) = shown_row.upgrade() {
+            shown_syncing.set(true);
+            show(&row, settings.application.freequency_performance_profile);
+            shown_syncing.set(false);
+        }
+    });
+    let shell = Rc::downgrade(shell);
+    row.connect_selected_notify(move |row| {
+        if syncing.get() {
+            return;
+        }
+        let Some(profile) = Profile::ALL.get(row.selected() as usize).copied() else {
+            return;
+        };
+        let Some(shell) = shell.upgrade() else {
+            return;
+        };
+        let old_motion = shell.settings.current.borrow().application.decorative_motion_reduced();
+        if let Some(settings) = shell.settings.set_app_setting(
+            "performance profile",
+            profile,
+            |settings| &mut settings.application.freequency_performance_profile,
+        ) {
+            show(row, profile);
+            if old_motion != settings.application.decorative_motion_reduced() {
+                shell.appearance.apply(&settings);
+                shell.artwork.refresh_animation_policy();
+                shell.player_ui.reload_freequency_artist();
+                shell.refresh_mounted_catalog();
+            } else {
+                shell.artwork.refresh_animation_policy();
+            }
+        } else {
+            syncing.set(true);
+            show(row, shell.settings.current.borrow().application.freequency_performance_profile);
+            syncing.set(false);
+        }
+    });
+}
+
 fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
     let resource = "preferences/general.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -1177,6 +1234,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         fit_covers_row: adw::SwitchRow,
         language_row: adw::ComboRow,
         reduce_motion: adw::SwitchRow,
+        performance_profile_row: adw::ComboRow,
         page_size: adw::ComboRow,
         starting_page_row: adw::ComboRow,
         window_group: adw::PreferencesGroup,
@@ -1184,6 +1242,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         tray_icon_row: adw::ComboRow,
         keep_running_row: adw::SwitchRow,
         start_minimized_row: adw::SwitchRow,
+        start_maximized_row: adw::SwitchRow,
         automatic_updates_row: adw::SwitchRow,
         release_check_interval_row: adw::ComboRow,
         behavior_group: adw::PreferencesGroup,
@@ -1226,8 +1285,14 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         &reduce_motion,
         "reduced motion",
         |settings| &mut settings.application.reduce_motion,
-        move |settings| motion_shell.appearance.apply(settings),
+        move |settings| {
+            motion_shell.appearance.apply(settings);
+            motion_shell.artwork.refresh_animation_policy();
+            motion_shell.player_ui.reload_freequency_artist();
+            motion_shell.refresh_mounted_catalog();
+        },
     );
+    performance_profile_controls(shell, &performance_profile_row);
     page_size_controls(shell, &page_size);
     let fit_covers_shell = Rc::clone(shell);
     shell.settings.bind_switch(
@@ -1249,6 +1314,8 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
             shell
                 .appearance
                 .apply(&shell.settings.current.borrow().clone());
+            shell.player_ui.reload_freequency_artist();
+            shell.refresh_mounted_catalog();
             let source = shell.products.source.clone();
             if let Some(selected) = source.selected_library() {
                 gtk::glib::spawn_future_local(async move {
@@ -1355,6 +1422,12 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
             }
             tray_row_for_keep_running.set_sensitive(!enabled);
         });
+        shell.settings.bind_switch(
+            &start_maximized_row,
+            "start maximized setting",
+            |settings| &mut settings.freequency_start_maximized,
+            |_| {},
+        );
         let start_minimized_shell = Rc::clone(shell);
         start_minimized_row.connect_active_notify(move |row| {
             start_minimized_shell.set_start_minimized_enabled(row.is_active());

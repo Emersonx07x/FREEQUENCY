@@ -10,6 +10,7 @@ use library::{
     QueueContextTitle, QueueProvenance, SidebarPin, StationRow, StationWrite, TrackReference,
 };
 use tracing::warn;
+use localization::{msgid, tr};
 
 use crate::playback::{PlayRequest, PlaybackOwner, QueuePlacement};
 use crate::source::SourceOwner;
@@ -72,8 +73,57 @@ fn listed() -> &'static [Listed] {
     })
 }
 
+fn listed_description(value: &str) -> String {
+    match value {
+        "French public radio with an eclectic mix and little talk." => tr(msgid("French public radio with an eclectic mix and little talk.")),
+        "Seattle's listener-powered station for new and independent music." => tr(msgid("Seattle's listener-powered station for new and independent music.")),
+        "Japanese and Korean pop around the clock, played by request." => tr(msgid("Japanese and Korean pop around the clock, played by request.")),
+        "Listener-supported mixes put together by people, across rock, world and electronic." => tr(msgid("Listener-supported mixes put together by people, across rock, world and electronic.")),
+        "Deep ambient electronic and space music, from SomaFM." => tr(msgid("Deep ambient electronic and space music, from SomaFM.")),
+        "Atmospheric textures with minimal beats, from SomaFM." => tr(msgid("Atmospheric textures with minimal beats, from SomaFM.")),
+        "Chilled ambient and downtempo beats and grooves, from SomaFM." => tr(msgid("Chilled ambient and downtempo beats and grooves, from SomaFM.")),
+        "New and classic indie pop, from SomaFM." => tr(msgid("New and classic indie pop, from SomaFM.")),
+        "Lounge and soundtrack moods for the stylish and mysterious, from SomaFM." => tr(msgid("Lounge and soundtrack moods for the stylish and mysterious, from SomaFM.")),
+        _ => value.to_owned(),
+    }
+}
+
+fn listed_genre(value: &str) -> String {
+    match value {
+        "Alternative" => tr(msgid("Alternative")),
+        "Ambient" => tr(msgid("Ambient")),
+        "Anime" => tr(msgid("Anime")),
+        "Downtempo" => tr(msgid("Downtempo")),
+        "Eclectic" => tr(msgid("Eclectic")),
+        "Indie" => tr(msgid("Indie")),
+        "Indie pop" => tr(msgid("Indie pop")),
+        "J-pop" => tr(msgid("J-pop")),
+        "K-pop" => tr(msgid("K-pop")),
+        "Lounge" => tr(msgid("Lounge")),
+        "Rock" => tr(msgid("Rock")),
+        "Space music" => tr(msgid("Space music")),
+        _ => value.to_owned(),
+    }
+}
+
+/// A built-in station keeps one favorite across its channels. Other stations use the
+/// stream's normalized identity, hashed so preferences do not expose URL credentials.
+pub fn favorite_identity(stream: &str) -> String {
+    if let Some((station, _)) = listing(stream) {
+        format!("listed:{}", station.id)
+    } else {
+        format!("stream:{}", blake3::hash(stream.trim().trim_end_matches('/').as_bytes()).to_hex())
+    }
+}
+
 fn same_stream(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
+}
+
+/// Only expose the public, embedded catalogue's logo to third-party presence.
+pub(crate) fn public_station_logo(stream: &str) -> Option<String> {
+    let (station, _) = listing(stream)?;
+    station.logo.as_ref().filter(|url| url.starts_with("https://")).cloned()
 }
 
 /// The listed station and channel a stream is.
@@ -416,10 +466,10 @@ fn station_of(
             .or_else(|| list.map(|station| station.name.clone()))
             .unwrap_or_else(|| stream_url.to_string()),
         description: list
-            .map(|station| station.description.clone())
+            .map(|station| listed_description(&station.description))
             .unwrap_or_default(),
         genres: list
-            .map(|station| station.genres.clone())
+            .map(|station| station.genres.iter().map(|genre| listed_genre(genre)).collect())
             .unwrap_or_default(),
         homepage: row
             .map(|row| row.homepage.clone())
@@ -437,11 +487,11 @@ fn station_of(
                 })
         }),
         channels,
-        artwork_binding: library::station_artwork(
+        artwork_binding: library::station_artwork_with_fallback(
             row.and_then(|row| Some((row.station_key, row.picture.as_deref()?))),
             native,
-            row.and_then(|row| row.logo.as_deref())
-                .or(list.and_then(|station| station.logo.as_deref())),
+            row.and_then(|row| row.logo.as_deref()),
+            list.and_then(|station| station.logo.as_deref()),
         ),
         picture_chosen: row.is_some_and(|row| row.picture.is_some()),
         pinned: pin.as_ref().is_some_and(|pin| sidebar.is_pinned(pin)),
@@ -504,6 +554,45 @@ pub(crate) fn format(live: &playback::LiveStream, content_type: Option<&str>) ->
         (Some(name), None) => Some(name.into()),
         (None, bitrate) => bitrate,
     }
+}
+
+/// Information for the lyrics panel when a radio plays without a lyrics document. It
+/// uses only current playback and the embedded station catalogue; no database or network read.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RadioNowPlaying {
+    pub station: String,
+    pub channel: Option<String>,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub format: Option<String>,
+    pub genres: Vec<String>,
+    pub description: String,
+    /// The current row already prefers actual song art, with station art as fallback.
+    pub artwork_binding: Option<Vec<u8>>,
+}
+
+pub fn now_playing(media: &playback::CurrentMedia) -> Option<RadioNowPlaying> {
+    let live = media.live.as_ref()?;
+    let stream = library::station_stream(&media.id.media_uri)?;
+    let listed = listing(&stream);
+    let metadata = &media.row.track.metadata;
+    let announced = live.announced && !metadata.title.trim().is_empty();
+    let channel = listed.and_then(|(station, channel)| {
+        (station.channels.len() > 1 && channel.name != live.station).then(|| channel.name.clone())
+    });
+    Some(RadioNowPlaying {
+        station: live.station.clone(),
+        channel,
+        title: announced.then(|| metadata.title.clone()),
+        artist: (announced && !metadata.artist.trim().is_empty()).then(|| metadata.artist.clone()),
+        format: format(live, media.stream.as_ref().and_then(|stream| stream.format.as_deref())),
+        genres: listed.map(|(station, _)| station.genres.iter().map(|genre| listed_genre(genre)).collect())
+            .unwrap_or_else(|| if !announced && !metadata.artist.trim().is_empty() {
+                vec![metadata.artist.clone()]
+            } else { Vec::new() }),
+        description: listed.map(|(station, _)| listed_description(&station.description)).unwrap_or_default(),
+        artwork_binding: media.row.track.artwork_binding.clone(),
+    })
 }
 
 /// The Radio page: the station on air, every source's stations and the suggested ones.
@@ -1360,6 +1449,20 @@ impl Heard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn favorite_identity_is_shared_by_channels_and_not_a_plain_url() {
+        let station = listed().iter().find(|station| station.channels.len() > 1).unwrap();
+        assert_eq!(
+            favorite_identity(&station.channels[0].stream),
+            favorite_identity(&station.channels[1].stream),
+        );
+        let url = "https://user:secret@example.invalid/radio";
+        let identity = favorite_identity(url);
+        assert_eq!(identity, favorite_identity(&format!(" {url}/ ")));
+        assert!(!identity.contains("secret"));
+        assert_ne!(identity, favorite_identity("https://example.invalid/other"));
+    }
 
     #[test]
     fn every_listed_station_reads_and_names_secure_streams_once() {

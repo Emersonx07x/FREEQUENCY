@@ -256,6 +256,8 @@
               <h4>{{ localization::tr("Status") }}</h4>
               <div class="pref-group">
                 <label class="pref-row"><span class="pref-label"><span>{{ localization::tr("Status display") }}</span></span><select data-setting="/discord_display_type"><option value='"application"'>{{ localization::tr("Application name") }}</option><option value='"song"'>{{ localization::tr("Song title") }}</option><option value='"artist"'>{{ localization::tr("Artist name") }}</option></select></label>
+                {% call m::switch("/discord_show_covers", localization::tr("Show album covers on Discord"), localization::tr("Uses public images when external metadata lookup is allowed")) %}{% endcall %}
+                {% call m::switch("/discord_show_logo", localization::tr("Show FREEQUENCY logo with cover"), localization::tr("Use the application logo as the small image")) %}{% endcall %}
                 {% call m::switch("/discord_links", localization::tr("Song and artist links"), localization::tr("MusicBrainz or Last.fm")) %}{% endcall %}
                 {% call m::switch("/discord_show_paused", localization::tr("Show paused status"), "") %}{% endcall %}
                 {% call m::switch("/discord_show_as_listening", localization::tr("Use listening activity"), localization::tr("Set the Discord activity type to Listening")) %}{% endcall %}

@@ -4,7 +4,6 @@ use std::{cell::RefCell, rc::Rc};
 use adw::prelude::*;
 use library::ArtistView;
 use localization::{album_count_text, msgid, tr, track_count_text, video_count_text};
-use rufin_core::artwork::ArtworkBinding;
 
 use crate::library::CatalogUi;
 use crate::library::LibraryListKey;
@@ -208,6 +207,7 @@ impl CatalogUi {
             move |options| OpenOptions {
                 filter: favorite_search.text().trim().to_string(),
                 release_filters: filters.upgrade().map(|releases| releases.filters()),
+                release_group: filters.upgrade().and_then(|releases| releases.group_filter()),
                 ..options.clone()
             },
             apply,
@@ -333,6 +333,7 @@ impl CatalogUi {
             &releases.sparse,
             move |options| OpenOptions {
                 release_filters: filters.upgrade().map(|releases| releases.filters()),
+                release_group: filters.upgrade().and_then(|releases| releases.group_filter()),
                 ..options.clone()
             },
             apply,
@@ -449,6 +450,8 @@ fn connect_artist_release_requests(
     releases: &Rc<ArtistReleaseProjections>,
     reads: &PageReads,
 ) {
+    let reread = reads.weak(PageReads::reread_releases);
+    releases.category_selector().connect_selected_notify(move |_| reread());
     for index in 0..ARTIST_RELEASE_TITLES.len() {
         let Some(search) = releases.section_search(index) else {
             continue;
@@ -498,12 +501,7 @@ impl ArtistDetailHeaderProjection {
         ));
         self.cover.replace(
             shell,
-            artist
-                .row
-                .artwork_binding
-                .as_deref()
-                .map(ArtworkBinding::opaque)
-                .unwrap_or_default(),
+            super::artist_photo::motion_binding(shell, &artist.row),
         );
         self.showcase
             .replace_external_links(super::detail_showcase::artist_external_links(
@@ -548,12 +546,7 @@ fn artist_detail_header_restored(
     );
     let cover = media_cover_projection(
         shell,
-        artist
-            .row
-            .artwork_binding
-            .as_deref()
-            .map(ArtworkBinding::opaque)
-            .unwrap_or_default(),
+        super::artist_photo::motion_binding(shell, &artist.row),
         ShowcaseShape::Detail.cover_size(width),
         "artist-detail-cover",
     );
@@ -651,12 +644,7 @@ fn artist_subroute_header(
     header.set_detail(&tr(kind_text));
     header.take_band_colours_from(
         shell,
-        artist
-            .row
-            .artwork_binding
-            .as_deref()
-            .map(ArtworkBinding::opaque)
-            .unwrap_or_default(),
+        super::artist_photo::binding(shell, &artist.row),
     );
     let mounted = header.mount_plain(width);
     (header, mounted)

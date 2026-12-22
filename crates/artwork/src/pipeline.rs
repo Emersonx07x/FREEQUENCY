@@ -101,9 +101,9 @@ impl Pipeline {
     pub(crate) fn preview(
         &self,
         binding: &ArtworkBinding,
-        allow_external: bool,
+        policy: &ExternalPolicy,
     ) -> Option<Arc<crate::ArtworkPreview>> {
-        prepared_preview(&self.shared, binding, allow_external)
+        prepared_preview(&self.shared, binding, policy)
     }
 
     pub(crate) fn cache(&self) -> &FilesystemCache {
@@ -250,7 +250,7 @@ impl Pipeline {
 
     pub(crate) fn cache_only_file(&self, request: &ArtworkRequest) -> Option<std::path::PathBuf> {
         request.binding.candidates.iter().find_map(|candidate| {
-            if candidate.is_external() && !request.external.allow_cached {
+            if !request.external.allows_cached(candidate) {
                 return None;
             }
             let display = match request.fetch_size {
@@ -379,7 +379,7 @@ fn decoded_from_memory(
     request: &ArtworkRequest,
     key: &ArtworkKey,
 ) -> Option<Arc<DecodedImage>> {
-    if request.binding.has_external() && !request.external.allow_cached {
+    if request.binding.candidates.iter().any(|candidate| !request.external.allows_cached(candidate)) {
         return None;
     }
     state.decoded_index.get_for_request(key)
@@ -598,7 +598,7 @@ fn resolve_candidate(shared: &Shared, work: &Work, candidate: &Candidate) -> Res
         .unwrap_or_else(|error| Resolution::Failed(error.into()));
     if matches!(result, Resolution::Missing | Resolution::Failed(_))
         && matches!(work.request.fetch_size, ImageSize::Thumbnail(_))
-        && (!candidate.is_external() || work.request.external.allow_cached)
+        && work.request.external.allows_cached(candidate)
         && let Some(path) = shared.cache.best_display(candidate)
         && let Ok(cached) = read_display(shared, work, candidate, &path)
     {
@@ -613,7 +613,7 @@ fn resolve_request(
     candidate: &Candidate,
 ) -> Result<Resolution, String> {
     let request = &work.request;
-    let may_read_cache = !candidate.is_external() || request.external.allow_cached;
+    let may_read_cache = request.external.allows_cached(candidate);
     if may_read_cache {
         if let ImageSize::Thumbnail(size) = request.fetch_size
             && let Some(path) = shared.cache.display_path(candidate, size)
@@ -652,7 +652,7 @@ fn resolve_request(
                 Err(_) => shared.cache.remove_ready(&entry.path),
             }
         }
-        if (request.cache_only || candidate.is_external() && !request.external.allow_network)
+        if (request.cache_only || !request.external.allows_network(candidate))
             && matches!(request.fetch_size, ImageSize::Thumbnail(_))
             && let Some(path) = shared.cache.best_display(candidate)
         {
@@ -665,7 +665,7 @@ fn resolve_request(
             return Ok(Resolution::Missing);
         }
     }
-    if request.cache_only || (candidate.is_external() && !request.external.allow_network) {
+    if request.cache_only || !request.external.allows_network(candidate) {
         return Ok(Resolution::Missing);
     }
     if let library::ArtworkImage::Playlist {
@@ -874,12 +874,12 @@ fn store_image(
 fn prepared_preview(
     shared: &Shared,
     binding: &ArtworkBinding,
-    allow_external: bool,
+    policy: &ExternalPolicy,
 ) -> Option<Arc<crate::ArtworkPreview>> {
     binding
         .candidates
         .iter()
-        .filter(|candidate| !candidate.is_external() || allow_external)
+        .filter(|candidate| policy.allows_cached(candidate))
         .find_map(|candidate| cached_preview(shared, candidate, candidate.blur_hash()))
         .map(|(_, preview)| preview)
 }
@@ -1167,7 +1167,7 @@ mod tests {
                     .iter()
                     .all(|candidate| candidate.blur_hash().is_none())
             );
-            assert!(prepared_preview(&shared, &work.request.binding, false).is_some());
+            assert!(prepared_preview(&shared, &work.request.binding, &ExternalPolicy::default()).is_some());
             finish(&shared, work, resolution);
         })
         .await

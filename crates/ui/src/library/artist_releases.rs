@@ -24,7 +24,7 @@ use crate::widgets::library_fields::COLLECTION_GRID_MIN_CARD_WIDTH;
 use crate::widgets::view_model::{RowItem, Rows, connect_row_bind};
 use rufin_core::view::Opened;
 
-const ARTIST_RELEASE_SECTION_GAP: i32 = 18;
+const ARTIST_RELEASE_SECTION_GAP: i32 = 24;
 
 const ARTIST_RELEASE_HEADER_GAP: i32 = 10;
 
@@ -41,6 +41,7 @@ pub struct ArtistReleaseRoutePreamble {
 
 pub struct ArtistReleaseProjections {
     sections: Rc<Vec<Rc<ArtistAlbumProjection>>>,
+    release_category: gtk::DropDown,
     counts: Rc<Cell<[usize; library::ARTIST_RELEASE_GROUPS]>>,
     selection: gtk::SelectionModel,
     pub sparse: Rows<library::Row>,
@@ -699,9 +700,22 @@ impl ArtistReleaseProjections {
                 && sections.iter().all(|section| section.source_is_empty()),
         );
         let empty_rows = static_artist_route_model(empty.clone());
-        let mut section_models = Vec::with_capacity(sections.len() + 4);
+        let mut labels = vec![localization::tr("All releases")];
+        labels.extend(titles.iter().map(|title| localization::tr(title)));
+        let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let release_category = gtk::DropDown::from_strings(&labels);
+        release_category.set_selected(read.view.options().release_group
+            .filter(|group| *group < library::ARTIST_RELEASE_GROUPS)
+            .map_or(0, |group| group as u32 + 1));
+        let category_row = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+        category_row.set_margin_bottom(ARTIST_RELEASE_SECTION_GAP);
+        category_row.append(&gtk::Label::new(Some(&localization::tr("Release category"))));
+        category_row.append(&release_category);
+        let category_rows = static_artist_route_model(category_row.upcast());
+        let mut section_models = Vec::with_capacity(sections.len() + 5);
         section_models.push(header_rows.upcast::<gio::ListModel>());
         section_models.push(favorite_rows.upcast::<gio::ListModel>());
+        section_models.push(category_rows.upcast::<gio::ListModel>());
         section_models.extend(sections.iter().map(|section| section.rows()));
         section_models.push(other_rows.upcast::<gio::ListModel>());
         section_models.push(empty_rows.upcast::<gio::ListModel>());
@@ -756,13 +770,14 @@ impl ArtistReleaseProjections {
                 virtual_search_target(
                     &list,
                     Rc::clone(&section_models),
-                    index + 2,
+                    index + 3,
                     section.search(),
                 ),
             );
         }
         Self {
             sections,
+            release_category,
             counts,
             selection,
             sparse,
@@ -791,6 +806,16 @@ impl ArtistReleaseProjections {
 
     pub fn section_search(&self, index: usize) -> Option<gtk::SearchEntry> {
         self.sections.get(index).map(|section| section.search())
+    }
+
+    pub fn category_selector(&self) -> gtk::DropDown {
+        self.release_category.clone()
+    }
+
+    pub fn group_filter(&self) -> Option<usize> {
+        self.release_category.selected().checked_sub(1)
+            .map(|group| group as usize)
+            .filter(|group| *group < library::ARTIST_RELEASE_GROUPS)
     }
 
     pub fn filters(&self) -> [String; library::ARTIST_RELEASE_GROUPS] {

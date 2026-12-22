@@ -37,6 +37,14 @@
               </object>
             </child>
             <child>
+              <object class="GtkButton" id="favorite">
+                <property name="visible">false</property>
+                <property name="icon-name">rufin-heart-outline-symbolic</property>
+                <property name="valign">center</property>
+                <style><class name="detail-round"/><class name="station-card-button"/></style>
+              </object>
+            </child>
+            <child>
               <!-- The handle, pin, Edit and Delete of an added station, shown while the pointer or the keyboard is on its card. -->
               <object class="GtkBox" id="manage">
                 <property name="visible">false</property>

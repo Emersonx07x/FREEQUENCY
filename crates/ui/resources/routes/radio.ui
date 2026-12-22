@@ -281,6 +281,15 @@
           </object>
         </child>
         <child>
+          <object class="GtkToggleButton" id="favorite_filter">
+            <property name="icon-name">rufin-heart-outline-symbolic</property>
+            <property name="valign">center</property>
+            <property name="tooltip-text" translatable="yes">Favorite stations only</property>
+            <accessibility><property name="label" translatable="yes">Favorite stations only</property></accessibility>
+            <style><class name="library-toolbar-icon-button"/></style>
+          </object>
+        </child>
+        <child>
           <object class="GtkButton" id="customize">
             <property name="icon-name">rufin-sliders-2-symbolic</property>
             <property name="valign">center</property>
@@ -300,6 +309,15 @@
         <property name="row-spacing">10</property>
         <property name="valign">start</property>
         <style><class name="station-grid"/></style>
+      </object>
+    </child>
+    <child>
+      <object class="GtkLabel" id="favorite_empty">
+        <property name="visible">false</property>
+        <property name="label" translatable="yes">No favorite stations found</property>
+        <property name="margin-top">12</property>
+        <property name="margin-bottom">12</property>
+        <style><class name="dim-label"/></style>
       </object>
     </child>
   </object>

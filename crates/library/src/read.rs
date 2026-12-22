@@ -111,10 +111,9 @@ impl OrderInner {
                 read.filter.len()
                     + texts(&read.filters.genres)
                     + match &read.kind {
-                        ListKind::ArtistAlbums {
-                            filters: Some(filters),
-                            ..
-                        } => texts(filters.as_slice()),
+                        ListKind::ArtistAlbums { filters, manual_categories, .. } =>
+                            filters.as_ref().map_or(0, |filters| texts(filters.as_slice()))
+                                + manual_categories.keys().map(|uri| uri.len() + 48).sum::<usize>(),
                         _ => 0,
                     }
             }
@@ -551,7 +550,7 @@ fn optional(snapshot: &Snapshot, id: StrId) -> Option<String> {
 }
 
 /// A collection's URI, built from its source and object id as every writer builds it.
-fn entity_uri(snapshot: &Snapshot, source: u16, kind: &str, object: StrId) -> String {
+pub(crate) fn entity_uri(snapshot: &Snapshot, source: u16, kind: &str, object: StrId) -> String {
     snapshot
         .source_key(source)
         .and_then(|key| snapshot.source(key))

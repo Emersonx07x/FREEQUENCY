@@ -1345,7 +1345,13 @@ impl Player {
             match scope {
                 library::Scope::Reload | library::Scope::Display => refresh = true,
                 library::Scope::Rekey { old, new } => rekeys.push((*old, *new)),
-                library::Scope::Tracks { keys, .. } => refresh |= self.sequence.shows_any(keys),
+                library::Scope::Tracks { source, keys, .. } => {
+                    refresh |= self.sequence.shows_any(keys)
+                        || source.is_some_and(|source| self.sequence.shows_source(source));
+                }
+                library::Scope::Collections { source } => {
+                    refresh |= self.sequence.shows_source(*source);
+                }
                 library::Scope::State { items } => {
                     let mut shown = false;
                     self.edit_queue(|sequence| shown = sequence.show_states(items));

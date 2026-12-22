@@ -163,7 +163,7 @@ impl FetchContext {
                     })
                     .or_else(source_result)
             }
-            library::ArtworkImage::Url { url } => match metadata_lookup::download_artwork(url) {
+            library::ArtworkImage::Url { url, .. } => match metadata_lookup::download_artwork(url) {
                 Ok(bytes) => Ok(FetchOutcome::Ready(bytes)),
                 Err(_) => Ok(FetchOutcome::Missing),
             },

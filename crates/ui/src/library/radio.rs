@@ -2,6 +2,7 @@
 //! ones and each plugin's list as cards, with the Add Station and Edit Station dialogs.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::future::Future;
 use std::rc::{Rc, Weak};
 
@@ -52,6 +53,7 @@ crate::composite_box!(
         heading: gtk::Box,
         name: gtk::Label,
         manage: gtk::Box,
+        favorite: gtk::Button,
         drag: gtk::Image,
         pin: gtk::Button,
         edit: gtk::Button,
@@ -111,6 +113,45 @@ pub(crate) fn station_cover(shell: &Shell, binding: Option<&[u8]>, size: i32) ->
     tile
 }
 
+/// A neutral, station-specific fallback, never presented as an official logo.
+fn station_initials(name: &str) -> String {
+    let words: Vec<&str> = name.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty()).collect();
+    if words.len() == 1 {
+        words[0].chars().flat_map(char::to_uppercase).take(4).collect()
+    } else {
+        words.iter().filter_map(|word| word.chars().next())
+            .flat_map(char::to_uppercase).take(4).collect()
+    }
+}
+
+fn station_monogram(tile: &ArtworkTile, name: &str) -> gtk::Label {
+    let label = gtk::Label::new(None);
+    label.add_css_class("station-monogram");
+    label.set_halign(gtk::Align::Center);
+    label.set_valign(gtk::Align::Center);
+    label.set_can_target(false);
+    label.set_max_width_chars(4);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    tile.area.add_overlay(&label);
+    tile.area.set_measure_overlay(&label, false);
+    let weak = label.downgrade();
+    tile.area.connect_css_classes_notify(move |area| {
+        if let Some(label) = weak.upgrade() {
+            label.set_visible(area.has_css_class("cover-fallback") && !label.text().is_empty());
+        }
+    });
+    update_monogram(tile, &label, name);
+    label
+}
+
+fn update_monogram(tile: &ArtworkTile, label: &gtk::Label, name: &str) {
+    let initials = station_initials(name);
+    label.set_text(&initials);
+    set_class(&tile.area, "station-monogram-cover", !initials.is_empty());
+    label.set_visible(!initials.is_empty() && tile.area.has_css_class("cover-fallback"));
+}
+
 fn set_class(widget: &impl IsA<gtk::Widget>, class: &str, on: bool) {
     if on {
         widget.add_css_class(class);
@@ -136,6 +177,17 @@ fn show_pin(button: &gtk::Button, station: &Station) {
         "rufin-bookmark-symbolic"
     });
     crate::widgets::controls::set_active(button, saved);
+}
+
+fn show_station_favorite(button: &gtk::Button, active: bool) {
+    crate::favorites::set_favorite_button_active(button, active);
+    let label = tr(if active {
+        msgid("Remove station from favorites")
+    } else {
+        msgid("Favorite station")
+    });
+    button.set_tooltip_text(Some(&label));
+    button.update_property(&[gtk::accessible::Property::Label(&label)]);
 }
 
 /// Adds `station` to Saved or takes it out; one with channels opens their list from `button`.
@@ -255,6 +307,7 @@ struct OnAirHeader {
     body: gtk::Box,
     top: gtk::Box,
     cover: ArtworkTile,
+    monogram: gtk::Label,
     /// The picture the cover shows; None before the first station.
     picture: RefCell<Option<Option<Vec<u8>>>>,
     name: gtk::Label,
@@ -342,15 +395,15 @@ impl OnAirHeader {
 
     fn show(&self, shell: &Shell, on_air: &OnAir) {
         let station = &on_air.station;
+        update_monogram(&self.cover, &self.monogram, &station.name);
         let picture = Some(station.artwork_binding.clone());
         if *self.picture.borrow() != picture {
             self.picture.replace(picture);
-            // A picture brings its colours when it arrives; until then the band keeps its own.
-            if station.artwork_binding.is_none() {
-                self.stops.set(Self::no_colours());
-                self.band.queue_draw();
-                self.strip.band.queue_draw();
-            }
+            // A picture brings its colours when it arrives; never retain another station's
+            // colours if the new picture fails.
+            self.stops.set(Self::no_colours());
+            self.band.queue_draw();
+            self.strip.band.queue_draw();
             shell.artwork.bind_artwork_tile(
                 &self.cover,
                 opaque_artwork(station.artwork_binding.as_deref()),
@@ -433,6 +486,7 @@ pub(crate) struct StationCard {
     name: gtk::Label,
     pin: gtk::Button,
     pub(crate) station: Rc<RefCell<Station>>,
+    drag: gtk::Image,
     /// The chips of the station's channels.
     chips: Vec<(String, gtk::Button)>,
 }
@@ -519,11 +573,16 @@ impl CardGrid {
     }
 
     /// Shows the cards whose station's name holds `query`, which is folded; whether any shows.
-    fn filter(&self, query: &str) -> bool {
+    fn filter(&self, query: &str, favorites: Option<&BTreeSet<String>>) -> bool {
         let mut shown = false;
         for card in self.cards.borrow().iter() {
-            let matches =
-                query.is_empty() || names::folded(&card.station.borrow().name).contains(query);
+            let station = card.station.borrow();
+            let matches = (query.is_empty() || names::folded(&station.name).contains(query))
+                && favorites.is_none_or(|ids| {
+                    station.key.is_some()
+                        && ids.contains(&stations::favorite_identity(&station.stream_url))
+                });
+            card.drag.set_visible(query.is_empty() && favorites.is_none());
             card.child.set_visible(matches);
             shown |= matches;
         }
@@ -549,9 +608,13 @@ struct RadioRoute {
     sections: RefCell<Vec<CardSection>>,
     filter: gtk::SearchEntry,
     filter_toggle: gtk::ToggleButton,
+    favorite_filter: gtk::ToggleButton,
+    favorite_empty: gtk::Label,
+    favorites: RefCell<BTreeSet<String>>,
     /// The stations' cards in the order the grid shows them, which a drag changes.
     order: ChildReorder,
     shown: RefCell<Option<RadioPage>>,
+    artwork_generation: RefCell<String>,
     /// The newest read; an older one that answers later is dropped.
     read: Cell<u64>,
     columns: Cell<u32>,
@@ -590,6 +653,8 @@ impl RadioRoute {
             filter: gtk::SearchEntry,
             add: gtk::Button,
             filter_toggle: gtk::ToggleButton,
+            favorite_filter: gtk::ToggleButton,
+            favorite_empty: gtk::Label,
             customize: gtk::Button,
             stations: gtk::FlowBox,
         });
@@ -600,6 +665,7 @@ impl RadioRoute {
         let cover = ArtworkTile::new(HEADER_COVER_SIZE);
         cover.area.add_css_class("station-cover");
         cover.area.add_css_class("detail-showcase-cover");
+        let monogram = station_monogram(&cover, "");
         cover.set_animated(true);
         on_air_cover.append(&cover.widget());
         let stops = Rc::new(Cell::new(OnAirHeader::no_colours()));
@@ -682,6 +748,7 @@ impl RadioRoute {
                     stops,
                     body: on_air_body,
                     cover,
+                    monogram,
                     picture: RefCell::new(None),
                     name: on_air_name,
                     channel: on_air_channel,
@@ -716,8 +783,12 @@ impl RadioRoute {
                 sections: RefCell::new(Vec::new()),
                 filter,
                 filter_toggle,
+                favorite_filter,
+                favorite_empty,
+                favorites: RefCell::new(BTreeSet::new()),
                 order,
                 shown: RefCell::new(None),
+                artwork_generation: RefCell::new(String::new()),
                 read: Cell::new(0),
                 columns: Cell::new(0),
             }
@@ -782,6 +853,29 @@ impl RadioRoute {
                 route.apply_filter();
             }
         });
+        let weak = Rc::downgrade(&route);
+        route.favorite_filter.connect_toggled(move |_| {
+            if let Some(route) = weak.upgrade() {
+                route.apply_filter();
+            }
+        });
+        let weak = Rc::downgrade(&route);
+        let last_policy = RefCell::new(shell.settings.current.borrow().artwork_policy());
+        let last_display = RefCell::new(shell.settings.current.borrow().application.radio.clone());
+        let last_favorites = RefCell::new(shell.settings.current.borrow().freequency_radio_favorites.clone());
+        shell.settings.refresh_while_mapped(&route.root, move |settings| {
+            let policy = settings.artwork_policy();
+            let display = settings.application.radio.clone();
+            let favorites = settings.freequency_radio_favorites.clone();
+            let changed = *last_policy.borrow() != policy || *last_display.borrow() != display
+                || *last_favorites.borrow() != favorites;
+            last_favorites.replace(favorites);
+            last_policy.replace(policy);
+            last_display.replace(display);
+            if changed && let Some(route) = weak.upgrade() {
+                route.reread();
+            }
+        });
         route
     }
 
@@ -807,6 +901,8 @@ impl RadioRoute {
             show_suggested: adw::SwitchRow,
             show_heard: adw::SwitchRow,
             compact_cards: adw::SwitchRow,
+            independent_logos: adw::SwitchRow,
+            retry_images: gtk::Button,
         });
         let shown = self
             .shown
@@ -818,6 +914,7 @@ impl RadioRoute {
             (show_suggested, shown.show_suggested),
             (show_heard, shown.show_heard),
             (compact_cards, shown.compact_cards),
+            (independent_logos, shown.independent_logos),
         ];
         for (index, (row, active)) in rows.into_iter().enumerate() {
             row.set_active(active);
@@ -834,17 +931,40 @@ impl RadioRoute {
                     let target = match index {
                         0 => &mut radio.show_suggested,
                         1 => &mut radio.show_heard,
-                        _ => &mut radio.compact_cards,
+                        2 => &mut radio.compact_cards,
+                        _ => &mut radio.independent_logos,
                     };
                     let changed = *target != row.is_active();
                     *target = row.is_active();
                     changed
                 });
                 if changed.is_some() {
+                    if index == 3 {
+                        shell.update_media_controls();
+                    }
                     route.reread();
                 }
             });
         }
+        let weak = Rc::downgrade(self);
+        retry_images.connect_clicked(move |button| {
+            let Some(route) = weak.upgrade() else { return };
+            let Some(shell) = route.shell.upgrade() else { return };
+            let artwork = shell.products.artwork.clone();
+            button.set_sensitive(false);
+            let weak_button = button.downgrade();
+            let weak_route = Rc::downgrade(&route);
+            run(&shell, async move {
+                tokio::task::spawn_blocking(move || artwork.retry_external())
+                    .await.map_err(|error| error.to_string())?
+                    .map_err(|error| error.to_string())
+            }, move |retried| {
+                if let Some(button) = weak_button.upgrade() { button.set_sensitive(true); }
+                if retried.is_some() && let Some(route) = weak_route.upgrade() {
+                    route.reread();
+                }
+            });
+        });
         crate::widgets::popup::present_settings_dialog(&dialog, &shell.chrome.window);
     }
 
@@ -877,13 +997,26 @@ impl RadioRoute {
         let Some(shell) = self.shell.upgrade() else {
             return;
         };
+        let policy = shell.settings.current.borrow().artwork_policy();
+        let generation = shell.products.artwork.generation(&policy);
+        let artwork_changed = *self.artwork_generation.borrow() != generation;
+        if artwork_changed {
+            self.artwork_generation.replace(generation);
+            self.on_air.picture.replace(None);
+            self.on_air.stops.set(OnAirHeader::no_colours());
+            self.on_air.band.queue_draw();
+            self.on_air.strip.band.queue_draw();
+        }
         match &page.on_air {
             Some(on_air) => self.on_air.show(&shell, on_air),
             None => self.on_air.root.set_visible(false),
         }
         // The cards name where a station is saved and follow Compact cards, so another place
         // or another choice builds them again.
-        let moved = self.shown.borrow().as_ref().is_none_or(|shown| {
+        let favorites = shell.settings.current.borrow().freequency_radio_favorites.clone();
+        let favorites_changed = *self.favorites.borrow() != favorites;
+        self.favorites.replace(favorites);
+        let moved = artwork_changed || favorites_changed || self.shown.borrow().as_ref().is_none_or(|shown| {
             shown.saved_on != page.saved_on
                 || shown.display.compact_cards != page.display.compact_cards
         });
@@ -934,9 +1067,13 @@ impl RadioRoute {
     /// shows while it has cards that do.
     fn apply_filter(&self) {
         let query = names::folded(self.filter.text().trim());
-        self.stations.filter(&query);
+        let favorites = self.favorites.borrow();
+        let filtered = self.favorite_filter.is_active().then_some(&*favorites);
+        let any_saved = self.stations.filter(&query, filtered);
+        self.stations.grid.set_visible(any_saved);
+        self.favorite_empty.set_visible(filtered.is_some() && !any_saved);
         for section in self.sections.borrow().iter() {
-            section.view.set_visible(section.cards.filter(&query));
+            section.view.set_visible(section.cards.filter(&query, filtered));
         }
     }
 
@@ -1032,9 +1169,9 @@ pub(crate) fn station_card(
 ) -> StationCard {
     let view = StationCardView::new();
     let imp = view.imp();
-    imp.cover.append(
-        &station_cover(shell, station.artwork_binding.as_deref(), CARD_COVER_SIZE).widget(),
-    );
+    let cover = station_cover(shell, station.artwork_binding.as_deref(), CARD_COVER_SIZE);
+    station_monogram(&cover, &station.name);
+    imp.cover.append(&cover.widget());
     imp.name.set_text(&station.name);
     let genres = station.genres.join(", ");
     imp.genres.set_text(&genres);
@@ -1066,7 +1203,34 @@ pub(crate) fn station_card(
     imp.channels.set_visible(!chips.is_empty());
 
     if station.key.is_some() {
+        imp.favorite.set_visible(true);
+        let identity = stations::favorite_identity(&station.stream_url);
+        show_station_favorite(
+            &imp.favorite,
+            shell.settings.current.borrow().freequency_radio_favorites.contains(&identity),
+        );
+        let favorite_shell = Rc::downgrade(shell);
+        let favorite_station = Rc::clone(&shown);
+        imp.favorite.connect_clicked(move |button| {
+            let Some(shell) = favorite_shell.upgrade() else { return };
+            let identity = stations::favorite_identity(&favorite_station.borrow().stream_url);
+            let updated = shell.settings.update_app_settings("FREEQUENCY radio favorite", |settings| {
+                let favorites = &mut settings.freequency_radio_favorites;
+                if favorites.remove(&identity) {
+                    true
+                } else {
+                    favorites.insert(identity.clone())
+                }
+            });
+            if let Some(settings) = updated {
+                show_station_favorite(button, settings.freequency_radio_favorites.contains(&identity));
+                shell.refresh_mounted_radio();
+            } else {
+                shell.control_feedback.show_feedback_toast(tr(msgid("Could not save station favorite")));
+            }
+        });
         imp.edit.set_icon_name(EDIT_ICON);
+        imp.edit.set_tooltip_text(Some(&tr(msgid("Edit station and image"))));
         imp.delete.set_icon_name(DELETE_ICON);
         // Without Saved in the sidebar a station has no pin.
         imp.pin.set_visible(station.pin.is_some());
@@ -1125,6 +1289,7 @@ pub(crate) fn station_card(
         child,
         name: imp.name.get(),
         pin: imp.pin.get(),
+        drag: imp.drag.get(),
         station: shown,
         chips,
     };
@@ -1544,6 +1709,12 @@ fn build_edit_dialog(
     );
     layout.insert_child_after(&artwork.frame, None::<&gtk::Widget>);
     options.append(&artwork.status);
+    let image_help = gtk::Label::new(Some(&tr(msgid("Choose a local station image, or remove it to use the automatic logo."))));
+    image_help.set_wrap(true);
+    image_help.set_xalign(0.0);
+    image_help.set_max_width_chars(35);
+    image_help.add_css_class("dim-label");
+    options.prepend(&image_help);
     name.set_text(&station.name);
     homepage.set_text(&station.homepage);
     // Rufin's list names the streams of its stations; only a station added by address has
@@ -1620,4 +1791,18 @@ fn build_edit_dialog(
         );
     });
     shell.present_selected_dialog(&dialog);
+}
+
+#[cfg(test)]
+mod freequency_radio_tests {
+    use super::*;
+
+    #[test]
+    fn neutral_station_monograms_are_compact_and_use_station_names() {
+        assert_eq!(station_initials("FIP"), "FIP");
+        assert_eq!(station_initials("KEXP"), "KEXP");
+        assert_eq!(station_initials("Deep Space One"), "DSO");
+        assert_eq!(station_initials("LISTEN.moe"), "LM");
+        assert_eq!(station_initials("!"), "");
+    }
 }

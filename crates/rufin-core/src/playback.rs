@@ -128,8 +128,8 @@ pub struct PlaybackOwner {
     room_mine: Mutex<std::collections::HashMap<library::RoomSong, String>>,
     /// The songs the playing radio station announced.
     heard: Mutex<crate::stations::Heard>,
-    /// The announced song whose cover was last looked for.
-    sought_cover: Mutex<Option<(String, String)>>,
+    /// The announced song, run and policy whose cover was last looked for.
+    sought_cover: Mutex<Option<(playback::RunId, String, String, artwork::ExternalPolicy)>>,
     /// The run whose station's song feed is followed, and the task that follows it.
     station_feed: Mutex<Option<(playback::RunId, tokio::task::AbortHandle)>>,
     /// The Listening overview's background track.
@@ -1237,18 +1237,26 @@ impl PlaybackOwner {
             return;
         };
         if !live.announced {
+            self.sought_cover.lock().take();
             return;
         }
         let song = (metadata.artist.clone(), metadata.title.clone());
         let Some(binding) = library::station_song_cover(&song.0, &song.1) else {
             return;
         };
-        if self.sought_cover.lock().replace(song.clone()).as_ref() == Some(&song) {
+        let policy = self.settings.load().ui.artwork_policy();
+        // Independent station-logo permission must never enable general song-cover lookups.
+        if !policy.allow_cached && !policy.allow_network {
+            self.sought_cover.lock().take();
+            return;
+        }
+        let attempt = (run, song.0.clone(), song.1.clone(), policy.clone());
+        if self.sought_cover.lock().replace(attempt.clone()).as_ref() == Some(&attempt) {
             return;
         }
         let artwork = self.source.artwork().clone();
         let request = artwork::ArtworkRequest::new(artwork::ArtworkBinding::opaque(&binding), 512)
-            .with_external(self.settings.load().ui.artwork_policy());
+            .with_external(policy);
         let playback = playback.downgrade();
         self.runtime.spawn(async move {
             if matches!(
@@ -1306,8 +1314,10 @@ impl PlaybackOwner {
     fn publish_current_media(&self, media: Option<Arc<playback::CurrentMedia>>) {
         crate::stations::Heard::note(&self.heard, media.as_deref());
         self.follow_station_feed(media.as_deref());
-        if let Some(media) = media.as_deref() {
+        if let Some(media) = media.as_deref().filter(|media| media.live.is_some()) {
             self.seek_song_cover(media);
+        } else {
+            self.sought_cover.lock().take();
         }
         // A radio stream has no waveform to read.
         let waveform = media
@@ -1851,7 +1861,7 @@ impl PlaybackOwner {
             });
         }
     }
-    /// The pictures a seek bar shows of the video that plays, once they are made.
+    /// The pictures a seek bar shows of the video that plays; starts preparation on demand.
     pub fn video_previews(&self) -> Option<VideoPreviews> {
         self.video_previews.current()
     }

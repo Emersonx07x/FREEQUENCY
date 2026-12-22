@@ -107,6 +107,12 @@ pub async fn build(
         &topbar.header,
     );
 
+    // Request the initial state before either startup presentation path maps the window.
+    // Maximized is not fullscreen; the taskbar and normal window controls remain available.
+    if settings.freequency_start_maximized {
+        window.maximize();
+    }
+
     startup_loading_host.set_visible(true);
     let closing_app = app.clone();
     let closing = window.connect_close_request(move |_| {

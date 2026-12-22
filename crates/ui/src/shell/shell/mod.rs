@@ -1,4 +1,5 @@
 mod activity;
+mod brand_glow;
 pub(crate) mod build;
 pub(crate) mod chrome;
 mod command_center;

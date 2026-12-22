@@ -1318,27 +1318,26 @@ pub fn connect_fullscreen_player_controls(shell: &Rc<crate::player::PlayerUi>) {
             present_fullscreen_settings(&shell);
         }
     });
-    let weak = Rc::downgrade(shell);
-    parts
-        .cover
-        .drag_paintable_source()
-        .connect_paintable_notify(move |_| {
-            if let Some(shell) = weak.upgrade() {
-                shell.refresh_fullscreen_background();
+    // A tile notifies its still poster before marking the request complete.
+    // Defer until those flags settle and never re-extract the palette for each
+    // animated artwork frame.
+    for tile in [&parts.cover, &shell.views.player_controls.cover] {
+        let weak = Rc::downgrade(shell);
+        tile.connect_texture(Rc::new(move |_| {
+            let weak = weak.clone();
+            gtk::glib::idle_add_local_once(move || {
+                if let Some(player) = weak.upgrade() {
+                    player.refresh_fullscreen_background();
+                }
+            });
+        }));
+        let weak = Rc::downgrade(shell);
+        tile.drag_paintable_source().connect_paintable_notify(move |picture| {
+            if picture.paintable().is_none() && let Some(player) = weak.upgrade() {
+                player.refresh_fullscreen_background();
             }
         });
-    let weak = Rc::downgrade(shell);
-    shell.views.player_controls.cover.connect_texture(Rc::new(move |_| {
-        if let Some(player) = weak.upgrade() {
-            player.refresh_fullscreen_background();
-        }
-    }));
-    let weak = Rc::downgrade(shell);
-    shell.views.player_controls.cover.drag_paintable_source().connect_paintable_notify(move |picture| {
-        if picture.paintable().is_none() && let Some(player) = weak.upgrade() {
-            player.refresh_fullscreen_background();
-        }
-    });
+    }
     shell.apply_fullscreen_display_settings();
     for (toggle, pane) in [
         (&parts.lyrics_toggle, Pane::Lyrics),
@@ -1370,6 +1369,18 @@ pub fn connect_fullscreen_player_controls(shell: &Rc<crate::player::PlayerUi>) {
         adw::StyleManager::default().connect_dark_notify(move |_| {
             if let Some(shell) = weak.upgrade() {
                 shell.apply_pane_boxes();
+                shell.apply_bar_accent();
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        adw::StyleManager::default().connect_high_contrast_notify(move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.apply_bar_accent();
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        adw::StyleManager::default().connect_accent_color_notify(move |_| {
+            if let Some(shell) = weak.upgrade() {
                 shell.apply_bar_accent();
             }
         });
@@ -1564,75 +1575,53 @@ impl crate::player::PlayerUi {
                 slice.update(paintable.clone(), image, blur);
             }
         }
-        // Bars that follow take the cover's colour while it tones the player.
-        for area in [
-            &self.views.visualizer.fullscreen_area,
-            &self.views.visualizer.bar_area,
-        ] {
-            area.set_base_color(dynamic.then(|| parts.background.color()));
-        }
         self.set_fullscreen_bars(dynamic);
         self.apply_bar_accent();
     }
 
-    /// The bar's accent while the player's background is toned from the cover: that colour,
-    /// mixed toward the window's text (toward black on the light style) until it stands out
-    /// from the background at 3:1, with Play's icon in black or white, whichever reads better.
-    /// It follows the background's colour fade, and fades from and back to the theme's accent
-    /// as the player fades in and out: closing starts it at once.
+    /// The album's published adaptive accent, or the actual theme accent
+    /// when automatic colours are disabled/unavailable.
     pub(crate) fn freequency_highlight(&self) -> [f32; 3] {
-        let parts = &self.views.fullscreen_player;
-        let auto = self.shell().is_some_and(|shell| shell.settings.current.borrow().appearance.freequency_dynamic_accent);
-        if auto && self.views.player_controls.cover.loaded_paintable().is_some() {
-            parts.background.shown_color()
-        } else if let Some(shell) = self.shell() {
-            let settings = shell.settings.current.borrow();
-            let themes = shell.appearance.themes.borrow();
-            settings.appearance.theme_preference.selected(&themes)
-                .and_then(|theme| theme.accent(settings.appearance.theme_accents.get(&theme.id).map(String::as_str)))
-                .and_then(|accent| gtk::gdk::RGBA::parse(&accent.color).ok())
-                .map_or([0.70, 0.74, 0.80], |color| [color.red(), color.green(), color.blue()])
-        } else {
-            [0.70, 0.74, 0.80]
-        }
+        self.shell().map_or([0.70, 0.74, 0.80], |shell| {
+            shell.appearance.freequency_accent().unwrap_or_else(||
+                shell.appearance.freequency_theme_accent(&shell.settings.current.borrow()))
+        })
     }
 
     pub(crate) fn apply_bar_accent(&self) {
         let parts = &self.views.fullscreen_player;
         let bar = &self.views.player_controls.root;
-        let dynamic_desktop = !parts.visible.get() && !parts.mini()
-            && self.shell().is_some_and(|shell| {
-                let settings = shell.settings.current.borrow();
-                settings.appearance.freequency_dynamic_accent
-                    && matches!(&settings.appearance.theme_preference,
-                        rufin_core::settings::ThemePreference::Named(id) if id.starts_with("builtin:freequency-"))
-            })
-            && self.views.player_controls.cover.drag_paintable_source().paintable().is_some();
-        let auto = self.shell().is_some_and(|shell| shell.settings.current.borrow().appearance.freequency_dynamic_accent);
-        let on = dynamic_desktop
-            || (auto && parts.visible.get() && !parts.mini()
-                && self.views.player_controls.cover.loaded_paintable().is_some());
-        // The library, lyrics and selection widgets share the album accent with the bar.
-        if let Some(shell) = self.shell() {
-            let settings = shell.settings.current.borrow();
-            let dynamic_theme = settings.appearance.freequency_dynamic_accent
-                && matches!(&settings.appearance.theme_preference,
-                    rufin_core::settings::ThemePreference::Named(id) if id.starts_with("builtin:freequency-"))
-                && self.views.player_controls.cover.loaded_paintable().is_some();
-            let colors = dynamic_theme.then(|| {
-                let color = parts.background.color();
-                let (accent, _) = bar_accent(color, true, [0.95;3]);
-                let bg = [0.14;3];
-                let accent = (0..=20).map(|step| {
-                    let t = step as f32 / 20.0;
-                    accent.map(|c| c+(0.95-c)*t)
-                }).find(|c| contrast(*c, bg) >= 4.5).unwrap_or([0.95;3]);
-                let foreground = if contrast(accent, [0.0;3]) >= contrast(accent, [1.0;3]) {
-                    [0.0;3]
-                } else { [1.0;3] };
-                (accent, foreground)
-            });
-            shell.appearance.set_freequency_accent(colors);
+        let Some(shell) = self.shell() else { return };
+        let style = adw::StyleManager::default();
+        let high_contrast = style.is_high_contrast();
+        let settings = shell.settings.current.borrow();
+        let intensity = settings.appearance.freequency_intensity;
+        let auto = settings.appearance.freequency_dynamic_accent && !high_contrast
+            && self.views.player_controls.cover.loaded_paintable().is_some();
+        let base = shell.appearance.freequency_theme_accent(&settings);
+        let color = parts.background.color();
+        let colors = auto.then(|| {
+            let blend = std::array::from_fn(|i| base[i] + (color[i] - base[i]) * intensity.artwork_share());
+            let surfaces = shell.appearance.freequency_contrast_surfaces(&settings);
+            accessible_accent(blend, &surfaces, style.is_dark()).map(|accent|
+                (accent, accent_foreground(accent)))
+        }).flatten();
+        let on = colors.is_some() && parts.visible.get() && !parts.mini()
+            && settings.player_display.fullscreen_dynamic_background;
+        drop(settings);
+        // Update CSS once per quantized palette/profile, never from animation frames.
+        shell.appearance.set_freequency_accent(colors, intensity, high_contrast);
+        shell.refresh_brand_glow();
+        // Visualizers with custom colours still use their own configured palette.
+        for area in [
+            &self.views.visualizer.fullscreen_area,
+            &self.views.visualizer.bar_area,
+            &self.views.visualizer.sidebar_area,
+        ] {
+            area.set_base_color(colors.map(|(accent, _)| accent));
+        }
+        if high_contrast || !bar.settings().is_gtk_enable_animations() {
+            parts.accent_mix.set(if on { 1.0 } else { 0.0 });
         }
         parts.accent_on.set(on);
         paint_bar_accent(
@@ -1640,6 +1629,7 @@ impl crate::player::PlayerUi {
             &parts.background,
             bar.upcast_ref(),
             parts.accent_mix.get(),
+            self.freequency_highlight(),
         );
         let target = if on { 1.0 } else { 0.0 };
         let moving = parts.accent_mix.get() != target || (on && parts.background.fading());
@@ -1652,6 +1642,7 @@ impl crate::player::PlayerUi {
                 Rc::clone(&parts.accent_mix),
             );
             let last = Cell::new(None::<i64>);
+            let app = Rc::downgrade(&shell);
             bar.add_tick_callback(move |bar, clock| {
                 let Some(background) = background.upgrade() else {
                     ticking.set(false);
@@ -1671,7 +1662,12 @@ impl crate::player::PlayerUi {
                 } else {
                     (value - step).max(target)
                 });
-                paint_bar_accent(&accent, &background, bar.upcast_ref(), mix.get());
+                let Some(app) = app.upgrade() else {
+                    ticking.set(false);
+                    return glib::ControlFlow::Break;
+                };
+                let global = app.player_ui.freequency_highlight();
+                paint_bar_accent(&accent, &background, bar.upcast_ref(), mix.get(), global);
                 if mix.get() != target || (shown.get() && background.fading()) {
                     glib::ControlFlow::Continue
                 } else {
@@ -2334,8 +2330,9 @@ pub(crate) fn arrive(widget: &impl IsA<gtk::Widget>, class: &'static str) {
 fn paint_bar_accent(
     provider: &gtk::CssProvider,
     background: &crate::player::fullscreen_background::FullscreenBackground,
-    bar: &gtk::Widget,
+    _bar: &gtk::Widget,
     mix: f64,
+    global_accent: [f32; 3],
 ) {
     if mix <= 0.0 {
         provider.load_from_string("");
@@ -2343,13 +2340,11 @@ fn paint_bar_accent(
     }
     let share = (mix * mix * (3.0 - 2.0 * mix) * 100.0).round();
     let dark = adw::StyleManager::default().is_dark();
-    let text = bar.color();
-    let toward = if dark {
-        [text.red(), text.green(), text.blue()]
-    } else {
-        [0.0; 3]
-    };
-    let (accent, icon) = bar_accent(background.shown_color(), dark, toward);
+    let surface = background.shown_color().map(|c|
+        crate::player::fullscreen_background::tone(c, dark));
+    let accent = accessible_accent(global_accent, &[surface], dark)
+        .unwrap_or_else(|| if dark { [1.0; 3] } else { [0.0; 3] });
+    let icon = accent_foreground(accent);
     let rgb = |c: [f32; 3]| {
         let [r, g, b] = c.map(|c| (c * 255.0).round() as u8);
         format!("rgb({r}, {g}, {b})")
@@ -2369,22 +2364,53 @@ fn paint_bar_accent(
     ));
 }
 
-/// The bar's accent from the background's `color`, and Play's icon colour on it: the colour
-/// mixed toward `toward` until it has 3:1 against the background toned from it.
-fn bar_accent(color: [f32; 3], dark: bool, toward: [f32; 3]) -> ([f32; 3], [f32; 3]) {
-    let background = color.map(|c| crate::player::fullscreen_background::tone(c, dark));
-    let mix = |t: f32| std::array::from_fn(|i| color[i] + (toward[i] - color[i]) * t);
-    let accent = (0..=20)
-        .map(|step| mix(step as f32 / 20.0))
-        .find(|accent| contrast(*accent, background) >= 3.0)
-        .unwrap_or(toward);
-    let (black, white) = ([0.0; 3], [1.0; 3]);
-    let icon = if contrast(black, accent) > contrast(white, accent) {
-        black
+/// Keep one album colour readable across known pane surfaces. If a custom
+/// theme combines incompatible light/dark surfaces, leave its own accent alone.
+fn accessible_accent(color: [f32; 3], surfaces: &[[f32; 3]], dark: bool) -> Option<[f32; 3]> {
+    let toward = if dark { [1.0; 3] } else { [0.0; 3] };
+    let alternate = if dark { [0.0; 3] } else { [1.0; 3] };
+    let candidates = [toward, alternate].into_iter().filter_map(|target|
+        (0..=100).find_map(|step| {
+            let t = step as f32 / 100.0;
+            let accent = std::array::from_fn(|i| {
+                let c = color[i] + (target[i] - color[i]) * t;
+                (c.clamp(0.0, 1.0) * 255.0).round() / 255.0
+            });
+            surfaces.iter().all(|surface| contrast(accent, *surface) >= 4.5)
+                .then_some((step, accent))
+        }));
+    candidates.min_by_key(|(step, _)| *step).map(|(_, accent)| accent)
+}
+
+fn accent_foreground(accent: [f32; 3]) -> [f32; 3] {
+    if contrast(accent, [0.0; 3]) >= contrast(accent, [1.0; 3]) {
+        [0.0; 3]
     } else {
-        white
-    };
-    (accent, icon)
+        [1.0; 3]
+    }
+}
+
+#[cfg(test)]
+mod adaptive_accent_tests {
+    use super::{accessible_accent, accent_foreground, contrast};
+
+    #[test]
+    fn corrects_dark_and_light_artwork_for_both_theme_modes() {
+        for dark in [false, true] {
+            let surfaces = if dark { [[0.05; 3], [0.18; 3]] } else { [[0.94; 3], [1.0; 3]] };
+            for color in [[0.02; 3], [0.95; 3], [0.9, 0.1, 0.14], [0.10, 0.75, 0.37]] {
+                let accent = accessible_accent(color, &surfaces, dark).unwrap();
+                assert!(surfaces.iter().all(|surface| contrast(accent, *surface) >= 4.5));
+                assert!(contrast(accent, accent_foreground(accent)) >= 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn falls_back_on_incompatible_surfaces() {
+        assert!(accessible_accent([0.3, 0.4, 0.5],
+            &[[0.16; 3], [0.90; 3]], true).is_none());
+    }
 }
 
 /// WCAG's contrast between two sRGB colours.

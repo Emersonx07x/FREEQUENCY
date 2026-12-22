@@ -14,7 +14,7 @@ use super::strings::StrId;
 use crate::read::{AlbumSpan, Listen, Members, Order, OrderInner};
 use crate::tags::TagKind;
 use crate::{
-    AlbumReleaseClass, Catalog, Collection, Fidelity, Filters, Item, LibraryField, LibraryResult,
+    AlbumReleaseClass, Catalog, Collection, DiscographyCategory, DiscographyOverrides, Fidelity, Filters, Item, LibraryField, LibraryResult,
     ListKind, ListRead, MemberRead, PlaylistFolderKey, PlaylistKey, PlaylistScope, Read,
     ReadCancellation, SmartPlaylistDefinition, SmartPlaylistKey, SourceKey,
 };
@@ -1998,12 +1998,16 @@ impl Context<'_> {
 
     /// An album's group on an artist's page: its release class, or Appears On when the artist
     /// is not one of its album artists.
-    fn release_group(&self, artist: u32, record: &AlbumRec) -> usize {
-        if self.snapshot.album_runs(record)[0].contains(&artist) {
-            usize::from(AlbumReleaseClass::of(record.flags).code())
-        } else {
-            AlbumReleaseClass::COUNT
+    fn release_group(&self, artist: u32, record: &AlbumRec, manual: &DiscographyOverrides) -> usize {
+        if !self.snapshot.album_runs(record)[0].contains(&artist) {
+            return crate::APPEARS_ON_GROUP;
         }
+        let automatic = DiscographyCategory::automatic(AlbumReleaseClass::of(record.flags));
+        if manual.is_empty() {
+            return automatic.index();
+        }
+        let uri = crate::read::entity_uri(self.snapshot, record.source, "album", record.object);
+        manual.get(&uri).copied().unwrap_or(automatic).index()
     }
 
     fn album_row(&self, totals: Totals, slot: u32, record: &AlbumRec) -> ListRow<'_> {
@@ -2046,17 +2050,17 @@ impl Context<'_> {
                 artist,
                 release_class,
                 filters,
+                manual_categories,
+                release_group,
                 ..
             } => snapshot.albums.slot(key).is_some_and(|slot| {
                 let record = &snapshot.albums.records[slot as usize];
                 let class = AlbumReleaseClass::of(record.flags);
+                let group = snapshot.artists.slot(artist.raw())
+                    .map_or(DiscographyCategory::automatic(class).index(), |artist| {
+                        self.release_group(artist, record, manual_categories)
+                    });
                 let text = filters.as_ref().map_or(filter.to_owned(), |filters| {
-                    let group = snapshot
-                        .artists
-                        .slot(artist.raw())
-                        .map_or(usize::from(class.code()), |artist| {
-                            self.release_group(artist, record)
-                        });
                     filter_text(&filters[group])
                 });
                 let named = [snapshot.text(record.title), snapshot.text(record.artist)];
@@ -2064,6 +2068,7 @@ impl Context<'_> {
                     || year_of(record.year).is_some_and(|year| year.to_string() == text);
                 matched
                     && release_class.is_none_or(|wanted| wanted == class)
+                    && release_group.is_none_or(|wanted| wanted == group)
                     && self.album_keep(kept, record)
                     && here.is_none_or(|here| held(&here.albums, slot))
             }),
@@ -2112,7 +2117,7 @@ impl Context<'_> {
                 }
                 rows.sort_by(|a, b| compare_albums(read.sort, read.descending, a, b));
             }
-            ListKind::ArtistAlbums { artist, .. } => {
+            ListKind::ArtistAlbums { artist, manual_categories, .. } => {
                 let Some(artist) = snapshot.artists.slot(artist.raw()) else {
                     return Vec::new();
                 };
@@ -2120,7 +2125,7 @@ impl Context<'_> {
                     let record = &snapshot.albums.records[slot as usize];
                     if record.source == source {
                         let mut row = self.album_row(shown.album(slot), slot, record);
-                        row.class = self.release_group(artist, record);
+                        row.class = self.release_group(artist, record, manual_categories);
                         rows.push(row);
                     }
                 }
@@ -2759,11 +2764,13 @@ impl ListRead {
         if let ListKind::ArtistAlbums {
             release_class,
             filters,
+            release_group,
             ..
         } = &mut base.kind
         {
             *release_class = None;
             *filters = None;
+            *release_group = None;
         }
         (base != *self).then_some(base)
     }
@@ -3082,13 +3089,13 @@ impl Catalog {
             }
             Read::List(list) => {
                 let keys = self.list_keys(context, list, inputs, read_at);
-                if let ListKind::ArtistAlbums { artist, .. } = &list.kind
+                if let ListKind::ArtistAlbums { artist, manual_categories, .. } = &list.kind
                     && let Some(artist) = snapshot.artists.slot(artist.raw())
                 {
                     let mut groups = [0; crate::ARTIST_RELEASE_GROUPS];
                     for key in &keys {
                         if let Some(album) = snapshot.albums.get(*key) {
-                            groups[context.release_group(artist, album)] += 1;
+                            groups[context.release_group(artist, album, manual_categories)] += 1;
                         }
                     }
                     counts = Some(groups);

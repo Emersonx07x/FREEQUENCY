@@ -2,7 +2,7 @@ use crate::preferences::appearance::ApplicationAppearance;
 use crate::shell::shell::Shell;
 use adw::prelude::*;
 use gtk::glib;
-use rufin_core::settings::{AccentPreference, ThemePreference};
+use rufin_core::settings::{AccentPreference, ThemePreference, app::FreequencyIntensity};
 use rufin_core::themes::{Accent, PreviewColor, Theme};
 use std::rc::Rc;
 
@@ -21,7 +21,7 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
     let accent = adw::SwitchRow::builder().title("Cor automática da capa")
         .subtitle("Usar a cor da música em reprodução como destaque").build();
     let neon = adw::SwitchRow::builder().title("Neon do logotipo").build();
-    let animated = adw::SwitchRow::builder().title("Rotação do neon")
+    let animated = adw::SwitchRow::builder().title(localization::tr("Animated logo illumination"))
         .subtitle("Desative para manter a iluminação estática").build();
     let photo_background = adw::SwitchRow::builder().title("Imagem do artista atrás das letras")
         .subtitle("Foto escurecida para manter a legibilidade").build();
@@ -43,6 +43,45 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
         });
         group.add(row);
     }
+    let intensity = adw::ComboRow::builder()
+        .title(localization::tr("Accent intensity"))
+        .subtitle(localization::tr("Controls artwork colour, highlights and logo illumination."))
+        .build();
+    let titles = FreequencyIntensity::ALL.map(|value| localization::tr(value.title()));
+    intensity.set_model(Some(&gtk::StringList::new(
+        &titles.iter().map(String::as_str).collect::<Vec<_>>())));
+    let selected = |settings: &rufin_core::settings::Settings| FreequencyIntensity::ALL
+        .iter().position(|value| *value == settings.appearance.freequency_intensity)
+        .unwrap_or(1) as u32;
+    intensity.set_selected(selected(&shell.settings.current.borrow()));
+    let row = intensity.downgrade();
+    shell.settings.refresh_while_mapped(&intensity, move |settings| {
+        if let Some(row) = row.upgrade() { row.set_selected(selected(settings)); }
+    });
+    let weak = Rc::downgrade(shell);
+    intensity.connect_selected_notify(move |row| {
+        let Some(shell) = weak.upgrade() else { return };
+        let Some(&value) = FreequencyIntensity::ALL.get(row.selected() as usize) else { return };
+        if shell.settings.set_app_setting("FREEQUENCY accent intensity", value,
+            |settings| &mut settings.appearance.freequency_intensity).is_some() {
+            shell.player_ui.refresh_fullscreen_background();
+        }
+    });
+    group.add(&intensity);
+    let motion = adw::SwitchRow::builder()
+        .title(localization::tr("Artist Motion"))
+        .subtitle(localization::tr("Animate selected artist portraits; keep the still image when disabled."))
+        .build();
+    let weak = Rc::downgrade(shell);
+    shell.settings.bind_switch(&motion, "FREEQUENCY artist motion",
+        |settings| &mut settings.appearance.freequency_artist_motion,
+        move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.player_ui.reload_freequency_artist();
+                shell.refresh_mounted_catalog();
+            }
+        });
+    group.add(&motion);
     theme_page.add(&group);
     theme_page
 }

@@ -108,7 +108,7 @@ pub use analysis::{
 pub use artwork::{
     AlbumCover, ArtworkCacheRetention, ArtworkCandidate, ArtworkImage, RepresentativeArtworkScope,
     VIDEO_FRAME, authored_playlist_artwork, automatic_playlist_artwork, normalize_artwork_binding,
-    station_artwork, station_picture_url, station_song_artwork, station_song_cover,
+    station_artwork, station_artwork_with_fallback, station_picture_url, station_song_artwork, station_song_cover,
 };
 pub use backup::{BackupRestoreReport, StateGroups};
 pub use catalog::{
@@ -118,7 +118,8 @@ pub use catalog::{
     StoredFile, TagObservation, TrackObservation, walk_key,
 };
 pub use collections::{
-    ARTIST_RELEASE_GROUPS, AlbumArtistLink, AlbumGenreLink, AlbumLinks, AlbumReleaseClass,
+    APPEARS_ON_GROUP, ARTIST_RELEASE_GROUPS, AlbumArtistLink, AlbumGenreLink, AlbumLinks, AlbumReleaseClass,
+    DiscographyCategory, DiscographyOverrides, deserialize_artist_release_filters,
     AlbumView, ArtistView, CollectionSummary, FolderChoice, GenreChoice, normalize_release_types,
 };
 pub use db::{Catalog, ReadCancellation};

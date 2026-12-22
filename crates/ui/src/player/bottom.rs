@@ -28,12 +28,15 @@ use std::{
     rc::Rc,
 };
 pub const BOTTOM_PLAYER_HEIGHT: i32 = 90;
+const FREEQUENCY_FLOATING_PLAYER_HEIGHT: i32 = 100;
+const FREEQUENCY_FLOATING_PLAYER_MARGIN: i32 = 14;
+const FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN: i32 = 10;
 pub const BOTTOM_PLAYER_COVER_START_INSET: i32 = 12;
-pub const BOTTOM_PLAYER_COVER_SIZE: i32 = 64;
+pub const BOTTOM_PLAYER_COVER_SIZE: i32 = 72;
 pub const BOTTOM_PLAYER_EDGE_PADDING: i32 = 8;
 pub const BOTTOM_PLAYER_HORIZONTAL_PADDING: i32 =
     BOTTOM_PLAYER_COVER_START_INSET - BOTTOM_PLAYER_EDGE_PADDING;
-pub const BOTTOM_PLAYER_NOW_PLAYING_SPACING: i32 = 8;
+pub const BOTTOM_PLAYER_NOW_PLAYING_SPACING: i32 = 10;
 // Six side buttons and the play button, with the same gap between all of them.
 pub const BOTTOM_PLAYER_TRANSPORT_WIDTH: i32 = BOTTOM_PLAYER_SIDE_BUTTON_SIZE * 6
     + BOTTOM_PLAYER_PLAY_BUTTON_SIZE
@@ -58,10 +61,10 @@ pub const BOTTOM_PLAYER_RATING_HEIGHT: i32 = 24;
 pub const BOTTOM_PLAYER_PROGRESS_SPACING: i32 = 6;
 pub const BOTTOM_PLAYER_VOLUME_SPACING: i32 = BOTTOM_PLAYER_ACTION_SPACING;
 pub const BOTTOM_PLAYER_VOLUME_SLOT_WIDTH: i32 = 95;
-const FREEQUENCY_METER_SLOT_HEIGHT: i32 = 52;
+const FREEQUENCY_METER_SLOT_HEIGHT: i32 = 56;
 pub const BOTTOM_PLAYER_VOLUME_SLOT_LAYOUT_WIDTH: i32 = 90;
 pub const OUTPUT_DISCOVERY_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
-pub const BOTTOM_PLAYER_IDENTITY_MIN_WIDTH: i32 = 85;
+pub const BOTTOM_PLAYER_IDENTITY_MIN_WIDTH: i32 = 120;
 pub const BOTTOM_PLAYER_IDENTITY_COMPACT_MIN_WIDTH: i32 = BOTTOM_PLAYER_EDGE_PADDING * 2
     + BOTTOM_PLAYER_TRANSPORT_WIDTH
     + (BOTTOM_PLAYER_HORIZONTAL_PADDING
@@ -69,8 +72,8 @@ pub const BOTTOM_PLAYER_IDENTITY_COMPACT_MIN_WIDTH: i32 = BOTTOM_PLAYER_EDGE_PAD
         + BOTTOM_PLAYER_NOW_PLAYING_SPACING
         + BOTTOM_PLAYER_IDENTITY_MIN_WIDTH)
         * 2;
-pub const BOTTOM_PLAYER_VOLUME_GROUP_MIN_WIDTH: i32 = BOTTOM_PLAYER_ACTION_BUTTON_SIZE * 4
-    + BOTTOM_PLAYER_VOLUME_SPACING * 4
+pub const BOTTOM_PLAYER_VOLUME_GROUP_MIN_WIDTH: i32 = BOTTOM_PLAYER_ACTION_BUTTON_SIZE * 6
+    + BOTTOM_PLAYER_VOLUME_SPACING * 6
     + BOTTOM_PLAYER_VOLUME_SLOT_LAYOUT_WIDTH;
 pub const BOTTOM_PLAYER_ACTIONS_COMPACT_MIN_WIDTH: i32 = BOTTOM_PLAYER_EDGE_PADDING * 2
     + BOTTOM_PLAYER_TRANSPORT_WIDTH
@@ -161,6 +164,8 @@ pub struct PlayerControls {
     pub now_playing_wall: gtk::Box,
     /// What is playing: the cover and its text.
     now_playing: gtk::Box,
+    identity_actions: gtk::Box,
+    format_badge: gtk::Label,
     /// Holds the fullscreen player's Close and Lyrics, in the place of what is playing.
     view_seat: gtk::Box,
     pub left_slot: gtk::Overlay,
@@ -187,7 +192,7 @@ pub struct PlayerControls {
     pub progress: gtk::Scale,
     pub waveform: WaveformSeekBar,
     pub waveform_key: RefCell<Option<CurrentMediaId>>,
-    pub waveform_peak_count: Cell<usize>,
+    pub waveform_peaks: RefCell<Option<Arc<Vec<f64>>>>,
     pub duration: gtk::Label,
     pub actions: gtk::Overlay,
     pub action_buttons: gtk::Box,
@@ -203,12 +208,16 @@ pub struct PlayerControls {
     pub volume: gtk::Scale,
     pub sleep_timer: Rc<crate::player::sleep_timer::SleepTimerControl>,
     pub settings_button: gtk::MenuButton,
+    pub quick_equalizer_button: gtk::MenuButton,
+    pub local_output_button: gtk::Button,
     pub output_button: gtk::Button,
     pub output_icon: gtk::Image,
 }
 
 pub struct NowPlayingControls {
     pub root: gtk::Box,
+    pub identity_actions: gtk::Box,
+    pub format_badge: gtk::Label,
     pub cover: ArtworkTile,
     pub title: gtk::Label,
     pub menu_button: gtk::Button,
@@ -260,6 +269,8 @@ pub struct PlayerActionControls {
     pub volume: gtk::Scale,
     pub sleep_timer: Rc<crate::player::sleep_timer::SleepTimerControl>,
     pub settings_button: gtk::MenuButton,
+    pub quick_equalizer_button: gtk::MenuButton,
+    pub local_output_button: gtk::Button,
     pub output_button: gtk::Button,
     pub output_icon: gtk::Image,
 }
@@ -269,6 +280,7 @@ pub struct WaveformSeekBar {
     pub area: gtk::DrawingArea,
     pub peaks: Rc<RefCell<Vec<f64>>>,
     pub position: Rc<Cell<f64>>,
+    cached_bars: Rc<RefCell<Option<(u32, Vec<f64>)>>>,
 }
 
 impl WaveformSeekBar {
@@ -291,19 +303,26 @@ impl WaveformSeekBar {
         let peaks = Rc::new(RefCell::new(Vec::new()));
         let position = Rc::new(Cell::new(0.0));
         let hover_position = Rc::new(Cell::new(None));
+        let cached_bars = Rc::new(RefCell::new(None::<(u32, Vec<f64>)>));
+        let draw_bars = Rc::clone(&cached_bars);
         let draw_peaks = Rc::clone(&peaks);
         let draw_position = Rc::clone(&position);
         let draw_hover_position = Rc::clone(&hover_position);
         area.set_draw_func(move |area, context, width, height| {
-            draw_waveform_seekbar(
-                area,
-                context,
-                width,
-                height,
-                &draw_peaks.borrow(),
-                draw_position.get(),
-                draw_hover_position.get(),
-            );
+            // The normalized outline depends only on its samples and the number of bars,
+            // not on playback position, hover, theme, or the widget's height.
+            let count = waveform_bar_count(width);
+            let mut cached = draw_bars.borrow_mut();
+            if cached.as_ref().is_none_or(|(previous, _)| *previous != count) {
+                let bars = rufin_core::runtime::waveform_bars(draw_peaks.borrow().clone(), count);
+                *cached = Some((count, bars));
+            }
+            if let Some((_, bars)) = cached.as_ref() {
+                draw_waveform_seekbar(
+                    area, context, width, height, bars,
+                    draw_position.get(), draw_hover_position.get(),
+                );
+            }
         });
 
         let motion = gtk::EventControllerMotion::new();
@@ -329,6 +348,7 @@ impl WaveformSeekBar {
             area,
             peaks,
             position,
+            cached_bars,
         }
     }
 
@@ -339,15 +359,22 @@ impl WaveformSeekBar {
     pub fn set_peaks(&self, peaks: Option<&[f64]>) {
         let next = peaks.map(<[f64]>::to_vec).unwrap_or_default();
         *self.peaks.borrow_mut() = next;
-        self.area.queue_draw();
+        self.cached_bars.borrow_mut().take();
+        if self.area.is_mapped() {
+            self.area.queue_draw();
+        }
     }
 
     pub fn set_position_fraction(&self, position: f64) {
         let position = position.clamp(0.0, 1.0);
-        self.position.set(position);
+        if self.position.replace(position) == position {
+            return;
+        }
         self.area
             .update_property(&[gtk::accessible::Property::ValueNow(position)]);
-        self.area.queue_draw();
+        if self.area.is_mapped() {
+            self.area.queue_draw();
+        }
     }
 
     pub fn connect_seek<F, C>(&self, seek: F, commit: C)
@@ -416,12 +443,16 @@ pub fn waveform_fraction_for_x(area: &gtk::DrawingArea, x: f64) -> f64 {
     }
 }
 
-pub fn draw_waveform_seekbar(
+fn waveform_bar_count(width: i32) -> u32 {
+    ((f64::from(width.max(0)) + 2.0) / 4.0).floor().max(1.0) as u32
+}
+
+fn draw_waveform_seekbar(
     area: &gtk::DrawingArea,
     context: &gtk::cairo::Context,
     width: i32,
     height: i32,
-    peaks: &[f64],
+    bars: &[f64],
     position: f64,
     hover_position: Option<f64>,
 ) {
@@ -440,10 +471,6 @@ pub fn draw_waveform_seekbar(
     let bar_width = 2.0;
     let gap = 2.0;
     let block = bar_width + gap;
-    let bar_count = ((width + gap) / block).floor().max(1.0) as usize;
-
-    // Core says how tall each bar is; silence has none.
-    let bars = rufin_core::runtime::waveform_bars(peaks.to_vec(), bar_count as u32);
     if bars.is_empty() {
         set_waveform_source(context, &color, 0.32);
         context.rectangle(0.0, center_y - 1.0, width, 2.0);
@@ -451,7 +478,7 @@ pub fn draw_waveform_seekbar(
         return;
     }
 
-    for (index, amplitude) in bars.into_iter().enumerate() {
+    for (index, amplitude) in bars.iter().copied().enumerate() {
         let bar_height = (amplitude * height * 0.86).clamp(2.0, height);
         let x = index as f64 * block;
         let center_x = x + bar_width / 2.0;
@@ -511,6 +538,8 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
 
     let NowPlayingControls {
         root: now_playing,
+        identity_actions,
+        format_badge,
         cover,
         title,
         menu_button,
@@ -565,6 +594,8 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         volume,
         sleep_timer,
         settings_button,
+        quick_equalizer_button,
+        local_output_button,
         output_button,
         output_icon,
     } = build_player_action_controls(&builder, resource);
@@ -635,6 +666,8 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         live_stream: Cell::new(false),
         now_playing_wall,
         now_playing,
+        identity_actions,
+        format_badge,
         view_seat,
         left_slot,
         right_slot,
@@ -660,7 +693,7 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         progress,
         waveform,
         waveform_key: RefCell::new(None),
-        waveform_peak_count: Cell::new(0),
+        waveform_peaks: RefCell::new(None),
         duration,
         actions,
         action_buttons,
@@ -676,6 +709,8 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         volume,
         sleep_timer,
         settings_button,
+        quick_equalizer_button,
+        local_output_button,
         output_button,
         output_icon,
     }
@@ -730,10 +765,26 @@ pub fn build_now_playing_controls(builder: &gtk::Builder, resource: &str) -> Now
     title.set_height_request(BOTTOM_PLAYER_TITLE_ROW_HEIGHT);
     artist.set_height_request(BOTTOM_PLAYER_META_ROW_HEIGHT);
     album.set_height_request(BOTTOM_PLAYER_META_ROW_HEIGHT);
+    identity.set_spacing(2);
+    let identity_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    identity_actions.add_css_class("freequency-identity-actions");
+    identity_actions.set_halign(gtk::Align::Start);
+    identity_actions.set_valign(gtk::Align::Center);
+    identity_actions.set_visible(false);
+    let format_badge = gtk::Label::new(None);
+    format_badge.add_css_class("freequency-player-format");
+    format_badge.set_max_width_chars(12);
+    format_badge.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    format_badge.set_valign(gtk::Align::Center);
+    format_badge.set_visible(false);
+    identity_actions.append(&format_badge);
+    identity.append(&identity_actions);
     now_playing.append(&identity);
 
     NowPlayingControls {
         root: now_playing,
+        identity_actions,
+        format_badge,
         cover,
         title,
         menu_button,
@@ -1008,6 +1059,33 @@ pub fn build_player_action_controls(
     let (queue_button, queue_icon) = queue_sidebar_button("Hide sidebar");
     configure_player_action_button(&queue_button);
     volume_group.append(&queue_button);
+    // Quick access to the actual equalizer, separate from playback settings and device selection.
+    let quick_equalizer_button = gtk::MenuButton::builder()
+        .icon_name("rufin-sliders-vertical-symbolic")
+        .direction(gtk::ArrowType::Up)
+        .css_classes(["flat", "freequency-quick-eq-button"])
+        .valign(gtk::Align::Center)
+        .build();
+    quick_equalizer_button.set_size_request(
+        BOTTOM_PLAYER_ACTION_BUTTON_SIZE,
+        BOTTOM_PLAYER_ACTION_BUTTON_SIZE,
+    );
+    bind_widget_accessible_label(&quick_equalizer_button, msgid("Equalizer"));
+    bind_widget_tooltip(&quick_equalizer_button, msgid("Equalizer"));
+    volume_group.append(&quick_equalizer_button);
+    // Local hardware output and network casting have different selectors. This one lives
+    // directly beside mute; the existing casting button and its popover are unchanged.
+    let local_output_button = gtk::Button::builder()
+        .icon_name("rufin-audio-headphones-symbolic")
+        .build();
+    local_output_button.add_css_class("icon-button");
+    local_output_button.add_css_class("flat");
+    local_output_button.add_css_class("freequency-local-output-button");
+    local_output_button.set_size_request(BOTTOM_PLAYER_ACTION_BUTTON_SIZE, BOTTOM_PLAYER_ACTION_BUTTON_SIZE);
+    configure_player_action_button(&local_output_button);
+    bind_widget_accessible_label(&local_output_button, msgid("Audio output"));
+    bind_widget_tooltip(&local_output_button, msgid("Audio output"));
+    volume_group.append(&local_output_button);
     let (mute_button, mute_icon, mute_icon_state) = volume_icon_button("Mute");
     mute_button.add_css_class("player-mute-button");
     configure_player_action_button(&mute_button);
@@ -1083,6 +1161,8 @@ pub fn build_player_action_controls(
         volume,
         sleep_timer,
         settings_button,
+        quick_equalizer_button,
+        local_output_button,
         output_button,
         output_icon,
     }
@@ -1168,6 +1248,21 @@ pub fn bottom_player_actions(player_width: i32) -> BottomPlayerActions {
         BottomPlayerActions::Favorite
     } else {
         BottomPlayerActions::Volume
+    }
+}
+
+fn floating_player_margin(
+    window_width: i32,
+    fullscreen_visible: bool,
+    mini: crate::player::MiniPlayer,
+) -> i32 {
+    if mini == crate::player::MiniPlayer::Off
+        && !fullscreen_visible
+        && window_width >= BOTTOM_PLAYER_NARROW_WIDTH + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN
+    {
+        FREEQUENCY_FLOATING_PLAYER_MARGIN
+    } else {
+        0
     }
 }
 
@@ -1342,6 +1437,10 @@ impl crate::player::PlayerUi {
         let live_changed = controls.live_stream.replace(live) != live;
 
         if let Some(presentation) = presentation {
+            let format = current.filter(|media| media.live.is_none())
+                .and_then(|media| media.row.track.metadata.source_format.as_deref())
+                .unwrap_or_default();
+            crate::library::columns::bind_format_badge(&controls.format_badge, format);
             self.update_freequency_artist(player);
             self.apply_bottom_now_playing(presentation);
         }
@@ -1433,15 +1532,17 @@ impl crate::player::PlayerUi {
         let waveform_key = waveform_matches
             .then(|| waveform.media_id.clone())
             .flatten();
-        let waveform_peaks = waveform_matches
-            .then(|| waveform.peaks.as_deref().map(Vec::as_slice))
-            .flatten();
-        let waveform_peak_count = waveform_peaks.map_or(0, <[_]>::len);
+        let waveform_peaks = waveform_matches.then(|| waveform.peaks.clone()).flatten();
         let waveform_key_changed = controls.waveform_key.borrow().as_ref() != waveform_key.as_ref();
-        if waveform_key_changed || controls.waveform_peak_count.get() != waveform_peak_count {
-            controls.waveform.set_peaks(waveform_peaks);
+        let peaks_changed = match (&*controls.waveform_peaks.borrow(), &waveform_peaks) {
+            (Some(previous), Some(next)) => !Arc::ptr_eq(previous, next),
+            (None, None) => false,
+            _ => true,
+        };
+        if waveform_key_changed || peaks_changed {
+            controls.waveform.set_peaks(waveform_peaks.as_deref().map(Vec::as_slice));
             *controls.waveform_key.borrow_mut() = waveform_key;
-            controls.waveform_peak_count.set(waveform_peak_count);
+            *controls.waveform_peaks.borrow_mut() = waveform_peaks;
         }
         self.show_bottom_player_seekbar();
         if live {
@@ -1475,6 +1576,7 @@ impl crate::player::PlayerUi {
             .cloned()
             .unwrap_or_default();
         set_output_icon_active(&controls.output_icon, output != PlaybackOutput::Local);
+        crate::player::outputs::update_local_output_button(&shell);
         controls
             .output_button
             .set_tooltip_text(Some(&playback_output_label(&output)));
@@ -1857,6 +1959,10 @@ pub fn present_output_popover(anchor: &gtk::Button, shell: &Rc<crate::player::Pl
     let weak_shell = Rc::downgrade(shell);
     let discovery = gtk::glib::spawn_future_local(async move {
         loop {
+            // Do not start another network discovery after closing the output picker.
+            if !weak_popover.upgrade().is_some_and(|popover| popover.is_visible()) {
+                break;
+            }
             let transport = transport.clone();
             let Ok(result) = runtime
                 .spawn_blocking(move || transport.discover_remote_outputs())
@@ -1912,8 +2018,10 @@ pub fn present_output_popover(anchor: &gtk::Button, shell: &Rc<crate::player::Pl
     });
 
     popover.set_child(Some(&content));
-    popover.connect_closed(|popover| popover.unparent());
-    let _ = popover.add_weak_ref_notify_local(move || discovery.abort());
+    popover.connect_closed(move |popover| {
+        discovery.abort();
+        popover.unparent();
+    });
     popover.popup();
 }
 
@@ -2094,6 +2202,9 @@ fn select_output_async(
                     .player_controls
                     .output_button
                     .set_tooltip_text(Some(&playback_output_label(&output)));
+                if let Some(app) = shell.shell() {
+                    crate::player::outputs::update_local_output_button(&app);
+                }
                 let message = match &output {
                     PlaybackOutput::Local => tr("Playing on this device"),
                     _ => tr_with(
@@ -2232,6 +2343,54 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
             watch_scale(&window);
         }
         window.connect_realize(watch_scale);
+        let weak = Rc::downgrade(shell);
+        let watch_visibility = move |window: &gtk::ApplicationWindow| {
+            if let Some(surface) = window.surface()
+                && let Ok(toplevel) = surface.dynamic_cast::<gtk::gdk::Toplevel>()
+            {
+                let weak = weak.clone();
+                toplevel.connect_notify_local(Some("state"), move |_, _| {
+                    if let Some(player) = weak.upgrade() {
+                        player.sync_visualizer_state();
+                        if let Some(shell) = player.shell() {
+                            shell.artwork.refresh_animation_visibility();
+                        }
+                    }
+                });
+            }
+        };
+        if window.is_realized() {
+            watch_visibility(&window);
+        }
+        window.connect_realize(watch_visibility);
+        let weak = Rc::downgrade(shell);
+        window.connect_map(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+                if let Some(shell) = player.shell() {
+                    shell.artwork.refresh_animation_visibility();
+                }
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        window.connect_unmap(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+                if let Some(shell) = player.shell() {
+                    shell.artwork.refresh_animation_visibility();
+                }
+            }
+        });
+        for area in [&shell.views.visualizer.fullscreen_area, &shell.views.visualizer.sidebar_area] {
+            let weak = Rc::downgrade(shell);
+            let sync = move |_: &super::visualizer::Visualizer| {
+                if let Some(player) = weak.upgrade() {
+                    player.sync_visualizer_state();
+                }
+            };
+            area.connect_map(sync.clone());
+            area.connect_unmap(sync);
+        }
     }
 }
 
@@ -2246,10 +2405,31 @@ impl crate::player::PlayerUi {
     /// Arranges the bar for its size, the fullscreen player and the mini player.
     pub fn apply_bottom_player_layout(&self) {
         let player = &self.views.player_controls;
-        let width = player.width.get();
-        if width <= 0 {
+        let window_width = player.width.get();
+        if window_width <= 0 {
             return;
         }
+        // Keep the original flush bar in compact/mini and cover-focused modes.
+        // Account for the insets before deciding how the desktop controls fit.
+        let margin = floating_player_margin(
+            window_width,
+            self.fullscreen_player_visible(),
+            self.mini.get(),
+        );
+        let floating = margin != 0;
+        player.edge.set_margin_start(margin);
+        player.edge.set_margin_end(margin);
+        player.edge.set_margin_bottom(if floating {
+            FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
+        } else {
+            0
+        });
+        if floating {
+            player.bar.add_css_class("freequency-floating-player");
+        } else {
+            player.bar.remove_css_class("freequency-floating-player");
+        }
+        let width = window_width - 2 * margin;
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);
         let desktop = layout == BottomPlayerLayout::Desktop;
@@ -2257,6 +2437,8 @@ impl crate::player::PlayerUi {
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
             BOTTOM_PLAYER_STRIP_HEIGHT
+        } else if floating {
+            FREEQUENCY_FLOATING_PLAYER_HEIGHT
         } else {
             BOTTOM_PLAYER_HEIGHT
         });
@@ -2532,13 +2714,16 @@ impl crate::player::PlayerUi {
         let transport_buttons = player.transport_buttons.upcast_ref::<gtk::Widget>();
         let extras = self.controls_extras();
         let [dj, mix, sleep, settings, volume, favorite] = &extras;
+        let identity = layout == BottomPlayerLayout::Desktop && !player.view_seat_shown();
         // The fullscreen player's desktop row whose volume slider folded into its popover:
         // Favorite and Queue leave the volume group for the row, and volume ends it.
         let tight = layout == BottomPlayerLayout::Desktop
             && player.volume_group.parent().as_ref()
                 == Some(player.volume_popover_box.upcast_ref());
         for (index, button) in extras.iter().enumerate() {
-            let host: &gtk::Widget = if controls && index < up {
+            let host: &gtk::Widget = if identity && button == favorite {
+                player.identity_actions.upcast_ref()
+            } else if controls && index < up {
                 transport_buttons
             } else if controls {
                 player.progress_row.upcast_ref()
@@ -2557,7 +2742,10 @@ impl crate::player::PlayerUi {
                 continue;
             }
             remove_from_parent(button);
-            let size = if host == transport_buttons {
+            let size = if identity && button == favorite {
+                player.identity_actions.append(button);
+                BOTTOM_PLAYER_TITLE_MENU_BUTTON_SIZE + 2
+            } else if host == transport_buttons {
                 player.transport_buttons.put(button, 0.0, 0.0);
                 BOTTOM_PLAYER_SIDE_BUTTON_SIZE
             } else if controls {
@@ -2588,6 +2776,9 @@ impl crate::player::PlayerUi {
                 let row = &player.action_buttons;
                 let mut previous = Some(settings);
                 for button in [favorite, queue, volume] {
+                    if identity && button == favorite {
+                        continue;
+                    }
                     if button.parent().as_ref() == Some(row.upcast_ref()) {
                         row.reorder_child_after(button, previous);
                     } else {
@@ -2601,7 +2792,7 @@ impl crate::player::PlayerUi {
                     remove_from_parent(queue);
                     player
                         .volume_group
-                        .insert_child_after(queue, Some(favorite));
+                        .insert_child_after(queue, if identity { None } else { Some(favorite) });
                 }
                 player
                     .action_buttons
@@ -2684,6 +2875,10 @@ impl crate::player::PlayerUi {
     /// volume button opens the slider, standing upright above the mute button, in a popover.
     fn place_bottom_player_volume(&self, popover: bool) {
         let player = &self.views.player_controls;
+        // The compact layout still offers audio output in Playback Settings; avoid a
+        // second nested popover inside the narrow volume slider and avoid extra width.
+        player.local_output_button.set_visible(!popover);
+        player.quick_equalizer_button.set_visible(!popover);
         let host = if popover {
             &player.volume_popover_box
         } else {
@@ -2737,16 +2932,59 @@ impl crate::player::PlayerUi {
         };
         let controls = &self.views.player_controls;
         let visible = controls.layout.get() == BottomPlayerLayout::Desktop
+            && !controls.live_stream.get()
             && shell.settings.current.borrow().show_bottom_bar_rating
             && self
                 .selected_playback()
                 .is_some_and(|player| player.transport.current.is_some());
-        controls.rating.widget().set_visible(visible);
+        let identity = controls.layout.get() == BottomPlayerLayout::Desktop
+            && !controls.view_seat_shown();
+        let rating = controls.rating.widget();
+        if identity {
+            if rating.parent().as_ref() != Some(controls.identity_actions.upcast_ref()) {
+                controls.actions.remove_overlay(rating);
+                controls.identity_actions.prepend(rating);
+            }
+            // Ratings start at the same left edge as title/artist/album.
+            controls.identity_actions.reorder_child_after(rating, None::<&gtk::Widget>);
+            rating.set_halign(gtk::Align::Start);
+            rating.set_valign(gtk::Align::Center);
+            rating.set_margin_top(0);
+            rating.set_margin_end(0);
+            rating.set_size_request(BOTTOM_PLAYER_RATING_WIDTH, 20);
+        } else {
+            if rating.parent().as_ref() == Some(controls.identity_actions.upcast_ref()) {
+                controls.identity_actions.remove(rating);
+                controls.actions.add_overlay(rating);
+                controls.actions.set_measure_overlay(rating, false);
+            }
+            rating.set_halign(gtk::Align::End);
+            rating.set_valign(gtk::Align::Start);
+            rating.set_margin_top(5);
+            rating.set_margin_end(15);
+            rating.set_size_request(BOTTOM_PLAYER_RATING_WIDTH, BOTTOM_PLAYER_RATING_HEIGHT);
+        }
+        controls.identity_actions.set_visible(
+            identity && self.selected_playback().is_some_and(|player| player.transport.current.is_some()),
+        );
+        controls.format_badge.set_visible(
+            identity && !controls.live_stream.get() && !controls.format_badge.text().is_empty()
+                && bottom_player_side_width(controls.width.get()) >= 330,
+        );
+        if identity {
+            controls.favorite_button.set_visible(true);
+            if controls.favorite_button.parent().as_ref() == Some(controls.identity_actions.upcast_ref()) {
+                controls.identity_actions.reorder_child_after(
+                    &controls.format_badge, Some(&controls.favorite_button),
+                );
+            }
+        }
+        rating.set_visible(visible);
         controls
             .rating
             .widget()
             .set_sensitive(visible && !controls.live_stream.get());
-        controls.action_buttons.set_margin_top(if visible {
+        controls.action_buttons.set_margin_top(if visible && !identity {
             BOTTOM_PLAYER_ACTION_ROW_OFFSET_Y * 2
         } else {
             0
@@ -2804,6 +3042,28 @@ mod tests {
             &PlaybackOutput::Remote(kodi.clone()),
         );
         assert_eq!(cached, vec![kodi]);
+    }
+
+    #[test]
+    fn floating_player_leaves_enough_width_and_preserves_special_layouts() {
+        use crate::player::MiniPlayer;
+        let threshold =
+            super::BOTTOM_PLAYER_NARROW_WIDTH + 2 * super::FREEQUENCY_FLOATING_PLAYER_MARGIN;
+        for width in [320, threshold - 1, threshold, 1920, 3440, 7680] {
+            let margin = super::floating_player_margin(width, false, MiniPlayer::Off);
+            if width >= threshold {
+                assert_eq!(margin, super::FREEQUENCY_FLOATING_PLAYER_MARGIN);
+                assert_eq!(
+                    super::bottom_player_layout(width - 2 * margin, false, MiniPlayer::Off),
+                    super::BottomPlayerLayout::Desktop,
+                );
+            } else {
+                assert_eq!(margin, 0);
+            }
+            assert_eq!(super::floating_player_margin(width, true, MiniPlayer::Off), 0);
+            assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Tall), 0);
+            assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Short), 0);
+        }
     }
 
     #[test]
@@ -3158,6 +3418,12 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
         .player_controls
         .output_button
         .connect_clicked(move |button| present_output_popover(button, &output_shell));
+    let local_output_shell = Rc::downgrade(shell);
+    shell.views.player_controls.local_output_button.connect_clicked(move |button| {
+        if let Some(app) = local_output_shell.upgrade().and_then(|player| player.shell()) {
+            crate::player::outputs::present_local_output_popover(button, &app);
+        }
+    });
     connect_seek_scale(shell, &shell.views.player_controls.progress);
     watch_seek_release(
         shell,
@@ -3268,8 +3534,16 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let right = gtk::ProgressBar::new();
     let label = gtk::Label::new(Some("— dBFS"));
     label.set_single_line_mode(true);
-    for bar in [&left, &right] {
-        meter.append(bar);
+    for (channel, bar) in [("L", &left), ("R", &right)] {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+        let channel = gtk::Label::new(Some(channel));
+        channel.add_css_class("freequency-peak-channel");
+        channel.set_width_request(10);
+        bar.set_hexpand(true);
+        bar.set_valign(gtk::Align::Center);
+        row.append(&channel);
+        row.append(bar);
+        meter.append(&row);
     }
     meter.append(&label);
 
@@ -3278,7 +3552,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         move |volume: &gtk::Scale| {
             let inline = volume.orientation() == gtk::Orientation::Horizontal;
             meter.set_visible(inline);
-            volume.set_margin_bottom(if inline { 26 } else { 0 });
+            volume.set_margin_bottom(if inline { 36 } else { 0 });
         }
     };
     sync(&controls.volume);
@@ -3298,20 +3572,37 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             previous.remove();
         }
         let subscription = playback.clone().subscribe_equalizer(String::new());
-        subscription.set_measurement(true, false);
+        let measuring = Cell::new(false);
+        let was_playing = Cell::new(true);
         let owner = playback.clone();
         let (left, right, label, player) = (
             weak_left.clone(), weak_right.clone(), weak_label.clone(), weak_player.clone()
         );
-        *task_on_map.borrow_mut() = Some(glib::timeout_add_local(Duration::from_millis(100), move || {
-            // Keep measurement enabled until this timer is disconnected on unmap.
-            let _subscription = &subscription;
+        *task_on_map.borrow_mut() = Some(glib::timeout_add_local(Duration::from_millis(150), move || {
             let (Some(left), Some(right), Some(label), Some(player)) =
                 (left.upgrade(), right.upgrade(), label.upgrade(), player.upgrade())
             else { return glib::ControlFlow::Break };
             let playing = player.selected_playback().is_some_and(|p|
                 p.transport.effective_state() == TransportStatus::Playing);
-            let mut peak_values = if playing { owner.equalizer_view(String::new()).peak_db } else { Vec::new() };
+            let active = playing && player.shell().is_some_and(|shell|
+                super::window_can_render(&shell.chrome.window));
+            if measuring.replace(active) != active {
+                subscription.set_measurement(active, false);
+            }
+            let previously_playing = was_playing.replace(playing);
+            if !active && !playing {
+                if previously_playing {
+                    for bar in [&left, &right] {
+                        bar.set_fraction(0.0);
+                    }
+                    label.set_text("— dBFS");
+                }
+                return glib::ControlFlow::Continue;
+            }
+            if !active {
+                return glib::ControlFlow::Continue;
+            }
+            let mut peak_values = owner.current_meter_peaks();
             peak_values.truncate(2);
             for (i, bar) in [&left, &right].into_iter().enumerate() {
                 let db = peak_values.get(i).copied().filter(|v| v.is_finite());
@@ -3563,6 +3854,10 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
             }
         });
 
+    crate::player::quick_equalizer::configure(
+        &shell.player_ui.views.player_controls.quick_equalizer_button,
+        shell,
+    );
     crate::player::playback_settings::configure_playback_settings_popover(
         &shell.player_ui.views.player_controls.settings_button,
         shell,

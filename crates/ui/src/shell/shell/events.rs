@@ -299,6 +299,15 @@ fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
             None => drop(shell.selected_ui.take()),
         }
     }
+    // A server can replace an image without changing its artwork binding. Re-evaluate the
+    // current tiles' cache keys on relevant source notices, not on every transport tick.
+    let current_source = shell.player_ui.selected_playback().and_then(|player| {
+        player.transport.current.as_ref().and_then(|media| media.row.track.source_key)
+    });
+    if changed.all || current_source.is_some_and(|source| changed.sources.contains(&source)) {
+        shell.player_ui.views.player_controls.cover.refresh_bound_artwork_size();
+        shell.player_ui.views.fullscreen_player.cover.refresh_bound_artwork_size();
+    }
     shell.search_session.apply_changed(changed);
     shell.show_activity_changes(changed);
     shell.shown_rows.borrow_mut().retain(|rows| {
@@ -579,12 +588,24 @@ fn finish_playback_projection(
     ) {
         shell.withdraw_now_playing_notification();
     }
+    // A radio can announce another song, format or cover without changing its queue ID.
+    // Repaint the radio information with such updates, but not on every position tick.
+    let radio_changed = if position_only {
+        false
+    } else {
+        let previous = previous_player.as_ref().and_then(|player| player.transport.current.as_ref());
+        let next = next_player.transport.current.as_ref();
+        (previous.is_some_and(|media| media.live.is_some())
+            || next.is_some_and(|media| media.live.is_some())) && previous != next
+    };
     if media_changed {
         if let Some(lyrics) = shell.player_ui.selected_lyrics() {
             lyrics.right_pane.clear_follow_scroll_pause();
             lyrics.fullscreen_pane.clear_follow_scroll_pause();
         }
         shell.player_ui.cancel_scheduled_lyrics_highlight();
+        shell.player_ui.render_lyrics_panel();
+    } else if radio_changed {
         shell.player_ui.render_lyrics_panel();
     }
     if notification_started_run.is_some_and(|run| {

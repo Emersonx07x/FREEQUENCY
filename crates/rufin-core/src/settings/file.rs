@@ -25,6 +25,7 @@ const HEADER: &str = "\
 /// that holds a group keeps the whole group.
 pub(super) const CHOICES: &[(&str, &str)] = &[
     ("general.language", "/language"),
+    ("general.performance_profile", "/freequency_performance_profile"),
     ("general.starting_page", "/starting_page"),
     ("general.type_to_search", "/type_to_search_enabled"),
     ("keyboard.shortcuts", "/input/shortcuts"),
@@ -39,6 +40,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
         "/keep_running_after_close",
     ),
     ("general.start_minimized", "/start_minimized"),
+    ("general.start_maximized", "/freequency_start_maximized"),
     ("general.tray", "/tray_enabled"),
     ("general.symbolic_tray_icon", "/symbolic_tray_icon"),
     ("general.notifications", "/notifications_enabled"),
@@ -290,6 +292,8 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("discord.display_type", "/discord_display_type"),
     ("discord.link_type", "/discord_link_type"),
     ("discord.links", "/discord_links"),
+    ("discord.show_covers", "/discord_show_covers"),
+    ("discord.show_logo", "/discord_show_logo"),
     ("discord.show_as_listening", "/discord_show_as_listening"),
     ("discord.show_paused", "/discord_show_paused"),
     ("now_playing_files", "/now_playing_files"),
@@ -389,6 +393,20 @@ const STATE: &[&str] = &[
     "/backup/schedule/schedule_id",
     "/cached_lyrics_sources",
     "/downloads",
+    "/discord_status_v2",
+    "/freequency_album_categories",
+    // Keep the existing FREEQUENCY appearance choices and private image paths in
+    // state.json; moving them between files is unnecessary for this update.
+    "/freequency_dynamic_accent",
+    "/freequency_intensity",
+    "/freequency_neon",
+    "/freequency_neon_animated",
+    "/freequency_artist_background",
+    "/freequency_artist_above",
+    "/freequency_artist_images",
+    "/freequency_artist_motion",
+    "/freequency_artist_motion_images",
+    "/freequency_radio_favorites",
     "/equalizer",
     "/fullscreen_pane",
     "/home_blocks_known",
@@ -763,6 +781,57 @@ mod tests {
             misplaced.is_empty(),
             "in neither or both of rufin.toml and state.json: {misplaced:?}"
         );
+    }
+
+    #[test]
+    fn freequency_appearance_state_preserves_existing_choices_and_artwork_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "freequency_dynamic_accent": false,
+            "freequency_neon": false,
+            "freequency_neon_animated": false,
+            "freequency_artist_background": true,
+            "freequency_artist_above": true,
+            "freequency_artist_images": {"artist:example": "example.webp"},
+            "freequency_artist_motion_images": {"artist:example": "example.gif"},
+            "freequency_artist_motion": false,
+            "freequency_intensity": "discreet",
+            "freequency_start_maximized": false,
+            "freequency_performance_profile": "economical"
+        });
+        write(&path, &document).unwrap();
+        let persisted = read(&path).unwrap().unwrap();
+        assert_eq!(persisted, document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert_eq!(state["freequency_artist_images"], document["freequency_artist_images"]);
+        assert_eq!(state["freequency_artist_motion_images"], document["freequency_artist_motion_images"]);
+        assert!(state.get("freequency_start_maximized").is_none());
+        assert_eq!(persisted["freequency_start_maximized"], false);
+    }
+
+    #[test]
+    fn discord_status_migration_is_persisted_and_can_be_changed_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        fs::write(&path, "[discord]\ndisplay_type = \"application\"\n").unwrap();
+        let settings = super::super::SettingsFile::open(path.clone()).unwrap();
+        assert_eq!(settings.load().ui.rich_presence.display_type, crate::presence::DisplayType::Track);
+        let document = read(&path).unwrap().unwrap();
+        assert_eq!(document["discord_display_type"], "song");
+        assert_eq!(document["discord_status_v2"], true);
+        settings.edit(|stored| {
+            stored.ui.rich_presence.display_type = crate::presence::DisplayType::Application;
+            stored.ui.rich_presence.show_covers = false;
+            Ok(())
+        }).unwrap();
+        settings.flush().unwrap();
+        drop(settings);
+        let settings = super::super::SettingsFile::open(path.clone()).unwrap();
+        assert_eq!(settings.load().ui.rich_presence.display_type, crate::presence::DisplayType::Application);
+        assert!(!settings.load().ui.rich_presence.show_covers);
     }
 
     #[test]

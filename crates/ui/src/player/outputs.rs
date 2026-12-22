@@ -2,7 +2,7 @@ use crate::shell::shell::Shell;
 use crate::widgets::settings::follow_while_mapped;
 use adw::prelude::*;
 use localization::tr;
-use playback::{AudioOutput, PlaybackSettings};
+use playback::{AudioOutput, PlaybackOutput, PlaybackSettings};
 use rufin_core::settings::{BitPerfectChoice, bit_perfect_choice, presentation};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -10,6 +10,11 @@ use std::time::{Duration, Instant};
 
 type AudioOutputOptions = Vec<(Option<String>, String)>;
 const AUDIO_OUTPUT_REFRESH_INTERVAL: Duration = Duration::from_secs(2);
+
+// Browser/renderer streams run on this engine too, but do not use its physical output.
+fn is_physical_output(output: &PlaybackOutput) -> bool {
+    matches!(output, PlaybackOutput::Local)
+}
 
 pub fn warm_audio_output_cache(shell: &Rc<Shell>) {
     request_audio_output_refresh(shell);
@@ -24,7 +29,7 @@ pub fn select_next_audio_output(shell: &Rc<Shell>) {
 }
 
 fn cycle_audio_output(shell: &Rc<Shell>, direction: isize) {
-    if !shell.products.playback.playback_output().is_local() {
+    if !is_physical_output(&shell.products.playback.playback_output()) {
         return;
     }
     let selected = shell
@@ -252,6 +257,7 @@ fn request_audio_output_refresh(shell: &Rc<Shell>) {
         if let Ok(outputs) = result {
             shell.player_ui.controls.audio_outputs.replace(outputs);
         }
+        update_local_output_button(&shell);
         shell
             .player_ui
             .controls
@@ -291,6 +297,227 @@ fn watch_audio_output_dropdown_refresh(
         }
     });
     let _ = dropdown.add_weak_ref_notify_local(move || task.abort());
+}
+
+/// Local audio hardware, unlike casting. Backend outputs expose an ID, name and holdability,
+/// not the device class or a negotiated sample format. Only use recognizable name hints for
+/// the icon; never invent sample rates, bit depths, or a physical device for System default.
+fn local_output_icon(name: Option<&str>) -> &'static str {
+    let Some(name) = name else { return "rufin-audio-headphones-symbolic" };
+    let lower = name.to_lowercase();
+    if ["hdmi", "displayport"].iter().any(|part| lower.contains(*part)) {
+        "rufin-video-display-symbolic"
+    } else if ["headphone", "headset", "fone", "earphone"].iter().any(|part| lower.contains(*part)) {
+        "rufin-audio-headphones-symbolic"
+    } else if ["speaker", "alto-falante", "lautsprecher"].iter().any(|part| lower.contains(*part)) {
+        "rufin-speaker-front-symbolic"
+    } else {
+        "rufin-audio-x-generic-symbolic"
+    }
+}
+
+fn local_output_options(discovered: &[AudioOutput], selected_id: Option<&str>) -> Vec<(Option<String>, String, bool)> {
+    let mut choices = playback_output_options(discovered)
+        .into_iter().map(|(id, title)| (id, title, true)).collect::<Vec<_>>();
+    // A disconnected configured device stays selected and unavailable; never silently
+    // mark the Windows default as selected or send a switch to a missing device.
+    if let Some(selected) = selected_id
+        && !choices.iter().any(|(id, _, _)| id.as_deref() == Some(selected))
+    {
+        choices.push((Some(selected.to_owned()), tr("Unavailable output"), false));
+    }
+    choices
+}
+
+fn output_projection_matches(controls: &playback::ControlsView, id: Option<&str>) -> bool {
+    is_physical_output(&controls.playback_output) && controls.audio_output.as_deref() == id
+}
+
+fn local_output_signal(shell: &Shell, id: Option<&str>) -> Option<String> {
+    if !is_physical_output(&shell.products.playback.playback_output())
+        || shell.settings.current.borrow().playback.audio_output.as_deref() != id
+    {
+        return None;
+    }
+    let player = shell.player_ui.selected_playback()?;
+    // Settings are committed before the backend publishes its new output. Never attach
+    // the previous device's negotiated format to a newly selected device.
+    if !output_projection_matches(&player.controls, id)
+        || matches!(
+            player.transport.effective_state(),
+            playback::TransportStatus::Stopped | playback::TransportStatus::Failed
+        )
+    {
+        return None;
+    }
+    let current = player.transport.current.as_ref()?;
+    let stream = current.stream.as_ref()?;
+    // A backend may report a verdict before it reports the output format. Do not fill it
+    // in with the source's bit depth, sample rate, or the output's probed capabilities.
+    stream.held_format.as_ref()?;
+    presentation::output_check(Some(current))
+}
+
+fn bind_local_output_signal(shell: &Rc<Shell>, row: &adw::ActionRow, id: Option<String>) {
+    let refresh = {
+        let shell = Rc::downgrade(shell);
+        let row = row.downgrade();
+        move || {
+            let (Some(shell), Some(row)) = (shell.upgrade(), row.upgrade()) else { return };
+            let subtitle = if is_physical_output(&shell.products.playback.playback_output())
+                && shell.settings.current.borrow().playback.audio_output.as_deref() == id.as_deref()
+            {
+                local_output_signal(&shell, id.as_deref())
+                    .unwrap_or_else(|| tr("Output format not reported"))
+            } else {
+                String::new()
+            };
+            row.set_subtitle(&gtk::glib::markup_escape_text(&subtitle));
+        }
+    };
+    refresh();
+    let checked = shell.player_ui.controls.output_check.subscribe();
+    let checked_refresh = refresh.clone();
+    follow_while_mapped(row, move || checked.clone(), move |_| checked_refresh());
+    shell.settings.refresh_while_mapped(row, move |_| refresh());
+}
+
+pub(crate) fn update_local_output_button(shell: &Shell) {
+    let button = &shell.player_ui.views.player_controls.local_output_button;
+    let local = is_physical_output(&shell.products.playback.playback_output());
+    let selected = shell.settings.current.borrow().playback.audio_output.clone();
+    let choices = local_output_options(&shell.player_ui.controls.audio_outputs.borrow(), selected.as_deref());
+    let name = choices.iter().find(|(id, _, _)| id == &selected).map(|(_, title, _)| title.as_str());
+    let icon = local_output_icon(selected.as_ref().and(name));
+    if button.icon_name().as_deref() != Some(icon) {
+        button.set_icon_name(icon);
+    }
+    button.set_sensitive(local);
+    let tooltip = if local {
+        let mut title = format!("{} · {}", tr("Audio output"), name.unwrap_or(""));
+        if choices.iter().any(|(id, _, available)| id == &selected && *available)
+            && let Some(signal) = local_output_signal(shell, selected.as_deref())
+        {
+            title.push_str(&format!("\n{}: {signal}", tr("Negotiated output")));
+        }
+        title
+    } else {
+        tr("Local audio output is unavailable while casting")
+    };
+    if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+        button.set_tooltip_text(Some(&tooltip));
+    }
+    if local && selected.is_some() {
+        button.add_css_class("local-output-selected");
+    } else {
+        button.remove_css_class("local-output-selected");
+    }
+}
+
+fn local_output_content(shell: &Rc<Shell>, popover: &gtk::Popover) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    content.set_width_request(300);
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    header.append(&gtk::Image::from_icon_name("rufin-audio-x-generic-symbolic"));
+    let title = gtk::Label::new(Some(&tr("Audio output")));
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    title.add_css_class("heading");
+    header.append(&title);
+    let close = gtk::Button::builder().icon_name("rufin-window-close-symbolic").build();
+    close.add_css_class("flat");
+    close.set_tooltip_text(Some(&tr("Close")));
+    let weak_popover = popover.downgrade();
+    close.connect_clicked(move |_| {
+        if let Some(popover) = weak_popover.upgrade() {
+            popover.popdown();
+        }
+    });
+    header.append(&close);
+    content.append(&header);
+    content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+    let list = gtk::ListBox::new();
+    list.set_selection_mode(gtk::SelectionMode::None);
+    list.add_css_class("boxed-list");
+    let selected_id = shell.settings.current.borrow().playback.audio_output.clone();
+    let choices = local_output_options(&shell.player_ui.controls.audio_outputs.borrow(), selected_id.as_deref());
+    for (id, name, available) in choices {
+        let active = id == selected_id;
+        let row = adw::ActionRow::builder()
+            .title(gtk::glib::markup_escape_text(&name))
+            .activatable(available)
+            .sensitive(available)
+            .build();
+        row.add_css_class("playback-output-row");
+        row.set_tooltip_text(Some(&name));
+        row.add_prefix(&gtk::Image::from_icon_name(local_output_icon(id.as_ref().map(|_| name.as_str()))));
+        if active {
+            row.add_css_class("selected-output");
+            row.add_suffix(&gtk::Image::from_icon_name("rufin-object-select-symbolic"));
+            if available {
+                bind_local_output_signal(shell, &row, id.clone());
+            }
+        }
+        let weak_shell = Rc::downgrade(shell);
+        let weak_popover = popover.downgrade();
+        row.connect_activated(move |_| {
+            let Some(shell) = weak_shell.upgrade() else { return };
+            if !available || !is_physical_output(&shell.products.playback.playback_output()) {
+                if let Some(popover) = weak_popover.upgrade() {
+                    popover.popdown();
+                }
+                return;
+            }
+            shell.player_ui.update_playback_settings(|settings| settings.audio_output = id.clone());
+            update_local_output_button(&shell);
+            if let Some(popover) = weak_popover.upgrade() {
+                popover.popdown();
+            }
+        });
+        list.append(&row);
+    }
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .max_content_height(320)
+        .propagate_natural_height(true)
+        .build();
+    scroller.set_child(Some(&list));
+    content.append(&scroller);
+    content
+}
+
+/// One click on the inline hardware-output button opens this list over the bottom bar.
+/// Reuses the same enumeration, settings update, and cache as Playback Settings.
+pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shell>) {
+    if !is_physical_output(&shell.products.playback.playback_output()) {
+        return;
+    }
+    let popover = gtk::Popover::new();
+    popover.add_css_class("freequency-local-output-popover");
+    popover.set_position(gtk::PositionType::Top);
+    popover.set_autohide(true);
+    popover.set_parent(anchor);
+    popover.set_child(Some(&local_output_content(shell, &popover)));
+    popover.connect_closed(|popover| popover.unparent());
+    request_audio_output_refresh(shell);
+    let mut refresh = shell.player_ui.controls.audio_output_refresh_running.subscribe();
+    if *refresh.borrow() {
+        let weak_popover = popover.downgrade();
+        let weak_shell = Rc::downgrade(shell);
+        let task = gtk::glib::spawn_future_local(async move {
+            if refresh.wait_for(|running| !running).await.is_err() {
+                return;
+            }
+            if let (Some(popover), Some(shell)) = (weak_popover.upgrade(), weak_shell.upgrade())
+                && popover.is_visible()
+            {
+                popover.set_child(Some(&local_output_content(&shell, &popover)));
+            }
+        });
+        let _ = popover.add_weak_ref_notify_local(move || task.abort());
+    }
+    popover.popup();
 }
 
 /// System default, then the listed devices.
@@ -447,7 +674,48 @@ fn adjacent_audio_output_index(
 
 #[cfg(test)]
 mod tests {
-    use super::{adjacent_audio_output_index, audio_output_index, playback_output_options};
+    use super::{adjacent_audio_output_index, audio_output_index, local_output_icon, local_output_options, playback_output_options};
+
+    #[test]
+    fn hardware_selector_excludes_browser_and_renderer_streams() {
+        assert!(super::is_physical_output(&playback::PlaybackOutput::Local));
+        for kind in [playback::StreamKind::Browser, playback::StreamKind::Renderer] {
+            let output = playback::PlaybackOutput::Stream(playback::StreamOutput {
+                id: "stream".into(), name: "Consumer".into(), kind,
+            });
+            assert!(output.is_local()); // the host runs the engine
+            assert!(!super::is_physical_output(&output));
+        }
+    }
+
+    #[test]
+    fn old_output_projection_does_not_label_a_new_device() {
+        let controls = playback::ControlsView {
+            audio_output: Some("previous".into()),
+            ..Default::default()
+        };
+        assert!(super::output_projection_matches(&controls, Some("previous")));
+        assert!(!super::output_projection_matches(&controls, Some("new")));
+        assert!(!super::output_projection_matches(&controls, None));
+    }
+
+    #[test]
+    fn local_selector_preserves_missing_configured_devices() {
+        let choices = local_output_options(&[], Some("missing"));
+        assert_eq!(choices.len(), 2);
+        assert_eq!(choices[0].0, None);
+        assert!(choices[0].2);
+        assert_eq!(choices[1].0.as_deref(), Some("missing"));
+        assert!(!choices[1].2);
+    }
+
+    #[test]
+    fn device_icon_only_uses_recognizable_name_hints() {
+        assert_eq!(local_output_icon(Some("Headphones (USB)")), "rufin-audio-headphones-symbolic");
+        assert_eq!(local_output_icon(Some("Speakers (Realtek)")), "rufin-speaker-front-symbolic");
+        assert_eq!(local_output_icon(Some("HDMI")), "rufin-video-display-symbolic");
+        assert_eq!(local_output_icon(Some("Unknown DAC")), "rufin-audio-x-generic-symbolic");
+    }
 
     #[test]
     fn unavailable_selected_output_does_not_mark_system_default_active() {

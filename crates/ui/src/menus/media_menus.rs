@@ -543,6 +543,50 @@ fn row_surface(
         );
     }
     match row {
+        Row::Album(album) | Row::AlbumHeading(album) => {
+            let album = album.clone();
+            let category_shell = Rc::clone(shell);
+            surface.append_fixed_action(
+                msgid("Classify release"),
+                EDIT_ICON,
+                move || crate::library::discography::choose(&category_shell, &album),
+            );
+        }
+        Row::Artist(artist) => {
+            let uri = artist.media_uri.clone();
+            let role = artist.album_artist;
+            let photo_shell = Rc::clone(shell);
+            surface.append_fixed_action(
+                msgid("Select artist image"),
+                "rufin-image-x-generic-symbolic",
+                move || crate::library::artist_photo::choose(&photo_shell, &uri, role),
+            );
+            let uri = artist.media_uri.clone();
+            let motion_shell = Rc::clone(shell);
+            surface.append_fixed_action(
+                msgid("Select animated artist image"),
+                "rufin-image-x-generic-symbolic",
+                move || crate::library::artist_photo::choose_motion(&motion_shell, &uri, role),
+            );
+            let uri = artist.media_uri.clone();
+            let motion_shell = Rc::clone(shell);
+            let has_motion = crate::library::artist_photo::has_motion(shell, &uri, role);
+            surface.append_fixed_action_enabled(
+                msgid("Remove animated artist image"),
+                "rufin-image-x-generic-symbolic",
+                has_motion,
+                move || crate::library::artist_photo::reset_motion(&motion_shell, &uri, role),
+            );
+            let uri = artist.media_uri.clone();
+            let reset_shell = Rc::clone(shell);
+            let has_custom = crate::library::artist_photo::has_custom(shell, &uri, role);
+            surface.append_fixed_action_enabled(
+                msgid("Use automatic artist image"),
+                "rufin-image-x-generic-symbolic",
+                has_custom,
+                move || crate::library::artist_photo::reset(&reset_shell, &uri, role),
+            );
+        }
         Row::Playlist(PlaylistListRow::Playlist(playlist)) => {
             append_playlist_actions(&surface, shell, target, menu, playlist);
         }

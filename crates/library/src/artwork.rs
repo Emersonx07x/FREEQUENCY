@@ -119,6 +119,9 @@ pub enum ArtworkImage {
     /// A picture at an address: a radio station's logo, or the one a stream sends with a song.
     Url {
         url: String,
+        /// A station directory supplied this logo, not a song image or metadata lookup.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        station_logo: bool,
     },
     /// The cover of a song a radio stream announced, looked up by its artist and title.
     Song {
@@ -203,7 +206,10 @@ impl ArtworkCandidate {
                 "artist\0{name}\0{}",
                 musicbrainz_id.as_deref().unwrap_or_default()
             ),
-            ArtworkImage::Url { url } => format!("url\0{url}"),
+            ArtworkImage::Url { url, station_logo } => {
+                let kind = if *station_logo { "station-logo" } else { "url" };
+                format!("{kind}\0{url}")
+            }
             ArtworkImage::Song { artist, title } => format!("song\0{artist}\0{title}"),
             ArtworkImage::Station { key, .. } => format!("station\0{key}"),
             ArtworkImage::Playlist {
@@ -264,6 +270,10 @@ impl ArtworkCandidate {
                 | ArtworkImage::Song { .. }
         )
     }
+    pub fn is_station_logo(&self) -> bool {
+        matches!(self.image, ArtworkImage::Url { station_logo: true, .. })
+    }
+
     pub fn source_id(&self) -> Option<&crate::SourceId> {
         match &self.image {
             ArtworkImage::Native { source_id, .. } | ArtworkImage::Local { source_id, .. } => {
@@ -296,7 +306,7 @@ pub fn station_picture_url(binding: &[u8]) -> Option<String> {
         .ok()?
         .into_iter()
         .find_map(|candidate| match candidate.image {
-            ArtworkImage::Url { url } if url.starts_with("https://") => Some(url),
+            ArtworkImage::Url { url, .. } if url.starts_with("https://") => Some(url),
             _ => None,
         })
 }
@@ -307,6 +317,17 @@ pub fn station_artwork(
     chosen: Option<(i64, &str)>,
     native: Option<(&crate::SourceId, &str)>,
     logo: Option<&str>,
+) -> Option<Vec<u8>> {
+    station_artwork_with_fallback(chosen, native, logo, None)
+}
+
+/// Keep a directory's own logo first, but try the matching curated station's address
+/// if the supplied one is empty, invalid, or unavailable.
+pub fn station_artwork_with_fallback(
+    chosen: Option<(i64, &str)>,
+    native: Option<(&crate::SourceId, &str)>,
+    logo: Option<&str>,
+    fallback_logo: Option<&str>,
 ) -> Option<Vec<u8>> {
     if let Some((key, revision)) = chosen {
         return serde_json::to_vec(&[ArtworkCandidate::new(
@@ -326,8 +347,12 @@ pub fn station_artwork(
         })
         .into_iter()
         .chain(
-            logo.filter(|url| !url.is_empty())
-                .map(|url| ArtworkImage::Url { url: url.into() }),
+            [logo, fallback_logo.filter(|fallback| logo.map(str::trim) != Some(fallback.trim()))]
+                .into_iter().flatten().map(str::trim)
+                .filter(|url| url::Url::parse(url).is_ok_and(|address| {
+                    matches!(address.scheme(), "http" | "https") && address.host_str().is_some()
+                }))
+                .map(|url| ArtworkImage::Url { url: url.into(), station_logo: true }),
         )
         .map(|image| ArtworkCandidate::new(image, None))
         .collect::<Vec<_>>();
@@ -364,7 +389,7 @@ pub fn station_song_artwork(
 ) -> Option<Vec<u8>> {
     let mut candidates = link
         .filter(|url| pictured(url))
-        .map(|url| ArtworkImage::Url { url: url.into() })
+        .map(|url| ArtworkImage::Url { url: url.into(), station_logo: false })
         .into_iter()
         .chain(
             (found && !artist.trim().is_empty() && !title.trim().is_empty()).then(|| {
@@ -851,6 +876,23 @@ impl Catalog {
             .collect())
     }
 
+    /// The picture stored on this track itself, regardless of the display preference.
+    /// A borrowed album or artist picture is not editable as a track's own picture.
+    pub async fn track_own_artwork_binding(
+        &self,
+        track: crate::TrackKey,
+        cancellation: &ReadCancellation,
+    ) -> LibraryResult<Option<Vec<u8>>> {
+        let mut connection = tokio::select! {
+            result = self.acquire_reader() => result?,
+            () = cancellation.cancelled() => return Err(LibraryError::ReadCancelled),
+        };
+        Ok(crate::catalog::fetch::bindings(&mut connection, &[Art::Track(track.raw())])
+            .await?
+            .pop()
+            .flatten())
+    }
+
     /// Pictures of tracks by URI, skipping tracks without one.
     pub async fn track_artwork_bindings(
         &self,
@@ -1064,5 +1106,49 @@ impl Catalog {
             .await?;
         transaction.commit().await?;
         Ok(bindings)
+    }
+}
+
+#[cfg(test)]
+mod freequency_radio_artwork_tests {
+    use super::*;
+
+    #[test]
+    fn logo_bindings_are_distinct_from_song_images_and_legacy_urls() {
+        let url = "https://example.org/logo.png";
+        let binding = station_artwork(None, None, Some(url)).unwrap();
+        let logos: Vec<ArtworkCandidate> = serde_json::from_slice(&binding).unwrap();
+        assert!(logos[0].is_station_logo());
+        assert!(logos[0].is_external());
+        assert_eq!(station_picture_url(&binding).as_deref(), Some(url));
+        let old: ArtworkImage = serde_json::from_value(serde_json::json!({
+            "kind":"url", "url":url
+        })).unwrap();
+        let old = ArtworkCandidate::new(old, None);
+        assert!(!old.is_station_logo());
+        let songs: Vec<ArtworkCandidate> = serde_json::from_slice(
+            &station_song_artwork("Artist", "Song", Some(url), false, Some(&binding)).unwrap()
+        ).unwrap();
+        assert!(!songs[0].is_station_logo());
+        assert!(songs[1].is_station_logo());
+        assert_eq!(old.key, songs[0].key);
+        assert_ne!(logos[0].key, old.key);
+    }
+
+    #[test]
+    fn personal_logo_wins_and_automatic_candidates_fall_back_in_order() {
+        let official = "https://example.org/official.png";
+        let directory = "https://example.org/directory.png";
+        let candidates = |binding: Vec<u8>| serde_json::from_slice::<Vec<ArtworkCandidate>>(&binding).unwrap();
+        let manual = candidates(station_artwork_with_fallback(Some((7, "rev")), None, Some(directory), Some(official)).unwrap());
+        assert_eq!(manual.len(), 1);
+        assert!(matches!(manual[0].image, ArtworkImage::Station { key: 7, .. }));
+        let automatic = candidates(station_artwork_with_fallback(None, None, Some(directory), Some(official)).unwrap());
+        assert_eq!(automatic.len(), 2);
+        assert!(automatic.iter().all(ArtworkCandidate::is_station_logo));
+        let fallback = station_artwork_with_fallback(None, None, Some("file:///bad.png"), Some(official)).unwrap();
+        assert_eq!(station_picture_url(&fallback).as_deref(), Some(official));
+        let same = candidates(station_artwork_with_fallback(None, None, Some(directory), Some(directory)).unwrap());
+        assert_eq!(same.len(), 1);
     }
 }

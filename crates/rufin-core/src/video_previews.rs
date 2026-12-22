@@ -1,5 +1,5 @@
-//! The small pictures a seek bar shows of the video that plays: made once per video when it
-//! first plays, and kept in the cache.
+//! The small pictures a seek bar shows of the video that plays: made on its first
+//! preview request and kept in the cache.
 
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
@@ -43,8 +43,16 @@ pub(crate) struct VideoPreviewOwner {
     runtime: tokio::runtime::Handle,
     root: PathBuf,
     /// The video that plays, by its media URI, with its pictures once they are whole.
-    current: Mutex<Option<(String, u64, Option<VideoPreviews>)>>,
+    current: Mutex<Option<CurrentVideo>>,
     next_request: AtomicU64,
+}
+
+struct CurrentVideo {
+    uri: String,
+    request: u64,
+    /// Taken exactly once when a consumer asks for previews, not when playback begins.
+    pending: Option<WaveformMedia>,
+    previews: Option<VideoPreviews>,
 }
 
 /// Where the pictures of every video's places are kept, once playback has started.
@@ -91,16 +99,22 @@ impl VideoPreviewOwner {
         })
     }
 
-    /// The pictures of the video that plays, once they are made.
-    pub(crate) fn current(&self) -> Option<VideoPreviews> {
-        let current = self.current.lock();
-        current
-            .as_ref()
-            .and_then(|(_, _, previews)| previews.clone())
+    /// Return cached previews, or start their asynchronous preparation on demand.
+    /// Repeated seekbar motion cannot start duplicate jobs.
+    pub(crate) fn current(self: &Arc<Self>) -> Option<VideoPreviews> {
+        let (uri, request, input) = {
+            let mut current = self.current.lock();
+            let selected = current.as_mut()?;
+            if let Some(previews) = &selected.previews {
+                return Some(previews.clone());
+            }
+            (selected.uri.clone(), selected.request, selected.pending.take()?)
+        };
+        self.start(uri, request, input);
+        None
     }
 
-    /// What plays changed: a video that shows its picture gets its pictures, read from the
-    /// cache or made now.
+    /// Select the video that plays without opening its stream or decoding its frames.
     pub(crate) fn current_changed(self: &Arc<Self>, input: Option<WaveformMedia>) {
         let video = input.as_ref().and_then(|input| {
             let (track, stream) = (&input.media.row.track, input.media.stream.as_ref()?);
@@ -108,18 +122,28 @@ impl VideoPreviewOwner {
             let paired = stream.paired_video.then(|| track.access.video_uri.clone());
             paired.unwrap_or_else(|| track.metadata.video.then(|| track.media_uri.clone()))
         });
-        let request = {
-            let mut current = self.current.lock();
-            if current.as_ref().map(|(uri, _, _)| uri) == video.as_ref() {
-                return;
+        let mut current = self.current.lock();
+        if current.as_ref().map(|selected| &selected.uri) == video.as_ref() {
+            if let Some(selected) = current.as_mut()
+                && selected.pending.is_some()
+            {
+                selected.pending = input;
             }
-            let request = self.next_request.fetch_add(1, Ordering::Relaxed);
-            *current = video.clone().map(|uri| (uri, request, None));
-            request
-        };
-        let (Some(uri), Some(input)) = (video, input) else {
             return;
-        };
+        }
+        let request = self.next_request.fetch_add(1, Ordering::Relaxed);
+        *current = video.map(|uri| CurrentVideo {
+            uri,
+            request,
+            pending: input,
+            previews: None,
+        });
+    }
+
+    fn start(self: &Arc<Self>, uri: String, request: u64, input: WaveformMedia) {
+        if !self.matches(&uri, request) {
+            return;
+        }
         let owner = Arc::downgrade(self);
         let directory = self
             .root
@@ -133,6 +157,9 @@ impl VideoPreviewOwner {
                         .upgrade()
                         .is_none_or(|owner| !owner.matches(&uri, request))
                 };
+                if stale() {
+                    return;
+                }
                 match stored(&directory) {
                     Some(stored) => Some(stored),
                     None => make(&input, &uri_of(&input, &directory), &directory, stale).await,
@@ -142,11 +169,11 @@ impl VideoPreviewOwner {
                 return;
             };
             let mut current = owner.current.lock();
-            if let Some((_, _, previews)) = current
+            if let Some(selected) = current
                 .as_mut()
-                .filter(|(current, turn, _)| *current == uri && *turn == request)
+                .filter(|selected| selected.uri == uri && selected.request == request)
             {
-                *previews = Some(VideoPreviews {
+                selected.previews = Some(VideoPreviews {
                     media_uri: uri,
                     directory: directory.to_string_lossy().into_owned(),
                     interval_millis,
@@ -160,7 +187,7 @@ impl VideoPreviewOwner {
         let current = self.current.lock();
         current
             .as_ref()
-            .is_some_and(|(current, turn, _)| current == uri && *turn == request)
+            .is_some_and(|selected| selected.uri == uri && selected.request == request)
     }
 }
 
@@ -181,13 +208,16 @@ fn stored(directory: &Path) -> Option<(u64, u64)> {
 }
 
 /// Makes a video's pictures in `directory`. A video that stops playing meanwhile leaves
-/// them unfinished, to be made again when it next plays.
+/// them unfinished, to be made again when a consumer next requests them.
 async fn make(
     input: &WaveformMedia,
     uri: &str,
     directory: &Path,
     stale: impl Fn() -> bool + Send + 'static,
 ) -> Option<(u64, u64)> {
+    if stale() {
+        return None;
+    }
     let cancellation = library::ReadCancellation::default();
     let key = (input
         .catalog
@@ -197,6 +227,9 @@ async fn make(
         .first()
         .copied()?;
     let playable = input.catalog.playable(key).await.ok()??;
+    if stale() {
+        return None;
+    }
     let duration = playable.duration_millis;
     let local = input.source.shared.settings.local_configuration();
     let downloads = input.source.downloads().clone();
@@ -218,6 +251,9 @@ async fn make(
     let interval = (duration / FRAMES / 1_000 + 1).max(INTERVAL_SECONDS) * 1_000;
     let directory = directory.to_owned();
     tokio::task::spawn_blocking(move || {
+        if stale() {
+            return None;
+        }
         std::fs::create_dir_all(&directory).ok()?;
         let count = audio_processing::video_frames(
             &stream,

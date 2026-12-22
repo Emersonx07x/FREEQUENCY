@@ -36,6 +36,9 @@ pub type SourceResolver = dyn Fn(&SourceId) -> Option<Arc<Source>> + Send + Sync
 pub struct ExternalPolicy {
     pub allow_cached: bool,
     pub allow_network: bool,
+    /// Direct logos supplied by radio directories may be allowed separately.
+    pub allow_station_logos_cached: bool,
+    pub allow_station_logos_network: bool,
     /// The providers online covers and artist images are looked up at.
     pub lookups: metadata_lookup::LookupPolicy,
 }
@@ -49,8 +52,25 @@ impl ExternalPolicy {
         Self {
             allow_cached,
             allow_network,
+            allow_station_logos_cached: false,
+            allow_station_logos_network: false,
             lookups,
         }
+    }
+    pub fn with_station_logos(mut self, cached: bool, network: bool) -> Self {
+        self.allow_station_logos_cached = cached;
+        self.allow_station_logos_network = network;
+        self
+    }
+
+    pub(crate) fn allows_cached(&self, candidate: &library::ArtworkCandidate) -> bool {
+        !candidate.is_external() || self.allow_cached
+            || (candidate.is_station_logo() && self.allow_station_logos_cached)
+    }
+
+    pub(crate) fn allows_network(&self, candidate: &library::ArtworkCandidate) -> bool {
+        !candidate.is_external() || self.allow_network
+            || (candidate.is_station_logo() && self.allow_station_logos_network)
     }
 }
 
@@ -257,7 +277,15 @@ impl Artwork {
         binding: ArtworkBinding,
         allow_cached_external: bool,
     ) -> Option<Arc<ArtworkPreview>> {
-        self.pipeline.preview(&binding, allow_cached_external)
+        self.pipeline.preview(&binding, &ExternalPolicy::new(allow_cached_external, false, Default::default()))
+    }
+
+    pub fn preview_with_policy(
+        &self,
+        binding: ArtworkBinding,
+        policy: &ExternalPolicy,
+    ) -> Option<Arc<ArtworkPreview>> {
+        self.pipeline.preview(&binding, policy)
     }
 
     pub async fn cache_usage(&self) -> Result<library::CacheUsage, ArtworkError> {
@@ -1001,5 +1029,33 @@ mod tests {
             "Forget must remove even a still-live decoded binding"
         );
         assert_eq!(resolutions.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[cfg(test)]
+mod freequency_radio_policy_tests {
+    use super::*;
+
+    #[test]
+    fn independent_radio_permission_is_not_general_metadata_permission() {
+        use library::{ArtworkImage, ArtworkCandidate};
+        let url = "https://example.org/image.png".to_owned();
+        let logo = ArtworkCandidate::new(ArtworkImage::Url {
+            url: url.clone(), station_logo: true,
+        }, None);
+        let song = ArtworkCandidate::new(ArtworkImage::Url {
+            url, station_logo: false,
+        }, None);
+        let policy = ExternalPolicy::default().with_station_logos(true, true);
+        assert!(policy.allows_network(&logo));
+        assert!(policy.allows_cached(&logo));
+        assert!(!policy.allows_network(&song));
+        assert!(!policy.allows_cached(&song));
+        let offline = ExternalPolicy::default().with_station_logos(true, false);
+        assert!(offline.allows_cached(&logo));
+        assert!(!offline.allows_network(&logo));
+        let existing = ExternalPolicy::new(true, true, Default::default());
+        assert!(existing.allows_network(&logo));
+        assert!(existing.allows_network(&song));
     }
 }

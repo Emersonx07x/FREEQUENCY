@@ -1910,6 +1910,8 @@ async fn collection_pages_preserve_native_orders_and_duplicate_entries() {
                             album_artist: true,
                             filters: None,
                             release_class: None,
+                            manual_categories: Default::default(),
+                            release_group: None,
                         })
                     )
                     .await,
@@ -3263,6 +3265,25 @@ async fn track_artist_and_album_artist_roles_keep_exact_membership_and_own_artwo
         .await
         .unwrap();
     fixture.catalog = super::support::reopen(fixture.catalog, &fixture.path).await;
+    let manual = std::collections::BTreeMap::from([
+        (fixture.album_uris[0].clone(), library::DiscographyCategory::Live),
+    ]);
+    let read = library::ListRead::new(
+        library::ListKind::ArtistAlbums {
+            artist: fixture.artists[0],
+            album_artist: false,
+            release_class: None,
+            filters: None,
+            manual_categories: manual.into(),
+            release_group: Some(library::APPEARS_ON_GROUP),
+        },
+        Some(fixture.source),
+        LibraryField::Title,
+    );
+    assert_eq!(
+        items(&fixture.catalog, read).await,
+        [library::Item::Album(fixture.albums[0])]
+    );
     let album_objects =
         sqlx::query_scalar::<_, String>("SELECT object_id FROM albums WHERE album_key=?1")
             .bind(fixture.albums[0])
@@ -3359,6 +3380,8 @@ async fn track_artist_and_album_artist_roles_keep_exact_membership_and_own_artwo
                 album_artist,
                 filters: None,
                 release_class: None,
+                manual_categories: Default::default(),
+                release_group: None,
             },
             Some(fixture.source),
             LibraryField::Title,
@@ -3598,6 +3621,8 @@ async fn artist_orders_filter_roles_but_known_artists_remain_addressable() {
                         album_artist: true,
                         filters: None,
                         release_class: None,
+                        manual_categories: Default::default(),
+                        release_group: None,
                     },
                     Some(fixture.source),
                     LibraryField::Title,
@@ -4406,4 +4431,47 @@ async fn home_search_and_radio_results_stay_bounded() {
         .expect("Playlist first-Track Radio context");
     assert!(!playlist_radio.contains(&fixture.tracks[0]));
     assert_ne!(playlist_radio, [fixture.tracks[0]]);
+}
+
+#[tokio::test]
+async fn discography_overrides_change_only_presentation_and_filter() {
+    use library::{DiscographyCategory as Category, DiscographyOverrides, ListKind, ListRead, Read};
+    let fixture = fixture().await;
+    let cancel = ReadCancellation::new();
+    let query = |categories: DiscographyOverrides, group| {
+        ListRead::new(
+            ListKind::ArtistAlbums {
+                artist: fixture.artists[1],
+                album_artist: true,
+                release_class: None,
+                filters: None,
+                manual_categories: categories.into(),
+                release_group: group,
+            },
+            Some(fixture.source),
+            LibraryField::Title,
+        )
+    };
+    let original = query(Default::default(), None);
+    let counts = fixture.catalog.order(&Read::List(original.clone()), &cancel)
+        .await.unwrap().release_counts().unwrap();
+    assert_eq!(counts[Category::Ep.index()], 1);
+    let mut categories = DiscographyOverrides::new();
+    categories.insert(fixture.album_uris[1].clone(), Category::BSides);
+    // An unrelated source's album cannot be affected by the same title or ID.
+    categories.insert(library::source_entity_uri(&library::SourceId::new("other"), "album", "album-b"), Category::Live);
+    let manual = query(categories.clone(), None);
+    let counts = fixture.catalog.order(&Read::List(manual), &cancel)
+        .await.unwrap().release_counts().unwrap();
+    assert_eq!(counts[Category::BSides.index()], 1);
+    assert_eq!(counts[Category::Ep.index()], 0);
+    assert_eq!(
+        items(&fixture.catalog, query(categories.clone(), Some(Category::BSides.index()))).await,
+        [library::Item::Album(fixture.albums[1])]
+    );
+    assert!(items(&fixture.catalog, query(categories, Some(Category::Ep.index()))).await.is_empty());
+    assert_eq!(
+        items(&fixture.catalog, query(Default::default(), Some(Category::Ep.index()))).await,
+        [library::Item::Album(fixture.albums[1])]
+    );
 }

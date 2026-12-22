@@ -145,7 +145,6 @@ pub trait CollectionRow: library::ShowsState + Clone + PartialEq + Send + Sync +
 pub trait NamedCollectionRow: CollectionRow {
     const MOSAIC: bool = true;
 
-    fn name(&self) -> &str;
     fn folder(&self) -> bool {
         false
     }
@@ -217,9 +216,6 @@ impl CollectionRow for TagRow {
 }
 
 impl NamedCollectionRow for TagRow {
-    fn name(&self) -> &str {
-        &self.name
-    }
     fn route(&self) -> Route {
         Route::of_tag(self)
     }
@@ -277,13 +273,6 @@ impl CollectionRow for library::PlaylistListRow {
 }
 impl NamedCollectionRow for library::PlaylistListRow {
     const MOSAIC: bool = false;
-    fn name(&self) -> &str {
-        match self {
-            Self::Playlist(row) => &row.name,
-            Self::SmartPlaylist(row) => &row.name,
-            Self::Folder(row) => &row.name,
-        }
-    }
     fn folder(&self) -> bool {
         matches!(self, Self::Folder(_))
     }
@@ -544,8 +533,9 @@ impl<T: NamedCollectionRow> ReusableCollectionGridCell<T> for NamedCollectionGri
         self.body.set_folder(item.folder());
         let artwork = item.artwork();
         self.cover.replace(&self.shell.artwork, &artwork);
-        self.body
-            .bind(item.name(), |field| DetailLinks::text(&item.field(field)));
+        self.body.bind(&item.field(LibraryField::Title), |field| {
+            DetailLinks::text(&item.field(field))
+        });
         self.current.replace(Some(item));
     }
 
@@ -562,8 +552,9 @@ impl<T: NamedCollectionRow> ReusableCollectionGridCell<T> for NamedCollectionGri
     fn apply_fields(&self, fields: &[LibraryField]) {
         self.body.replace_fields(&self.shell, fields);
         if let Some(item) = self.current.borrow().as_ref() {
-            self.body
-                .bind(item.name(), |field| DetailLinks::text(&item.field(field)));
+            self.body.bind(&item.field(LibraryField::Title), |field| {
+                DetailLinks::text(&item.field(field))
+            });
         }
     }
 }

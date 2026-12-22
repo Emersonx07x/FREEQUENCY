@@ -834,12 +834,15 @@ impl Integrations {
         gtk::glib::spawn_future_local(async move {
             let result = connect_scrobbling(&state.shell, request).await;
             account.action.set_sensitive(true);
-            match result {
-                Ok(username) => account.show(true, &connection_subtitle(true, &username)),
-                Err(error) => account.set_status(&error),
-            }
             let settings = state.shell.settings.current.borrow().clone();
             state.refresh(&settings);
+            match result {
+                Ok(username) => account.show(true, &connection_subtitle(true, &username)),
+                Err(error) => {
+                    account.set_status(&error);
+                    state.shell.control_feedback.show_feedback_toast(error);
+                }
+            }
         });
     }
 
@@ -1323,12 +1326,17 @@ fn bind_scrobbling(
         else {
             return;
         };
+        let api_key = key.text().trim().to_string();
+        let api_secret = secret.text().trim().to_string();
+        if api_key.is_empty() || api_secret.is_empty() {
+            let message = tr("Enter your Last.fm API key and shared secret first.");
+            account.set_status(&message);
+            state.shell.control_feedback.show_feedback_toast(message);
+            return;
+        }
         state.connect_browser(
             &account,
-            ScrobblingConnection::LastFm {
-                api_key: key.text().trim().to_string(),
-                api_secret: secret.text().trim().to_string(),
-            },
+            ScrobblingConnection::LastFm { api_key, api_secret },
             tr("Opening Last.fm authorization..."),
         );
     });
@@ -1888,6 +1896,8 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
         presence_row: adw::SwitchRow,
         freequency_discord_id: adw::EntryRow,
         display_row: adw::ComboRow,
+        discord_covers_row: adw::SwitchRow,
+        discord_logo_row: adw::SwitchRow,
         discord_links_row: adw::SwitchRow,
         paused_row: adw::SwitchRow,
         listening_row: adw::SwitchRow,
@@ -1918,6 +1928,11 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
     });
     let presence_shell = Rc::clone(shell);
     presence_row.connect_active_notify(move |row| {
+        if row.is_active() && presence_shell.settings.current.borrow().rich_presence.client_id.is_empty() {
+            presence_shell.control_feedback.show_feedback_toast(
+                "Informe o Application ID do FREEQUENCY no Discord para ativar a presença.".into(),
+            );
+        }
         presence_shell.settings.set_app_setting(
             "Discord presence setting",
             row.is_active(),
@@ -1926,8 +1941,8 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
         show_discord_flatpak_help(row);
     });
     let displays = [
-        (DisplayType::Application, tr("Application name")),
         (DisplayType::Track, tr("Song title")),
+        (DisplayType::Application, tr("Application name")),
         (DisplayType::Artist, tr("Artist name")),
     ];
     display_row.set_model(Some(&gtk::StringList::new(
@@ -1953,6 +1968,18 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
                 &mut settings.rich_presence.display_type
             });
     });
+    shell.settings.bind_switch(
+        &discord_covers_row,
+        "Discord cover setting",
+        |settings| &mut settings.rich_presence.show_covers,
+        |_| {},
+    );
+    shell.settings.bind_switch(
+        &discord_logo_row,
+        "Discord logo setting",
+        |settings| &mut settings.rich_presence.show_logo,
+        |_| {},
+    );
     shell.settings.bind_switch(
         &discord_links_row,
         "Discord link setting",

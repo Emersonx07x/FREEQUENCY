@@ -20,6 +20,20 @@ pub struct SelectedPlaybackState {
 }
 /// Window content narrower than this shows only the mini player.
 pub const MINI_PLAYER_MAX_WIDTH: i32 = 360;
+
+pub(crate) fn window_can_render(window: &gtk::ApplicationWindow) -> bool {
+    widget_can_render(window)
+}
+
+/// A mapped widget can still be on a minimized native surface.
+pub(crate) fn widget_can_render(widget: &impl IsA<gtk::Widget>) -> bool {
+    widget.is_mapped()
+        && widget.native().and_then(|native| native.surface()).is_some_and(|surface| {
+            surface.is_mapped()
+                && !surface.dynamic_cast::<gtk::gdk::Toplevel>().ok().is_some_and(|toplevel|
+                    toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED))
+        })
+}
 /// Window content shorter than this shows only the mini player.
 pub const MINI_PLAYER_MAX_HEIGHT: i32 = 240;
 /// The short mini player shows the cover beside the details only with this much room above the
@@ -265,6 +279,7 @@ pub mod bottom;
 mod color_chooser;
 pub mod cover_flight;
 pub mod equalizer;
+mod quick_equalizer;
 pub mod fullscreen;
 pub mod fullscreen_background;
 mod icons;

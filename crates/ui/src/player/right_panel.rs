@@ -113,14 +113,14 @@ pub(crate) fn build_right_panel(
     artist_banner.set_margin_top(8);
     artist_banner.set_margin_bottom(6);
     artist_banner.add_css_class("freequency-artist-card");
-    let artist_tile = crate::widgets::artwork::ArtworkTile::new(138);
+    let artist_tile = crate::widgets::artwork::ArtworkTile::new(720);
     artist_tile.widget().set_halign(gtk::Align::Center);
     artist_tile.widget().set_visible(false);
     let artist_name = gtk::Label::new(None);
     artist_name.set_ellipsize(gtk::pango::EllipsizeMode::End);
     artist_name.set_max_width_chars(30);
     artist_name.add_css_class("heading");
-    // Keep the tile as an immediate artwork request; the two Pictures show the loaded texture.
+    // Hidden source tile; visible portraits share its decoded animation.
     artist_banner.append(&artist_tile.widget());
     let artist_preview = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover)
         .can_shrink(true).height_request(138).visible(false).build();
@@ -385,8 +385,14 @@ impl crate::player::PlayerUi {
         self.refresh_freequency_artist_photo();
     }
 
-    fn reload_freequency_artist(self: &Rc<Self>) {
+    pub(crate) fn reload_freequency_artist(self: &Rc<Self>) {
         self.right_panel.artist_identity.borrow_mut().take();
+        self.right_panel.artist_generation.set(
+            self.right_panel.artist_generation.get().wrapping_add(1));
+        if let Some(shell) = self.shell() {
+            shell.artwork.clear_artwork_tile(&self.right_panel.artist_tile);
+        }
+        self.apply_artist_photo(None);
         let current = self.selected_playback().as_deref().cloned();
         self.update_freequency_artist(current.as_ref());
     }
@@ -412,31 +418,30 @@ impl crate::player::PlayerUi {
         shell.artwork.clear_artwork_tile(&panel.artist_tile);
         self.apply_artist_photo(None);
         let Some((uri, album_artist)) = identity else { return };
-        let key = artist_photo_key(&uri, album_artist);
-        let local = shell.settings.current.borrow().appearance.freequency_artist_images.get(&key).cloned();
-        if let Some(local) = local {
-            let file = gtk::gio::File::for_path(&local);
-            if let Ok(texture) = gtk::gdk::Texture::from_file(&file) {
-                self.apply_artist_photo(Some(texture.upcast_ref()));
-                return;
-            }
-            // The file may have been moved. Fall back to the catalog image.
-        }
+        let animate = crate::library::artist_photo::motion_enabled(&shell)
+            && crate::library::artist_photo::has_motion(&shell, &uri, album_artist);
+        panel.artist_tile.set_animated(animate);
         let catalog = shell.products.library.clone();
+        let artist_uri = uri.clone();
         let task = shell.products.runtime.spawn(async move {
             catalog.artist(&uri, album_artist, false, &library::ReadCancellation::new()).await.ok().flatten()
         });
         let weak = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
-            let Ok(Some(artist)) = task.await else { return };
+            let artist = task.await.ok().flatten();
             let Some(player) = weak.upgrade() else { return };
             let Some(shell) = player.shell() else { return };
             let panel = &player.right_panel;
             if panel.artist_generation.get() != generation { return; }
-            let Some(bytes) = artist.row.artwork_binding else { return };
-            let artwork = rufin_core::artwork::ArtworkBinding::opaque(&bytes);
+            let artwork = crate::library::artist_photo::binding_for(
+                &shell, &artist_uri, album_artist,
+                artist.as_ref().and_then(|artist| artist.row.artwork_binding.as_deref())
+                    .unwrap_or_default(), true,
+            );
             if artwork.stable_identity().is_empty() { return; }
-            shell.artwork.bind_playback_artwork_tile(&panel.artist_tile, artwork, 720);
+            // Immediate hidden-tile request, not a playback-cover request:
+            // animated frames must not update desktop media controls.
+            shell.artwork.bind_artwork_tile(&panel.artist_tile, artwork, 720);
         });
     }
 
@@ -646,11 +651,15 @@ impl crate::player::PlayerUi {
 }
 
 fn artist_photo_key(uri: &str, album_artist: bool) -> String {
-    format!("{}:{uri}", if album_artist { "album-artist" } else { "artist" })
+    crate::library::artist_photo::key(uri, album_artist)
 }
 
 fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     let panel = &player.right_panel;
+    panel.artist_tile.set_animation_mirrors(&[
+        &panel.artist_preview, &panel.artist_background,
+        &player.views.fullscreen_player.artist_lyrics_background,
+    ]);
     let weak = Rc::downgrade(player);
     panel.artist_tile.connect_texture(Rc::new(move |texture| {
         if let Some(player) = weak.upgrade() {
@@ -665,7 +674,10 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     let local = gtk::Button::with_label("Escolher imagem local…");
     let automatic = gtk::Button::with_label("Buscar imagem automaticamente");
     let web = gtk::Button::with_label("Buscar imagens na web");
-    box_.append(&local); box_.append(&automatic); box_.append(&web);
+    let motion = gtk::Button::with_label(&tr("Select animated artist image"));
+    let remove_motion = gtk::Button::with_label(&tr("Remove animated artist image"));
+    box_.append(&local); box_.append(&motion); box_.append(&remove_motion);
+    box_.append(&automatic); box_.append(&web);
     popover.set_child(Some(&box_));
     menu.set_popover(Some(&popover));
     let weak = Rc::downgrade(player);
@@ -678,34 +690,24 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
             shell.control_feedback.show_feedback_toast("O artista precisa estar identificado na biblioteca.".into());
             return;
         };
-        let key = artist_photo_key(&uri, album_artist);
-        let resource = "preferences/dialogs/image_chooser.ui";
-        let builder = crate::ui_resource::builder(resource);
-        crate::objects!(builder, resource, { image_chooser: gtk::FileDialog });
-        let weak = Rc::downgrade(&player);
-        let window = shell.chrome.window.clone();
-        gtk::glib::spawn_future_local(async move {
-            let Ok(file) = image_chooser.open_future(Some(&window)).await else { return };
+        crate::library::artist_photo::choose(&shell, &uri, album_artist);
+    });
+    for (button, remove) in [(&motion, false), (&remove_motion, true)] {
+        let weak = Rc::downgrade(player);
+        let popup = popover.downgrade();
+        button.connect_clicked(move |_| {
+            if let Some(popover) = popup.upgrade() { popover.popdown(); }
             let Some(player) = weak.upgrade() else { return };
             let Some(shell) = player.shell() else { return };
-            let Some(path) = file.path() else {
-                shell.control_feedback.show_feedback_toast("Escolha um arquivo de imagem local.".into());
-                return;
-            };
-            if std::fs::metadata(&path).map_or(true, |m| m.len() > 32*1024*1024)
-                || gtk::gdk::Texture::from_file(&file).is_err() {
-                shell.control_feedback.show_feedback_toast("Imagem inválida ou maior que 32 MB.".into());
-                return;
-            }
-            let path = path.to_string_lossy().into_owned();
-            if shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
-                let old = settings.appearance.freequency_artist_images.insert(key.clone(), path.clone());
-                old.as_ref() != Some(&path)
-            }).is_some() {
-                player.reload_freequency_artist();
+            let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone()
+                else { return };
+            if remove {
+                crate::library::artist_photo::reset_motion(&shell, &uri, album_artist);
+            } else {
+                crate::library::artist_photo::choose_motion(&shell, &uri, album_artist);
             }
         });
-    });
+    }
     let weak = Rc::downgrade(player);
     let popup = popover.downgrade();
     automatic.connect_clicked(move |_| {
@@ -717,6 +719,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
             shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
                 settings.appearance.freequency_artist_images.remove(&key).is_some()
             });
+            shell.refresh_mounted_catalog();
         }
         // Reuse Rufin's cache and configured artist providers, respecting its network policy.
         if let Err(error) = shell.products.artwork.retry_external() {

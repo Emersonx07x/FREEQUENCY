@@ -82,9 +82,79 @@ impl AlbumReleaseClass {
     }
 }
 
-/// An artist page's release groups: one per release class in its order, then Appears On, the
-/// albums the artist has tracks on without being one of their album artists.
-pub const ARTIST_RELEASE_GROUPS: usize = AlbumReleaseClass::COUNT + 1;
+/// The presentation categories of a discography. These are user preferences, never
+/// stored in album flags or written into music files. AlbumReleaseClass remains the source fact.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscographyCategory {
+    Studio,
+    Live,
+    Ep,
+    Single,
+    Compilation,
+    BSides,
+    Soundtrack,
+    Remix,
+    Demo,
+    Other,
+}
+
+impl DiscographyCategory {
+    pub const COUNT: usize = 10;
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Studio, Self::Live, Self::Ep, Self::Single, Self::Compilation,
+        Self::BSides, Self::Soundtrack, Self::Remix, Self::Demo, Self::Other,
+    ];
+
+    pub fn index(self) -> usize { self as usize }
+
+    pub fn automatic(class: AlbumReleaseClass) -> Self {
+        match class {
+            AlbumReleaseClass::Album => Self::Studio,
+            AlbumReleaseClass::Live => Self::Live,
+            AlbumReleaseClass::Ep => Self::Ep,
+            AlbumReleaseClass::Single => Self::Single,
+            AlbumReleaseClass::Collection => Self::Compilation,
+            AlbumReleaseClass::Soundtrack => Self::Soundtrack,
+            AlbumReleaseClass::Remix => Self::Remix,
+            AlbumReleaseClass::Demo => Self::Demo,
+            AlbumReleaseClass::Other => Self::Other,
+        }
+    }
+}
+
+/// An artist page's release groups: manual or automatic categories, then Appears On.
+/// An appearance remains an appearance even if the album has a manual category.
+pub const ARTIST_RELEASE_GROUPS: usize = DiscographyCategory::COUNT + 1;
+pub const APPEARS_ON_GROUP: usize = DiscographyCategory::COUNT;
+
+pub type DiscographyOverrides = std::collections::BTreeMap<String, DiscographyCategory>;
+
+/// Read both the current group order and the old ten-slot search array (Album, EP, Single,
+/// Live, Collection, Soundtrack, Remix, Demo, Other, Appears On). Preserve old search terms.
+pub fn deserialize_artist_release_filters<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<[String; ARTIST_RELEASE_GROUPS]>, D::Error> {
+    use serde::Deserialize;
+    let Some(values) = Option::<Vec<String>>::deserialize(deserializer)? else { return Ok(None) };
+    if values.len() == ARTIST_RELEASE_GROUPS {
+        return values.try_into().map(Some).map_err(|_| serde::de::Error::custom("invalid release filters"));
+    }
+    if values.len() != 10 {
+        return Err(serde::de::Error::custom("invalid release filter count"));
+    }
+    let mut converted = std::array::from_fn(|_| String::new());
+    for (value, index) in values.into_iter().zip([0, 2, 3, 1, 4, 6, 7, 8, 9, 10]) {
+        converted[index] = value;
+    }
+    Ok(Some(converted))
+}
+
+pub(crate) fn deserialize_artist_release_filters_arc<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<std::sync::Arc<[String; ARTIST_RELEASE_GROUPS]>>, D::Error> {
+    deserialize_artist_release_filters(deserializer).map(|filters| filters.map(std::sync::Arc::new))
+}
 
 /// Release type tags as albums keep them: trimmed, lowercase and without repeats.
 pub fn normalize_release_types(types: impl IntoIterator<Item = impl AsRef<str>>) -> Vec<String> {
@@ -290,5 +360,42 @@ impl Catalog {
                 name: snapshot.text(folder.name).to_owned(),
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod freequency_discography_tests {
+    use super::*;
+
+    #[derive(serde::Deserialize)]
+    struct Filters {
+        #[serde(deserialize_with = "deserialize_artist_release_filters")]
+        values: Option<[String; ARTIST_RELEASE_GROUPS]>,
+    }
+
+    #[test]
+    fn old_release_search_terms_follow_the_new_group_order() {
+        let old = (0..10).map(|index| index.to_string()).collect::<Vec<_>>();
+        let decoded: Filters =
+            serde_json::from_value(serde_json::json!({"values": old})).unwrap();
+        let converted = decoded.values.unwrap();
+        assert_eq!(converted[DiscographyCategory::Live.index()], "3");
+        assert_eq!(converted[DiscographyCategory::Ep.index()], "1");
+        assert_eq!(converted[DiscographyCategory::BSides.index()], "");
+        assert_eq!(converted[APPEARS_ON_GROUP], "9");
+        let decoded: Filters =
+            serde_json::from_value(serde_json::json!({"values": converted})).unwrap();
+        assert_eq!(decoded.values.unwrap(), converted);
+    }
+
+    #[test]
+    fn presentation_group_indices_are_unique_and_storage_codes_unchanged() {
+        assert_eq!(AlbumReleaseClass::Ep.code(), 1);
+        assert_eq!(AlbumReleaseClass::Live.code(), 3);
+        for (index, category) in DiscographyCategory::ALL.into_iter().enumerate() {
+            assert_eq!(category.index(), index);
+        }
+        assert_eq!(DiscographyCategory::automatic(AlbumReleaseClass::Collection), DiscographyCategory::Compilation);
+        assert_eq!(APPEARS_ON_GROUP, DiscographyCategory::COUNT);
     }
 }

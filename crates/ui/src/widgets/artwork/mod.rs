@@ -57,14 +57,46 @@ impl ArtworkState {
         scale: Box<dyn Fn() -> f64>,
         playback_ready: Box<dyn Fn()>,
     ) -> Rc<Self> {
-        Rc::new(Self {
+        let state = Rc::new(Self {
             service,
             settings,
             scale,
             playback_ready,
             textures: RefCell::new(Default::default()),
             animations: RefCell::new(Default::default()),
-        })
+        });
+        state.refresh_animation_policy();
+        if let Some(gtk_settings) = gtk::Settings::default() {
+            let weak = Rc::downgrade(&state);
+            gtk_settings.connect_gtk_enable_animations_notify(move |_| {
+                if let Some(state) = weak.upgrade() {
+                    state.refresh_animation_policy();
+                }
+            });
+        }
+        state
+    }
+
+    pub(crate) fn refresh_animation_policy(&self) {
+        let preferences = self.settings.current.borrow();
+        let economical = preferences.application.freequency_performance_profile
+            == rufin_core::settings::app::FreequencyPerformanceProfile::Economical;
+        let enabled = !preferences.application.decorative_motion_reduced()
+            && gtk::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations());
+        drop(preferences);
+        self.textures.borrow_mut().set_economical(economical);
+        let sessions = self.animations.borrow_mut().set_enabled(enabled);
+        for session in sessions {
+            session.set_enabled(enabled);
+        }
+    }
+
+    /// Recheck native-surface visibility on minimize/restore without reloading covers.
+    pub(crate) fn refresh_animation_visibility(&self) {
+        let sessions = self.animations.borrow().live_sessions();
+        for session in sessions {
+            session.refresh();
+        }
     }
 
     fn artwork_scale(&self) -> f64 {
@@ -176,7 +208,7 @@ impl ArtworkState {
                 return;
             }
         }
-        let immediate = refresh_desktop_on_ready || request.cache_only;
+        let immediate = refresh_desktop_on_ready || tile.has_animation_mirrors() || request.cache_only;
         let load = immediate.then(|| self.service.load(request.clone()));
         if let Some(rufin_core::artwork::ArtworkLoad::Ready(image)) = load.as_ref() {
             self.apply_artwork(
@@ -189,7 +221,7 @@ impl ArtworkState {
         }
         if let Some(preview) = self
             .service
-            .preview(request.binding.clone(), request.external.allow_cached)
+            .preview_with_policy(request.binding.clone(), &request.external)
             && let Some(texture) = texture_cache::texture_from_preview(preview.image.clone())
         {
             tile.set_preview_if_current(generation, texture);

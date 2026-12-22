@@ -67,6 +67,7 @@ pub struct CoverHoverControls {
     sides: Option<[gtk::Revealer; 2]>,
     pub play_next: gtk::Button,
     pub play: gtk::Button,
+    play_label: String,
     pub play_last: gtk::Button,
     pub menu: Option<gtk::Button>,
     pub favorite: Option<CoverFavorite>,
@@ -103,6 +104,7 @@ impl CoverHoverControls {
             sides,
             play_next,
             play,
+            play_label: play_label.to_owned(),
             play_last,
             menu: parts.menu.then_some(menu),
             favorite: parts
@@ -117,10 +119,27 @@ impl CoverHoverControls {
     /// Shows on the cover that its media plays while `title` is marked playing and not paused.
     pub fn show_playing(&self, title: &gtk::Label) {
         let chip = self.playing.downgrade();
+        let play = self.play.downgrade();
+        let play_label = self.play_label.clone();
         title.connect_css_classes_notify(move |title| {
             let Some(chip) = chip.upgrade() else { return };
-            let playing = title.has_css_class("track-row-playing")
-                && !title.has_css_class("track-row-paused");
+            let current = title.has_css_class("track-row-playing");
+            let playing = current && !title.has_css_class("track-row-paused");
+            if let Some(play) = play.upgrade() {
+                if current {
+                    play.add_css_class("freequency-current-target");
+                } else {
+                    play.remove_css_class("freequency-current-target");
+                }
+                play.set_icon_name(if playing {
+                    "rufin-media-playback-pause-symbolic"
+                } else {
+                    "rufin-media-playback-start-symbolic"
+                });
+                let label = if playing { "Pause" } else if current { "Resume" } else { &play_label };
+                bind_widget_tooltip(&play, label);
+                crate::widgets::localization::bind_widget_accessible_label(&play, label);
+            }
             if playing && chip.first_child().is_none() {
                 let indicator = crate::widgets::playing_indicator::PlayingIndicator::new();
                 indicator.set_hexpand(true);
@@ -140,6 +159,19 @@ impl CoverHoverControls {
         overlay.add_overlay(&self.shade);
         overlay.add_overlay(&self.morph);
         overlay.add_overlay(&self.playing);
+        let cover = overlay.downgrade();
+        self.playing.connect_visible_notify(move |chip| {
+            if let Some(cover) = cover.upgrade() {
+                if chip.is_visible() {
+                    cover.add_css_class("freequency-playing-cover");
+                } else {
+                    cover.remove_css_class("freequency-playing-cover");
+                }
+            }
+        });
+        if self.playing.is_visible() {
+            overlay.add_css_class("freequency-playing-cover");
+        }
         if let Some(rating) = &self.rating {
             overlay.add_overlay(&rating.root);
         }

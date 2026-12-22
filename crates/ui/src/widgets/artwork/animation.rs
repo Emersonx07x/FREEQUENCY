@@ -8,9 +8,15 @@ use gtk::{gdk, glib, prelude::*};
 
 use super::ArtworkTile;
 
-#[derive(Default)]
 pub(super) struct Animations {
     sessions: HashMap<rufin_core::artwork::ArtworkKey, Weak<Session>>,
+    enabled: bool,
+}
+
+impl Default for Animations {
+    fn default() -> Self {
+        Self { sessions: HashMap::new(), enabled: true }
+    }
 }
 
 pub(super) struct Target {
@@ -21,12 +27,15 @@ pub(super) struct Target {
     pub size: Rc<Cell<i32>>,
     pub scale: Cell<f64>,
     pub presenting_frame: Rc<Cell<bool>>,
+    pub animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
 }
 
 pub(super) struct Session {
     bytes: Arc<[u8]>,
     targets: RefCell<Vec<Rc<Target>>>,
     render_size: Cell<u32>,
+    enabled: Cell<bool>,
+    poster: gdk::Texture,
     current: RefCell<gdk::Texture>,
     task: RefCell<Option<glib::JoinHandle<()>>>,
 }
@@ -37,6 +46,19 @@ pub(super) struct Lease {
 }
 
 impl Animations {
+    /// Collect live sessions before updating them, outside the manager's RefCell borrow.
+    pub fn set_enabled(&mut self, enabled: bool) -> Vec<Rc<Session>> {
+        if self.enabled == enabled {
+            return Vec::new();
+        }
+        self.enabled = enabled;
+        self.sessions.values().filter_map(Weak::upgrade).collect()
+    }
+
+    pub fn live_sessions(&self) -> Vec<Rc<Session>> {
+        self.sessions.values().filter_map(Weak::upgrade).collect()
+    }
+
     pub fn attach(
         &mut self,
         key: rufin_core::artwork::ArtworkKey,
@@ -48,6 +70,7 @@ impl Animations {
     ) -> Lease {
         self.sessions
             .retain(|_, session| session.strong_count() > 0);
+        let enabled = self.enabled;
         let session = self
             .sessions
             .iter()
@@ -62,6 +85,8 @@ impl Animations {
                     bytes,
                     targets: RefCell::new(Vec::new()),
                     render_size: Cell::new(0),
+                    enabled: Cell::new(enabled),
+                    poster: poster.clone(),
                     current: RefCell::new(poster),
                     task: RefCell::new(None),
                 });
@@ -103,22 +128,37 @@ impl Session {
 impl Target {
     fn mapped(&self) -> bool {
         self.generation.get() == self.expected_generation
-            && self.area.upgrade().is_some_and(|area| area.is_mapped())
+            && (self.area.upgrade().is_some_and(|area| crate::player::widget_can_render(&area))
+                || self.animation_mirrors.borrow().iter().any(|picture|
+                    picture.upgrade().is_some_and(|picture| crate::player::widget_can_render(&picture))))
     }
 }
 
 impl Session {
+    pub fn set_enabled(self: &Rc<Self>, enabled: bool) {
+        if self.enabled.replace(enabled) == enabled {
+            return;
+        }
+        if !enabled {
+            self.current.replace(self.poster.clone());
+        }
+        self.refresh();
+    }
+
     pub fn refresh(self: &Rc<Self>) {
         let current = self.current.borrow().clone();
         self.present(&current);
-        let size = self
-            .targets
-            .borrow()
-            .iter()
-            .filter(|target| target.mapped())
-            .map(|target| super::cover_decode_size(target.size.get(), target.scale.get()))
-            .max()
-            .unwrap_or(0);
+        let size = if self.enabled.get() {
+            self.targets
+                .borrow()
+                .iter()
+                .filter(|target| target.mapped())
+                .map(|target| super::cover_decode_size(target.size.get(), target.scale.get()))
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
         if self.render_size.replace(size) == size {
             return;
         }
@@ -199,8 +239,11 @@ impl Session {
                     };
                     session.current.replace(texture.clone());
                     session.present(&texture);
-                    session.render_size.get()
+                    let artist_motion = session.targets.borrow().iter().any(|target|
+                        !target.animation_mirrors.borrow().is_empty() && target.mapped());
+                    (session.render_size.get(), artist_motion)
                 };
+                let (size, artist_motion) = size;
                 if request_tx.send(size).await.is_err() {
                     break;
                 }
@@ -209,6 +252,9 @@ impl Session {
                 } else {
                     frame.duration
                 };
+                let duration = if artist_motion {
+                    duration.max(Duration::from_millis(34))
+                } else { duration };
                 glib::timeout_future(duration).await;
             }
         })));
@@ -220,11 +266,18 @@ impl Session {
             .borrow()
             .iter()
             .filter(|target| target.mapped())
-            .filter_map(|target| {
-                Some((
-                    target.picture.upgrade()?,
-                    Rc::clone(&target.presenting_frame),
-                ))
+            .flat_map(|target| {
+                let mut pictures: Vec<_> = target.animation_mirrors.borrow().iter()
+                    .filter_map(|picture| picture.upgrade())
+                    .filter(|picture| crate::player::widget_can_render(picture))
+                    .collect();
+                if let Some(picture) = target.picture.upgrade()
+                    && crate::player::widget_can_render(&picture)
+                {
+                    pictures.push(picture);
+                }
+                pictures.into_iter().map(|picture|
+                    (picture, Rc::clone(&target.presenting_frame))).collect::<Vec<_>>()
             })
             .collect();
         for (picture, presenting_frame) in pictures {

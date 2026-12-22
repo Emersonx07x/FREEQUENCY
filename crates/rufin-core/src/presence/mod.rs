@@ -10,7 +10,9 @@ use playback::{CurrentMedia, TransportStatus, TransportView};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const DEFAULT_CLIENT_ID: &str = "1505345384686419979";
+// Public Application ID registered for FREEQUENCY in the Discord Developer Portal.
+pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";
+const UPSTREAM_CLIENT_ID: &str = "1505345384686419979";
 pub const APP_ICON_ASSET: &str = "rufin";
 
 const MAX_TEXT_LENGTH: usize = 127;
@@ -21,9 +23,9 @@ pub enum DisplayType {
     #[serde(rename = "artist")]
     Artist,
     #[serde(rename = "application", alias = "app")]
-    #[default]
     Application,
     #[serde(rename = "song")]
+    #[default]
     Track,
 }
 
@@ -36,6 +38,13 @@ pub struct Settings {
     pub client_id: String,
     #[serde(rename = "discord_display_type")]
     pub display_type: DisplayType,
+    /// Migrate the former application-name default once, then keep the person's choice.
+    #[serde(rename = "discord_status_v2", default)]
+    pub status_v2: bool,
+    #[serde(rename = "discord_show_covers")]
+    pub show_covers: bool,
+    #[serde(rename = "discord_show_logo")]
+    pub show_logo: bool,
     /// Song and artist links: MusicBrainz when the track has its IDs, Last.fm otherwise.
     #[serde(rename = "discord_links")]
     pub links: bool,
@@ -50,7 +59,10 @@ impl Default for Settings {
         Self {
             enabled: false,
             client_id: DEFAULT_CLIENT_ID.to_string(),
-            display_type: DisplayType::Application,
+            display_type: DisplayType::Track,
+            status_v2: true,
+            show_covers: true,
+            show_logo: true,
             links: true,
             show_paused: false,
             show_as_listening: true,
@@ -60,8 +72,14 @@ impl Default for Settings {
 
 impl Settings {
     pub fn sanitize(&mut self) {
+        if !self.status_v2 {
+            if self.display_type == DisplayType::Application {
+                self.display_type = DisplayType::Track;
+            }
+            self.status_v2 = true;
+        }
         self.client_id = self.client_id.trim().to_string();
-        if self.client_id.is_empty() {
+        if self.client_id.is_empty() || self.client_id == UPSTREAM_CLIENT_ID {
             self.client_id = DEFAULT_CLIENT_ID.to_string();
         }
     }
@@ -148,7 +166,9 @@ fn follow_discord(
         return;
     }
     let shown = |stored: &crate::settings::StoredSettings| {
-        stored.ui.rich_presence.enabled && !stored.ui.no_third_parties()
+        stored.ui.rich_presence.enabled
+            && !stored.ui.rich_presence.client_id.is_empty()
+            && !stored.ui.no_third_parties()
     };
     let mut running = shown(&settings.load()).then(|| Running::start(runtime, settings, playback));
     let (handle, file) = (runtime.clone(), settings.clone());
@@ -161,6 +181,7 @@ fn follow_discord(
             if before.rich_presence != after.rich_presence
                 || before.no_third_parties() != after.no_third_parties()
                 || before.lookup_policy() != after.lookup_policy()
+                || before.artwork_policy() != after.artwork_policy()
             {
                 match (shown(current), &running) {
                     (true, Some(running)) => running
@@ -260,9 +281,10 @@ impl Activity {
         let duration_millis = view.duration_millis;
         let elapsed_millis = (view.position_millis as f64 / view.playback_rate) as u64;
         let duration_millis = (duration_millis as f64 / view.playback_rate) as u64;
+        let untimed_radio = media.live.as_ref().is_some_and(|live| !live.timed);
         let started_at_millis = match playback_state {
-            PlaybackState::Playing => Some(now_millis.saturating_sub(elapsed_millis)),
-            PlaybackState::Paused => None,
+            PlaybackState::Playing if !untimed_radio => Some(now_millis.saturating_sub(elapsed_millis)),
+            _ => None,
         };
         Some(Self {
             settings: settings.clone(),
@@ -306,16 +328,33 @@ pub fn visible_playback_state(
 
 fn activity_json(activity: &Activity) -> Value {
     let track = &activity.media;
-    let (small_image, small_text) = match activity.playback_state {
-        PlaybackState::Playing => ("playing", "Playing"),
-        PlaybackState::Paused => ("paused", "Paused"),
+    let metadata = &track.row.track.metadata;
+    let unannounced = track.live.as_ref().is_some_and(|live| !live.announced);
+    let details = if unannounced {
+        track.live.as_ref().map_or(metadata.title.as_str(), |live| live.station.as_str())
+    } else {
+        metadata.title.as_str()
+    };
+    let (playback_asset, playback_label) = match activity.playback_state {
+        PlaybackState::Playing => ("playing", localization::tr("Playing")),
+        PlaybackState::Paused => ("paused", localization::tr("Paused")),
+    };
+    let covered = activity.large_image != APP_ICON_ASSET;
+    // Never request an additional, unregistered logo asset: the existing application icon
+    // remains the fallback and becomes the secondary image when cover art is available.
+    let branded = covered && activity.settings.show_logo;
+    let small_image = if branded { APP_ICON_ASSET } else { playback_asset };
+    let small_text = if branded {
+        format!("FREEQUENCY · {playback_label}")
+    } else {
+        playback_label
     };
     let mut value = json!({
-        "details": discord_text(&track.row.track.metadata.title, "Idle"),
+        "details": discord_text(details, "FREEQUENCY"),
         "assets": {
             "large_image": activity.large_image,
             "small_image": small_image,
-            "small_text": small_text,
+            "small_text": discord_text(&small_text, "FREEQUENCY"),
         },
         "timestamps": {},
         "instance": false,
@@ -323,8 +362,9 @@ fn activity_json(activity: &Activity) -> Value {
         "type": if activity.settings.show_as_listening { 2 } else { 0 },
     });
     // A track by no one leaves its artist out, and one on no album its cover's caption.
-    let metadata = &track.row.track.metadata;
-    if !metadata.artist.trim().is_empty() {
+    if unannounced {
+        value["state"] = json!(localization::tr("Live radio"));
+    } else if !metadata.artist.trim().is_empty() {
         value["state"] = json!(discord_text(&metadata.artist, ""));
     }
     if !metadata.album.trim().is_empty() {
@@ -367,7 +407,7 @@ fn activity_urls(activity: &Activity) -> (Option<String>, Option<String>) {
         .map(str::trim)
         .filter(|artist| !artist.is_empty())
         .unwrap_or(track_artist);
-    if !activity.settings.links {
+    if !activity.settings.links || track.live.as_ref().is_some_and(|live| !live.announced) {
         return (None, None);
     }
     let metadata = &track.row.track.metadata;
@@ -455,4 +495,54 @@ fn encode_segment(value: &str) -> String {
         }
     }
     encoded
+}
+
+#[cfg(test)]
+mod freequency_client_id_tests {
+    use super::{DEFAULT_CLIENT_ID, DisplayType, Settings, UPSTREAM_CLIENT_ID};
+
+    #[test]
+    fn upgrades_old_status_once_and_preserves_the_new_choice() {
+        let mut settings: Settings = serde_json::from_value(serde_json::json!({
+            "discord_display_type": "application"
+        })).unwrap();
+        assert!(!settings.status_v2);
+        settings.sanitize();
+        assert_eq!(settings.display_type, DisplayType::Track);
+        assert!(settings.show_covers && settings.show_logo);
+        settings.display_type = DisplayType::Application;
+        let mut saved: Settings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+        saved.sanitize();
+        assert_eq!(saved.display_type, DisplayType::Application);
+        let mut artist: Settings = serde_json::from_value(serde_json::json!({
+            "discord_display_type": "artist"
+        })).unwrap();
+        artist.sanitize();
+        assert_eq!(artist.display_type, DisplayType::Artist);
+    }
+
+    #[test]
+    fn new_settings_use_freequency_id() {
+        let settings = Settings::default();
+        assert_eq!(settings.client_id, DEFAULT_CLIENT_ID);
+        assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn migrates_empty_and_upstream_ids_but_keeps_custom_ids() {
+        for old in ["", UPSTREAM_CLIENT_ID, "  "] {
+            let mut settings = Settings {
+                client_id: old.to_string(),
+                ..Settings::default()
+            };
+            settings.sanitize();
+            assert_eq!(settings.client_id, DEFAULT_CLIENT_ID);
+        }
+        let mut custom = Settings {
+            client_id: "123456789012345678".to_string(),
+            ..Settings::default()
+        };
+        custom.sanitize();
+        assert_eq!(custom.client_id, "123456789012345678");
+    }
 }

@@ -302,6 +302,8 @@ impl LyricsPane {
         settings: &rufin_core::settings::Settings,
         writable: bool,
         offset: i64,
+        radio: Option<rufin_core::stations::RadioNowPlaying>,
+        artwork: &Rc<crate::widgets::artwork::ArtworkState>,
         seek: Rc<dyn Fn(u64)>,
     ) {
         use rufin_core::lyrics::{CurrentLyrics, CurrentLyricsContent};
@@ -333,6 +335,8 @@ impl LyricsPane {
         let available = document.is_some();
         let (search_label, search_enabled) = if settings.application.private_mode {
             (tr("Private mode is on"), false)
+        } else if radio.as_ref().is_some_and(|info| info.title.is_none()) {
+            (tr(msgid("No song details announced by this station")), false)
         } else if current_media.is_some() {
             (tr("Search lyrics"), true)
         } else {
@@ -353,7 +357,7 @@ impl LyricsPane {
             !instrumental,
         );
         self.set_offset_action(offset, available);
-        if current_media.is_some() && media_id.is_some() && !matches_current {
+        if radio.is_none() && current_media.is_some() && media_id.is_some() && !matches_current {
             self.hide_content();
             return;
         }
@@ -372,6 +376,8 @@ impl LyricsPane {
                 prepared: Arc::clone(prepared),
                 credit,
             }
+        } else if let Some(radio) = radio {
+            LyricsPaneContent::Radio(radio)
         } else if instrumental {
             LyricsPaneContent::Instrumental
         } else if loading && matches_current {
@@ -390,7 +396,7 @@ impl LyricsPane {
                 },
             )
         };
-        self.set_content(content, seek);
+        self.set_content(content, artwork, seek);
     }
 }
 
@@ -525,6 +531,7 @@ pub enum LyricsPaneContent {
         /// The line after the lyrics that names who gave them.
         credit: Option<String>,
     },
+    Radio(rufin_core::stations::RadioNowPlaying),
     Instrumental,
     Loading,
     Empty(String),
@@ -561,6 +568,7 @@ impl PartialEq for LyricsPaneContent {
                     && Arc::ptr_eq(prepared, next_prepared)
                     && credit == next_credit
             }
+            (Self::Radio(previous), Self::Radio(next)) => previous == next,
             (Self::Instrumental, Self::Instrumental) | (Self::Loading, Self::Loading) => true,
             (Self::Empty(previous), Self::Empty(next)) => previous == next,
             _ => false,
@@ -903,7 +911,12 @@ impl LyricsPane {
         self.restart_follow_tracking();
     }
 
-    pub fn set_content(&self, content: LyricsPaneContent, seek: Rc<dyn Fn(u64)>) {
+    fn set_content(
+        &self,
+        content: LyricsPaneContent,
+        artwork: &Rc<crate::widgets::artwork::ArtworkState>,
+        seek: Rc<dyn Fn(u64)>,
+    ) {
         self.body.set_visible(true);
         if self.content.borrow().as_ref() == Some(&content) {
             return;
@@ -963,6 +976,44 @@ impl LyricsPane {
                 label.add_css_class("lyrics-credit");
                 self.body.append(&label);
             }
+        } else if let LyricsPaneContent::Radio(info) = &content {
+            let panel = gtk::Box::new(gtk::Orientation::Vertical, 9);
+            panel.set_halign(gtk::Align::Fill);
+            panel.set_valign(gtk::Align::Center);
+            panel.set_vexpand(true);
+            panel.set_margin_top(16);
+            panel.set_margin_bottom(16);
+            panel.set_margin_start(16);
+            panel.set_margin_end(16);
+            let cover = crate::widgets::artwork::ArtworkTile::new(112);
+            cover.area.add_css_class("station-cover");
+            artwork.bind_artwork_tile(&cover,
+                crate::widgets::library_fields::opaque_artwork(info.artwork_binding.as_deref()), 112);
+            let cover_widget = cover.widget();
+            cover_widget.set_halign(gtk::Align::Center);
+            panel.append(&cover_widget);
+
+            let add_label = |text: &str, class: &str| {
+                let label = gtk::Label::new(Some(text));
+                label.set_wrap(true);
+                label.set_justify(gtk::Justification::Center);
+                label.set_halign(gtk::Align::Center);
+                label.add_css_class(class);
+                panel.append(&label);
+            };
+            add_label(&tr(msgid("Live radio")), "caption");
+            add_label(&info.station, "title-2");
+            if let Some(channel) = &info.channel { add_label(channel, "dim-label"); }
+            if let Some(title) = &info.title {
+                add_label(title, "title-3");
+                if let Some(artist) = &info.artist { add_label(artist, "dim-label"); }
+            } else {
+                add_label(&tr(msgid("No song details announced by this station")), "dim-label");
+            }
+            if let Some(format) = &info.format { add_label(format, "caption"); }
+            if !info.genres.is_empty() { add_label(&info.genres.join(" · "), "caption"); }
+            if !info.description.is_empty() { add_label(&info.description, "dim-label"); }
+            self.body.append(&panel);
         } else if matches!(&content, LyricsPaneContent::Instrumental) {
             let indicator = gtk::Box::new(gtk::Orientation::Vertical, 20);
             indicator.set_halign(gtk::Align::Center);

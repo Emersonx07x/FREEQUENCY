@@ -19,6 +19,7 @@ pub(crate) struct Topbar {
     search_label: gtk::Label,
     search_shortcut: adw::ShortcutLabel,
     pub menu: gtk::MenuButton,
+    fullscreen_toggle: gtk::Button,
     sidebar: gtk::Button,
     navigation: gtk::Box,
     /// Holds the fullscreen player's own buttons, ahead of the library's.
@@ -124,6 +125,7 @@ impl Topbar {
             search_label: gtk::Label,
             search_shortcut: adw::ShortcutLabel,
             menu: gtk::MenuButton,
+            fullscreen_toggle: gtk::Button,
             sidebar: gtk::Button,
             navigation: gtk::Box,
             player_host: gtk::Box,
@@ -173,6 +175,7 @@ impl Topbar {
             search_label,
             search_shortcut,
             menu,
+            fullscreen_toggle,
             sidebar,
             navigation,
             player_host,
@@ -293,6 +296,23 @@ impl Topbar {
                 &self.search_label,
             )));
         super::navigation::install_primary_menu(&self.menu, shell);
+        let update_fullscreen = |window: &gtk::ApplicationWindow, button: &gtk::Button| {
+            let (icon, text) = if window.is_fullscreen() {
+                ("rufin-view-restore-symbolic", "Exit Fullscreen")
+            } else {
+                ("rufin-view-fullscreen-symbolic", "Enter Fullscreen")
+            };
+            button.set_icon_name(icon);
+            crate::widgets::localization::bind_widget_tooltip(button, text);
+            crate::widgets::localization::bind_widget_accessible_label(button, text);
+        };
+        update_fullscreen(&shell.chrome.window, &self.fullscreen_toggle);
+        let button = self.fullscreen_toggle.downgrade();
+        shell.chrome.window.connect_notify_local(Some("fullscreened"), move |window, _| {
+            if let Some(button) = button.upgrade() {
+                update_fullscreen(window, &button);
+            }
+        });
         crate::preferences::preferences::controller::bind_popover(&shell, &self.controller);
         let offer = crate::preferences::preferences::rooms::bind_popover(shell, &self.rooms);
         self.room_offer.replace(Some(Box::new(offer)));

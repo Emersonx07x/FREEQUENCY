@@ -1041,6 +1041,9 @@ impl PluginOwner {
                 let Some(owner) = owner.upgrade() else {
                     return;
                 };
+                if !owner.settings.load().plugins.allowed || owner.plugins.read().is_empty() {
+                    continue;
+                }
                 for item in &changed.items {
                     let (kind, id) = match &item.target {
                         library::FavoriteTarget::Track(id) => ("track", id),
@@ -1052,19 +1055,19 @@ impl PluginOwner {
                         .map(|rating| (rating / 10).clamp(1, 10));
                     owner.tell(
                         Place::Favorites,
-                        serde_json::json!({
+                        || serde_json::json!({
                             "kind": kind, "id": id,
                             "favorite": item.favorite, "rating": rating,
                         }),
                     );
                 }
                 if changed.all || !changed.sources.is_empty() {
-                    owner.tell(Place::Library, serde_json::Value::Null);
+                    owner.tell(Place::Library, || serde_json::Value::Null);
                 }
                 for download in &changed.downloads {
                     owner.tell(
                         Place::Downloads,
-                        serde_json::json!({"id": download.uri, "downloaded": download.downloaded}),
+                        || serde_json::json!({"id": download.uri, "downloaded": download.downloaded}),
                     );
                 }
             }
@@ -1484,11 +1487,16 @@ impl PluginOwner {
 
     /// Tells every plugin that is on and listens at `place` what happened. Nothing waits for
     /// them: they are told on Rufin's runtime, and what one answers is not used.
-    fn tell(&self, place: Place, what: serde_json::Value) {
+    fn tell(&self, place: Place, payload: impl FnOnce() -> serde_json::Value) {
         let Some(runtime) = self.runtime.get() else {
             return;
         };
-        for plugin in self.adding(place) {
+        let listeners = self.adding(place);
+        if listeners.is_empty() {
+            return;
+        }
+        let what = payload();
+        for plugin in listeners {
             let what = what.clone();
             runtime.spawn(async move {
                 // A failure is in the log, where `call` writes it.
@@ -2144,18 +2152,17 @@ struct Script {
 impl crate::playback::PlayListener for PluginOwner {
     /// Tells plugins what plays now; no track when nothing does.
     fn now_playing(&self, track: Option<&library::TrackMetadata>) {
-        let playing = track.map(|track| tables::track(None, track));
-        self.tell(
-            Place::NowPlaying,
-            playing.unwrap_or(serde_json::Value::Null),
-        );
+        self.tell(Place::NowPlaying, || {
+            track.map(|track| tables::track(None, track))
+                .unwrap_or(serde_json::Value::Null)
+        });
     }
 
     /// Tells plugins of a listen Rufin recorded.
     fn listened(&self, listen: &library::ListenWrite) {
         self.tell(
             Place::Listens,
-            serde_json::json!({
+            || serde_json::json!({
                 "title": listen.title,
                 "artist": listen.artist,
                 "album": listen.album,
