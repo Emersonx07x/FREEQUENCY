@@ -1,6 +1,8 @@
 pub(crate) mod lifecycle;
 #[cfg(target_os = "windows")]
 mod quick_panel;
+#[cfg(target_os = "windows")]
+mod recognition_panel;
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -43,6 +45,8 @@ pub(crate) struct DesktopState {
     tray_playback: RefCell<Option<desktop_integration::TrayPlayback>>,
     #[cfg(target_os = "windows")]
     quick_panel: RefCell<Option<Rc<quick_panel::QuickPanel>>>,
+    #[cfg(target_os = "windows")]
+    recognition: recognition_panel::RecognitionState,
     /// GTK's cookie while playback keeps the computer from suspending; 0 when GTK refused.
     suspend_inhibit: Cell<Option<u32>>,
     #[cfg(target_os = "linux")]
@@ -91,6 +95,8 @@ impl DesktopState {
             tray_playback: RefCell::new(None),
             #[cfg(target_os = "windows")]
             quick_panel: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            recognition: Default::default(),
             suspend_inhibit: Cell::new(None),
             #[cfg(target_os = "linux")]
             background_access: Cell::new(BackgroundAccess::Unavailable),
@@ -127,7 +133,10 @@ impl Shell {
         self.chrome.window.set_visible(false);
         self.shutdown_tray();
         #[cfg(target_os = "windows")]
-        desktop_integration::jump_list::clear();
+        {
+            self.desktop.recognition.close();
+            desktop_integration::jump_list::clear();
+        }
 
         let products = self.products.clone();
         let storage_reset = Rc::clone(&self.storage_reset);
@@ -462,6 +471,8 @@ impl Shell {
     }
 
     pub(crate) fn refresh_tray(&self) {
+        #[cfg(target_os = "windows")]
+        self.desktop.recognition.privacy_changed(self);
         // Private mode must remove the track text immediately, without waiting
         // for a new playback projection or fetching any metadata.
         #[cfg(target_os = "windows")]
@@ -493,6 +504,11 @@ impl Shell {
         drop(previous);
         self.refresh_tray_audio_outputs();
         self.refresh_tray_panel();
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn identify_music(self: &Rc<Self>) {
+        recognition_panel::RecognitionState::open(self);
     }
 
     #[cfg(target_os = "windows")]
@@ -605,6 +621,8 @@ impl Shell {
                     desktop_integration::TrayIntent::Present => shell.present_from_tray(),
                     #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::OpenQuickPanel => shell.open_tray_panel(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::IdentifyMusic => shell.identify_music(),
                     desktop_integration::TrayIntent::OpenSettings => {
                         shell.present_from_tray();
                         crate::preferences::preferences::present_preferences_dialog(&shell);

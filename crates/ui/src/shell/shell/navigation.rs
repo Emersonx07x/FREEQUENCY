@@ -82,6 +82,8 @@ pub(crate) struct NavigationWidgets {
     pub(super) left_resize_handle: gtk::Box,
     pub(super) normal_nav_panel: gtk::Box,
     pub(super) brand_neon: gtk::DrawingArea,
+    pub(super) recognition_brand_button: gtk::Button,
+    pub(super) recognition_rail_button: gtk::Button,
     /// The full sidebar's entries, which keep their width while the sidebar moves.
     pub(super) normal_nav: gtk::Box,
     pub(super) normal_nav_routes: adw::Sidebar,
@@ -600,6 +602,24 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
     super::brand_glow::install(shell, &shell.navigation_view.brand_neon);
+    for button in [
+        &shell.navigation_view.recognition_brand_button,
+        &shell.navigation_view.recognition_rail_button,
+    ] {
+        button.set_visible(cfg!(target_os = "windows"));
+        #[cfg(target_os = "windows")]
+        {
+            let label = tr("Identify music");
+            button.set_tooltip_text(Some(&label));
+            button.update_property(&[gtk::accessible::Property::Label(&label)]);
+            let weak = Rc::downgrade(shell);
+            button.connect_clicked(move |_| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.identify_music();
+                }
+            });
+        }
+    }
     let weak_shell = Rc::downgrade(shell);
     shell
         .navigation_view

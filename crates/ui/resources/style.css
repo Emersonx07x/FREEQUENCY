@@ -5183,3 +5183,40 @@ row .plugin-lines text { background: transparent; }
   border-radius: 99px;
   background: var(--accent-bg-color);
 }
+
+/* Recognition actions sit above navigation, never inside the ordered routes.
+   The wide action is transparent so the existing brand art and glow stay. */
+button.freequency-recognition-brand {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 14px;
+}
+button.freequency-recognition-brand:hover,
+button.freequency-recognition-rail:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 9%, transparent);
+}
+button.freequency-recognition-brand:focus-visible,
+button.freequency-recognition-rail:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+button.freequency-recognition-rail {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 2px;
+  border-radius: 10px;
+}
+.freequency-recognition-panel {
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+}
+.freequency-recognition-result {
+  padding: 10px;
+  border: 1px solid var(--shell-separator-color);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--shell-frame-bg-color) 95%, var(--window-fg-color));
+}

@@ -16,6 +16,8 @@ mod path_display;
 mod thumbbar;
 mod tray;
 #[cfg(any(target_os = "windows", test))]
+pub mod recognition;
+#[cfg(any(target_os = "windows", test))]
 mod tray_playback;
 
 #[cfg(target_os = "windows")]

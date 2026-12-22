@@ -224,6 +224,8 @@ pub async fn build(
     crate::objects!(navigation_builder, navigation_resource, {
         normal_nav_panel: gtk::Box,
         brand_neon: gtk::DrawingArea,
+        recognition_brand_button: gtk::Button,
+        recognition_rail_button: gtk::Button,
         sidebar_modes: gtk::Overlay,
         normal_nav: gtk::Box,
         normal_nav_routes: adw::Sidebar,
@@ -309,6 +311,8 @@ pub async fn build(
         left_resize_handle,
         normal_nav_panel,
         brand_neon,
+        recognition_brand_button,
+        recognition_rail_button,
         normal_nav,
         normal_nav_routes,
         normal_nav_pins,

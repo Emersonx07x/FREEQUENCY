@@ -463,3 +463,55 @@ assert pt[(None, "Quick panel")][1] == ["Painel rápido"]
 for test in ("desktop-integration freequency_tray_panel_", "ui freequency_tray_panel_cache_"):
     assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows companion quick panel, sole Shell ownership, privacy, bounded cached artwork and position updates; visual and hardware tests pending.")
+
+# Recognition 1.0 stage 1: one on-demand metadata-only Windows controller.
+recognition = read("crates/desktop-integration/src/recognition.rs")
+recognition_panel = read("crates/ui/src/shell/player/desktop/recognition_panel.rs")
+recognition_deps = read("crates/desktop-integration/Cargo.toml")
+for token in (
+    '"Media_Control"', '"Win32_System_WinRT"', 'windows-future = "0.3.2"',
+):
+    assert token in recognition_deps, token
+for token in (
+    'Manager::RequestAsync()', 'manager.GetSessions()', 'session.SourceAppUserModelId()',
+    'app_identity::STABLE_APP_ID', 'status == Status::Playing',
+    'if !playing(&session).unwrap_or(false)', 'operation.Cancel()',
+    'MAX_SESSIONS: u32 = 24', 'MAX_RESULTS: usize = 8',
+    'TOTAL_WAIT: Duration = Duration::from_secs(8)',
+    'freequency_recognition_cancelled_does_not_query_windows',
+):
+    assert token in recognition, token
+assert recognition.index('if own_session(&source)') < recognition.index('session.TryGetMediaPropertiesAsync()')
+for token in ('ActivateAudioInterfaceAsync(', 'IAudioCaptureClient', '.TryPlayAsync(', '.TrySkipNextAsync(', 'reqwest::'):
+    assert token not in recognition, token
+assert 'IDENTIFY_MUSIC_ID => TrayIntent::IdentifyMusic' in tray_native
+assert 'MenuItem::with_id(IDENTIFY_MUSIC_ID, tr("Identify music"), true, None)' in tray_native
+assert 'TrayIntent::IdentifyMusic => shell.identify_music()' in tray_lifecycle
+assert 'recognition_panel::RecognitionState::open(self)' in tray_lifecycle
+assert 'self.desktop.recognition.privacy_changed(self)' in tray_lifecycle
+assert 'self.desktop.recognition.close()' in tray_lifecycle
+assert 'shell.identify_music();' in nav
+assert 'button.set_visible(cfg!(target_os = "windows"));' in nav
+navigation_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
+for ident in ('recognition_brand_button', 'recognition_rail_button'):
+    button = navigation_ui.find(f".//object[@id='{ident}']")
+    assert button is not None and button.get("class") == "GtkButton"
+    assert button.find("property[@name='visible']").text == "false"
+    assert ident in nav
+assert navigation_ui.find(".//object[@id='recognition_rail_button']/property[@name='height-request']").text == "44"
+for token in (
+    'shell.settings.current.borrow().no_third_parties()',
+    'if state.running.borrow().is_some()', 'spawn_blocking(move || identify_external_sessions',
+    'cancel.store(true, Ordering::Relaxed)', 'Arc::ptr_eq(current, &cancel)',
+    'Rc::ptr_eq(&old, &current)', 'if blocked(&shell)', 'panel.clear_results()',
+    'shell.search_session.set_mode(library::SearchMode::Title)',
+    'shell.search_session.submit()', 'chooser.save_future(Some(&panel.window))',
+    'if blocked(&shell) || !current || file.path().is_none()',
+    'file.replace_contents_future(', 'gdk::Key::Escape',
+):
+    assert token in recognition_panel, token
+assert 'timeout_add' not in recognition_panel and '.application(' not in recognition_panel
+assert pt[(None, "Identify music")][1] == ["Identificar música"]
+assert pt[(None, "Save discovery")][1] == ["Salvar descoberta"]
+assert "run_filter desktop-integration freequency_recognition_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: on-demand Windows media-session lookup, shared entry points, cancellation, privacy, metadata-only results and explicit save; Windows API and visual checks pending.")

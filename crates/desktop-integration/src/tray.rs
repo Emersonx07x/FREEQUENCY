@@ -4,6 +4,8 @@ pub enum TrayIntent {
     OpenSettings,
     #[cfg(target_os = "windows")]
     OpenQuickPanel,
+    #[cfg(target_os = "windows")]
+    IdentifyMusic,
     PlayPause,
     PreviousTrack,
     NextTrack,
@@ -460,6 +462,8 @@ mod native {
     const SHOW_ID: &str = "rufin-tray-show";
     #[cfg(target_os = "windows")]
     const QUICK_PANEL_ID: &str = "rufin-tray-quick-panel";
+    #[cfg(target_os = "windows")]
+    const IDENTIFY_MUSIC_ID: &str = "rufin-tray-identify-music";
     const PLAY_PAUSE_ID: &str = "rufin-tray-play-pause";
     const PREVIOUS_ID: &str = "rufin-tray-previous";
     const NEXT_ID: &str = "rufin-tray-next";
@@ -645,6 +649,8 @@ mod native {
             let show = MenuItem::with_id(SHOW_ID, tr("Show Rufin"), true, None);
             #[cfg(target_os = "windows")]
             let panel = MenuItem::with_id(QUICK_PANEL_ID, tr("Open quick panel"), true, None);
+            #[cfg(target_os = "windows")]
+            let identify = MenuItem::with_id(IDENTIFY_MUSIC_ID, tr("Identify music"), true, None);
             let play_pause = MenuItem::with_id(PLAY_PAUSE_ID, tr("Play/Pause"), true, None);
             #[cfg(target_os = "windows")]
             let quick = QuickTrayItems::new(play_pause.clone(), private_mode)?;
@@ -669,6 +675,8 @@ mod native {
                 &show,
                 #[cfg(target_os = "windows")]
                 &panel,
+                #[cfg(target_os = "windows")]
+                &identify,
                 &separator_one,
                 &play_pause,
                 &previous,
@@ -828,6 +836,8 @@ mod native {
             SHOW_ID => TrayIntent::Present,
             #[cfg(target_os = "windows")]
             QUICK_PANEL_ID => TrayIntent::OpenQuickPanel,
+            #[cfg(target_os = "windows")]
+            IDENTIFY_MUSIC_ID => TrayIntent::IdentifyMusic,
             PLAY_PAUSE_ID => TrayIntent::PlayPause,
             PREVIOUS_ID => TrayIntent::PreviousTrack,
             NEXT_ID => TrayIntent::NextTrack,
@@ -927,6 +937,7 @@ mod native {
             #[cfg(target_os = "windows")]
             {
                 assert_eq!(menu_intent("rufin-tray-quick-panel"), Some(TrayIntent::OpenQuickPanel));
+                assert_eq!(menu_intent("rufin-tray-identify-music"), Some(TrayIntent::IdentifyMusic));
                 assert_eq!(menu_intent("rufin-tray-favorite"), Some(TrayIntent::ToggleFavorite));
                 assert_eq!(menu_intent("rufin-tray-volume-up"), Some(TrayIntent::VolumeUp));
                 assert_eq!(menu_intent("rufin-tray-volume-down"), Some(TrayIntent::VolumeDown));

@@ -8418,3 +8418,51 @@ msgstr "Ocultar a janela da barra de tarefas ao minimizar"
 
 msgid "Unknown track"
 msgstr "Faixa desconhecida"
+
+msgid "Identify music"
+msgstr "Identificar música"
+
+msgid "Music identification is unavailable in private or offline mode"
+msgstr "A identificação de músicas está indisponível no modo privado ou offline"
+
+msgid "Cancelling identification..."
+msgstr "Cancelando identificação…"
+
+msgid "Identifying music..."
+msgstr "Identificando música…"
+
+msgid "Identification cancelled"
+msgstr "Identificação cancelada"
+
+msgid "Media session lookup timed out"
+msgstr "A consulta às sessões multimídia excedeu o tempo limite"
+
+msgid "Windows media sessions are unavailable"
+msgstr "As sessões multimídia do Windows estão indisponíveis"
+
+msgid "Reads music information shared by active Windows apps. No audio is recorded or uploaded."
+msgstr "Lê informações de músicas compartilhadas por aplicativos ativos do Windows. Nenhum áudio é gravado ou enviado."
+
+msgid "No identifiable title. Some media sessions could not be read."
+msgstr "Nenhum título identificável. Algumas sessões multimídia não puderam ser lidas."
+
+msgid "No other active media session found"
+msgstr "Nenhuma outra sessão multimídia ativa encontrada"
+
+msgid "Results from Windows media sessions (partial)"
+msgstr "Resultados das sessões multimídia do Windows (parciais)"
+
+msgid "Results from Windows media sessions"
+msgstr "Resultados das sessões multimídia do Windows"
+
+msgid "Search in library"
+msgstr "Pesquisar na biblioteca"
+
+msgid "Save discovery"
+msgstr "Salvar descoberta"
+
+msgid "Discovery saved"
+msgstr "Descoberta salva"
+
+msgid "Could not save discovery"
+msgstr "Não foi possível salvar a descoberta"

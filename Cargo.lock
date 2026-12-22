@@ -1784,6 +1784,7 @@ dependencies = [
  "tray-icon",
  "url",
  "windows",
+ "windows-future",
  "winsafe",
 ]
 

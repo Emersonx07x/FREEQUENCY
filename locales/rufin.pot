@@ -7924,3 +7924,51 @@ msgstr ""
 
 msgid "Unknown track"
 msgstr ""
+
+msgid "Identify music"
+msgstr ""
+
+msgid "Music identification is unavailable in private or offline mode"
+msgstr ""
+
+msgid "Cancelling identification..."
+msgstr ""
+
+msgid "Identifying music..."
+msgstr ""
+
+msgid "Identification cancelled"
+msgstr ""
+
+msgid "Media session lookup timed out"
+msgstr ""
+
+msgid "Windows media sessions are unavailable"
+msgstr ""
+
+msgid "Reads music information shared by active Windows apps. No audio is recorded or uploaded."
+msgstr ""
+
+msgid "No identifiable title. Some media sessions could not be read."
+msgstr ""
+
+msgid "No other active media session found"
+msgstr ""
+
+msgid "Results from Windows media sessions (partial)"
+msgstr ""
+
+msgid "Results from Windows media sessions"
+msgstr ""
+
+msgid "Search in library"
+msgstr ""
+
+msgid "Save discovery"
+msgstr ""
+
+msgid "Discovery saved"
+msgstr ""
+
+msgid "Could not save discovery"
+msgstr ""

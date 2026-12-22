@@ -28,11 +28,13 @@ A base já contempla `tray_enabled`, `symbolic_tray_icon`, `keep_running_after_c
 
 ## Music Recognition 1.0 — reconhecimento de músicas externas ao player
 
-- [ ] Oferecer a mesma ação de identificação de música em três pontos: clique no logotipo de escorpião da barra lateral expandida; clique no escorpião simplificado, sem texto, no topo da barra lateral compacta/recolhida; opção Identificar música no menu de contexto da bandeja do Windows.
-- [ ] Na barra compacta, manter o botão fixo acima de Início, com área de clique coerente com os itens existentes (referência inicial: 40–44 px), imagem de alto contraste sem tipografia, tooltip Identificar música, nome acessível e suporte a teclado. Não acrescentar botão redundante à barra de reprodução.
-- [ ] Usar um único controlador de reconhecimento para os três pontos de acesso; indicar estados normal, foco/hover, reconhecimento em andamento, sucesso e falha de modo consistente e acessível (não depender apenas da cor).
-- [ ] Mostrar resultado em painel flutuante com título, artista, álbum, capa quando disponível, pesquisa na biblioteca e possibilidade de salvar a descoberta. Oferecer cancelamento e tratamento de indisponibilidade.
-- [ ] Primeira etapa: consultar sob demanda sessões de mídia do Windows (GSMTC), excluir a sessão do FREEQUENCY e tratar múltiplas fontes ativas, metadados incompletos e ausência de sessão.
+**Checkpoint:** os itens marcados abaixo indicam código preparado para a primeira etapa; compilação e testes interativos do Windows ainda pendentes. Esta etapa lê metadados, não reconhece o som.
+
+- [x] Oferecer a mesma ação de identificação de música em três pontos: clique no logotipo de escorpião da barra lateral expandida; clique no escorpião simplificado, sem texto, no topo da barra lateral compacta/recolhida; opção Identificar música no menu de contexto da bandeja do Windows.
+- [x] Na barra compacta, manter o botão fixo acima de Início, com área de clique coerente com os itens existentes (referência inicial: 40–44 px), imagem de alto contraste sem tipografia, tooltip Identificar música, nome acessível e suporte a teclado. Não acrescentar botão redundante à barra de reprodução.
+- [x] Usar um único controlador de reconhecimento para os três pontos de acesso; indicar estados normal, foco/hover, reconhecimento em andamento, sucesso e falha de modo consistente e acessível (não depender apenas da cor).
+- [ ] Mostrar resultado em painel flutuante com título, artista, álbum, capa quando disponível, pesquisa na biblioteca e possibilidade de salvar a descoberta. Oferecer cancelamento e tratamento de indisponibilidade. **Parcial:** painel, identificação da fonte, pesquisa, exportação TXT e cancelamento preparados; capas ainda não implementadas.
+- [x] Primeira etapa: consultar sob demanda sessões de mídia do Windows (GSMTC), excluir a sessão do FREEQUENCY e tratar múltiplas fontes ativas, metadados incompletos e ausência de sessão.
 - [ ] Segunda etapa, condicionada à prova de conceito: reconhecer áudio externo por captura WASAPI loopback de curta duração e serviço de reconhecimento acústico; avaliar isolamento de processos e restrições de captura, disponibilidade/licenciamento/API, custo e autenticação antes de disponibilizar a integração.
 - [ ] Capturar apenas mediante ação explícita, sem microfone ou gravação contínua; informar e solicitar consentimento antes de enviar áudio a terceiros; preservar modo privado/offline e liberar buffers após conclusão/cancelamento.
 - [ ] Não interferir na reprodução atual nem registrar scrobbles externos automaticamente. Respeitar redução de movimento e perfis de desempenho; validar Windows, bandeja e barra lateral normal/compacta.
