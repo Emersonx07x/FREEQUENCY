@@ -274,3 +274,32 @@ assert "StoreInUse" in read("crates/library/src/db.rs")
 assert "freequency_empty_open_payload_is_window_only" in read("scripts/freequency/test-release-windows.sh")
 assert "freequency_windows_gui_mutex_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows shortcut activation, profile-scoped startup mutex, foreground handoff and unchanged Store protection; compiled and interactive checks pending.")
+
+# The native artist-video import uses the existing animation cache/render path;
+# packaging must retain the GStreamer factories even without role auto-detection.
+motion = read("crates/audio-processing/src/artist_motion.rs")
+photo = read("crates/ui/src/library/artist_photo.rs")
+for token in [
+    "MAX_SECONDS: u64 = 15", "MAX_EDGE: i32 = 720", "FPS: u32 = 20",
+    "INPUT_LIMIT: u64 = 128 * 1024 * 1024", "OUTPUT_LIMIT: usize = 32 * 1024 * 1024",
+    "uridecodebin3 name=decoder", "gst::StreamType::VIDEO",
+    'decoder.connect("select-stream"', "webpenc quality=80", "videorate",
+    "sink.try_pull_sample", "set_state(gst::State::Null)", 'b"ANIM", &[0; 6]',
+]:
+    assert token in motion, token
+assert ".seek" not in motion and "autoaudiosink" not in motion
+assert "videoparsersbad videorate webp" in cmake
+assert "    webpenc\n" in cmake
+for token in [
+    '"*.mp4"', '"*.webm"', 'join("artist-motion")', "prepare_motion(path)",
+    "artist_motion_webp(&path)", "valid_motion(imported.path())",
+    "request.cancelled = true", "file.keep()", "PreparedMotion::Original(path)",
+]:
+    assert token in photo, token
+assert "run_filter ui artist_motion_video_import_" in read("scripts/freequency/test-release-windows.sh")
+assert "run_filter audio-processing artist_motion_mux_" in read("scripts/freequency/test-release-windows.sh")
+for name in ["artist-motion.mp4", "artist-motion.webm", "artist-motion-too-long.webm"]:
+    assert (ROOT / "crates/ui/tests/fixtures" / name).is_file()
+    assert f'include_bytes!("../../tests/fixtures/{name}")' in photo
+assert pt[(None, "Select artist animation or video")][1] == ["Escolher imagem animada ou vídeo…"]
+print("PASS: bounded silent MP4/WebM import, WebP mux, native plugin packaging, existing artwork path, test fixtures and PT-BR labels; Rust and Windows player tests pending.")

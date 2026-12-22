@@ -572,7 +572,7 @@ fn row_surface(
             let uri = artist.media_uri.clone();
             let motion_shell = Rc::clone(shell);
             surface.append_fixed_action(
-                msgid("Select animated artist image"),
+                msgid("Select artist animation or video"),
                 "rufin-image-x-generic-symbolic",
                 move || crate::library::artist_photo::choose_motion(&motion_shell, &uri, role),
             );

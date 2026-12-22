@@ -13,6 +13,8 @@ pub use analysis::{
     ANALYSIS_PASS, AnalyzedLoudness, AudioAnalysis, AudioFingerprint, Cues, FINGERPRINT_VERSION,
     GatingBlocks, Measure, WAVEFORM_POINTS, analyze_audio, integrated_loudness,
 };
+mod artist_motion;
+pub use artist_motion::{ArtistMotionError, artist_motion_webp};
 mod decode;
 pub use decode::{ContentFailure, DecodeError, content_failure};
 mod dop;

@@ -8302,8 +8302,8 @@ msgid "Paused"
 msgstr "Pausado"
 
 
-msgid "Select animated artist image"
-msgstr "Escolher imagem animada do artista…"
+msgid "Select artist animation or video"
+msgstr "Escolher imagem animada ou vídeo…"
 
 
 msgid "Remove animated artist image"
@@ -8376,3 +8376,24 @@ msgstr "Até 30 FPS; animações conforme suas preferências."
 
 msgid "Uses your configured FPS and animation settings."
 msgstr "Usa suas configurações de FPS e animações."
+
+msgid "Choose a video up to 15 seconds long."
+msgstr "Escolha um vídeo de até 15 segundos."
+
+msgid "The video or its animation is too large. Choose a smaller clip."
+msgstr "O vídeo ou a animação é muito grande. Escolha um clipe menor."
+
+msgid "Could not import the video. Choose a supported MP4 or WebM clip."
+msgstr "Não foi possível importar o vídeo. Escolha um clipe MP4 ou WebM compatível."
+
+msgid "Could not save the artist animation."
+msgstr "Não foi possível salvar a animação do artista."
+
+msgid "Another artist animation is being prepared."
+msgstr "Outra animação de artista está sendo preparada."
+
+msgid "Preparing artist video…"
+msgstr "Preparando vídeo do artista…"
+
+msgid "Artist video imported."
+msgstr "Vídeo do artista importado."

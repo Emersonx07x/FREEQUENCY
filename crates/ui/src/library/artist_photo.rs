@@ -4,6 +4,8 @@ use crate::shell::shell::Shell;
 use adw::prelude::*;
 use library::{ArtistRow, ArtworkCandidate, ArtworkImage, SourceId};
 use rufin_core::artwork::ArtworkBinding;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::UNIX_EPOCH;
 
@@ -148,16 +150,79 @@ fn valid_motion(path: &std::path::Path) -> bool {
         && matches!(animation.next_frame(), Ok(Some(_)))
 }
 
+struct PendingMotion {
+    identity: String,
+    cancelled: bool,
+}
+
+thread_local! {
+    // One bounded background import at a time; a reset invalidates its result.
+    static PENDING_MOTION: RefCell<Option<PendingMotion>> = const { RefCell::new(None) };
+}
+
+enum PreparedMotion {
+    Original(PathBuf),
+    Imported(tempfile::NamedTempFile),
+}
+
+enum MotionImportError {
+    InvalidImage,
+    Video(audio_processing::ArtistMotionError),
+    Save,
+}
+
+impl MotionImportError {
+    fn message(&self) -> String {
+        use audio_processing::ArtistMotionError;
+        match self {
+            Self::InvalidImage => localization::tr("Choose an animated GIF or WebP up to 32 MB."),
+            Self::Video(ArtistMotionError::TooLong) => localization::tr("Choose a video up to 15 seconds long."),
+            Self::Video(ArtistMotionError::TooLarge) => localization::tr("The video or its animation is too large. Choose a smaller clip."),
+            Self::Video(_) => localization::tr("Could not import the video. Choose a supported MP4 or WebM clip."),
+            Self::Save => localization::tr("Could not save the artist animation."),
+        }
+    }
+}
+
+fn is_video(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext|
+        ext.eq_ignore_ascii_case("mp4") || ext.eq_ignore_ascii_case("webm"))
+}
+
+fn prepare_motion(path: PathBuf) -> Result<PreparedMotion, MotionImportError> {
+    use std::io::Write;
+    if !is_video(&path) {
+        return if valid_motion(&path) {
+            Ok(PreparedMotion::Original(path))
+        } else {
+            Err(MotionImportError::InvalidImage)
+        };
+    }
+    let bytes = audio_processing::artist_motion_webp(&path).map_err(MotionImportError::Video)?;
+    let directory = rufin_core::paths::roots().data_dir().join("artist-motion");
+    std::fs::create_dir_all(&directory).map_err(|_| MotionImportError::Save)?;
+    let mut imported = tempfile::Builder::new().prefix("motion-").suffix(".webp")
+        .tempfile_in(directory).map_err(|_| MotionImportError::Save)?;
+    imported.write_all(&bytes).map_err(|_| MotionImportError::Save)?;
+    imported.flush().map_err(|_| MotionImportError::Save)?;
+    // Verify that the existing artwork decoder can play our derived file
+    // before ever replacing the artist's current preference.
+    if !valid_motion(imported.path()) {
+        return Err(MotionImportError::Video(audio_processing::ArtistMotionError::Decode));
+    }
+    Ok(PreparedMotion::Imported(imported))
+}
+
 pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("GIF / WebP"));
-    for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP"] {
+    filter.set_name(Some("GIF / WebP / MP4 / WebM"));
+    for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP", "*.mp4", "*.MP4", "*.webm", "*.WEBM"] {
         filter.add_pattern(pattern);
     }
     let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
-        .title(localization::tr("Select animated artist image"))
+        .title(localization::tr("Select artist animation or video"))
         .build();
     dialog.set_filters(Some(&filters));
     dialog.set_default_filter(Some(&filter));
@@ -168,24 +233,68 @@ pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
         let Ok(file) = dialog.open_future(Some(&window)).await else { return };
         let Some(path) = file.path() else { return };
         let Some(shell) = weak.upgrade() else { return };
-        let check = path.clone();
-        let task = shell.products.runtime.spawn(async move {
-            tokio::task::spawn_blocking(move || valid_motion(&check)).await.unwrap_or(false)
+        let started = PENDING_MOTION.with(|pending| {
+            let mut pending = pending.borrow_mut();
+            if pending.is_some() {
+                false
+            } else {
+                *pending = Some(PendingMotion { identity: identity.clone(), cancelled: false });
+                true
+            }
         });
-        drop(shell);
-        let valid = task.await.unwrap_or(false);
-        let Some(shell) = weak.upgrade() else { return };
-        if !valid {
+        if !started {
             shell.control_feedback.show_feedback_toast(
-                localization::tr("Choose an animated GIF or WebP up to 32 MB."),
+                localization::tr("Another artist animation is being prepared."),
             );
             return;
         }
-        let path = path.to_string_lossy().into_owned();
-        let _ = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
-            settings.appearance.freequency_artist_motion_images
-                .insert(identity.clone(), path.clone()).as_ref() != Some(&path)
+        if is_video(&path) {
+            shell.control_feedback.show_feedback_toast(
+                localization::tr("Preparing artist video…"),
+            );
+        }
+        let task = shell.products.runtime.spawn(async move {
+            tokio::task::spawn_blocking(move || prepare_motion(path)).await
+                .unwrap_or(Err(MotionImportError::Save))
         });
+        drop(shell);
+        let result = task.await.unwrap_or(Err(MotionImportError::Save));
+        let valid_request = PENDING_MOTION.with(|pending| {
+            pending.borrow_mut().take().is_some_and(|request| !request.cancelled)
+        });
+        let Some(shell) = weak.upgrade() else { return };
+        if !valid_request {
+            return;
+        }
+        let (path, imported) = match result {
+            Ok(PreparedMotion::Original(path)) => (path, false),
+            Ok(PreparedMotion::Imported(file)) => match file.keep() {
+                Ok((_, path)) => (path, true),
+                Err(_) => {
+                    shell.control_feedback.show_feedback_toast(MotionImportError::Save.message());
+                    return;
+                }
+            },
+            Err(error) => {
+                shell.control_feedback.show_feedback_toast(error.message());
+                return;
+            }
+        };
+        let path_text = path.to_string_lossy().into_owned();
+        let changed = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
+            settings.appearance.freequency_artist_motion_images
+                .insert(identity.clone(), path_text.clone()).as_ref() != Some(&path_text)
+        });
+        if changed.is_none() && imported {
+            // A newly generated path cannot already be the selected path.
+            // If saving failed, remove only the unreferenced derived file.
+            let _ = std::fs::remove_file(&path);
+            shell.control_feedback.show_feedback_toast(MotionImportError::Save.message());
+            return;
+        }
+        if imported {
+            shell.control_feedback.show_feedback_toast(localization::tr("Artist video imported."));
+        }
         shell.player_ui.reload_freequency_artist();
         shell.refresh_mounted_catalog();
     });
@@ -193,6 +302,13 @@ pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
 
 pub(crate) fn reset_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let identity = key(uri, album_artist);
+    PENDING_MOTION.with(|pending| {
+        if let Some(request) = pending.borrow_mut().as_mut()
+            && request.identity == identity
+        {
+            request.cancelled = true;
+        }
+    });
     let _ = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
         settings.appearance.freequency_artist_motion_images.remove(&identity).is_some()
     });
@@ -230,6 +346,57 @@ mod tests {
         assert!(super::valid_motion(&webp));
         assert!(!super::valid_motion(&fake));
         assert!(!super::valid_motion(&directory.path().join("missing.gif")));
+    }
+
+    #[test]
+    fn artist_motion_video_import_mp4_and_webm() {
+        use std::time::Duration;
+        let directory = tempfile::tempdir().unwrap();
+        for (name, source) in [
+            ("artist-motion.mp4", include_bytes!("../../tests/fixtures/artist-motion.mp4").as_slice()),
+            ("artist-motion.webm", include_bytes!("../../tests/fixtures/artist-motion.webm").as_slice()),
+        ] {
+            let path = directory.path().join(name);
+            std::fs::write(&path, source).unwrap();
+            let animation = audio_processing::artist_motion_webp(&path).unwrap();
+            assert!(animation.len() <= super::IMAGE_LIMIT as usize);
+            let derived = directory.path().join(format!("{name}.webp"));
+            std::fs::write(&derived, &animation).unwrap();
+            assert!(super::valid_motion(&derived));
+            assert_eq!(std::fs::read(&path).unwrap(), source);
+            let mut decoder = rufin_core::artwork::Animation::new(animation.into(), 128)
+                .unwrap().unwrap();
+            let first = decoder.next_frame().unwrap().unwrap();
+            assert_eq!(first.duration, Duration::from_millis(50));
+            let mut different = false;
+            let mut looped = false;
+            // Both fixtures are one second; the WebM audio stream adds a
+            // small padding interval. Within two seconds the first frame
+            // must reappear and the animation must have genuinely moved.
+            for _ in 0..40 {
+                let next = decoder.next_frame().unwrap().unwrap();
+                assert_eq!(next.duration, Duration::from_millis(50));
+                if next.pixels.as_ref() != first.pixels.as_ref() {
+                    different = true;
+                } else if different {
+                    looped = true;
+                }
+            }
+            assert!(different && looped, "{name}: animation should move and loop");
+        }
+    }
+
+    #[test]
+    fn artist_motion_video_import_rejects_long_and_invalid_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let long = directory.path().join("long.webm");
+        std::fs::write(&long, include_bytes!("../../tests/fixtures/artist-motion-too-long.webm")).unwrap();
+        assert!(matches!(audio_processing::artist_motion_webp(&long),
+            Err(audio_processing::ArtistMotionError::TooLong)));
+        let corrupt = directory.path().join("bad.mp4");
+        std::fs::write(&corrupt, b"not a video").unwrap();
+        assert!(matches!(audio_processing::artist_motion_webp(&corrupt),
+            Err(audio_processing::ArtistMotionError::InvalidFile)));
     }
 
     #[test]

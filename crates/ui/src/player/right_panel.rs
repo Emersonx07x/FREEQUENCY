@@ -674,7 +674,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     let local = gtk::Button::with_label("Escolher imagem local…");
     let automatic = gtk::Button::with_label("Buscar imagem automaticamente");
     let web = gtk::Button::with_label(&tr("Search images on the web"));
-    let motion = gtk::Button::with_label(&tr("Select animated artist image"));
+    let motion = gtk::Button::with_label(&tr("Select artist animation or video"));
     let remove_motion = gtk::Button::with_label(&tr("Remove animated artist image"));
     box_.append(&local); box_.append(&motion); box_.append(&remove_motion);
     box_.append(&automatic); box_.append(&web);

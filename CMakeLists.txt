@@ -146,7 +146,7 @@ set(RUFIN_REQUIRED_GSTREAMER_PLUGINS
   aiff alaw apetag asf audioparsers autodetect fdkaac flac gme id3demux
   isomp4 libav matroska mpg123 musepack mulaw ogg openmpt opus opusparse
   pbtypes replaygain speex vorbis wavpack wavparse
-  jpeg pango subparse videoconvertscale videoparsersbad
+  jpeg pango subparse videoconvertscale videoparsersbad videorate webp
 )
 if(APPLE)
   # Homebrew's libav supplies AAC; its package does not include FDK-AAC.
@@ -242,6 +242,8 @@ if(RUFIN_VALIDATE_DEVELOPMENT_RUNTIME)
     jpegenc
     textoverlay
     videoconvertscale
+    videorate
+    webpenc
   )
   if(APPLE)
     list(APPEND RUFIN_REQUIRED_GSTREAMER_ELEMENTS avdec_aac)

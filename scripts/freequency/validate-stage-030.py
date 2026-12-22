@@ -334,7 +334,8 @@ assert "freequency_artist_motion: bool = true" in settings
 assert "settings.appearance.freequency_artist_motion && !settings.application.decorative_motion_reduced()" in photo
 assert photo.index('local_candidate(path, "freequency-artist-photo")') < photo.index('local_candidate(path, "freequency-artist-motion")')
 assert "file.take(IMAGE_LIMIT + 1)" in photo
-assert "tokio::task::spawn_blocking(move || valid_motion(&check))" in photo
+assert "tokio::task::spawn_blocking(move || prepare_motion(path))" in photo
+assert "if valid_motion(&path)" in photo
 assert "Animation::new(bytes.into(), 128)" in photo
 assert artist.count("super::artist_photo::motion_binding(") == 2
 assert "super::artist_photo::binding(&shell, &row)" in read("crates/ui/src/library/grid_cells.rs")
@@ -352,7 +353,7 @@ assert "if presenting_frame.get()" in tile
 assert "freequency_artist_motion" in read("crates/ui/src/preferences/preferences/themes.rs")
 assert "serde_json.workspace = true" in read("crates/ui/Cargo.toml").split("[dev-dependencies]")[0]
 for key, value in {
-    "Select animated artist image": "Escolher imagem animada do artista…",
+    "Select artist animation or video": "Escolher imagem animada ou vídeo…",
     "Remove animated artist image": "Remover imagem animada do artista",
     "Choose an animated GIF or WebP up to 32 MB.": "Escolha um GIF ou WebP animado de até 32 MB.",
     "Artist Motion": "Artist Motion",

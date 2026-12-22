@@ -7796,7 +7796,7 @@ msgid "Paused"
 msgstr ""
 
 
-msgid "Select animated artist image"
+msgid "Select artist animation or video"
 msgstr ""
 
 
@@ -7881,4 +7881,25 @@ msgid "Enable external metadata lookup and leave private/offline mode to search 
 msgstr ""
 
 msgid "Could not save artist image"
+msgstr ""
+
+msgid "Choose a video up to 15 seconds long."
+msgstr ""
+
+msgid "The video or its animation is too large. Choose a smaller clip."
+msgstr ""
+
+msgid "Could not import the video. Choose a supported MP4 or WebM clip."
+msgstr ""
+
+msgid "Could not save the artist animation."
+msgstr ""
+
+msgid "Another artist animation is being prepared."
+msgstr ""
+
+msgid "Preparing artist video…"
+msgstr ""
+
+msgid "Artist video imported."
 msgstr ""
