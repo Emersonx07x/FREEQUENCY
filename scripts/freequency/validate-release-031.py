@@ -139,3 +139,13 @@ for slug in ("black-chrome", "obsidian", "crimson", "midnight-blue", "amethyst",
             assert colors[key] == base["colors"][key], (stem, key)
 assert 'ThemePreference::Named("builtin:freequency-premium".to_owned())' in read("crates/rufin-core/src/settings/app.rs")
 print("PASS: six opt-in dark palette resources, theme registrations, default unchanged and opaque text/accent contrast >= 4.5:1; not a full rendered accessibility test.")
+
+
+# Preserve the accent circle and round its underlying box, not just the fill.
+css = read("crates/ui/resources/style.css")
+play = css.split("\n.player-play-button {", 1)[1].split("}", 1)[0]
+focus = css.split("\nbutton.player-play-button:focus-visible {", 1)[1].split("}", 1)[0]
+assert "border-radius: 999px;" in play and "radial-gradient(circle closest-side" in play
+assert "box-shadow: inset 0 0 0 2px var(--accent-fg-color);" in focus
+assert ".freequency-floating-player .player-play-button {" in css
+print("PASS: round play/pause box, glow and explicit keyboard focus style; rendered Windows check pending.")
