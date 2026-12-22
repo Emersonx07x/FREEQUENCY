@@ -16,3 +16,5 @@
 | Reinício, ratings, áudio, letras, mix, rádio, integrações, performance | Pendentes de teste funcional |
 
 - **Avaliação persistida após reinício:** usuário confirmou que a faixa permaneceu com cinco estrelas no teste solicitado. Aprovado nesse cenário; maximização após reinício e versão em Sobre ainda sem confirmação explícita.
+
+- **Criar mix — menu:** captura confirma as seis opções em português (álbum, artista, semelhantes, gênero, década e Auto DJ). Aparência/abertura aprovada; geração e reprodução da fila ainda pendentes.
