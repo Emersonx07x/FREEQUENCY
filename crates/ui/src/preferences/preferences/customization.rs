@@ -3,7 +3,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 use localization::tr;
-use rufin_core::settings::layout::{DisplaySize, DisplaySpacing, LayoutSettings};
+use rufin_core::settings::layout::{ConnectShortcuts, DisplaySize, DisplaySpacing, LayoutSettings};
 use rufin_core::settings::{
     ContextMenuItem, HomeBlockKind, LeftSidebarMode, MAX_HOME_BLOCK_ITEMS, MAX_HOME_BLOCK_ROWS,
     MAX_NARROW_LAYOUT_THRESHOLD, MIN_NARROW_LAYOUT_THRESHOLD, RightSidebarMode, Settings,
@@ -82,6 +82,11 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
     let builder = crate::ui_resource::builder(resource);
     crate::objects!(builder, resource, {
         appearance_page: gtk::Box,
+        topbar_group: adw::PreferencesGroup,
+        topbar_reset: gtk::Button,
+        pin_controller: adw::SwitchRow,
+        pin_casting: adw::SwitchRow,
+        pin_rooms: adw::SwitchRow,
         default_left: adw::ToggleGroup,
         default_right: adw::ToggleGroup,
         narrow_row: adw::SwitchRow,
@@ -133,6 +138,32 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
     let settings = shell.settings.current.borrow().clone();
 
     // Layout
+    // Pin shortcuts individually; the unchecked ones always remain reachable
+    // through Connect. Reset affects only these three choices.
+    let fields: [fn(&mut Settings) -> &mut bool; 3] = [
+        |settings| &mut settings.layout.connect_shortcuts.controller,
+        |settings| &mut settings.layout.connect_shortcuts.casting,
+        |settings| &mut settings.layout.connect_shortcuts.rooms,
+    ];
+    for (row, field) in [&pin_controller, &pin_casting, &pin_rooms].into_iter().zip(fields) {
+        let weak = Rc::downgrade(shell);
+        shell.settings.bind_switch(row, "connect shortcut visibility", field, move |_| {
+            if let Some(shell) = weak.upgrade() { shell.update_layout(); }
+        });
+    }
+    let reset = topbar_reset.downgrade();
+    shell.settings.refresh_while_mapped(&topbar_group, move |settings| {
+        if let Some(reset) = reset.upgrade() {
+            reset.set_sensitive(settings.layout.connect_shortcuts != ConnectShortcuts::default());
+        }
+    });
+    let weak = Rc::downgrade(shell);
+    topbar_reset.connect_clicked(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            update_layout(&shell, |layout| layout.connect_shortcuts = ConnectShortcuts::default());
+        }
+    });
+
     let badges_shell = Rc::clone(shell);
     shell.settings.bind_switch(
         &grid_favorite_badges_row,

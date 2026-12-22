@@ -5220,3 +5220,14 @@ button.freequency-recognition-rail {
   border-radius: 11px;
   background: color-mix(in srgb, var(--shell-frame-bg-color) 95%, var(--window-fg-color));
 }
+
+/* The Connect menu moves the same controls between its rows and the header. */
+.freequency-connect-popover contents {
+  padding: 6px;
+}
+.freequency-connect-popover row {
+  min-height: 38px;
+}
+menubutton.freequency-connect-menu.accent > button image {
+  color: var(--accent-color);
+}

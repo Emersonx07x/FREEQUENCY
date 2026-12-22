@@ -124,7 +124,7 @@ fn request_prompt(shell: &Rc<Shell>, request: &RoomRequest) -> adw::AlertDialog 
 }
 
 /// An invite link was opened: asks whether to join its room, and under which name.
-fn ask_join(shell: &Rc<Shell>, over: &gtk::MenuButton, invite: &str) {
+fn ask_join(shell: &Rc<Shell>, invite: &str) {
     let owner = &shell.products.room;
     let room = owner.invite_room(invite.into());
     if room.is_empty() {
@@ -152,7 +152,7 @@ fn ask_join(shell: &Rc<Shell>, over: &gtk::MenuButton, invite: &str) {
     dialog.set_response_appearance("join", adw::ResponseAppearance::Suggested);
     let (weak, invite) = (Rc::downgrade(shell), invite.to_owned());
     dialog.choose(
-        over.root().as_ref(),
+        Some(&shell.chrome.window),
         None::<&gtk::gio::Cancellable>,
         move |response| {
             if response.as_str() == "join"
@@ -701,7 +701,6 @@ fn popover(shell: &Rc<Shell>, shared: &Rc<RefCell<String>>) -> (gtk::Popover, Sh
 /// the link's room.
 pub fn bind_popover(shell: &Rc<Shell>, button: &gtk::MenuButton) -> impl Fn(&str) + 'static {
     let shown = Rc::new(RefCell::new(None::<Shown>));
-    let offered = button.downgrade();
     let invite = Rc::new(RefCell::new(String::new()));
     let (weak, opened, link) = (Rc::downgrade(shell), shown.clone(), invite.clone());
     button.set_create_popup_func(move |button| {
@@ -786,15 +785,15 @@ pub fn bind_popover(shell: &Rc<Shell>, button: &gtk::MenuButton) -> impl Fn(&str
             }
         }
     });
-    let (weak, button) = (Rc::downgrade(shell), offered);
+    let weak = Rc::downgrade(shell);
     move |invite| {
-        let (Some(shell), Some(button)) = (weak.upgrade(), button.upgrade()) else {
+        let Some(shell) = weak.upgrade() else {
             return;
         };
         if shell.products.room.status().room.is_some() {
             (shell.control_feedback).show_feedback_toast(tr("Leave this room first"));
             return;
         }
-        ask_join(&shell, &button, invite);
+        ask_join(&shell, invite);
     }
 }

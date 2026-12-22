@@ -68,6 +68,30 @@ impl Default for LayoutProfile {
         Self::new(LeftSidebarMode::Full, RightSidebarMode::Visible)
     }
 }
+/// Pinned connectivity shortcuts. Unpinned actions stay in Connect; compact
+/// layouts temporarily group every action without modifying the saved choice.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ConnectShortcuts {
+    pub controller: bool,
+    pub casting: bool,
+    pub rooms: bool,
+}
+
+impl ConnectShortcuts {
+    pub fn effective(self, compact: bool) -> Self {
+        if compact { Self::default() } else { self }
+    }
+
+    pub fn pins(self) -> [bool; 3] {
+        [self.controller, self.casting, self.rooms]
+    }
+
+    pub fn has_grouped(self) -> bool {
+        !self.pins().into_iter().all(|pinned| pinned)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct LayoutSettings {
@@ -75,6 +99,7 @@ pub struct LayoutSettings {
     pub narrow_enabled: bool,
     pub narrow_threshold: i32,
     pub narrow_profile: LayoutProfile,
+    pub connect_shortcuts: ConnectShortcuts,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
 }
@@ -85,6 +110,7 @@ impl Default for LayoutSettings {
             narrow_enabled: true,
             narrow_threshold: 1_300,
             narrow_profile: LayoutProfile::new(LeftSidebarMode::Compact, RightSidebarMode::Visible),
+            connect_shortcuts: ConnectShortcuts::default(),
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
         }
@@ -1410,5 +1436,29 @@ mod disc_tests {
                 defaults
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod freequency_connect_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_connect_shortcuts_defaults_and_round_trip() {
+        let mut old = serde_json::to_value(LayoutSettings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("connect_shortcuts");
+        let restored: LayoutSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(restored.connect_shortcuts.pins(), [false; 3]);
+        assert!(restored.connect_shortcuts.has_grouped());
+        let pins = ConnectShortcuts { controller: true, casting: false, rooms: true };
+        let chosen = LayoutSettings { connect_shortcuts: pins, ..restored };
+        let restored: LayoutSettings =
+            serde_json::from_value(serde_json::to_value(chosen).unwrap()).unwrap();
+        assert_eq!(restored.connect_shortcuts, pins);
+        assert_eq!(pins.effective(true), ConnectShortcuts::default());
+        assert_eq!(pins.effective(false), pins);
+        assert!(pins.has_grouped());
+        let all = ConnectShortcuts { controller: true, casting: true, rooms: true };
+        assert!(!all.has_grouped());
     }
 }

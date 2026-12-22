@@ -7972,3 +7972,18 @@ msgstr ""
 
 msgid "Could not save discovery"
 msgstr ""
+
+msgid "Remote controller"
+msgstr ""
+
+msgid "Shared rooms"
+msgstr ""
+
+msgid "Top bar"
+msgstr ""
+
+msgid "Keep selected shortcuts visible. Others stay in Connect. Narrow windows and the mini player group them all."
+msgstr ""
+
+msgid "Connect (active session)"
+msgstr ""

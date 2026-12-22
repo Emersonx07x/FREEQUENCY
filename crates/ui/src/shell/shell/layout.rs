@@ -864,10 +864,12 @@ impl Shell {
             .player_controls
             .root
             .set_vexpand(!content);
+        let connect_shortcuts = self.settings.current.borrow().layout.connect_shortcuts;
         self.chrome.topbar.apply_window_size(
             narrow,
             mini != crate::player::MiniPlayer::Off,
             &self.player_ui.views.fullscreen_player.playback_targets_host,
+            connect_shortcuts,
         );
         // Pass the window width, rather than the old bar allocation: the bottom player accounts
         // for its floating insets when deciding which controls fit.

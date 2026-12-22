@@ -18,6 +18,7 @@ run_filter() {
   cargo test --locked --release -p "$package" --lib "$filter"
 }
 run_filter rufin-core every_setting_is_a_choice_or_state
+run_filter rufin-core freequency_connect_shortcuts_
 run_filter rufin-core freequency_appearance_state_preserves_existing_choices_and_artwork_paths
 run_filter rufin-core category_preferences_round_trip_and_reset_without_album_tags
 run_filter library presentation_group_indices_are_unique_and_storage_codes_unchanged

@@ -41,10 +41,12 @@ A base já contempla `tray_enabled`, `symbolic_tray_icon`, `keep_running_after_c
 
 ## Topbar & Connectivity 2.0 — proposta B aprovada pelo usuário
 
-- [ ] Manter os botões de expandir/recolher a barra lateral e navegar para trás/frente.
-- [ ] Agrupar Controlador remoto, transmissão para dispositivos e Salas compartilhadas em menu Conectar. Reutilizar ações e fluxos existentes; preservar acesso à saída de áudio física na barra de reprodução.
-- [ ] Adicionar personalização da visibilidade dos atalhos da barra superior (menu agrupado como disposição recomendada), com tooltips, nomes acessíveis e opção de restaurar padrão.
-- [ ] Adaptar a janela estreita e o mini player, sem perder acesso aos recursos. Preservar comportamento de sessões, configurações e estado ativo; não ativar serviços em segundo plano por abrir um menu.
+**Checkpoint de código:** menu agrupado, atalhos fixáveis e fallback de mini player preparados. A marcação indica implementação de fonte, não teste de interface concluído.
+
+- [x] Manter os botões de expandir/recolher a barra lateral e navegar para trás/frente.
+- [x] Agrupar Controlador remoto, transmissão para dispositivos e Salas compartilhadas em menu Conectar. Reutilizar ações e fluxos existentes; preservar acesso à saída de áudio física na barra de reprodução.
+- [x] Adicionar personalização da visibilidade dos atalhos da barra superior (menu agrupado como disposição recomendada), com tooltips, nomes acessíveis e opção de restaurar padrão.
+- [x] Adaptar a janela estreita e o mini player, sem perder acesso aos recursos. Preservar comportamento de sessões, configurações e estado ativo; não ativar serviços em segundo plano por abrir um menu.
 - [ ] Validar navegação, conectividade, persistência e layout Windows. A reorganização não implica redução de consumo por si só.
 
 ## Album Experience 2.0 — aprovado pelo usuário

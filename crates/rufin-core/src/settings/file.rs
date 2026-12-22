@@ -84,6 +84,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("layout.narrow_enabled", "/layout/narrow_enabled"),
     ("layout.narrow_threshold", "/layout/narrow_threshold"),
     ("layout.narrow_profile", "/layout/narrow_profile"),
+    ("layout.connect_shortcuts", "/layout/connect_shortcuts"),
     (
         "fullscreen.dynamic_background",
         "/fullscreen_dynamic_background",
@@ -782,6 +783,25 @@ mod tests {
             misplaced.is_empty(),
             "in neither or both of rufin.toml and state.json: {misplaced:?}"
         );
+    }
+
+    #[test]
+    fn freequency_connect_shortcuts_use_preferences_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "layout": {
+                "connect_shortcuts": {"controller": true, "casting": false, "rooms": true},
+                "preferred_left_sidebar_width": 245
+            }
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert!(state["layout"].get("connect_shortcuts").is_none());
+        assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
     }
 
     #[test]

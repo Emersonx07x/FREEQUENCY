@@ -8466,3 +8466,18 @@ msgstr "Descoberta salva"
 
 msgid "Could not save discovery"
 msgstr "Não foi possível salvar a descoberta"
+
+msgid "Remote controller"
+msgstr "Controlador remoto"
+
+msgid "Shared rooms"
+msgstr "Salas compartilhadas"
+
+msgid "Top bar"
+msgstr "Barra superior"
+
+msgid "Keep selected shortcuts visible. Others stay in Connect. Narrow windows and the mini player group them all."
+msgstr "Mantenha os atalhos selecionados visíveis. Os demais ficam em Conectar. Janelas estreitas e o mini player agrupam todos."
+
+msgid "Connect (active session)"
+msgstr "Conectar (sessão ativa)"

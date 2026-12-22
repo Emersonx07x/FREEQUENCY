@@ -523,3 +523,45 @@ brand_image = next(i for i in navigation_ui.findall(".//object[@class='GtkImage'
 assert brand_image.find("./property[@name='pixel-size']").text == "144"
 assert navigation_ui.find(".//object[@id='recognition_rail_button']//object[@class='GtkImage']/property[@name='pixel-size']").text == "32"
 print("PASS: expanded logo at 144 logical px, preserved compact logo and matched glow geometry; visual check pending.")
+
+# Topbar & Connectivity: the grouped and pinned presentations share the
+# real controller, casting and rooms widgets, and preserve separate local audio.
+topbar = read("crates/ui/src/shell/shell/topbar.rs")
+topbar_ui = ET.fromstring(read("crates/ui/resources/shell/topbar.ui"))
+assert topbar_ui.find(".//object[@id='connect_menu']/property[@name='tooltip-text']").text == "Connect"
+for ident in ("sidebar", "back", "forward", "controller", "casting_host", "rooms"):
+    assert len(topbar_ui.findall(f".//object[@id='{ident}']")) == 1
+for token in (
+    'saved.effective(self.narrow.get() || self.mini.get())',
+    'self.close_connection_popups();',
+    'self.controller.upcast_ref()', 'self.casting_host.upcast_ref()', 'self.rooms.upcast_ref()',
+    'host.append(widget)', 'host.reorder_child_after(widget, previous_pinned)',
+    'self.connect_rows[index].set_visible(!pinned)',
+    'self.connect_menu.set_visible(effective.has_grouped())',
+    'self.navigation.set_visible(true)', 'self.forward.set_visible(library && !mini)',
+    'controller::bind_popover(&shell, &self.controller)',
+    'rooms::bind_popover(shell, &self.rooms)',
+    'button.popup()', 'button.emit_clicked()',
+    'icon.has_css_class("active-output")', 'self.rooms.has_css_class("accent")',
+):
+    assert token in topbar, token
+# No new network discovery when the group itself opens.
+assert 'connect_menu.set_create_popup_func' not in topbar
+assert 'topbar.casting_host.append(&player_controls.output_button)' in read("crates/ui/src/shell/shell/build.rs")
+assert 'present_local_output_popover(button, &app)' in read("crates/ui/src/player/bottom.rs")
+assert 'Some(&shell.chrome.window)' in read("crates/ui/src/preferences/preferences/rooms.rs")
+layout_settings = read("crates/rufin-core/src/settings/layout.rs")
+assert 'pub struct ConnectShortcuts' in layout_settings
+assert 'connect_shortcuts: ConnectShortcuts::default()' in layout_settings
+assert '("layout.connect_shortcuts", "/layout/connect_shortcuts")' in settings
+prefs_ui = ET.fromstring(read("crates/ui/resources/preferences/appearance.ui"))
+for ident in ('pin_controller', 'pin_casting', 'pin_rooms', 'topbar_reset'):
+    assert prefs_ui.find(f".//object[@id='{ident}']") is not None
+prefs = read("crates/ui/src/preferences/preferences/customization.rs")
+assert 'layout.connect_shortcuts = ConnectShortcuts::default()' in prefs
+assert 'self.settings.current.borrow().layout.connect_shortcuts' in read("crates/ui/src/shell/shell/layout.rs")
+assert 'run_filter rufin-core freequency_connect_shortcuts_' in read("scripts/freequency/test-release-windows.sh")
+assert pt[(None, "Remote controller")][1] == ["Controlador remoto"]
+assert pt[(None, "Shared rooms")][1] == ["Salas compartilhadas"]
+assert pt[(None, "Top bar")][1] == ["Barra superior"]
+print("PASS: grouped/pinned Connect controls, startup defaults, persistence mapping, mini access, separate physical audio, and PT-BR; actual nested popover/connectivity checks pending.")
