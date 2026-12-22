@@ -1010,7 +1010,7 @@ msgid "Artist rating"
 msgstr "Avaliação do artista"
 
 msgid "Artist sort"
-msgstr "Ordem por artista"
+msgstr "Ordenação do artista"
 
 msgid "Artist tracks"
 msgstr "Faixas do artista"
@@ -2136,7 +2136,7 @@ msgid "Disc number"
 msgstr "Número do disco"
 
 msgid "Disc subtitle"
-msgstr "Número do disco"
+msgstr "Subtítulo do disco"
 
 msgid "Disc total"
 msgstr "Total de discos"
@@ -5555,7 +5555,7 @@ msgid "Searching..."
 msgstr "Pesquisando..."
 
 msgid "Secondary release types"
-msgstr "Abrir notas de lançamento"
+msgstr "Tipos secundários de lançamento"
 
 msgid "Secret storage"
 msgstr "Armazenamento secreto"

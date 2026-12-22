@@ -217,3 +217,9 @@ assert pt[(None, "Album artists")][1] == ["Artistas do álbum"]
 assert pt[(None, "Artwork")][1] == ["Imagem de capa"]
 assert pt[(None, "Album covers")][1] == ["Capas dos álbuns"]
 print("PASS: corrected Portuguese album artist and artwork terminology.")
+
+assert pt[(None, "Disc subtitle")][1] == ["Subtítulo do disco"]
+assert pt[(None, "Disc number")][1] == ["Número do disco"]
+assert pt[(None, "Secondary release types")][1] == ["Tipos secundários de lançamento"]
+assert pt[(None, "Artist sort")][1] == ["Ordenação do artista"]
+print("PASS: distinct disc-number/subtitle, secondary release types and artist sort metadata labels.")
