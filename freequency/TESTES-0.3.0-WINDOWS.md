@@ -14,3 +14,5 @@
 | Biblioteca, fila e reprodução anterior | Visíveis na captura; conferência completa pendente |
 | Layout / controles | Alterações visíveis; funções pendentes |
 | Reinício, ratings, áudio, letras, mix, rádio, integrações, performance | Pendentes de teste funcional |
+
+- **Avaliação persistida após reinício:** usuário confirmou que a faixa permaneceu com cinco estrelas no teste solicitado. Aprovado nesse cenário; maximização após reinício e versão em Sobre ainda sem confirmação explícita.
