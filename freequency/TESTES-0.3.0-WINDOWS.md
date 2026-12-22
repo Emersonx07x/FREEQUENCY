@@ -27,3 +27,5 @@
 - **Troca de saída de áudio:** após o teste de alternância e retorno solicitado, usuário confirmou que a reprodução continua normalmente. Aprovado nesse cenário; sem medição de latência, resolução da saída ou modo exclusivo.
 
 - **Equalizador rápido — painel:** captura confirma popover, dez bandas 60 Hz a 16 kHz, seletor Plano com asterisco de modificação e 170 Hz em -0,5 dB, liga/desliga, ganho de saída, Redefinir bandas e Avançado, tradução PT-BR e níveis L/R visíveis. Menu aprovado visualmente; alterar preset/efeito audível e restaurar manualmente ainda pendentes.
+
+- **Rádios — página e FIP:** captura confirma descrições e gêneros traduzidos (nomes próprios/estilos preservados), indicador AO VIVO, estrelas ocultas, painel de rádio substituindo letras, e fallback de iniciais nas nove estações. Logotipos oficiais não observados; formato de metadados de faixa indisponível para FIP na captura. Reprodução audível, opt-in de downloads/retry, imagens e favoritos ainda a verificar.
