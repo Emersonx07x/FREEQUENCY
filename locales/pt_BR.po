@@ -8397,3 +8397,9 @@ msgstr "Preparando vídeo do artista…"
 
 msgid "Artist video imported."
 msgstr "Vídeo do artista importado."
+
+msgid "Minimize to tray"
+msgstr "Minimizar para a bandeja"
+
+msgid "Hide the window from the taskbar when minimized"
+msgstr "Ocultar a janela da barra de tarefas ao minimizar"

@@ -290,6 +290,11 @@ impl Shell {
         if committed.tray_enabled {
             self.ensure_tray();
         } else {
+            // Do not strand a window hidden by a tray preference if that
+            // preference is changed while the main window is not visible.
+            if !self.chrome.window.is_visible() && !self.quitting.get() {
+                self.present_from_tray();
+            }
             self.shutdown_tray();
         }
     }
@@ -462,6 +467,10 @@ impl Shell {
             while let Ok(intent) = receiver.try_recv() {
                 match intent {
                     desktop_integration::TrayIntent::Present => shell.present_from_tray(),
+                    desktop_integration::TrayIntent::OpenSettings => {
+                        shell.present_from_tray();
+                        crate::preferences::preferences::present_preferences_dialog(&shell);
+                    }
                     desktop_integration::TrayIntent::PlayPause => {
                         shell.products.playback.play_pause();
                     }
@@ -510,6 +519,7 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
     #[cfg(target_os = "windows")]
     {
         attach_taskbar(shell);
+        attach_minimize_to_tray(shell);
         desktop_integration::jump_list::publish();
     }
     let close_shell = Rc::clone(shell);
@@ -535,6 +545,90 @@ fn attach_taskbar(shell: &Rc<Shell>) {
             .media_controls
             .attach_window(surface.handle().0);
     }
+    if shell.chrome.window.is_realized() {
+        attach(shell);
+    }
+    let weak = Rc::downgrade(shell);
+    shell.chrome.window.connect_realize(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            attach(&shell);
+        }
+    });
+}
+
+/// A normal minimize remains a normal minimize unless the user opts in.
+/// Check actual surface state rather than intercepting a particular button
+/// so the Windows taskbar and system shortcuts follow the same policy.
+#[cfg(any(target_os = "windows", test))]
+fn minimize_to_tray_requested(
+    settings: &UiSettings,
+    visible: bool,
+    minimized: bool,
+    quitting: bool,
+) -> bool {
+    settings.tray_enabled
+        && settings.freequency_minimize_to_tray
+        && visible
+        && minimized
+        && !quitting
+}
+
+#[cfg(target_os = "windows")]
+fn attach_minimize_to_tray(shell: &Rc<Shell>) {
+    use gtk::gdk::{Toplevel, ToplevelState};
+
+    fn attach(shell: &Rc<Shell>) {
+        let Some(toplevel) = shell.chrome.window.surface()
+            .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+        else {
+            return;
+        };
+        let was_minimized = Cell::new(toplevel.state().contains(ToplevelState::MINIMIZED));
+        let weak = Rc::downgrade(shell);
+        toplevel.connect_state_notify(move |toplevel| {
+            let minimized = toplevel.state().contains(ToplevelState::MINIMIZED);
+            if was_minimized.replace(minimized) || !minimized {
+                return;
+            }
+            let Some(shell) = weak.upgrade() else { return };
+            if !minimize_to_tray_requested(
+                &shell.settings.current.borrow(),
+                shell.chrome.window.is_visible(),
+                minimized,
+                shell.quitting.get(),
+            ) {
+                return;
+            }
+            // Leave the native state-notify callback before hiding the window.
+            // By then Windows may have restored it or the surface may have
+            // changed: check the current state and preferences again.
+            let weak = Rc::downgrade(&shell);
+            let original_surface = toplevel.clone();
+            glib::idle_add_local_once(move || {
+                let Some(shell) = weak.upgrade() else { return };
+                let Some(current_surface) = shell.chrome.window.surface()
+                    .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+                else {
+                    return;
+                };
+                if current_surface != original_surface {
+                    return;
+                }
+                let requested = minimize_to_tray_requested(
+                    &shell.settings.current.borrow(),
+                    shell.chrome.window.is_visible(),
+                    current_surface.state().contains(ToplevelState::MINIMIZED),
+                    shell.quitting.get(),
+                );
+                // A failed tray creation must leave the ordinary minimized
+                // window in the taskbar so the user can always restore it.
+                if requested && shell.ensure_tray() {
+                    hide_to_tray(&shell);
+                }
+            });
+        });
+    }
+
     if shell.chrome.window.is_realized() {
         attach(shell);
     }
@@ -636,6 +730,22 @@ pub(crate) fn present_initial_window(shell: &Rc<Shell>, force_visible: bool) {
 #[cfg(test)]
 mod tests {
     use super::close_should_hide;
+
+    #[test]
+    fn freequency_minimize_to_tray_only_when_opted_in_and_an_actual_minimize() {
+        let mut settings = super::UiSettings::default();
+        settings.tray_enabled = true;
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+        settings.freequency_minimize_to_tray = true;
+        assert!(super::minimize_to_tray_requested(&settings, true, true, false));
+        assert!(!settings.keep_running_after_close);
+        assert!(!settings.start_minimized);
+        assert!(!super::minimize_to_tray_requested(&settings, true, false, false));
+        assert!(!super::minimize_to_tray_requested(&settings, false, true, false));
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, true));
+        settings.tray_enabled = false;
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+    }
 
     #[test]
     fn close_setting_off_never_hides() {

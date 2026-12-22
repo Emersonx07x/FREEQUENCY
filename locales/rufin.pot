@@ -7903,3 +7903,9 @@ msgstr ""
 
 msgid "Artist video imported."
 msgstr ""
+
+msgid "Minimize to tray"
+msgstr ""
+
+msgid "Hide the window from the taskbar when minimized"
+msgstr ""

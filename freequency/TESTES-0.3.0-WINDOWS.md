@@ -106,3 +106,12 @@
 4. Reiniciar o player; confirmar que a animação importada permanece mesmo se o vídeo original for movido, e que a imagem normal retorna ao remover a animação. Não apagar a fonte original para testar.
 5. Testar vídeo de 16 s, arquivo inválido, extensão falsa, clipe acima de 128 MiB e arquivo derivado acima do limite. O aviso deve aparecer sem travar e sem sobrescrever a animação anterior. Durante importação tentar outra seleção ou remover a animação; resultado cancelado não deve ser aplicado.
 6. Executar gate `scripts/freequency/test-release-windows.sh` (novos testes de mux, MP4/WebM, duração e GIF/WebP), verificar plugins webp/videorate no instalador e confirmar que não depende de FFmpeg. Estes testes no player e na CI ainda não foram executados.
+
+
+## Regressão a executar no candidato 0.3.1 — System Tray 2.0
+1. Atualizar a instalação de teste com backup e preferências antigas. A opção Geral → Minimizar para a bandeja deve estar desativada inicialmente; minimizar deve conservar o ícone na barra de tarefas exatamente como antes.
+2. Ativar Mostrar ícone na bandeja e Minimizar para a bandeja. Iniciar uma música; minimizar pelo botão da janela, Win+seta para baixo/atalho do sistema e barra de tarefas; conferir que a janela deixa a barra e a música/fila/saída continuam inalteradas. Restaurar por clique no ícone da bandeja, Mostrar FREEQUENCY e atalho do Menu Iniciar; verificar ausência de segunda instância/erro de Store, estado maximizado ou normal e ausência de ocultação novamente.
+3. Alternar as preferências Manter rodando após fechar e Iniciar minimizado de forma independente. Fechar com manter após fechar desligado encerra mesmo que minimizar para bandeja esteja ligado. Sair pelo menu encerra sempre; a reabertura após encerrar retoma o comportamento de inicialização escolhido.
+4. Clique rápido minimizar/restaurar, troca de maximização, diálogo de preferências, redução de movimento, vídeo animado e janela em tela cheia. Desativar a bandeja deve devolver o comportamento normal; testar fallback quando não for possível criar o ícone e recuperação após reiniciar o Explorer.
+5. Com o player oculto, selecionar Abrir configurações no menu da bandeja. A janela existente deve reaparecer com Geral aberto e a reprodução deve continuar; confirmar todas as ações de reprodução, privado/offline e Sair.
+6. Reiniciar e verificar persistência das opções. Executar os filtros de regressão freequency_minimize_to_tray_ e native_tray_menu_maps_every_command. A execução real ainda está pendente.

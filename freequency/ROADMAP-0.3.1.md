@@ -17,13 +17,13 @@ Referência visual aprovada: [Black Chrome + Adaptive Neon](design/brand-identit
 
 A base já contempla `tray_enabled`, `symbolic_tray_icon`, `keep_running_after_close` e `start_minimized`. Reutilizar o mecanismo de bandeja existente, sem duplicar preferências nem alterar seus valores persistidos.
 
-- [ ] Adicionar opção independente de minimizar para a bandeja do Windows, com comportamento normal quando desativada.
+- [x] Código da opção independente **Minimizar para a bandeja** no Windows, desativada por padrão, disponível quando a bandeja está ativada. Observa a minimização nativa, não muda fechar/iniciar minimizado e mantém a janela minimizada normal se não houver ícone disponível. Teste Windows pendente.
 - [ ] Consolidar as opções existentes de manter o player em execução ao fechar e iniciar na bandeja; permitir saída completa explícita.
-- [ ] Refinar o menu rápido da bandeja: faixa/artista/álbum atuais, reprodução/pausa, anterior/próxima, favoritos, avaliação, saída de áudio, volume, abrir player, configurações e sair. Avaliar viabilidade de capa e superfície flutuante personalizada no Windows; fallback para menu nativo funcional.
+- [ ] Refinar o menu rápido da bandeja: faixa/artista/álbum atuais, reprodução/pausa, anterior/próxima, favoritos, avaliação, saída de áudio, volume, abrir player, configurações e sair. **Atalho Abrir configurações implementado no menu nativo existente;** demais novos controles e superfície flutuante personalizada continuam planejados.
 - [ ] Opcionalmente notificar mudança de faixa, respeitando preferências e modo privado. Evitar notificações redundantes.
 - [ ] Utilizar ícone simplificado da nova identidade Black Chrome, legível em tamanho reduzido.
 - [ ] Suspender animações decorativas e visualizadores enquanto a janela estiver oculta; manter áudio, equalizador, Last.fm e Discord conforme as configurações existentes.
-- [ ] Restaurar estado anterior da janela, preservar opções de inicialização maximizada/minimizada, evitar ocultar a janela se a bandeja não estiver disponível e testar recuperação após reinício do Explorer.
+- [ ] Restaurar estado anterior da janela, preservar opções de inicialização maximizada/minimizada, evitar ocultar a janela se a bandeja não estiver disponível e testar recuperação após reinício do Explorer. **Código preparado para restaurar a mesma instância via atalho do Menu Iniciar, desminimização explícita e proteção contra ocultação sem bandeja;** aceitação Windows pendente.
 - [ ] Verificar persistência, consumo em segundo plano, reprodução contínua e encerramento completo no Windows.
 
 ## Music Recognition 1.0 — reconhecimento de músicas externas ao player

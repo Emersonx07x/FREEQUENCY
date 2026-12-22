@@ -729,6 +729,9 @@ pub struct Settings {
     pub keep_running_after_close: bool,
     #[serde(default)]
     pub start_minimized: bool,
+    /// Opt in to hiding the minimized Windows desktop window in the notification area.
+    #[serde(default)]
+    pub freequency_minimize_to_tray: bool,
     /// Start the main desktop window maximized, not fullscreen.
     #[serde(default = "default_start_maximized")]
     pub freequency_start_maximized: bool,
@@ -806,6 +809,7 @@ impl Default for Settings {
             symbolic_tray_icon: false,
             keep_running_after_close: false,
             start_minimized: false,
+            freequency_minimize_to_tray: false,
             freequency_start_maximized: default_start_maximized(),
             type_to_search_enabled: true,
             input: super::shortcuts::InputSettings::default(),
@@ -974,6 +978,7 @@ impl Settings {
         }
         if !self.tray_enabled {
             self.start_minimized = false;
+            self.freequency_minimize_to_tray = false;
         }
         if let Some((width, height)) = sanitized_window_size(self.window_width, self.window_height)
         {
@@ -1291,6 +1296,38 @@ mod tests {
         let migrated: Settings = serde_json::from_value(old).unwrap();
         assert_eq!(migrated.freequency_start_maximized, cfg!(target_os = "windows"));
         assert!(migrated.start_minimized);
+    }
+
+    #[test]
+    fn freequency_minimize_to_tray_is_opt_in_and_independent_of_close_and_start() {
+        let mut settings = Settings::default();
+        assert!(!settings.freequency_minimize_to_tray);
+        settings.tray_enabled = true;
+        settings.freequency_minimize_to_tray = true;
+        settings.keep_running_after_close = false;
+        settings.start_minimized = false;
+        settings.sanitize();
+        assert!(settings.freequency_minimize_to_tray);
+        assert!(!settings.keep_running_after_close);
+        assert!(!settings.start_minimized);
+        let mut stored = serde_json::to_value(&settings).unwrap();
+        let mut restored: Settings = serde_json::from_value(stored.clone()).unwrap();
+        assert!(restored.freequency_minimize_to_tray);
+        restored.tray_enabled = false;
+        restored.sanitize();
+        assert!(!restored.freequency_minimize_to_tray);
+        // Profiles written before this switch keep their old behaviour.
+        stored.as_object_mut().unwrap().remove("freequency_minimize_to_tray");
+        let old: Settings = serde_json::from_value(stored).unwrap();
+        assert!(!old.freequency_minimize_to_tray);
+        assert!(old.tray_enabled);
+        // Keep-running and start-minimized do not opt into this new feature.
+        let mut old = old;
+        old.keep_running_after_close = true;
+        old.start_minimized = true;
+        old.sanitize();
+        assert!(!old.freequency_minimize_to_tray);
+        assert!(old.tray_enabled && old.start_minimized && old.keep_running_after_close);
     }
 
     #[test]

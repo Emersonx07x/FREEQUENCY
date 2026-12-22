@@ -1,6 +1,7 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TrayIntent {
     Present,
+    OpenSettings,
     PlayPause,
     PreviousTrack,
     NextTrack,
@@ -57,6 +58,7 @@ mod freedesktop {
         next_label: String,
         enable_private_mode_label: String,
         disable_private_mode_label: String,
+        settings_label: String,
         quit_label: String,
         private_mode: bool,
         offline: bool,
@@ -78,6 +80,7 @@ mod freedesktop {
                 next_label: tr("Next Track"),
                 enable_private_mode_label: tr("Enable private mode"),
                 disable_private_mode_label: tr("Disable private mode"),
+                settings_label: tr("Open settings"),
                 quit_label: tr("Quit"),
                 private_mode,
                 offline,
@@ -195,6 +198,14 @@ mod freedesktop {
                 .into(),
                 MenuItem::Separator,
                 StandardItem {
+                    label: self.settings_label.clone(),
+                    activate: Box::new(|tray: &mut RufinTray| {
+                        tray.send_command(TrayIntent::OpenSettings)
+                    }),
+                    ..Default::default()
+                }
+                .into(),
+                StandardItem {
                     label: self.quit_label.clone(),
                     activate: Box::new(|tray: &mut RufinTray| tray.send_command(TrayIntent::Quit)),
                     ..Default::default()
@@ -308,6 +319,7 @@ mod freedesktop {
                     "Next Track",
                     "Enable private mode",
                     "Go offline",
+                    "Open settings",
                     "Quit"
                 ]
             );
@@ -338,11 +350,13 @@ mod freedesktop {
             activate_standard_item(&mut items, &mut tray, "Previous Track");
             activate_standard_item(&mut items, &mut tray, "Next Track");
             activate_standard_item(&mut items, &mut tray, "Enable private mode");
+            activate_standard_item(&mut items, &mut tray, "Open settings");
 
             assert_eq!(receiver.recv().ok(), Some(TrayIntent::PlayPause));
             assert_eq!(receiver.recv().ok(), Some(TrayIntent::PreviousTrack));
             assert_eq!(receiver.recv().ok(), Some(TrayIntent::NextTrack));
             assert_eq!(receiver.recv().ok(), Some(TrayIntent::TogglePrivateMode));
+            assert_eq!(receiver.recv().ok(), Some(TrayIntent::OpenSettings));
         }
 
         #[test]
@@ -427,6 +441,7 @@ mod native {
     const NEXT_ID: &str = "rufin-tray-next";
     const PRIVATE_MODE_ID: &str = "rufin-tray-private-mode";
     const OFFLINE_ID: &str = "rufin-tray-offline";
+    const SETTINGS_ID: &str = "rufin-tray-settings";
     const QUIT_ID: &str = "rufin-tray-quit";
 
     static INSTALL_EVENT_HANDLERS: Once = Once::new();
@@ -459,6 +474,7 @@ mod native {
             );
             let offline_item =
                 MenuItem::with_id(OFFLINE_ID, super::offline_label(offline), true, None);
+            let settings = MenuItem::with_id(SETTINGS_ID, tr("Open settings"), true, None);
             let quit = MenuItem::with_id(QUIT_ID, tr("Quit"), true, None);
             let separator_one = PredefinedMenuItem::separator();
             let separator_two = PredefinedMenuItem::separator();
@@ -473,6 +489,7 @@ mod native {
                 &private_mode_item,
                 &offline_item,
                 &separator_three,
+                &settings,
                 &quit,
             ])
             .map_err(|error| format!("failed to build the tray menu: {error}"))?;
@@ -587,6 +604,7 @@ mod native {
             NEXT_ID => TrayIntent::NextTrack,
             PRIVATE_MODE_ID => TrayIntent::TogglePrivateMode,
             OFFLINE_ID => TrayIntent::ToggleOffline,
+            SETTINGS_ID => TrayIntent::OpenSettings,
             QUIT_ID => TrayIntent::Quit,
             _ => return None,
         })
@@ -662,6 +680,8 @@ mod native {
                 menu_intent("rufin-tray-private-mode"),
                 Some(TrayIntent::TogglePrivateMode)
             );
+            assert_eq!(menu_intent("rufin-tray-settings"), Some(TrayIntent::OpenSettings));
+            assert_eq!(menu_intent("rufin-tray-offline"), Some(TrayIntent::ToggleOffline));
             assert_eq!(menu_intent("rufin-tray-quit"), Some(TrayIntent::Quit));
             assert_eq!(menu_intent("another-app"), None);
         }

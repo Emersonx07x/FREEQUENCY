@@ -40,6 +40,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
         "/keep_running_after_close",
     ),
     ("general.start_minimized", "/start_minimized"),
+    ("general.minimize_to_tray", "/freequency_minimize_to_tray"),
     ("general.start_maximized", "/freequency_start_maximized"),
     ("general.tray", "/tray_enabled"),
     ("general.symbolic_tray_icon", "/symbolic_tray_icon"),
@@ -798,6 +799,8 @@ mod tests {
             "freequency_artist_motion": false,
             "freequency_intensity": "discreet",
             "freequency_start_maximized": false,
+            "freequency_minimize_to_tray": true,
+            "tray_enabled": true,
             "freequency_performance_profile": "economical"
         });
         write(&path, &document).unwrap();
@@ -809,6 +812,8 @@ mod tests {
         assert_eq!(state["freequency_artist_images"], document["freequency_artist_images"]);
         assert_eq!(state["freequency_artist_motion_images"], document["freequency_artist_motion_images"]);
         assert!(state.get("freequency_start_maximized").is_none());
+        assert!(state.get("freequency_minimize_to_tray").is_none());
+        assert_eq!(persisted["freequency_minimize_to_tray"], true);
         assert_eq!(persisted["freequency_start_maximized"], false);
     }
 

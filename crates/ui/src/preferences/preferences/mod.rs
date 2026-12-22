@@ -1241,6 +1241,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         tray_row: adw::SwitchRow,
         tray_icon_row: adw::ComboRow,
         keep_running_row: adw::SwitchRow,
+        minimize_to_tray_row: adw::SwitchRow,
         start_minimized_row: adw::SwitchRow,
         start_maximized_row: adw::SwitchRow,
         automatic_updates_row: adw::SwitchRow,
@@ -1388,6 +1389,18 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         #[cfg(target_os = "macos")]
         window_group.remove(&tray_icon_row);
         start_minimized_row.set_visible(settings.tray_enabled);
+        #[cfg(not(target_os = "windows"))]
+        window_group.remove(&minimize_to_tray_row);
+        #[cfg(target_os = "windows")]
+        {
+            minimize_to_tray_row.set_visible(settings.tray_enabled);
+            shell.settings.bind_switch(
+                &minimize_to_tray_row,
+                "minimize to tray setting",
+                |settings| &mut settings.freequency_minimize_to_tray,
+                |_| {},
+            );
+        }
         #[cfg(not(target_os = "macos"))]
         tray_icon_row.set_visible(settings.tray_enabled);
         #[cfg(not(target_os = "macos"))]
@@ -1400,11 +1413,15 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         });
         let tray_shell = Rc::clone(shell);
         let start_minimized_row_for_tray = start_minimized_row.clone();
+        #[cfg(target_os = "windows")]
+        let minimize_to_tray_row_for_tray = minimize_to_tray_row.clone();
         #[cfg(not(target_os = "macos"))]
         let tray_icon_row_for_tray = tray_icon_row.clone();
         tray_row.connect_active_notify(move |row| {
             let enabled = row.is_active();
             start_minimized_row_for_tray.set_visible(enabled);
+            #[cfg(target_os = "windows")]
+            minimize_to_tray_row_for_tray.set_visible(enabled);
             #[cfg(not(target_os = "macos"))]
             tray_icon_row_for_tray.set_visible(enabled);
             if !enabled {

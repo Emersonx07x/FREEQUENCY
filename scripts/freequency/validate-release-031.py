@@ -303,3 +303,37 @@ for name in ["artist-motion.mp4", "artist-motion.webm", "artist-motion-too-long.
     assert f'include_bytes!("../../tests/fixtures/{name}")' in photo
 assert pt[(None, "Select artist animation or video")][1] == ["Escolher imagem animada ou vídeo…"]
 print("PASS: bounded silent MP4/WebM import, WebP mux, native plugin packaging, existing artwork path, test fixtures and PT-BR labels; Rust and Windows player tests pending.")
+
+# System Tray 2.0: preference is a user choice and defaults off for old
+# profiles. Native window state is rechecked before hiding, and the original
+# activation route must stay in place.
+settings_app = read("crates/rufin-core/src/settings/app.rs")
+settings_file = read("crates/rufin-core/src/settings/file.rs")
+tray_ui = read("crates/ui/src/preferences/preferences/mod.rs")
+tray_lifecycle = read("crates/ui/src/shell/player/desktop/mod.rs")
+tray_native = read("crates/desktop-integration/src/tray.rs")
+application = read("crates/ui/src/shell/application.rs")
+assert '#[serde(default)]\n    pub freequency_minimize_to_tray: bool' in settings_app
+assert "freequency_minimize_to_tray: false" in settings_app
+assert "self.start_minimized = false;\n            self.freequency_minimize_to_tray = false;" in settings_app
+assert '("general.minimize_to_tray", "/freequency_minimize_to_tray")' in settings_file
+assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert "window_group.remove(&minimize_to_tray_row)" in tray_ui
+assert "|settings| &mut settings.freequency_minimize_to_tray" in tray_ui
+assert "minimize_to_tray_row_for_tray.set_visible(enabled)" in tray_ui
+assert "toplevel.connect_state_notify" in tray_lifecycle
+assert "was_minimized.replace(minimized)" in tray_lifecycle
+assert "current_surface != original_surface" in tray_lifecycle
+assert "current_surface.state().contains(ToplevelState::MINIMIZED)" in tray_lifecycle
+assert "if requested && shell.ensure_tray() {\n                    hide_to_tray(&shell);" in tray_lifecycle
+assert "window.unminimize();" in application
+assert "SETTINGS_ID => TrayIntent::OpenSettings" in tray_native
+assert 'MenuItem::with_id(SETTINGS_ID, tr("Open settings"), true, None)' in tray_native
+assert "desktop_integration::TrayIntent::OpenSettings" in tray_lifecycle
+assert "present_preferences_dialog(&shell)" in tray_lifecycle
+assert pt[(None, "Minimize to tray")][1] == ["Minimizar para a bandeja"]
+assert pt[(None, "Hide the window from the taskbar when minimized")][1] == ["Ocultar a janela da barra de tarefas ao minimizar"]
+for test in ("rufin-core freequency_minimize_to_tray_", "ui freequency_minimize_to_tray_",
+             "desktop-integration native_tray_menu_maps_every_command"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: opt-in Windows minimize-to-tray state checks, ordinary-minimize fallback, restored window presentation, persisted preference, menu settings action and PT-BR; Windows runtime tests pending.")
