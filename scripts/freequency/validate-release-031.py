@@ -205,3 +205,9 @@ timed_row = lyrics_view.split("let row: gtk::Widget = if let Some(start_millis) 
 assert 'row.set_cursor_from_name(Some("pointer"));' in timed_row
 assert "row.connect_clicked(move |_| seek(start_millis));" in timed_row
 print("PASS: timed lyric hover/press/focus state has no inherited transition; click-to-seek preserved. Windows response check pending.")
+
+# Distinguish the visibility switch, the tray appearance selector and ratings.
+assert pt[(None, "Show tray icon")][1] == ["Mostrar ícone na bandeja"]
+assert pt[(None, "Tray icon")][1] == ["Estilo do ícone da bandeja"]
+assert pt[(None, "Show star ratings")][1] == ["Mostrar avaliações por estrelas"]
+print("PASS: distinct Portuguese tray and star-rating settings labels.")

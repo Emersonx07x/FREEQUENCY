@@ -5797,7 +5797,7 @@ msgid "Show sidebar"
 msgstr "Mostrar barra lateral"
 
 msgid "Show star ratings"
-msgstr "Mostrar ícone na bandeja"
+msgstr "Mostrar avaliações por estrelas"
 
 msgid "Show tray icon"
 msgstr "Mostrar ícone na bandeja"
@@ -6590,7 +6590,7 @@ msgid "Transparent background"
 msgstr "Fundo transparente"
 
 msgid "Tray icon"
-msgstr "Mostrar ícone na bandeja"
+msgstr "Estilo do ícone da bandeja"
 
 msgid "Treble"
 msgstr "Agudos"
