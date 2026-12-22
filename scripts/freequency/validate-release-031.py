@@ -34,8 +34,8 @@ for document in (workflow, regressions):
     assert "validate-release-031.py" in document
     assert "msgfmt --check --check-format" in document
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
-assert "test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
-assert "test-release-windows.sh" in regressions
+assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
+assert "run: bash scripts/freequency/test-release-windows.sh" in regressions
 assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
