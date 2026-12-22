@@ -20,6 +20,14 @@ pub struct SelectedPlaybackState {
 }
 /// Window content narrower than this shows only the mini player.
 pub const MINI_PLAYER_MAX_WIDTH: i32 = 360;
+
+pub(crate) fn window_can_render(window: &gtk::ApplicationWindow) -> bool {
+    window.is_mapped() && window.surface().is_some_and(|surface| {
+        surface.is_mapped()
+            && !surface.dynamic_cast::<gtk::gdk::Toplevel>().ok().is_some_and(|toplevel|
+                toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED))
+    })
+}
 /// Window content shorter than this shows only the mini player.
 pub const MINI_PLAYER_MAX_HEIGHT: i32 = 240;
 /// The short mini player shows the cover beside the details only with this much room above the

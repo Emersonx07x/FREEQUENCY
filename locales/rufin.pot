@@ -7577,3 +7577,18 @@ msgstr ""
 msgctxt "Windows installer"
 msgid "Welcome to Rufin Setup"
 msgstr ""
+
+msgid "Enter Fullscreen"
+msgstr ""
+
+msgid "Exit Fullscreen"
+msgstr ""
+
+msgid "Select artist image"
+msgstr ""
+
+msgid "Enter your Last.fm API key and shared secret first."
+msgstr ""
+
+msgid "Queue a track to begin"
+msgstr ""

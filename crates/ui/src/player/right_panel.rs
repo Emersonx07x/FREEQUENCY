@@ -682,6 +682,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
         let resource = "preferences/dialogs/image_chooser.ui";
         let builder = crate::ui_resource::builder(resource);
         crate::objects!(builder, resource, { image_chooser: gtk::FileDialog });
+        image_chooser.set_title(&localization::tr("Select artist image"));
         let weak = Rc::downgrade(&player);
         let window = shell.chrome.window.clone();
         gtk::glib::spawn_future_local(async move {

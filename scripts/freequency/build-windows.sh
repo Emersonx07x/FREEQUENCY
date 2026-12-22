@@ -31,7 +31,8 @@ pkg-config --atleast-version=1.26 gstreamer-1.0 || { echo 'GStreamer >= 1.26 é 
 if [[ ! -d .git && ! -f .git ]]; then git init --quiet; fi
 mkdir -p dist
 export RUFIN_ARTIFACT_ROOT="$(cygpath -m "$ROOT")/dist"
-cmake --preset release-package -DRUFIN_COMMIT=03bf00d-freequency-v0.2.0
+commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
+cmake --preset release-package "-DRUFIN_COMMIT=${commit}-freequency-v0.2.1"
 cmake --build --preset release-package --target rufin-native-package
 ls -lh dist/FREEQUENCY-*-setup.exe
 printf '\nInstalador criado em: %s\\dist\n' "$(cygpath -w "$ROOT")"

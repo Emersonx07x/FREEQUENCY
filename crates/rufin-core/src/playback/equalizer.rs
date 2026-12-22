@@ -760,6 +760,15 @@ impl Drop for EqSubscription {
     }
 }
 
+impl PlaybackOwner {
+    /// Meter-only snapshot for the desktop bar; avoids cloning presets/profiles on each poll.
+    pub fn current_meter_peaks(&self) -> Vec<f64> {
+        let state = self.equalizer.lock();
+        state.facts.get(&state.current_output)
+            .map(|facts| facts.peak_db.clone())
+            .unwrap_or_default()
+    }
+}
 #[cfg_attr(feature = "bindings", uniffi::export)]
 impl PlaybackOwner {
     /// `name` is the route's device name, which AutoEQ offers are matched on.

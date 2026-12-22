@@ -10,7 +10,9 @@ use playback::{CurrentMedia, TransportStatus, TransportView};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const DEFAULT_CLIENT_ID: &str = "1505345384686419979";
+// Public Application ID registered for FREEQUENCY in the Discord Developer Portal.
+pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";
+const UPSTREAM_CLIENT_ID: &str = "1505345384686419979";
 pub const APP_ICON_ASSET: &str = "rufin";
 
 const MAX_TEXT_LENGTH: usize = 127;
@@ -61,7 +63,7 @@ impl Default for Settings {
 impl Settings {
     pub fn sanitize(&mut self) {
         self.client_id = self.client_id.trim().to_string();
-        if self.client_id.is_empty() {
+        if self.client_id.is_empty() || self.client_id == UPSTREAM_CLIENT_ID {
             self.client_id = DEFAULT_CLIENT_ID.to_string();
         }
     }
@@ -148,7 +150,9 @@ fn follow_discord(
         return;
     }
     let shown = |stored: &crate::settings::StoredSettings| {
-        stored.ui.rich_presence.enabled && !stored.ui.no_third_parties()
+        stored.ui.rich_presence.enabled
+            && !stored.ui.rich_presence.client_id.is_empty()
+            && !stored.ui.no_third_parties()
     };
     let mut running = shown(&settings.load()).then(|| Running::start(runtime, settings, playback));
     let (handle, file) = (runtime.clone(), settings.clone());
@@ -455,4 +459,34 @@ fn encode_segment(value: &str) -> String {
         }
     }
     encoded
+}
+
+#[cfg(test)]
+mod freequency_client_id_tests {
+    use super::{DEFAULT_CLIENT_ID, Settings, UPSTREAM_CLIENT_ID};
+
+    #[test]
+    fn new_settings_use_freequency_id() {
+        let settings = Settings::default();
+        assert_eq!(settings.client_id, DEFAULT_CLIENT_ID);
+        assert!(!settings.enabled);
+    }
+
+    #[test]
+    fn migrates_empty_and_upstream_ids_but_keeps_custom_ids() {
+        for old in ["", UPSTREAM_CLIENT_ID, "  "] {
+            let mut settings = Settings {
+                client_id: old.to_string(),
+                ..Settings::default()
+            };
+            settings.sanitize();
+            assert_eq!(settings.client_id, DEFAULT_CLIENT_ID);
+        }
+        let mut custom = Settings {
+            client_id: "123456789012345678".to_string(),
+            ..Settings::default()
+        };
+        custom.sanitize();
+        assert_eq!(custom.client_id, "123456789012345678");
+    }
 }

@@ -78,6 +78,11 @@
         <style><class name="search-shortcut"/></style>
       </object></child>
     </object></property>
+    <child type="end"><object class="GtkButton" id="fullscreen_toggle">
+      <property name="icon-name">rufin-view-fullscreen-symbolic</property>
+      <property name="action-name">win.toggle-fullscreen</property>
+      <style><class name="flat"/><class name="topbar-button"/></style>
+    </object></child>
     <child type="end"><object class="GtkBox" id="actions">
       <property name="spacing">2</property>
       <child><object class="GtkMenuButton" id="source">

@@ -161,6 +161,7 @@ pub struct PlayerControls {
     pub now_playing_wall: gtk::Box,
     /// What is playing: the cover and its text.
     now_playing: gtk::Box,
+    identity_actions: gtk::Box,
     /// Holds the fullscreen player's Close and Lyrics, in the place of what is playing.
     view_seat: gtk::Box,
     pub left_slot: gtk::Overlay,
@@ -209,6 +210,7 @@ pub struct PlayerControls {
 
 pub struct NowPlayingControls {
     pub root: gtk::Box,
+    pub identity_actions: gtk::Box,
     pub cover: ArtworkTile,
     pub title: gtk::Label,
     pub menu_button: gtk::Button,
@@ -511,6 +513,7 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
 
     let NowPlayingControls {
         root: now_playing,
+        identity_actions,
         cover,
         title,
         menu_button,
@@ -635,6 +638,7 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         live_stream: Cell::new(false),
         now_playing_wall,
         now_playing,
+        identity_actions,
         view_seat,
         left_slot,
         right_slot,
@@ -730,10 +734,16 @@ pub fn build_now_playing_controls(builder: &gtk::Builder, resource: &str) -> Now
     title.set_height_request(BOTTOM_PLAYER_TITLE_ROW_HEIGHT);
     artist.set_height_request(BOTTOM_PLAYER_META_ROW_HEIGHT);
     album.set_height_request(BOTTOM_PLAYER_META_ROW_HEIGHT);
+    identity.set_spacing(1);
+    let identity_actions = gtk::Box::new(gtk::Orientation::Horizontal, 3);
+    identity_actions.set_halign(gtk::Align::Start);
+    identity_actions.set_visible(false);
+    identity.append(&identity_actions);
     now_playing.append(&identity);
 
     NowPlayingControls {
         root: now_playing,
+        identity_actions,
         cover,
         title,
         menu_button,
@@ -2232,6 +2242,35 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
             watch_scale(&window);
         }
         window.connect_realize(watch_scale);
+        let weak = Rc::downgrade(shell);
+        let watch_visibility = move |window: &gtk::ApplicationWindow| {
+            if let Some(surface) = window.surface()
+                && let Ok(toplevel) = surface.dynamic_cast::<gtk::gdk::Toplevel>()
+            {
+                let weak = weak.clone();
+                toplevel.connect_notify_local(Some("state"), move |_, _| {
+                    if let Some(player) = weak.upgrade() {
+                        player.sync_visualizer_state();
+                    }
+                });
+            }
+        };
+        if window.is_realized() {
+            watch_visibility(&window);
+        }
+        window.connect_realize(watch_visibility);
+        let weak = Rc::downgrade(shell);
+        window.connect_map(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        window.connect_unmap(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.sync_visualizer_state();
+            }
+        });
     }
 }
 
@@ -2532,13 +2571,16 @@ impl crate::player::PlayerUi {
         let transport_buttons = player.transport_buttons.upcast_ref::<gtk::Widget>();
         let extras = self.controls_extras();
         let [dj, mix, sleep, settings, volume, favorite] = &extras;
+        let identity = layout == BottomPlayerLayout::Desktop && !player.view_seat_shown();
         // The fullscreen player's desktop row whose volume slider folded into its popover:
         // Favorite and Queue leave the volume group for the row, and volume ends it.
         let tight = layout == BottomPlayerLayout::Desktop
             && player.volume_group.parent().as_ref()
                 == Some(player.volume_popover_box.upcast_ref());
         for (index, button) in extras.iter().enumerate() {
-            let host: &gtk::Widget = if controls && index < up {
+            let host: &gtk::Widget = if identity && button == favorite {
+                player.identity_actions.upcast_ref()
+            } else if controls && index < up {
                 transport_buttons
             } else if controls {
                 player.progress_row.upcast_ref()
@@ -2557,7 +2599,10 @@ impl crate::player::PlayerUi {
                 continue;
             }
             remove_from_parent(button);
-            let size = if host == transport_buttons {
+            let size = if identity && button == favorite {
+                player.identity_actions.prepend(button);
+                BOTTOM_PLAYER_TITLE_MENU_BUTTON_SIZE + 2
+            } else if host == transport_buttons {
                 player.transport_buttons.put(button, 0.0, 0.0);
                 BOTTOM_PLAYER_SIDE_BUTTON_SIZE
             } else if controls {
@@ -2588,6 +2633,9 @@ impl crate::player::PlayerUi {
                 let row = &player.action_buttons;
                 let mut previous = Some(settings);
                 for button in [favorite, queue, volume] {
+                    if identity && button == favorite {
+                        continue;
+                    }
                     if button.parent().as_ref() == Some(row.upcast_ref()) {
                         row.reorder_child_after(button, previous);
                     } else {
@@ -2601,7 +2649,7 @@ impl crate::player::PlayerUi {
                     remove_from_parent(queue);
                     player
                         .volume_group
-                        .insert_child_after(queue, Some(favorite));
+                        .insert_child_after(queue, if identity { None } else { Some(favorite) });
                 }
                 player
                     .action_buttons
@@ -2741,12 +2789,43 @@ impl crate::player::PlayerUi {
             && self
                 .selected_playback()
                 .is_some_and(|player| player.transport.current.is_some());
-        controls.rating.widget().set_visible(visible);
+        let identity = controls.layout.get() == BottomPlayerLayout::Desktop
+            && !controls.view_seat_shown();
+        let rating = controls.rating.widget();
+        if identity {
+            if rating.parent().as_ref() != Some(controls.identity_actions.upcast_ref()) {
+                controls.actions.remove_overlay(rating);
+                controls.identity_actions.append(rating);
+            }
+            rating.set_halign(gtk::Align::Start);
+            rating.set_valign(gtk::Align::Center);
+            rating.set_margin_top(0);
+            rating.set_margin_end(0);
+            rating.set_size_request(BOTTOM_PLAYER_RATING_WIDTH, 20);
+        } else {
+            if rating.parent().as_ref() == Some(controls.identity_actions.upcast_ref()) {
+                controls.identity_actions.remove(rating);
+                controls.actions.add_overlay(rating);
+                controls.actions.set_measure_overlay(rating, false);
+            }
+            rating.set_halign(gtk::Align::End);
+            rating.set_valign(gtk::Align::Start);
+            rating.set_margin_top(5);
+            rating.set_margin_end(15);
+            rating.set_size_request(BOTTOM_PLAYER_RATING_WIDTH, BOTTOM_PLAYER_RATING_HEIGHT);
+        }
+        controls.identity_actions.set_visible(
+            identity && self.selected_playback().is_some_and(|player| player.transport.current.is_some()),
+        );
+        if identity {
+            controls.favorite_button.set_visible(true);
+        }
+        rating.set_visible(visible);
         controls
             .rating
             .widget()
             .set_sensitive(visible && !controls.live_stream.get());
-        controls.action_buttons.set_margin_top(if visible {
+        controls.action_buttons.set_margin_top(if visible && !identity {
             BOTTOM_PLAYER_ACTION_ROW_OFFSET_Y * 2
         } else {
             0
@@ -3298,20 +3377,37 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             previous.remove();
         }
         let subscription = playback.clone().subscribe_equalizer(String::new());
-        subscription.set_measurement(true, false);
+        let measuring = Cell::new(false);
+        let was_playing = Cell::new(true);
         let owner = playback.clone();
         let (left, right, label, player) = (
             weak_left.clone(), weak_right.clone(), weak_label.clone(), weak_player.clone()
         );
-        *task_on_map.borrow_mut() = Some(glib::timeout_add_local(Duration::from_millis(100), move || {
-            // Keep measurement enabled until this timer is disconnected on unmap.
-            let _subscription = &subscription;
+        *task_on_map.borrow_mut() = Some(glib::timeout_add_local(Duration::from_millis(150), move || {
             let (Some(left), Some(right), Some(label), Some(player)) =
                 (left.upgrade(), right.upgrade(), label.upgrade(), player.upgrade())
             else { return glib::ControlFlow::Break };
             let playing = player.selected_playback().is_some_and(|p|
                 p.transport.effective_state() == TransportStatus::Playing);
-            let mut peak_values = if playing { owner.equalizer_view(String::new()).peak_db } else { Vec::new() };
+            let active = playing && player.shell().is_some_and(|shell|
+                super::window_can_render(&shell.chrome.window));
+            if measuring.replace(active) != active {
+                subscription.set_measurement(active, false);
+            }
+            let previously_playing = was_playing.replace(playing);
+            if !active && !playing {
+                if previously_playing {
+                    for bar in [&left, &right] {
+                        bar.set_fraction(0.0);
+                    }
+                    label.set_text("— dBFS");
+                }
+                return glib::ControlFlow::Continue;
+            }
+            if !active {
+                return glib::ControlFlow::Continue;
+            }
+            let mut peak_values = owner.current_meter_peaks();
             peak_values.truncate(2);
             for (i, bar) in [&left, &right].into_iter().enumerate() {
                 let db = peak_values.get(i).copied().filter(|v| v.is_finite());

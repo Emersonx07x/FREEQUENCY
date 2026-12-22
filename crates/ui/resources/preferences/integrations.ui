@@ -569,7 +569,7 @@
                             </child>
                             <child>
                               <object class="AdwEntryRow" id="freequency_discord_id">
-                                <property name="title">Client ID do Discord (opcional)</property>
+                                <property name="title">Application ID do Discord</property>
                                 <property name="show-apply-button">true</property>
                               </object>
                             </child>

@@ -609,9 +609,21 @@ pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
         }
     });
     let last_frame = Cell::new(0i64);
+    let last_style = Cell::new(None);
+    let weak = Rc::downgrade(shell);
     neon.add_tick_callback(move |area, clock| {
+        let Some(shell) = weak.upgrade() else { return glib::ControlFlow::Break };
+        if !crate::player::window_can_render(&shell.chrome.window) {
+            return glib::ControlFlow::Continue;
+        }
+        let settings = shell.settings.current.borrow();
+        let enabled = settings.appearance.freequency_neon;
+        let animated = enabled && settings.appearance.freequency_neon_animated
+            && area.settings().is_gtk_enable_animations();
+        let style = (enabled, animated, shell.player_ui.freequency_highlight());
+        let changed = last_style.replace(Some(style)) != Some(style);
         let now = clock.frame_time();
-        if now - last_frame.get() >= 33_333 {
+        if changed || (animated && now - last_frame.get() >= 33_333) {
             last_frame.set(now);
             area.queue_draw();
         }

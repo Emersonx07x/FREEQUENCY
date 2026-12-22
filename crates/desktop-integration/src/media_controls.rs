@@ -747,6 +747,7 @@ mod windows {
     use playback::{PlaybackView, PositionDiscontinuity, QueueRepeatMode, TransportStatus};
 
     use crate::thumbbar::{self, ThumbBar};
+    use gio::prelude::FileExt;
     use tracing::warn;
     use windows::Foundation::{TimeSpan, TypedEventHandler, Uri};
     use windows::Media::Playback::MediaPlayer;
@@ -757,7 +758,9 @@ mod windows {
         SystemMediaTransportControlsButton, SystemMediaTransportControlsButtonPressedEventArgs,
         SystemMediaTransportControlsTimelineProperties,
     };
-    use windows::Storage::Streams::RandomAccessStreamReference;
+    use windows::Storage::Streams::{
+        DataWriter, InMemoryRandomAccessStream, RandomAccessStreamReference,
+    };
     use windows::System::{DispatcherQueue, DispatcherQueueController, DispatcherQueueHandler};
     use windows::core::HSTRING;
 
@@ -974,6 +977,7 @@ mod windows {
         _player: MediaPlayer,
         controls: SystemMediaTransportControls,
         duration_millis: u64,
+        thumbnail: Option<(String, RandomAccessStreamReference)>,
     }
 
     impl WindowsMediaManager {
@@ -1033,7 +1037,7 @@ mod windows {
                     WindowsMediaCommand::Update(state) => {
                         context.duration_millis =
                             state.as_ref().map_or(0, |state| state.duration_millis);
-                        apply_windows_state(&context.controls, state.as_ref());
+                        apply_windows_state(&context.controls, state.as_ref(), &mut context.thumbnail);
                     }
                     WindowsMediaCommand::SetPosition(position_millis) => {
                         update_windows_timeline(
@@ -1096,6 +1100,7 @@ mod windows {
             _player: player,
             controls,
             duration_millis: 0,
+            thumbnail: None,
         })
     }
 
@@ -1167,8 +1172,10 @@ mod windows {
     fn apply_windows_state(
         controls: &SystemMediaTransportControls,
         state: Option<&WindowsMediaState>,
+        thumbnail: &mut Option<(String, RandomAccessStreamReference)>,
     ) {
         let Some(state) = state else {
+            *thumbnail = None;
             let _updated = controls.SetIsPlayEnabled(false);
             let _updated = controls.SetIsPauseEnabled(false);
             let _updated = controls.SetIsStopEnabled(false);
@@ -1221,14 +1228,49 @@ mod windows {
                     }
                 }
             }
-            if let Some(art_url) = state.art_url.as_ref()
-                && let Ok(uri) = Uri::CreateUri(&HSTRING::from(art_url))
-                && let Ok(stream) = RandomAccessStreamReference::CreateFromUri(&uri)
-            {
-                let _updated = display.SetThumbnail(&stream);
+            if thumbnail.as_ref().map(|(url, _)| url) != state.art_url.as_ref() {
+                *thumbnail = state.art_url.as_ref().and_then(|url| {
+                    match windows_artwork_reference(url) {
+                        Ok(stream) => Some((url.clone(), stream)),
+                        Err(error) => {
+                            warn!(%error, "Windows album artwork unavailable");
+                            None
+                        }
+                    }
+                });
             }
-            let _updated = display.Update();
+            if let Some((_, stream)) = thumbnail.as_ref()
+                && let Err(error) = display.SetThumbnail(stream)
+            {
+                warn!(%error, "Windows rejected album artwork");
+            }
+            if let Err(error) = display.Update() {
+                warn!(%error, "Windows media metadata update failed");
+            }
         }
+    }
+
+    fn windows_artwork_reference(art_url: &str) -> Result<RandomAccessStreamReference, String> {
+        if !art_url.starts_with("file:") {
+            let uri = Uri::CreateUri(&HSTRING::from(art_url)).map_err(|e| e.to_string())?;
+            return RandomAccessStreamReference::CreateFromUri(&uri).map_err(|e| e.to_string());
+        }
+        let path = gio::File::for_uri(art_url)
+            .path()
+            .ok_or_else(|| "Invalid local album artwork URI".to_string())?;
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let cover = artwork::square_thumbnail(&bytes, 512).map_err(|e| e.to_string())?;
+        let stream = InMemoryRandomAccessStream::new().map_err(|e| e.to_string())?;
+        let writer = DataWriter::CreateDataWriter(&stream).map_err(|e| e.to_string())?;
+        writer.WriteBytes(&cover).map_err(|e| e.to_string())?;
+        writer
+            .StoreAsync()
+            .map_err(|e| e.to_string())?
+            .join()
+            .map_err(|e| e.to_string())?;
+        let _output = writer.DetachStream().map_err(|e| e.to_string())?;
+        stream.Seek(0).map_err(|e| e.to_string())?;
+        RandomAccessStreamReference::CreateFromStream(&stream).map_err(|e| e.to_string())
     }
 
     fn update_windows_timeline(

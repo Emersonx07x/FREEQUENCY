@@ -1096,7 +1096,10 @@ impl crate::player::PlayerUi {
             host.set_visible(playing);
             area.is_mapped()
         });
-        let visible = fullscreen_visible || sidebar_visible || stage_visible;
+        // The standalone stage remains usable even when the library window is minimized.
+        let visible = ((fullscreen_visible || sidebar_visible)
+            && super::window_can_render(&shell.chrome.window))
+            || stage_visible;
         let mut observer = self.views.visualizer.observer.borrow_mut();
         if visible != observer.is_some() {
             *observer = visible.then(|| shell.products.playback.observe_visualizer());
