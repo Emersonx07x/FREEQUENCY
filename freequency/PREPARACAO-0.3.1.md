@@ -20,7 +20,7 @@ Estado: código em desenvolvimento, sem binário validado e sem publicação. N�
 | 2 — Identidade / temas / topbar | Seis paletas opt-in registradas; restante planejado | Tema anterior permanece, Black Chrome e demais selecionáveis, contraste e responsividade, assets e ícones validados |
 | 3 — Playback Bar / Hi-Fi / Spectrum | Planejado | Controles reais, presets existentes e saída; medição estéreo verdadeira; perfil econômico e teclado |
 | 4 — Album / Artist | Planejado | Capas, categorias/edições e discos corretos, custo controlado |
-| 5 — Now Playing / Vinyl / Lyrics | Planejado | Layout responsivo e animação suspensa quando oculta; sincronização |
+| 5 — Now Playing / Vinyl / Lyrics / Studio Panel | Planejado | Layout responsivo, três modos de letras, localizações independentes dos monitores, fila e suspensão de renderização oculta |
 | 6 — Library / Queue / Metadata | Planejado | Sem recriar biblioteca, apagar dados ou modificar tags implicitamente; filas grandes e edição segura |
 | 7 — Tray / Recognition | Planejado | Recuperação de janela e reprodução; identificação sob demanda, sem captura contínua ou envio sem consentimento |
 | 8 — Integração / RC | Bloqueado até o teste da 0.3.0 | Correções incorporadas, testes Rust e instalação Windows, backup/restauração, nota de release |
@@ -29,7 +29,7 @@ A aprovação de uma ideia não encerra o item de implementação. Os checkpoint
 
 ## Fluxo após testar 0.3.0
 
-1. Registrar execução #7, código/commit de origem do instalador e resultado da instalação.
+1. Execução #7: captura de tela do usuário confirma que a etapa Upload installer concluiu, artefato FREEQUENCY-Windows-x64 com 114402937 bytes, ID 17579816449, URL https://github.com/Emersonx07x/FREEQUENCY/actions/runs/51121963624/artifacts/17579816449. Status final verde, commit de origem, hash do executável e instalação ainda precisam ser conferidos. Não confundir o SHA-256 mostrado no upload do ZIP com o checksum separado do EXE. A imagem também mostra aviso de depreciação do Node.js 20 para as ações de cache, sem falha no upload. Avaliar atualização de cache actions depois, verificando versões compatíveis. Os testes extensivos não são comprovados pela criação do artefato.
 2. Verificar inicialização maximizada, biblioteca e playlists anteriores, favoritos/estrelas persistidos, português, rádio, Last.fm/Discord, visualização, saída de áudio, perfis e estabilidade. Anotar falhas com passos para reproduzir.
 3. Medir CPU, RAM, GPU e tempo de abertura em condições comparáveis, incluindo player pausado/tocando, minimizado e visualização ativa. Sem baseline não afirmar ganhos.
 4. Corrigir e conferir os problemas encontrados na base 0.3.0; portar mudanças para a branch dev, preservando os checkpoints.

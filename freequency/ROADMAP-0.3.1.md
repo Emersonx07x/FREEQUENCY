@@ -58,12 +58,12 @@ Desenvolver em conjunto com Artist Experience 2.0, mantendo componentes de cabe�
 
 ## Playback Bar 2.0 + Equalizer Quick Presets + Stereo Peak Meter 2.0 — aprovado pelo usuário
 
-Referência visual aprovada: [barra de reprodução com presets e medidor Hi-Fi](design/playback-bar-2.0-conceito.png). Os níveis de áudio e a avaliação são ilustrativos; as frequências e os ganhos de Rock correspondem ao preset existente.
+Referência visual aprovada: [barra de reprodução com presets e medidor Hi-Fi](design/playback-bar-2.0-conceito.png). Esta referência continua válida para a disposição alternativa na barra; o modo Studio usa o painel direito por padrão. Os níveis de áudio e a avaliação são ilustrativos; as frequências e os ganhos de Rock correspondem ao preset existente.
 
 - [ ] Preservar o layout flutuante de três blocos, com capa 64–72 px, títulos legíveis, estrelas, favorito, selo do formato real e controles de reprodução centralizados. Usar margens 10–14 px, raio 14–18 px, altura de referência 92–104 px, adaptáveis à janela.
 - [ ] Preservar ações existentes e permitir configurar visibilidade dos atalhos, com acesso alternativo para os ocultos em layouts compactos. Integrar seleção de saída física, equalizador, temporizador, painel direito, volume e demais utilidades sem duplicar controles.
 - [ ] Equalizer Quick Presets: três atalhos favoritos por padrão (Flat, Graves e Rock como referência), até quatro quando houver espaço; ícones/rótulos, indicação do preset ativo, tooltip e configuração de substituição/remoção. Usar o mecanismo e os presets reais existentes, inclusive personalizados e associados à saída, sem segundo equalizador. Em janela estreita, recolher no menu. Manter opção de bypass e editor avançado.
-- [ ] Stereo Peak Meter: bloco abaixo do volume no extremo direito, com largura de referência de 180–240 px incluindo rótulos; canais L/R, valores independentes, escala -60 a 0 dBFS, estilo segmentado ou contínuo, marca de pico retido e alerta CLIP para pico medido >= 0 dBFS.
+- [ ] Stereo Peak Meter: localização independente (painel direito Studio como disposição recomendada, abaixo do volume no extremo direito como alternativa de 180–240 px incluindo rótulos, Ambos ou Desativado); canais L/R, valores independentes, escala -60 a 0 dBFS, estilo segmentado ou contínuo, marca de pico retido e alerta CLIP para pico medido >= 0 dBFS.
 - [ ] Paletas Studio Classic, Hi-Fi Premium (padrão), Neon e Adaptativo; preservar significado das cores de alerta. Não confundir pico de amostra medida com True Peak ou afirmar distorção apenas a partir do nível indicado.
 - [ ] Avaliar painel expandido vertical clicável e ajustes de queda/peak hold. Reutilizar assinatura de medição já existente, executar apenas quando visível, respeitar perfil Econômico e redução de movimento; não afetar o motor de reprodução. Testar custo de atualização, escala, precisão e comportamento em pausa, rádio, janela compacta e saídas diferentes.
 - [ ] Rever workflow para disponibilizar o instalador e salvar cache antes dos testes extensivos; separar testes adicionais para evitar perda do artefato por timeout. Validar a 0.3.0 antes da implementação.
@@ -71,10 +71,21 @@ Referência visual aprovada: [barra de reprodução com presets e medidor Hi-Fi]
 ## Compact Spectrum — extensão da Playback Bar 2.0 aprovada
 
 - [ ] Espectro horizontal compacto acima da barra de progresso, alinhado à sua extensão, com altura de referência 12–22 px e controles de reprodução abaixo conforme referência do usuário. Cor adaptativa, brilho discreto e área de busca temporal independente.
-- [ ] Modos de localização: Barra de reprodução (padrão proposto e aprovado), Painel lateral (visualizador existente preservado), Ambos e Desativado. Manter preferências existentes sempre que possível e permitir escolher/restaurar localização.
+- [ ] Modos de localização independentes do medidor: Painel direito (padrão recomendado no modo Studio, aprovado posteriormente), Barra de reprodução (acima da barra de progresso, alternativa), Ambos e Desativado. Manter preferências existentes sempre que possível e permitir escolher/restaurar localização.
 - [ ] Oferecer espectro de frequências e avaliar forma de onda como estilo distinto, somente com dados de amplitude reais para esta última. Não apresentar espectro simulado como forma de onda real.
 - [ ] Reutilizar análise de áudio existente, sincronizar superfícies e limitar a renderização por perfil de desempenho; não duplicar cálculo FFT. Suspender renderização/medição quando não houver consumidores visíveis e adaptar a largura/altura em janelas estreitas.
 - [ ] Validar layout junto aos atalhos de equalizador, controles, medidor dBFS e visualização em tela cheia.
+
+## Studio Panel 2.0 + Lyrics Experience 2.0 — aprovado pelo usuário em 22/12/2026
+
+Referência visual: [Studio Panel 2.0](design/studio-panel-2.0-conceito.png). A imagem/capas são referências fornecidas pelo usuário; duração da fila, níveis sonoros e espectro são ilustrativos, não medições do programa.
+
+- [ ] Modo Studio com quatro módulos, inicialmente imagem do artista, letras sincronizadas, fila e monitoramento de áudio. Referência aproximada 35/30/25/10% de altura, com mínimos legíveis (monitor pode ocupar mais de 10%); divisores redimensionáveis, estados recolhidos/ocultos e ordem personalizável persistidos. O monitor fica na base, independente da rolagem da fila, na disposição padrão; alterações explícitas de ordem respeitam a preferência do usuário.
+- [ ] Modo Imersivo: letras sobre a imagem do artista, com escurecimento, opacidade, desfoque quando viável, alinhamento, tamanho e cor da linha ativa ajustáveis; promover espaço adicional à fila. Modo Minimalista: letras sem foto. Studio: imagem e letras independentes. Manter acesso às opções atuais, seleção de imagem, sincronização, editor e visualização fullscreen.
+- [ ] Localização do espectro e do medidor dBFS escolhidas independentemente: Painel direito, Barra de reprodução (espectro acima da linha de progresso; medidor abaixo do volume), Ambos e Desativado. Preset Studio recomendado com ambos no painel direito, Compacto com ambos na barra, Personalizado com posições individuais. Preservar as escolhas existentes ao atualizar e permitir restauração explícita. Não remover funcionalidades/estilos aprovados anteriormente.
+- [ ] Monitor integrado: espectro adaptativo horizontal e medidor estéreo com escala -60 a 0 dBFS, rotulagem L/R, pico retido e CLIP de pico de amostra medido, modo segmentado/contínuo, paletas da Stereo Peak Meter 2.0. Reutilizar dados de análise para todos os consumidores visíveis quando em Ambos; nada de FFT duplicada ou medidor simulado.
+- [ ] Fila entre letras e monitor por padrão, com abas A seguir/Filas, faixas próximas e histórico conforme Queue Experience 2.0, contagem, duração quando disponível, capas, reordenação, busca, densidade e menu. Expandir/ocultar sem interromper reprodução nem perder estado, manter acesso a chat em sessões compatíveis.
+- [ ] Tratar largura/altura reduzida, ultrawide, janela mini/tela cheia, acessibilidade e perfis de economia. Suspender trabalho visual oculto, validar restauração de posição e que a troca de modo não reinicia a música ou compromete filas/dados. Usar o sistema existente de painel direito, letras, fila e visualizador; evitar duplicação de runtime.
 
 ## Vinyl Experience 2.0 — aprovado pelo usuário
 
