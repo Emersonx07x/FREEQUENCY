@@ -45,3 +45,5 @@
 - **Discord — artista no status compacto:** captura confirma Tori Amos abaixo do nome de usuário após selecionar Nome do artista. Aprovado.
 
 - **Last.fm — aviso desatualizado:** captura mostra conta não conectada e campos API/segredo ainda a preencher. Anúncio oficial atualizado de 26/11/2026 (https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188) esclarece que chaves existentes podem usar os métodos de autenticação e scrobbling sem Pro; criação de novas chaves e demais métodos requerem Pro. Mensagem corrigida na dev em desktop/web/Android, com tradução PT-BR e template; outras traduções precisam de atualização quando regeneradas. Sem alteração nas credenciais, nas regras de autenticação ou backend. Teste de conta real pendente.
+
+- **Last.fm — teste adiado por decisão do usuário:** retomar autenticação, scrobbling e Now Playing quando houver credenciais disponíveis. Não bloqueia os demais testes; não considerado aprovado. Próximo teste: Visualização nas barras laterais expandida e compacta.
