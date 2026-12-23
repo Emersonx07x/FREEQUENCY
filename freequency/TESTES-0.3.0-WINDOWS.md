@@ -163,3 +163,13 @@
 - Recolher esquerda (lista → coluna de ícones → oculto), reabrir pela aba da borda e repetir com a direita. Ocultar ambos e verificar abas no centro vertical, largura liberada, listas e barras de busca clicáveis, ausência de sobreposição com controles importantes; repetir com redimensionamento por arraste, temas, DPI de 100%/125%/150% e perfil de redução de movimento.
 - Testar abas por teclado, mouse, navegação/atalhos e mudanças de perfil/configurações. Com a janela estreita, testar abertura/fechamento sobreposto da esquerda; solicitar direita sem largura suficiente, verificar aviso e abrir ao ampliar. Reiniciar e conferir persistência dos modos.
 - Abrir Em Execução e mini player; verificar que as abas não aparecem por cima do player e que Fila, letras, volume, equalizador, transmissão e ações existentes continuam funcionando. Retornar à biblioteca e confirmar que os botões corretos voltam. Verificar reprodução contínua, sem alteração de faixa/posição.
+
+
+### Album Experience 2.0 — cabeçalho e reprodução individual (candidato 0.3.1)
+
+- Reproduzir uma faixa do álbum A; navegar para o álbum B com outra paleta. Conferir capa e banda de B (inclusive ao rolar até o cabeçalho compacto), mantendo a faixa de A e o tema global. Alterar/remover a capa de B e voltar à rota; verificar fallback neutro e atualização, sem cores antigas.
+- Conferir a categoria automática e uma substituição manual (ex.: Lados B), voltar à página, restaurar classificação automática e reiniciar. Nenhuma alteração às tags do áudio.
+- Verificar capa, título longo, artista, fatos, gêneros, ações, busca e tabela em 100–200% de DPI, janela mínima, ampla e ultrawide, recolher painéis. Em especial conferir ausência de corte da arte e dos botões; artistas e playlists devem permanecer sem o novo layout.
+- Abrir álbum de dois ou mais discos, com ordenação por faixa. Clicar Reproduzir disco 2: fila contém apenas as faixas desse disco, na ordem apresentada; repetir disco 1, disco final e disco com mais faixas do que as linhas visíveis. Repetir com pesquisa ativa que preserve várias seções e com ordenação reversa. Hover e navegação por teclado sem ativação não podem alterar a fila. Testar clique em cabeçalho após mudar filtro/ordenação e rolar.
+- Testar disco com nome próprio, faixas sem número de disco, álbum com um disco, pesquisa reduzida a um disco, outras ordenações, álbum vazio/removido e alteração de metadados durante a exibição. Respeitar agrupamento fornecido pela biblioteca; não exibir botão no cabeçalho sem seção válida. Botão geral de reprodução e seleção de faixas mantêm a operação original.
+- Executar filtro `ui freequency_album_`; revisão estática não confirma o comportamento do widget ou a reprodução real.

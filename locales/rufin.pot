@@ -8005,3 +8005,15 @@ msgstr ""
 
 msgid "Make the window wider to show the right sidebar"
 msgstr ""
+
+msgid "Studio album"
+msgstr ""
+
+msgid "Live album"
+msgstr ""
+
+msgid "Other release"
+msgstr ""
+
+msgid "Play disc"
+msgstr ""

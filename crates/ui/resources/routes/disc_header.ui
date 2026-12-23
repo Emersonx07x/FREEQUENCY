@@ -1,9 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface domain="rufin">
-  <object class="GtkLabel" id="heading">
-    <property name="xalign">0</property>
+  <object class="GtkBox" id="disc_header">
+    <property name="spacing">8</property>
     <property name="margin-start">12</property>
     <property name="margin-end">12</property>
-    <style><class name="heading"/><class name="dim-label"/></style>
+    <child>
+      <object class="GtkLabel" id="heading">
+        <property name="xalign">0</property>
+        <property name="hexpand">true</property>
+        <property name="ellipsize">end</property>
+        <style><class name="heading"/><class name="dim-label"/></style>
+      </object>
+    </child>
+    <child>
+      <object class="GtkButton" id="play_disc">
+        <property name="icon-name">rufin-media-playback-start-symbolic</property>
+        <style><class name="flat"/><class name="circular"/></style>
+      </object>
+    </child>
   </object>
 </interface>

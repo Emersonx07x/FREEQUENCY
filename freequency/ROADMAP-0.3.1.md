@@ -53,8 +53,9 @@ A base já contempla `tray_enabled`, `symbolic_tray_icon`, `keep_running_after_c
 
 Desenvolver em conjunto com Artist Experience 2.0, mantendo componentes de cabeçalho e linguagem visual compartilhados. Referência: prévia de Under the Pink apresentada e aprovada como direção visual.
 
-- [ ] Cabeçalho adaptado à capa do álbum visualizado (independente da faixa ativa), gradiente discreto, capa valorizada, espaçamento compacto e categoria disponível.
-- [ ] Discos expansíveis, reprodução por disco, selos de formato, destaque coerente da faixa ativa e colunas configuráveis.
+- [x] Cabeçalho adaptado à capa do álbum visualizado (independente da faixa ativa), gradiente discreto, capa valorizada, espaçamento compacto e categoria disponível. Código preparado; teste visual Windows pendente.
+- [x] Reprodução individual por disco na lista agrupada por número da faixa: usa o intervalo exato da seção filtrada, inclusive faixas fora da área visível. Código preparado; testes Rust e Windows pendentes.
+- [ ] Discos expansíveis com estado preservado e ações de fila/playlist, selos de formato, destaque coerente da faixa ativa e colunas configuráveis.
 - [ ] Informações técnicas somente com dados reais disponíveis; indicar formatos mistos e não inferir qualidade a partir da extensão isoladamente.
 - [ ] Avaliar abas Faixas, Informações, Galeria e Relacionados, com carga sob demanda e fallback quando faltarem metadados; manter prioridade da lista de músicas.
 - [ ] Avaliar cabeçalho compacto durante rolagem, densidade de lista e atalhos de edição de metadados e arte.

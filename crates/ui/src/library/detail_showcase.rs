@@ -72,6 +72,8 @@ mod showcase_imp {
         #[template_child]
         pub detail: TemplateChild<gtk::Label>,
         #[template_child]
+        pub release_category: TemplateChild<gtk::Label>,
+        #[template_child]
         pub facts_row: TemplateChild<gtk::Box>,
         #[template_child]
         pub row_stack: TemplateChild<gtk::Stack>,
@@ -203,6 +205,8 @@ glib::wrapper! {
 pub enum ShowcaseShape {
     /// A detail page's, with its genres and links.
     Detail,
+    /// Album detail, with its cover and actions inside the colour band.
+    Album,
     /// Home's, with room at the sides for ‹ ›.
     Home,
     /// The band alone.
@@ -239,6 +243,14 @@ impl ShowcaseLayout {
             "detail-showcase-large"
         };
         let (band, cover, cover_top, inset, gap) = match (shape, narrow) {
+            (ShowcaseShape::Album, false) => {
+                let cover = detail_showcase_cover_size(width);
+                ((cover + 48).max(232), cover, 24, 24, 24)
+            }
+            (ShowcaseShape::Album, true) => {
+                let cover = detail_showcase_cover_size(width);
+                ((cover + 36).max(200), cover, 16, 16, 16)
+            }
             (ShowcaseShape::Detail, false) => (196, detail_showcase_cover_size(width), 68, 24, 28),
             (ShowcaseShape::Home, false) => (
                 196,
@@ -776,7 +788,10 @@ impl DetailShowcaseView {
 
     /// Takes the band's colours from the texture the cover shows.
     fn take_band_colours(&self, texture: &gtk::gdk::Texture) {
-        let stops = band_stops(texture);
+        self.replace_band_stops(band_stops(texture));
+    }
+
+    fn replace_band_stops(&self, stops: [[u8; 3]; 3]) {
         let imp = self.imp();
         if imp.band_stops.replace(stops) != stops {
             imp.band.queue_draw();
@@ -812,6 +827,13 @@ impl DetailShowcaseView {
         if let Some(strip) = &*imp.strip.borrow() {
             strip.band.queue_draw();
         }
+    }
+
+    pub(crate) fn set_release_category(&self, text: &str) {
+        let label = &self.imp().release_category;
+        label.set_text(text);
+        label.set_visible(!text.is_empty());
+        self.refit();
     }
 
     pub fn set_title(&self, text: &str) {
@@ -1066,6 +1088,20 @@ impl DetailShowcaseView {
                     view.take_artist_band(texture);
                 }
             }));
+        } else if shape == ShowcaseShape::Album
+            && let ShowcaseCover::Single(album) = &cover
+        {
+            // The browsed album owns its band, even while another album is playing.
+            // A cleared cover restores the neutral band; motion frames never recolour it.
+            album.tile.connect_static_texture_state(Rc::new(move |texture| {
+                if let Some(view) = weak.upgrade() {
+                    if let Some(texture) = texture {
+                        view.take_band_colours(&texture);
+                    } else {
+                        view.replace_band_stops(rufin_core::artwork::showcase_band(&[], 0, 0, 0));
+                    }
+                }
+            }));
         } else {
             cover.connect_texture(Rc::new(move |texture| {
                 if let Some(view) = weak.upgrade() {
@@ -1182,7 +1218,7 @@ impl DetailShowcaseView {
 
     /// The band tall enough that the title, its line, the facts and the genres end above its
     /// edge.
-    fn fit_text(&self, layout: &ShowcaseLayout, width: i32) {
+    fn fit_text(&self, layout: &ShowcaseLayout, shape: ShowcaseShape, width: i32) {
         let imp = self.imp();
         let text_width = (width
             - imp.body.margin_start()
@@ -1191,9 +1227,15 @@ impl DetailShowcaseView {
             - imp.body.spacing())
         .max(1);
         let text = imp.names.measure(gtk::Orientation::Vertical, text_width).1;
-        let band = layout.band.max(text + 12 + 16);
+        let bottom = if shape == ShowcaseShape::Album {
+            // Reserve the measured controls and breathing room, even when fonts are enlarged.
+            (imp.actions.measure(gtk::Orientation::Vertical, text_width).1 + 12).max(60)
+        } else {
+            12
+        };
+        let band = layout.band.max(text + bottom + 16);
         imp.band.set_height_request(band);
-        imp.heading.set_height_request(band - 12);
+        imp.heading.set_height_request(band - bottom);
         let step_top = (band - STEP_BUTTON_SIZE) / 2;
         imp.step_previous.set_margin_top(step_top);
         imp.step_next.set_margin_top(step_top);
@@ -1446,14 +1488,20 @@ impl DetailShowcaseView {
                 .set_visible(!plain && (has_facts || has_genres));
         }
         imp.cover_host.set_margin_top(layout.cover_top);
-        // The names end just above the band's edge, and the buttons start just under it.
-        imp.heading.set_height_request(layout.band - 12);
+        // Album controls sit within the band; other pages retain their overlapping covers.
+        let album = shape == ShowcaseShape::Album;
+        imp.actions.set_margin_top(if album { 10 } else { 24 });
         let step_top = (layout.band - STEP_BUTTON_SIZE) / 2;
         imp.step_previous.set_margin_top(step_top);
         imp.step_next.set_margin_top(step_top);
         // Room under a cover that hangs over the band's edge, so its shadow is not cut.
-        imp.body
-            .set_margin_bottom(if layout.cover != 0 { 28 } else { 0 });
+        imp.body.set_margin_bottom(if album {
+            8
+        } else if layout.cover != 0 {
+            28
+        } else {
+            0
+        });
         // Play, then Radio, give up their labels while the buttons do not fit their room, so the
         // row stays one row with ⋯ in view.
         let room = width - 2 * layout.inset - layout.cover - layout.gap;
@@ -1502,7 +1550,7 @@ impl DetailShowcaseView {
         imp.play
             .set_tooltip_text((!play_labelled).then_some(tooltip.as_str()));
         imp.fitted.set(Some((shape, width)));
-        self.fit_text(layout, width);
+        self.fit_text(layout, shape, width);
     }
 }
 
@@ -1862,10 +1910,20 @@ mod tests {
     #[test]
     fn responsive_detail_artwork_covers_every_presented_size() {
         let render = detail_cover_render_size();
-        for shape in [ShowcaseShape::Detail, ShowcaseShape::Home] {
+        for shape in [ShowcaseShape::Detail, ShowcaseShape::Album, ShowcaseShape::Home] {
             for width in [240, 360, 520, 560, 760, 1_200, i32::MAX] {
                 assert!(render >= shape.cover_size(width));
             }
+        }
+    }
+
+    #[test]
+    fn freequency_album_showcase_keeps_cover_inside_band() {
+        for width in [240, 360, 520, 560, 760, 1200, 3440] {
+            let layout = ShowcaseLayout::of(ShowcaseShape::Album, width);
+            assert!(layout.cover_top > 0);
+            assert!(layout.cover_top + layout.cover <= layout.band);
+            assert!(layout.band >= 200);
         }
     }
 

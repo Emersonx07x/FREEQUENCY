@@ -1071,33 +1071,105 @@ pub fn track_table(
     if key == LibraryListKey::AlbumDetailTracks {
         table.table.add_css_class("album-track-table");
         let factory = gtk::SignalListItemFactory::new();
-        factory.connect_setup(|_, header| {
+        let disc_rows = model.clone();
+        let disc_shell = Rc::downgrade(shell);
+        factory.connect_setup(move |_, header| {
             let header = header
                 .downcast_ref::<gtk::ListHeader>()
                 .expect("list header");
             let resource = "routes/disc_header.ui";
             let builder = crate::ui_resource::builder(resource);
-            let label: gtk::Label = crate::ui_resource::object(&builder, resource, "heading");
-            header.set_child(Some(&label));
+            let row: gtk::Box = crate::ui_resource::object(&builder, resource, "disc_header");
+            let play: gtk::Button = crate::ui_resource::object(&builder, resource, "play_disc");
+            let tooltip = localization::tr("Play disc");
+            play.set_tooltip_text(Some(&tooltip));
+            play.update_property(&[gtk::accessible::Property::Label(&tooltip)]);
+            let shell = disc_shell.clone();
+            let rows = disc_rows.clone();
+            let weak_header = header.downgrade();
+            play.connect_clicked(move |_| {
+                let (Some(shell), Some(header)) = (shell.upgrade(), weak_header.upgrade()) else {
+                    return;
+                };
+                // A recycled header always resolves its own current section, never its
+                // original position or the tracks that happen to be loaded on screen.
+                if let Some(selection) = album_disc_selection(&rows, header.start()) {
+                    shell.products.playback.play_selection(
+                        rufin_core::playback::PlayRequest::tracks(
+                            selection,
+                            library::QueuePlacement::Replace { anchor_index: 0 },
+                        ),
+                    );
+                }
+            });
+            header.set_child(Some(&row));
         });
         let sections = model.list_model();
         factory.connect_bind(move |_, header| {
             let header = header
                 .downcast_ref::<gtk::ListHeader>()
                 .expect("list header");
-            let label = header
+            let row = header
                 .child()
+                .and_downcast::<gtk::Box>()
+                .expect("disc header");
+            let label = row
+                .first_child()
                 .and_downcast::<gtk::Label>()
                 .expect("disc heading");
             let heading = sections.section_heading(header.start());
-            label.set_visible(heading.is_some());
+            row.set_visible(heading.is_some());
             if let Some(heading) = heading {
                 label.set_label(&heading);
+            }
+        });
+        factory.connect_unbind(|_, header| {
+            if let Some(header) = header.downcast_ref::<gtk::ListHeader>()
+                && let Some(row) = header.child()
+            {
+                row.set_visible(false);
             }
         });
         table.table.set_header_factory(Some(&factory));
     }
     table
+}
+
+/// The range belongs to the same current member read that supplies the header.
+fn album_disc_member_range(
+    start: u32,
+    section: (u32, u32),
+    len: u32,
+) -> Option<std::ops::Range<usize>> {
+    let (first, end) = section;
+    (start == first && first < end && end <= len).then_some(first as usize..end as usize)
+}
+
+fn album_disc_selection(rows: &Rows<Row>, start: u32) -> Option<library::MemberSelection> {
+    let list = rows.list_model();
+    list.section_heading(start)?;
+    let range = album_disc_member_range(start, list.section(start), list.n_items())?;
+    let view = rows.view()?;
+    let read = view.members()?.clone();
+    Some(library::MemberSelection::Members {
+        read,
+        ranges: Some(vec![range]),
+    })
+}
+
+#[cfg(test)]
+mod freequency_album_disc_tests {
+    use super::album_disc_member_range;
+
+    #[test]
+    fn freequency_album_disc_range_uses_only_the_current_section() {
+        assert_eq!(album_disc_member_range(0, (0, 10), 21), Some(0..10));
+        assert_eq!(album_disc_member_range(10, (10, 21), 21), Some(10..21));
+        assert_eq!(album_disc_member_range(11, (10, 21), 21), None);
+        assert_eq!(album_disc_member_range(21, (21, u32::MAX), 21), None);
+        assert_eq!(album_disc_member_range(10, (10, 10), 21), None);
+        assert_eq!(album_disc_member_range(10, (10, 22), 21), None);
+    }
 }
 
 fn install_track_column_drag_source<T: TrackPresentation>(

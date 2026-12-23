@@ -604,3 +604,40 @@ for key in (
     assert pt[(None, key)][1]
 assert "run_filter ui freequency_panel_edge_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: sidebar headers, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
+
+# Album Experience, first increment: static wiring, not rendered UI/playback.
+album_detail = read("crates/ui/src/library/album_detail_view.rs")
+showcase = read("crates/ui/src/library/detail_showcase.rs")
+disc_table = read("crates/ui/src/library/collections.rs")
+album_template = ET.fromstring(read("crates/ui/resources/routes/detail_showcase.ui"))
+assert album_template.find(".//object[@id='release_category']") is not None
+disc_template = ET.fromstring(read("crates/ui/resources/routes/disc_header.ui"))
+assert disc_template.find(".//object[@id='play_disc']") is not None
+for token in (
+    "ShowcaseShape::Album",
+    "album_release_label",
+    "freequency_album_categories",
+    "freequency_album_category_respects_manual_override_and_reset",
+):
+    assert token in album_detail, token
+for token in (
+    "album.tile.connect_static_texture_state",
+    "replace_band_stops(rufin_core::artwork::showcase_band(&[], 0, 0, 0))",
+    "imp.actions.measure(gtk::Orientation::Vertical, text_width)",
+    "freequency_album_showcase_keeps_cover_inside_band",
+):
+    assert token in showcase, token
+for token in (
+    "album_disc_selection(&rows, header.start())",
+    "list.section_heading(start)?",
+    "album_disc_member_range(start, list.section(start), list.n_items())?",
+    "view.members()?.clone()",
+    "ranges: Some(vec![range])",
+    "library::QueuePlacement::Replace { anchor_index: 0 }",
+    "freequency_album_disc_range_uses_only_the_current_section",
+):
+    assert token in disc_table, token
+for key in ("Studio album", "Live album", "Other release", "Play disc"):
+    assert pt[(None, key)][1], key
+assert "run_filter ui freequency_album_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: album-specific header and disc playback wiring, exact section range and PT-BR strings; live GTK/playback checks pending.")

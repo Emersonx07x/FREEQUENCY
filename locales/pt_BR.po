@@ -8499,3 +8499,15 @@ msgstr "Mostrar painel direito"
 
 msgid "Make the window wider to show the right sidebar"
 msgstr "Aumente a largura da janela para mostrar o painel direito"
+
+msgid "Studio album"
+msgstr "Álbum de estúdio"
+
+msgid "Live album"
+msgstr "Álbum ao vivo"
+
+msgid "Other release"
+msgstr "Outro lançamento"
+
+msgid "Play disc"
+msgstr "Reproduzir disco"

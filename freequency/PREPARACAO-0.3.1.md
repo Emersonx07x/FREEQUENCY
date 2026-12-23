@@ -121,3 +121,13 @@ A aprovação de uma ideia não encerra o item de implementação. Os checkpoint
 - Direção visual aprovada pelo usuário: botões espelhados nos cabeçalhos dos painéis esquerdo e direito, fixos durante a rolagem; esquerda mantém expandido → compacto → oculto. Quando oculto, uma aba de 30 × 36 px lógicos centralizada na borda usa uma seta para dentro e não reserva largura no layout. Hover/foco usam a cor de destaque do tema.
 - Reutilizar perfis e ações existentes. A esquerda em janela estreita mantém a abertura sobreposta; a direita salva a solicitação e explica quando a largura disponível não permite abrir. A barra superior mantém navegação/Conectar; na biblioteca o botão duplicado da barra de reprodução foi removido. Em Execução mantém o botão próprio da fila (desktop) e os demais controles de reprodução.
 - Testes estáticos e regressões Rust de decisão de largura incluídos no gate. Confirmar compilação, foco do teclado, transições, redimensionamento, persistência e posicionamento real no Windows, inclusive com DPI elevado, biblioteca estreita e mini player.
+
+
+### Album Experience 2.0 — incremento 1
+
+- Forma de cabeçalho exclusiva dos álbuns individuais: capa, categoria, fatos e ações dentro da faixa de cor, com alturas responsivas e espaçamento menor. Artistas, playlists e Home mantêm a forma anterior.
+- Cor derivada da capa estática do álbum visualizado, com fallback neutro quando a imagem é limpa. O cabeçalho compacto existente recebe a mesma atualização. Não depende da faixa em reprodução e não abre outra busca de imagens.
+- Categoria usa a classificação manual já persistida ou a automática dos metadados; atualiza na releitura/retorno à rota, sem alterar arquivos de áudio.
+- Cabeçalho de cada disco agrupado recebe o botão Reproduzir disco (PT-BR, tooltip e rótulo acessível). A ação explícita substitui a fila pelo intervalo do disco na ordem e filtro atuais, resolvido sobre a leitura da biblioteca, sem depender de carregar as linhas na tela. Não altera os botões globais do álbum, nem inclui discos vizinhos.
+- Álbuns com um disco e ordenações sem agrupamento permanecem com a lista convencional. Recolhimento das seções, persistência do estado, ações adicionais de fila/playlist, indicadores técnicos e abas ficam para incrementos seguintes.
+- Verificação estática e testes focados preparados; compilação Rust e validação de comportamento/visual no Windows ainda necessárias.

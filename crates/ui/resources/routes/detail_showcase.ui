@@ -151,6 +151,15 @@
                           </object>
                         </child>
                         <child>
+                          <object class="GtkLabel" id="release_category">
+                            <property name="visible">false</property>
+                            <property name="xalign">0</property>
+                            <property name="single-line-mode">true</property>
+                            <property name="ellipsize">end</property>
+                            <style><class name="caption"/></style>
+                          </object>
+                        </child>
+                        <child>
                           <!-- The facts on their own row, on a page that gives the genres theirs. -->
                           <object class="GtkBox" id="facts_row">
                             <property name="visible">false</property>
