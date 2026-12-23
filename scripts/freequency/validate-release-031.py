@@ -529,7 +529,7 @@ print("PASS: expanded logo at 144 logical px, preserved compact logo and matched
 topbar = read("crates/ui/src/shell/shell/topbar.rs")
 topbar_ui = ET.fromstring(read("crates/ui/resources/shell/topbar.ui"))
 assert topbar_ui.find(".//object[@id='connect_menu']/property[@name='tooltip-text']").text == "Connect"
-for ident in ("sidebar", "back", "forward", "controller", "casting_host", "rooms"):
+for ident in ("back", "forward", "controller", "casting_host", "rooms"):
     assert len(topbar_ui.findall(f".//object[@id='{ident}']")) == 1
 for token in (
     'saved.effective(self.narrow.get() || self.mini.get())',
@@ -565,3 +565,42 @@ assert pt[(None, "Remote controller")][1] == ["Controlador remoto"]
 assert pt[(None, "Shared rooms")][1] == ["Salas compartilhadas"]
 assert pt[(None, "Top bar")][1] == ["Barra superior"]
 print("PASS: grouped/pinned Connect controls, startup defaults, persistence mapping, mini access, separate physical audio, and PT-BR; actual nested popover/connectivity checks pending.")
+
+# The approved sidebar-owned controls replace the duplicate topbar/playback toggles.
+assert topbar_ui.find(".//object[@id='sidebar']") is None
+panel_controls = read("crates/ui/src/shell/shell/panel_controls.rs")
+for token in (
+    "shell_layout.set_measure_overlay(tab, false)",
+    "shell_layout.set_clip_overlay(tab, true)",
+    "right_frame.append(right_slot)",
+    "right_split.set_end_child(Some(&right_frame))",
+    "set_visible(&self.left_tab, !shown)",
+    "set_visible(&self.right_tab, !right_shown)",
+    "shell.toggle_active_left_sidebar_size()",
+    "split.set_show_sidebar(!split.shows_sidebar())",
+    "shell.set_right_sidebar_visible(true)",
+    "shell.set_right_sidebar_visible(false)",
+    "right_sidebar_fits_when_shown",
+    "freequency_panel_edge_reopen_fits_without_changing_profiles",
+):
+    assert token in panel_controls, token
+build = read("crates/ui/src/shell/shell/build.rs")
+assert "panel_controls.left_frame(&sidebar_layers)" in build
+assert "shell.chrome.panel_controls.bind(&shell)" in build
+layout = read("crates/ui/src/shell/shell/layout.rs")
+assert "self.chrome.panel_controls.sync(" in layout
+bottom = read("crates/ui/src/player/bottom.rs")
+library_actions = bottom.split("pub fn bottom_player_actions(", 1)[1].split("\n}", 1)[0]
+assert "BottomPlayerActions::Queue" not in library_actions
+assert "if seat {" in bottom and "self.apply_bottom_player_actions(BottomPlayerActions::Queue);" in bottom
+assert 'fullscreen_queue_button("Queue")' in bottom
+assert "queue_shell.toggle_right_panel();" not in bottom
+ET.fromstring(read("resources/icons/hicolor/scalable/actions/rufin-sidebar-collapse-left-symbolic.svg"))
+for key in (
+    "Collapse left sidebar", "Hide left sidebar", "Show left sidebar",
+    "Hide right sidebar", "Show right sidebar",
+    "Make the window wider to show the right sidebar",
+):
+    assert pt[(None, key)][1]
+assert "run_filter ui freequency_panel_edge_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: sidebar headers, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")

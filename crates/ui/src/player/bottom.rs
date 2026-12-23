@@ -183,7 +183,6 @@ pub struct PlayerControls {
     pub repeat_button: gtk::Button,
     pub dj_button: gtk::Button,
     pub queue_button: gtk::Button,
-    pub queue_icon: gtk::Image,
     pub favorite_button: gtk::Button,
     pub rating: RatingControl,
     pub progress_row: gtk::Box,
@@ -255,7 +254,6 @@ pub struct PlayerActionControls {
     pub root: gtk::Overlay,
     pub buttons: gtk::Box,
     pub queue_button: gtk::Button,
-    pub queue_icon: gtk::Image,
     pub favorite_button: gtk::Button,
     pub rating: RatingControl,
     pub mute_button: gtk::Button,
@@ -580,7 +578,6 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         root: actions,
         buttons: action_buttons,
         queue_button,
-        queue_icon,
         favorite_button,
         rating,
         mute_button,
@@ -684,7 +681,6 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         repeat_button,
         dj_button,
         queue_button,
-        queue_icon,
         favorite_button,
         rating,
         progress_row,
@@ -1056,8 +1052,9 @@ pub fn build_player_action_controls(
     favorite_button.add_css_class("player-seek-button");
     configure_player_action_button(&favorite_button);
     volume_group.append(&favorite_button);
-    let (queue_button, queue_icon) = queue_sidebar_button("Hide sidebar");
+    let queue_button = fullscreen_queue_button("Queue");
     configure_player_action_button(&queue_button);
+    queue_button.set_visible(false);
     volume_group.append(&queue_button);
     // Quick access to the actual equalizer, separate from playback settings and device selection.
     let quick_equalizer_button = gtk::MenuButton::builder()
@@ -1147,7 +1144,6 @@ pub fn build_player_action_controls(
         root,
         buttons,
         queue_button,
-        queue_icon,
         favorite_button,
         rating,
         mute_button,
@@ -1242,9 +1238,7 @@ pub fn widget_natural_width(widget: &impl IsA<gtk::Widget>) -> i32 {
 
 pub fn bottom_player_actions(player_width: i32) -> BottomPlayerActions {
     let side_width = bottom_player_side_width(player_width);
-    if side_width >= bottom_player_action_min_width(BottomPlayerActions::Queue) {
-        BottomPlayerActions::Queue
-    } else if side_width >= bottom_player_action_min_width(BottomPlayerActions::Favorite) {
+    if side_width >= bottom_player_action_min_width(BottomPlayerActions::Favorite) {
         BottomPlayerActions::Favorite
     } else {
         BottomPlayerActions::Volume
@@ -3101,25 +3095,22 @@ mod tests {
 
     #[test]
     fn bottom_player_actions_use_the_available_side_width() {
-        let tiers = [
-            (
-                super::BottomPlayerActions::Favorite,
-                super::BottomPlayerActions::Volume,
-            ),
-            (
-                super::BottomPlayerActions::Queue,
-                super::BottomPlayerActions::Favorite,
-            ),
-        ];
-
-        for (tier, previous_tier) in tiers {
-            let threshold = super::BOTTOM_PLAYER_EDGE_PADDING * 2
-                + super::BOTTOM_PLAYER_TRANSPORT_WIDTH
-                + super::bottom_player_action_min_width(tier) * 2;
-
-            assert_eq!(super::bottom_player_actions(threshold - 1), previous_tier);
-            assert_eq!(super::bottom_player_actions(threshold), tier);
-        }
+        let threshold = super::BOTTOM_PLAYER_EDGE_PADDING * 2
+            + super::BOTTOM_PLAYER_TRANSPORT_WIDTH
+            + super::bottom_player_action_min_width(super::BottomPlayerActions::Favorite) * 2;
+        assert_eq!(
+            super::bottom_player_actions(threshold - 1),
+            super::BottomPlayerActions::Volume
+        );
+        assert_eq!(
+            super::bottom_player_actions(threshold),
+            super::BottomPlayerActions::Favorite
+        );
+        // The library's right-panel control belongs to its own header, not the player.
+        assert_eq!(
+            super::bottom_player_actions(4096),
+            super::BottomPlayerActions::Favorite
+        );
     }
 
     #[test]
@@ -3818,11 +3809,9 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         .player_controls
         .queue_button
         .connect_clicked(move |_| {
-            // In the fullscreen player's desktop row it is the player's Queue toggle.
+            // This button now belongs exclusively to the fullscreen player's queue.
             if queue_shell.player_ui.fullscreen_player_visible() {
                 queue_shell.player_ui.toggle_fullscreen_queue();
-            } else {
-                queue_shell.toggle_right_panel();
             }
         });
 

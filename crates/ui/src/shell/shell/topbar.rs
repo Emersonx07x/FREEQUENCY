@@ -3,7 +3,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 use rufin_core::settings::layout::ConnectShortcuts;
 
-use super::{Shell, layout::ResolvedLeftSidebarMode};
+use super::Shell;
 
 pub(crate) struct Topbar {
     pub window_content: gtk::Box,
@@ -21,7 +21,6 @@ pub(crate) struct Topbar {
     search_shortcut: adw::ShortcutLabel,
     pub menu: gtk::MenuButton,
     fullscreen_toggle: gtk::Button,
-    sidebar: gtk::Button,
     navigation: gtk::Box,
     /// Holds the fullscreen player's own buttons, ahead of the library's.
     player_host: gtk::Box,
@@ -131,7 +130,6 @@ impl Topbar {
             search_shortcut: adw::ShortcutLabel,
             menu: gtk::MenuButton,
             fullscreen_toggle: gtk::Button,
-            sidebar: gtk::Button,
             navigation: gtk::Box,
             player_host: gtk::Box,
             back: gtk::Button,
@@ -206,7 +204,6 @@ impl Topbar {
             search_shortcut,
             menu,
             fullscreen_toggle,
-            sidebar,
             navigation,
             player_host,
             back,
@@ -362,10 +359,9 @@ impl Topbar {
         let library = !player || mini;
         // A button hidden while it was pressed or under the pointer would fade out of that look
         // when shown again: the buttons take their look at once as the header changes.
-        if self.sidebar.is_visible() != (library && !mini) {
+        if self.back.is_visible() != (library && !mini) {
             crate::player::fullscreen::arrive(&self.header, "settling");
         }
-        self.sidebar.set_visible(library && !mini);
         // The player's buttons take the library's slots; an empty host would shift them.
         self.player_host.set_visible(!library);
         self.back.set_visible(library && !mini);
@@ -467,33 +463,5 @@ impl Topbar {
                 crate::widgets::interactions::replace_native_menu_checkmarks(&popover);
             }
         });
-
-        let weak = Rc::downgrade(shell);
-        self.sidebar.connect_clicked(move |_| {
-            if let Some(shell) = weak.upgrade() {
-                if shell.left_sidebar_mode() == ResolvedLeftSidebarMode::Hidden && shell.layout_width() < 900 {
-                    let split = &shell.navigation_view.split_view;
-                    split.set_show_sidebar(!split.shows_sidebar());
-                } else {
-                    gtk::prelude::ActionGroupExt::activate_action(
-                        &shell.chrome.window,
-                        "toggle-left-sidebar",
-                        None,
-                    );
-                }
-            }
-        });
-    }
-
-    pub fn update_sidebar(&self, mode: ResolvedLeftSidebarMode) {
-        let label = match mode {
-            ResolvedLeftSidebarMode::Full => "Collapse sidebar",
-            ResolvedLeftSidebarMode::Compact => "Recolher menu lateral",
-            ResolvedLeftSidebarMode::Hidden => "Show sidebar",
-        };
-        let label = localization::tr(label);
-        self.sidebar.set_tooltip_text(Some(&label));
-        self.sidebar
-            .update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 }

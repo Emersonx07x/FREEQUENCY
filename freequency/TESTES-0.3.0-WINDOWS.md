@@ -155,3 +155,11 @@
 4. Com sessão de casting ou sala ativa, verificar indicadores reais ao alternar agrupado/individual, redimensionar durante popover e alternar tela cheia/mini player. Confirmar que a sessão permanece, descoberta em popover fechado é cancelada, menu e rótulos de estado são acessíveis e links de convite abrem diálogo na janela principal. Usar dois dispositivos reais e uma sala de teste com participantes autorizados.
 5. Testar janela estreita, mini alto/baixo e largura mínima. Apenas o agrupamento muda temporariamente, o retorno ao layout amplo recupera as escolhas; confirmar navegação, pesquisa, fonte, menu, controles de janela e saída física da barra, inclusive saída exclusiva. Anotar qualquer corte de texto, sobreposição ou perda de foco. Testar desconexão e privacidade pelas regras existentes.
 6. Executar filtros `rufin-core freequency_connect_shortcuts_` e `rufin-core every_setting_is_a_choice_or_state` do gate. Não inferir funcionamento de popovers/sessões a partir das verificações estáticas.
+
+
+### Controles dos painéis anexados (candidato 0.3.1)
+
+- Com a biblioteca aberta, confirmar botão esquerdo no topo do painel, botão direito no topo do outro painel, ícones espelhados, tooltips PT-BR e ausência de duplicados na barra superior e na barra de reprodução.
+- Recolher esquerda (lista → coluna de ícones → oculto), reabrir pela aba da borda e repetir com a direita. Ocultar ambos e verificar abas no centro vertical, largura liberada, listas e barras de busca clicáveis, ausência de sobreposição com controles importantes; repetir com redimensionamento por arraste, temas, DPI de 100%/125%/150% e perfil de redução de movimento.
+- Testar abas por teclado, mouse, navegação/atalhos e mudanças de perfil/configurações. Com a janela estreita, testar abertura/fechamento sobreposto da esquerda; solicitar direita sem largura suficiente, verificar aviso e abrir ao ampliar. Reiniciar e conferir persistência dos modos.
+- Abrir Em Execução e mini player; verificar que as abas não aparecem por cima do player e que Fila, letras, volume, equalizador, transmissão e ações existentes continuam funcionando. Retornar à biblioteca e confirmar que os botões corretos voltam. Verificar reprodução contínua, sem alteração de faixa/posição.

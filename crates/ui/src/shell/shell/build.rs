@@ -79,6 +79,7 @@ pub async fn build(
         app_content_overlay: gtk::Overlay,
         app_content_stack: gtk::Stack,
         upper: gtk::Box,
+        shell_layout: gtk::Overlay,
         split_view: adw::OverlaySplitView,
         content_row: gtk::Box,
         left_resize_handle: gtk::Box,
@@ -243,6 +244,11 @@ pub async fn build(
     let route_host = content_chrome.route_host;
     let route_loading = content_chrome.route_loading;
     let startup_loading_status = content_chrome.route_loading_status;
+    let panel_controls = super::panel_controls::PanelControls::new(
+        &shell_layout,
+        &content_chrome.right_split,
+        &content_chrome.right_panel_slot,
+    );
     let player_right_panel = build_right_panel(
         &visualizer.sidebar_area,
         &settings,
@@ -269,7 +275,7 @@ pub async fn build(
     let morph = super::sidebar_morph::SidebarMorph::new();
     sidebar_layers.add_overlay(&morph);
     sidebar_layers.set_clip_overlay(&morph, true);
-    split_view.set_sidebar(Some(&sidebar_layers));
+    split_view.set_sidebar(Some(&panel_controls.left_frame(&sidebar_layers)));
     app_content_overlay.add_overlay(&fullscreen_player.root);
     app_content_overlay.set_measure_overlay(&fullscreen_player.root, false);
     app_content_overlay.set_clip_overlay(&fullscreen_player.root, true);
@@ -297,6 +303,7 @@ pub async fn build(
         application: app.clone(),
         window,
         topbar,
+        panel_controls,
         root_stack,
         app_root_overlay,
         app_content_overlay,
@@ -528,6 +535,7 @@ pub async fn build(
     });
     app.connect_shutdown(move |_| open_task.abort());
     shell.chrome.topbar.bind(&shell);
+    shell.chrome.panel_controls.bind(&shell);
     install_application_quit(&shell);
     install_desktop_lifecycle(&shell);
     connect_queue_panel_controls(&shell.player_ui);

@@ -12,6 +12,7 @@ pub(crate) struct WindowChrome {
     pub(crate) application: adw::Application,
     pub(crate) window: gtk::ApplicationWindow,
     pub(crate) topbar: super::topbar::Topbar,
+    pub(super) panel_controls: super::panel_controls::PanelControls,
     pub(super) root_stack: gtk::Stack,
     pub(crate) app_root_overlay: gtk::Overlay,
     pub(crate) app_content_overlay: gtk::Overlay,

@@ -11,12 +11,6 @@
     <child type="start"><object class="GtkBox" id="navigation">
       <property name="spacing">2</property>
       <child><object class="GtkBox" id="player_host"/></child>
-      <child><object class="GtkButton" id="sidebar">
-        <property name="icon-name">rufin-sidebar-show-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Show sidebar</property>
-        <accessibility><property name="label" translatable="yes">Show sidebar</property></accessibility>
-        <style><class name="flat"/><class name="topbar-button"/></style>
-      </object></child>
       <child><object class="GtkButton" id="back">
         <property name="icon-name">rufin-go-previous-symbolic</property>
         <property name="action-name">win.go-back</property>

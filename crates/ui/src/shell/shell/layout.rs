@@ -797,13 +797,15 @@ impl Shell {
             }
         } else {
             // While the responsive presentation is hidden, show-sidebar is
-            // transient overlay state owned by the header button and
+            // transient overlay state owned by the sidebar edge button and
             // libadwaita. Rewriting it during allocation cancels its reveal.
-            if (!app_active || !hidden_sidebar) && self.navigation_view.split_view.shows_sidebar() {
-                self.navigation_view.split_view.set_show_sidebar(false);
-            }
             if self.navigation_view.split_view.is_collapsed() != collapsed {
                 self.navigation_view.split_view.set_collapsed(collapsed);
+            }
+            if (!app_active || previous_left != ResolvedLeftSidebarMode::Hidden)
+                && self.navigation_view.split_view.shows_sidebar()
+            {
+                self.navigation_view.split_view.set_show_sidebar(false);
             }
         }
         set_widget_visible(&self.navigation_view.normal_nav_panel, app_active);
@@ -812,9 +814,13 @@ impl Shell {
             app_active && !hidden_sidebar,
         );
         let right_visibility_changed = previous_right_visible != right_visible;
-        self.chrome.topbar.update_sidebar(self.left_sidebar_mode());
         set_widget_visible(&self.player_ui.right_panel.right_panel_slot, right_visible);
         set_widget_visible(&self.player_ui.right_panel.root, right_visible);
+        self.chrome.panel_controls.sync(
+            self.left_sidebar_mode(),
+            view.split_view.shows_sidebar(),
+            right_visible,
+        );
         set_widget_visible(
             &self.player_ui.right_panel.right_resize_handle,
             right_visible,

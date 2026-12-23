@@ -8481,3 +8481,21 @@ msgstr "Mantenha os atalhos selecionados visíveis. Os demais ficam em Conectar.
 
 msgid "Connect (active session)"
 msgstr "Conectar (sessão ativa)"
+
+msgid "Collapse left sidebar"
+msgstr "Recolher painel esquerdo"
+
+msgid "Hide left sidebar"
+msgstr "Ocultar painel esquerdo"
+
+msgid "Show left sidebar"
+msgstr "Mostrar painel esquerdo"
+
+msgid "Hide right sidebar"
+msgstr "Ocultar painel direito"
+
+msgid "Show right sidebar"
+msgstr "Mostrar painel direito"
+
+msgid "Make the window wider to show the right sidebar"
+msgstr "Aumente a largura da janela para mostrar o painel direito"

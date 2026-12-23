@@ -7987,3 +7987,21 @@ msgstr ""
 
 msgid "Connect (active session)"
 msgstr ""
+
+msgid "Collapse left sidebar"
+msgstr ""
+
+msgid "Hide left sidebar"
+msgstr ""
+
+msgid "Show left sidebar"
+msgstr ""
+
+msgid "Hide right sidebar"
+msgstr ""
+
+msgid "Show right sidebar"
+msgstr ""
+
+msgid "Make the window wider to show the right sidebar"
+msgstr ""
