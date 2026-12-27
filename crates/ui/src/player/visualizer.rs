@@ -1088,6 +1088,8 @@ impl crate::player::PlayerUi {
     }
 
     pub fn sync_visualizer_state(self: &Rc<Self>) {
+        // The same map/minimize/restore events also gate the inline dB meter.
+        self.refresh_peak_meter();
         let Some(shell) = self.shell() else {
             return;
         };

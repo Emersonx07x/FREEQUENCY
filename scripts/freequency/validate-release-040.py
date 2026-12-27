@@ -783,3 +783,38 @@ assert 'set(RUFIN_PACKAGE "Windows installer")' in cmake
 assert 'Report Rust cache selection' in workflow and 'Report Rust cache selection' in regressions
 assert 'time cmake --build --preset release-package --target rufin-native-package' in read('scripts/freequency/build-windows.sh')
 print("PASS: Windows dependency audit, matching build-info inputs, cache selection logs and timing hooks; no measured gain until CI.")
+
+# Checkpoint 3: avoid idle client work and retain only bounded artwork assets.
+texture = read("crates/ui/src/widgets/artwork/texture_cache.rs")
+assert "animation: Option<Weak<[u8]>>" in texture
+assert "animation: animation.as_ref().map(Arc::downgrade)" in texture
+assert "Some(animation) => match animation.upgrade()" in texture
+assert "if self.max_textures != 0 && bytes <= self.max_bytes" in texture
+assert "LIVE_SWEEP_INTERVAL: usize = 128" in texture
+assert "self.insertions_since_sweep >= LIVE_SWEEP_INTERVAL" in texture
+assert "self.sweep_live_textures()" in texture
+scrobbling_owner = read("crates/rufin-core/src/scrobbling/mod.rs")
+scrobbling_retry = read("crates/rufin-core/src/scrobbling/retry.rs")
+assert "pub fn status_changes(&self) -> tokio::sync::watch::Receiver<()>" in scrobbling_owner
+assert "owner.scrobbler.notify_status()" in scrobbling_owner
+assert "status_changes: tokio::sync::watch::Sender<()>" in scrobbling_retry
+assert "self.status_changes.send_replace(())" in scrobbling_retry
+assert "self.state.replace_held(held.into_iter().collect())" in scrobbling_retry
+assert "state.hold((target.service.clone(), target.account_id.clone()))" in scrobbling_retry
+meter_bar = read("crates/ui/src/player/bottom.rs")
+shortcut = meter_bar.split("fn connect_lastfm_shortcut(", 1)[1].split("pub(crate) fn connect_player_controls", 1)[0]
+assert "follow_while_mapped(" in shortcut and "owner.status_changes()" in shortcut
+assert "timeout_add" not in shortcut
+meter = meter_bar.split("fn connect_freequency_peak_meter(", 1)[1].split("fn connect_lastfm_shortcut(", 1)[0]
+assert "peak_meter_wanted(visible, state)" in meter
+assert "subscription.set_measurement(true, false)" in meter
+assert "stop_inactive();" in meter and "previous.remove()" in meter
+assert "meter.connect_unmap(move |_| stop())" in meter
+assert "self.refresh_peak_meter()" in read("crates/ui/src/player/visualizer.rs")
+assert "if was_playing != playing" in read("crates/ui/src/player/mod.rs")
+assert "renderable && state == Some(TransportStatus::Playing)" in meter_bar
+assert "owner.current_meter_peaks()" in meter
+for package, prefix in (("rufin-core", "freequency_scrobbling_status_"),
+                        ("ui", "freequency_cache_"), ("ui", "freequency_peak_meter_")):
+    assert f"run_filter {package} {prefix}" in test_runner
+print("PASS: idle Last.fm status and dB meter observers, weak animation index, oversized cover guard and new regression filters; native tests pending.")

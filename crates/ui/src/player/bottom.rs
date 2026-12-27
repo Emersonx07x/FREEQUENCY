@@ -3511,6 +3511,19 @@ fn install_now_playing_drag_source(
         Some((source, current.row.track.metadata.title.clone()))
     });
 }
+fn peak_meter_wanted(renderable: bool, state: Option<TransportStatus>) -> bool {
+    renderable && state == Some(TransportStatus::Playing)
+}
+
+#[test]
+fn freequency_peak_meter_runs_only_while_renderable_and_playing() {
+    assert!(peak_meter_wanted(true, Some(TransportStatus::Playing)));
+    assert!(!peak_meter_wanted(false, Some(TransportStatus::Playing)));
+    assert!(!peak_meter_wanted(true, Some(TransportStatus::Paused)));
+    assert!(!peak_meter_wanted(true, Some(TransportStatus::Buffering)));
+    assert!(!peak_meter_wanted(true, None));
+}
+
 /// FREEQUENCY's display is a peak meter in dBFS, not a volume-slider approximation.
 fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let controls = &shell.player_ui.views.player_controls;
@@ -3549,50 +3562,76 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     sync(&controls.volume);
     controls.volume.connect_notify_local(Some("orientation"), move |volume, _| sync(volume));
 
-    // Ask the existing GStreamer measurement owner only while the inline meter is mapped.
-    // Dropping the subscription releases the request, and does not modify the audio.
-    let task: Rc<RefCell<Option<glib::SourceId>>> = Rc::new(RefCell::new(None));
-    let task_on_map = task.clone();
-    let playback = shell.products.playback.clone();
+    // Start the meter only on transport/surface changes, and release both
+    // the measurement request and the timer while paused, hidden or minimized.
+    let task = Rc::new(RefCell::new(None::<glib::SourceId>));
+    let owner = shell.products.playback.clone();
     let weak_player = Rc::downgrade(&shell.player_ui);
+    let weak_meter = meter.downgrade();
+    let active = Rc::new(move || {
+        let visible = weak_meter.upgrade().is_some_and(|meter| super::widget_can_render(&meter));
+        let state = weak_player.upgrade().and_then(|player|
+            player.selected_playback().map(|p| p.transport.effective_state()));
+        peak_meter_wanted(visible, state)
+    });
     let weak_left = left.downgrade();
     let weak_right = right.downgrade();
     let weak_label = label.downgrade();
-    meter.connect_map(move |_| {
-        if let Some(previous) = task_on_map.borrow_mut().take() {
-            previous.remove();
+    let reset = Rc::new(move || {
+        for bar in [weak_left.upgrade(), weak_right.upgrade()].into_iter().flatten() {
+            bar.set_fraction(0.0);
+            bar.remove_css_class("clip");
+            bar.remove_css_class("hot");
         }
-        let subscription = playback.clone().subscribe_equalizer(String::new());
-        let measuring = Cell::new(false);
-        let was_playing = Cell::new(true);
-        let owner = playback.clone();
-        let (left, right, label, player) = (
-            weak_left.clone(), weak_right.clone(), weak_label.clone(), weak_player.clone()
-        );
-        *task_on_map.borrow_mut() = Some(glib::timeout_add_local(Duration::from_millis(150), move || {
-            let (Some(left), Some(right), Some(label), Some(player)) =
-                (left.upgrade(), right.upgrade(), label.upgrade(), player.upgrade())
-            else { return glib::ControlFlow::Break };
-            let playing = player.selected_playback().is_some_and(|p|
-                p.transport.effective_state() == TransportStatus::Playing);
-            let active = playing && player.shell().is_some_and(|shell|
-                super::window_can_render(&shell.chrome.window));
-            if measuring.replace(active) != active {
-                subscription.set_measurement(active, false);
+        if let Some(label) = weak_label.upgrade() {
+            label.set_text("— dBFS");
+        }
+    });
+    let (weak_left, weak_right, weak_label) = (left.downgrade(), right.downgrade(), label.downgrade());
+    let stop = {
+        let task = Rc::clone(&task);
+        let reset = Rc::clone(&reset);
+        Rc::new(move || {
+            let previous = task.borrow_mut().take();
+            if let Some(previous) = previous {
+                previous.remove();
+                reset();
             }
-            let previously_playing = was_playing.replace(playing);
-            if !active && !playing {
-                if previously_playing {
-                    for bar in [&left, &right] {
-                        bar.set_fraction(0.0);
-                    }
-                    label.set_text("— dBFS");
-                }
-                return glib::ControlFlow::Continue;
+        })
+    };
+    let stop_inactive = Rc::clone(&stop);
+    let refresh: Rc<dyn Fn()> = Rc::new(move || {
+        if !active() {
+            stop_inactive();
+            return;
+        }
+        if task.borrow().is_some() {
+            return;
+        }
+        let subscription = owner.clone().subscribe_equalizer(String::new());
+        subscription.set_measurement(true, false);
+        let owner = owner.clone();
+        let active = Rc::clone(&active);
+        let reset = Rc::clone(&reset);
+        let weak_task = Rc::downgrade(&task);
+        let (left, right, label) = (weak_left.clone(), weak_right.clone(), weak_label.clone());
+        let source = glib::timeout_add_local(Duration::from_millis(150), move || {
+            let _keep_measurement = &subscription;
+            let Some(task) = weak_task.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            // Defensive check in case a system surface disappears without its
+            // normal signal. Clear the stored source before ending ourselves.
+            if !active() {
+                let _ = task.borrow_mut().take();
+                reset();
+                return glib::ControlFlow::Break;
             }
-            if !active {
-                return glib::ControlFlow::Continue;
-            }
+            let (Some(left), Some(right), Some(label)) =
+                (left.upgrade(), right.upgrade(), label.upgrade()) else {
+                let _ = task.borrow_mut().take();
+                return glib::ControlFlow::Break;
+            };
             let mut peak_values = owner.current_meter_peaks();
             peak_values.truncate(2);
             for (i, bar) in [&left, &right].into_iter().enumerate() {
@@ -3612,13 +3651,13 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             let peak = peak_values.iter().copied().filter(|v| v.is_finite()).reduce(f64::max);
             label.set_text(&peak.map_or_else(|| "— dBFS".to_owned(), |v| format!("{v:.1} dBFS")));
             glib::ControlFlow::Continue
-        }));
+        });
+        *task.borrow_mut() = Some(source);
     });
-    meter.connect_unmap(move |_| {
-        if let Some(task) = task.borrow_mut().take() {
-            task.remove();
-        }
-    });
+    let mapped = Rc::clone(&refresh);
+    meter.connect_map(move |_| mapped());
+    meter.connect_unmap(move |_| stop());
+    *shell.player_ui.peak_meter_refresh.borrow_mut() = Some(refresh);
     controls.volume_slot.add_overlay(&meter);
     controls.volume_slot.set_measure_overlay(&meter, false);
     controls.volume_slot.set_clip_overlay(&meter, true);
@@ -3676,14 +3715,20 @@ fn connect_lastfm_shortcut(shell: &Rc<Shell>) {
     };
     refresh(shell.as_ref(), button, &status);
     let (weak, button_weak, label_weak) = (Rc::downgrade(shell), button.downgrade(), status.downgrade());
-    glib::timeout_add_seconds_local(2, move || {
-        let (Some(shell), Some(button), Some(label)) =
-            (weak.upgrade(), button_weak.upgrade(), label_weak.upgrade()) else {
-                return glib::ControlFlow::Break;
-            };
-        refresh(shell.as_ref(), &button, &label);
-        glib::ControlFlow::Continue
-    });
+    // Follow committed account changes and credential failures only while the
+    // button is mapped. There is no periodic refresh or new network request.
+    let owner = shell.products.scrobbling.clone();
+    crate::widgets::settings::follow_while_mapped(
+        button,
+        move || owner.status_changes(),
+        move |_| {
+            if let (Some(shell), Some(button), Some(label)) =
+                (weak.upgrade(), button_weak.upgrade(), label_weak.upgrade())
+            {
+                refresh(shell.as_ref(), &button, &label);
+            }
+        },
+    );
     let (weak, button_weak, label_weak) = (Rc::downgrade(shell), button.downgrade(), status.downgrade());
     popover.connect_map(move |_| {
         if let (Some(shell), Some(button), Some(label)) =

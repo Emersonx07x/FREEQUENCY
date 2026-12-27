@@ -271,11 +271,33 @@ struct DeliveryState {
     accounts: Mutex<Accounts>,
     /// The accounts, as service and account id, whose scrobbles wait for a new sign-in.
     held: Mutex<HashSet<(String, String)>>,
+    // Invalidation only: never publish credentials or submission payloads.
+    status_changes: tokio::sync::watch::Sender<()>,
     /// The accounts plugins add, switched off ones included.
     added: Mutex<Vec<DeliveryTarget>>,
 }
 
 impl DeliveryState {
+    fn notify_status(&self) {
+        self.status_changes.send_replace(());
+    }
+
+    fn replace_held(&self, next: HashSet<(String, String)>) {
+        let mut held = self.held.lock();
+        if *held != next {
+            *held = next;
+            drop(held);
+            self.notify_status();
+        }
+    }
+
+    fn hold(&self, account: (String, String)) {
+        let changed = self.held.lock().insert(account);
+        if changed {
+            self.notify_status();
+        }
+    }
+
     fn accounts(&self) -> parking_lot::MutexGuard<'_, Accounts> {
         self.accounts.lock()
     }
@@ -494,10 +516,20 @@ impl Scrobbler {
                     read_from: None,
                 }),
                 held: Mutex::new(HashSet::new()),
+                status_changes: tokio::sync::watch::channel(()).0,
                 added: Mutex::default(),
             }),
             worker: Mutex::new(None),
         }
+    }
+
+    /// Subscribe to account-state invalidations, without publishing any credentials.
+    pub(crate) fn status_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.state.status_changes.subscribe()
+    }
+
+    pub(crate) fn notify_status(&self) {
+        self.state.notify_status();
     }
 
     /// The accounts with their secrets and the committed switches.
@@ -535,6 +567,9 @@ impl Scrobbler {
             };
             (previous, current, reauthorized)
         };
+        // The credentials are already installed even if the subsequent Store
+        // operations fail. Publish the invalidation before those fallible steps.
+        self.state.notify_status();
         self.follow_accounts(!current.is_empty() || !self.state.added.lock().is_empty())?;
         for (service, account_id) in previous {
             if !current
@@ -559,7 +594,7 @@ impl Scrobbler {
             .runtime
             .block_on(self.catalog.held_listen_accounts())
             .map_err(|error| error.to_string())?;
-        *self.state.held.lock() = held.into_iter().collect();
+        self.state.replace_held(held.into_iter().collect());
         self.wake();
         Ok(())
     }
@@ -591,7 +626,7 @@ impl Scrobbler {
             .held_listen_accounts()
             .await
             .map_err(|error| error.to_string())?;
-        *self.state.held.lock() = held.into_iter().collect();
+        self.state.replace_held(held.into_iter().collect());
         self.wake();
         Ok(())
     }
@@ -886,10 +921,7 @@ fn deliver_batch(
                 service = target.service,
                 "external scrobbling credentials need attention"
             );
-            state
-                .held
-                .lock()
-                .insert((target.service.clone(), target.account_id.clone()));
+            state.hold((target.service.clone(), target.account_id.clone()));
             false
         }
         Err(DeliveryError::Stop(error)) => {
@@ -1053,6 +1085,34 @@ mod tests {
                 .map(|track| track.title),
             Some("Last".to_string())
         );
+    }
+
+    #[test]
+    fn freequency_scrobbling_status_notifies_only_changed_holds() {
+        let state = DeliveryState {
+            settings: SettingsFile::memory(),
+            accounts: Mutex::new(Accounts {
+                credentials: Settings::default(),
+                read_from: None,
+            }),
+            held: Mutex::default(),
+            status_changes: tokio::sync::watch::channel(()).0,
+            added: Mutex::default(),
+        };
+        let mut changes = state.status_changes.subscribe();
+        let account = (LASTFM.to_string(), "test-account".to_string());
+        assert!(!changes.has_changed().unwrap());
+        state.hold(account.clone());
+        assert!(changes.has_changed().unwrap());
+        drop(changes.borrow_and_update());
+        state.hold(account.clone());
+        state.replace_held(HashSet::from([account]));
+        assert!(!changes.has_changed().unwrap());
+        state.replace_held(HashSet::new());
+        assert!(changes.has_changed().unwrap());
+        drop(changes.borrow_and_update());
+        state.notify_status();
+        assert!(changes.has_changed().unwrap());
     }
 
     #[test]

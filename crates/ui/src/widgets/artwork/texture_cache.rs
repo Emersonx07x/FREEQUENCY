@@ -1,5 +1,5 @@
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use gtk::gdk;
 use gtk::glib;
@@ -9,11 +9,16 @@ use rufin_core::artwork::{ArtworkKey, DecodedImage};
 use rufin_core::resource_policy::TextureBudget;
 use rufin_core::settings::app::FreequencyPerformanceProfile;
 
+// Amortize weak-index cleanup across insertions, rather than walking the
+// entire catalogue of live textures for every decoded cover.
+const LIVE_SWEEP_INTERVAL: usize = 128;
+
 pub struct TextureCache {
     entries: HashMap<ArtworkKey, TextureEntry>,
     live_textures: HashMap<ArtworkKey, LiveTexture>,
     order: BTreeSet<TextureAccess>,
     bytes: usize,
+    insertions_since_sweep: usize,
     next_access: u64,
     max_textures: usize,
     max_bytes: usize,
@@ -22,7 +27,9 @@ pub struct TextureCache {
 #[derive(Clone)]
 struct LiveTexture {
     texture: glib::WeakRef<gdk::Texture>,
-    animation: Option<Arc<[u8]>>,
+    // The texture itself owns the DecodedImage (and therefore its animation).
+    // A weak index must not independently keep compressed frames alive.
+    animation: Option<Weak<[u8]>>,
     bytes: usize,
 }
 
@@ -58,6 +65,7 @@ impl TextureCache {
             live_textures: HashMap::new(),
             order: BTreeSet::new(),
             bytes: 0,
+            insertions_since_sweep: 0,
             next_access: 0,
             max_textures,
             max_bytes,
@@ -73,7 +81,12 @@ impl TextureCache {
         self.max_textures = max_textures;
         self.max_bytes = max_bytes;
         self.evict_to_limits();
+        self.sweep_live_textures();
+    }
+
+    fn sweep_live_textures(&mut self) {
         self.live_textures.retain(|_, entry| entry.texture.upgrade().is_some());
+        self.insertions_since_sweep = 0;
     }
 
     fn get(&mut self, key: &ArtworkKey) -> Option<CachedTexture> {
@@ -104,25 +117,31 @@ impl TextureCache {
             key.clone(),
             LiveTexture {
                 texture: texture.downgrade(),
-                animation: animation.clone(),
+                animation: animation.as_ref().map(Arc::downgrade),
                 bytes,
             },
         );
-        let last_used = self.next_access();
-        self.bytes = self.bytes.saturating_add(bytes);
-        self.entries.insert(
-            key.clone(),
-            TextureEntry {
-                texture,
-                animation,
-                bytes,
-                last_used,
-            },
-        );
-        self.order.insert(TextureAccess { last_used, key });
-        self.evict_to_limits();
-        self.live_textures
-            .retain(|_, entry| entry.texture.upgrade().is_some());
+        // A cover larger than the whole retained budget can still be shown.
+        // Keep only its weak identity; do not flush every smaller cached cover.
+        if self.max_textures != 0 && bytes <= self.max_bytes {
+            let last_used = self.next_access();
+            self.bytes = self.bytes.saturating_add(bytes);
+            self.entries.insert(
+                key.clone(),
+                TextureEntry {
+                    texture,
+                    animation,
+                    bytes,
+                    last_used,
+                },
+            );
+            self.order.insert(TextureAccess { last_used, key });
+            self.evict_to_limits();
+        }
+        self.insertions_since_sweep += 1;
+        if self.insertions_since_sweep >= LIVE_SWEEP_INTERVAL {
+            self.sweep_live_textures();
+        }
     }
 
     pub(super) fn cached_texture(&mut self, key: &ArtworkKey) -> Option<CachedTexture> {
@@ -134,7 +153,19 @@ impl TextureCache {
             self.live_textures.remove(key);
             return None;
         };
-        let cached = (texture, live.animation);
+        let animation = match live.animation {
+            Some(animation) => match animation.upgrade() {
+                Some(animation) => Some(animation),
+                None => {
+                    // A partial entry would silently turn animated artwork into
+                    // a still. Reload it through the normal artwork path instead.
+                    self.live_textures.remove(key);
+                    return None;
+                }
+            },
+            None => None,
+        };
+        let cached = (texture, animation);
         self.insert(key.clone(), cached.clone(), live.bytes);
         Some(cached)
     }
@@ -161,6 +192,9 @@ impl TextureCache {
                 break;
             };
             self.remove(&key);
+            if self.live_textures.get(&key).is_some_and(|entry| entry.texture.upgrade().is_none()) {
+                self.live_textures.remove(&key);
+            }
         }
         if self.bytes < previous_bytes {
             process_memory::request_reclaim();
@@ -337,6 +371,59 @@ mod tests {
         cache.set_budget(budget);
         assert_eq!(cache.max_bytes, budget.bytes);
         assert_eq!(cache.max_textures, budget.entries);
+    }
+
+    #[test]
+    fn freequency_cache_oversized_texture_does_not_evict_small_covers() {
+        let keys = keys();
+        let mut cache = TextureCache::with_limits(4, 8);
+        let small = texture(1);
+        let large = texture(2);
+        cache.insert(keys[0].clone(), (small.clone(), None), 4);
+        cache.insert(keys[1].clone(), (large.clone(), None), 16);
+        assert_eq!(cache.bytes, 4);
+        assert!(cache.get(&keys[1]).is_none());
+        assert_eq!(cache.cached_texture(&keys[1]).unwrap().0.as_ptr(), large.as_ptr());
+        assert_eq!(cache.get(&keys[0]).unwrap().0.as_ptr(), small.as_ptr());
+        cache.assert_consistent();
+    }
+
+    #[test]
+    fn freequency_cache_weak_index_does_not_own_evicted_animation() {
+        let keys = keys();
+        let mut cache = TextureCache::with_limits(1, 8);
+        let animated = texture(1);
+        let frames: Arc<[u8]> = Arc::from([1u8, 2, 3, 4]);
+        let weak = Arc::downgrade(&frames);
+        cache.insert(keys[0].clone(), (animated.clone(), Some(frames.clone())), 8);
+        cache.insert(keys[1].clone(), (texture(2), None), 4);
+        assert!(cache.get(&keys[0]).is_none());
+        assert_eq!(cache.live_textures.len(), 2);
+        // In production the texture owns the decoded image; this test keeps
+        // the frame bytes alive explicitly to model a visible animation.
+        let reused = cache.cached_texture(&keys[0]).unwrap();
+        assert!(Arc::ptr_eq(reused.1.as_ref().unwrap(), &frames));
+        drop(reused);
+        cache.insert(keys[1].clone(), (texture(2), None), 4);
+        drop(frames);
+        assert!(weak.upgrade().is_none());
+        assert!(cache.cached_texture(&keys[0]).is_none());
+        cache.assert_consistent();
+    }
+
+    #[test]
+    fn freequency_cache_live_index_sweeps_dead_references_periodically() {
+        let keys = keys();
+        let mut cache = TextureCache::with_limits(0, 0);
+        for n in 0..LIVE_SWEEP_INTERVAL {
+            let key = keys[n % keys.len()].clone();
+            cache.insert(key, (texture(n as u8), None), 4);
+        }
+        // No strong cache entries, and the final sweep cannot retain the
+        // already-dropped images from previous insertions.
+        assert_eq!(cache.insertions_since_sweep, 0);
+        assert!(cache.live_textures.len() <= 1);
+        assert!(cache.entries.is_empty());
     }
 
     #[test]

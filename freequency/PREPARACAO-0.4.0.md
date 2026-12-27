@@ -110,3 +110,39 @@ compilação, testes interativos e baseline de desempenho continuam pendentes.
   renderizadores, features de compilação seletivas após auditoria efetiva,
   atualização integrada segura e modos de bandeja. Não afirmar que o Resource
   Manager ou a arquitetura modular inteiros estão concluídos.
+
+## Terceiro checkpoint — Recursos ociosos e cache de imagens
+
+- Last.fm: substituído o polling de dois segundos do atalho por observação de
+  alterações reais nas configurações da conta, instalação de credenciais e
+  mudanças nas contas que precisam de autenticação. O sinal watch transporta
+  somente uma invalidação vazia, não segredos; a interface consulta o estado
+  existente apenas quando mapeada e ao abrir o painel. O worker de scrobbling,
+  a política de privacidade, as tentativas e o envio de registros não mudam.
+- Medidor dB: o temporizador de 150 ms e a assinatura de medição existem apenas
+  enquanto o medidor está numa superfície renderizável e o transporte está
+  reproduzindo. Transições de transporte, map/unmap e eventos de visibilidade
+  da janela já observados pelo visualizador iniciam/encerram o serviço.
+  Mantidos o ritmo quando ativo, as duas barras, os picos reais e o DSP;
+  resetar também as classes de sobrecarga/calor ao interromper o medidor.
+- Cache: entradas fracas de texturas passam a referenciar também os bytes de
+  animação fracamente. A textura real continua sendo dona da imagem decodificada.
+  Se toda a animação não estiver mais disponível, o caminho normal recarrega a
+  imagem, em vez de produzir um falso cache-hit estático. Uma imagem maior do
+  que todo o limite de retenção pode ser exibida/internada fracamente sem expulsar
+  todas as pequenas capas. Limpeza dos índices mortos em cada expulsão relevante
+  e a cada 128 inserções, além de mudança de orçamento. Resolução, retenção
+  das capas visíveis e orçamentos dos perfis não foram alterados.
+- Cinco testes novos: notificação de bloqueio/desbloqueio de conta, três casos
+  de cache (imagem acima do orçamento, propriedade fraca da animação, limpeza
+  periódica) e condições de ativação do medidor. Filtros adicionados ao gate.
+  Validadores estáticos passaram; não equivalem a compilação Rust/GTK.
+- Reteste Windows: confirmar estado do Last.fm após salvar/alterar a conta
+  e ocultar/reabrir o atalho; nenhuma consulta periódica na interface.
+  Reproduzir/pausar/minimizar/restaurar, conferir que o medidor volta a medir
+  e que o EQ continua ativo conforme configurado. Navegar por muitas capas
+  estáticas e animadas, alternar perfis de desempenho, conferir imagem
+  visível/recarregamento e RAM. Comparar FPS/CPU/GPU/RAM e tempos com a 0.3.1,
+  sem afirmar economia mensurada antes do teste.
+- Pendentes: desligamento/descarregamento dos demais módulos opcionais,
+  Modular Build System completo, modos de bandeja e atualização segura.
