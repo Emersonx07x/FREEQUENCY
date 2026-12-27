@@ -27,6 +27,46 @@ const TRAY_POLL_INTERVAL: Duration = Duration::from_millis(120);
 const QUIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// Preserve single-click restore while recognizing a Windows double click as a
+/// single visibility toggle. Drain the native events before delivering a due click.
+#[cfg(any(target_os = "windows", test))]
+#[derive(Default)]
+struct TrayClickState {
+    deadline: Option<Instant>,
+    suppress_up: bool,
+}
+
+#[cfg(any(target_os = "windows", test))]
+impl TrayClickState {
+    fn down(&mut self) {
+        self.suppress_up = false;
+    }
+
+    fn up(&mut self, now: Instant, interval: Duration) {
+        if !std::mem::take(&mut self.suppress_up) {
+            self.deadline = Some(now + interval);
+        }
+    }
+
+    fn double(&mut self) {
+        self.deadline = None;
+        self.suppress_up = true;
+    }
+
+    fn cancel(&mut self) {
+        self.deadline = None;
+    }
+
+    fn take_due(&mut self, now: Instant) -> bool {
+        if self.deadline.is_some_and(|deadline| now >= deadline) {
+            self.deadline = None;
+            true
+        } else {
+            false
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum BackgroundAccess {
@@ -306,7 +346,11 @@ impl Shell {
         else {
             return;
         };
-        if committed.tray_enabled {
+        self.reconcile_tray_enabled(committed.tray_enabled);
+    }
+
+    pub(crate) fn reconcile_tray_enabled(self: &Rc<Self>, enabled: bool) {
+        if enabled {
             self.ensure_tray();
         } else {
             // Do not strand a window hidden by a tray preference if that
@@ -316,6 +360,8 @@ impl Shell {
             }
             self.shutdown_tray();
         }
+        #[cfg(target_os = "windows")]
+        self.refresh_tray_window_policy();
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -452,7 +498,10 @@ impl Shell {
         *self.desktop.tray.borrow_mut() = Some(tray);
         self.install_tray_command_pump(receiver);
         #[cfg(target_os = "windows")]
-        self.refresh_tray_playback();
+        {
+            self.refresh_tray_playback();
+            self.refresh_tray_window_policy();
+        }
         true
     }
 
@@ -484,6 +533,42 @@ impl Shell {
                 settings.application.offline,
                 settings.symbolic_tray_icon,
             );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn tray_window_open(&self) -> bool {
+        use gtk::gdk::{Toplevel, ToplevelState};
+        self.chrome.window.is_visible()
+            && !self.chrome.window.surface()
+                .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+                .is_some_and(|surface| surface.state().contains(ToplevelState::MINIMIZED))
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_window_policy(&self) {
+        use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
+        let tray = self.desktop.tray.borrow();
+        if let Some(tray) = tray.as_ref() {
+            tray.update_window(self.tray_window_open());
+        }
+        let hidden = tray.is_some()
+            && !self.quitting.get()
+            && self.settings.current.borrow().window_behavior() == Mode::TrayOnly;
+        drop(tray);
+        self.desktop.media_controls.set_taskbar_hidden(hidden);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn toggle_tray_window(&self) {
+        if self.quitting.get() {
+            return;
+        }
+        if self.tray_window_open() && self.desktop.tray.borrow().is_some() {
+            self.close_tray_panel();
+            hide_to_tray(self);
+        } else {
+            self.present_from_tray();
         }
     }
 
@@ -615,15 +700,35 @@ impl Shell {
             source.remove();
         }
         let shell = Rc::clone(self);
+        #[cfg(target_os = "windows")]
+        let mut clicks = TrayClickState::default();
         let source = glib::timeout_add_local(TRAY_POLL_INTERVAL, move || {
             while let Ok(intent) = receiver.try_recv() {
                 match intent {
                     desktop_integration::TrayIntent::Present => shell.present_from_tray(),
                     #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::ToggleWindow => {
+                        clicks.cancel();
+                        shell.toggle_tray_window();
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::PrimaryDown => clicks.down(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::PrimaryUp => clicks.up(
+                        Instant::now(), desktop_integration::Tray::double_click_interval(),
+                    ),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::PrimaryDouble => {
+                        clicks.double();
+                        shell.toggle_tray_window();
+                    }
+                    #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::OpenQuickPanel => shell.open_tray_panel(),
                     #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::IdentifyMusic => shell.identify_music(),
                     desktop_integration::TrayIntent::OpenSettings => {
+                        #[cfg(target_os = "windows")]
+                        clicks.cancel();
                         shell.present_from_tray();
                         crate::preferences::preferences::present_preferences_dialog(&shell);
                     }
@@ -676,6 +781,10 @@ impl Shell {
                     }
                 }
             }
+            #[cfg(target_os = "windows")]
+            if clicks.take_due(Instant::now()) && !shell.quitting.get() {
+                shell.present_from_tray();
+            }
             glib::ControlFlow::Continue
         });
         *self.desktop.tray_command_source.borrow_mut() = Some(source);
@@ -726,6 +835,7 @@ fn attach_taskbar(shell: &Rc<Shell>) {
             .desktop
             .media_controls
             .attach_window(surface.handle().0);
+        shell.refresh_tray_window_policy();
     }
     if shell.chrome.window.is_realized() {
         attach(shell);
@@ -769,10 +879,11 @@ fn attach_minimize_to_tray(shell: &Rc<Shell>) {
         let weak = Rc::downgrade(shell);
         toplevel.connect_state_notify(move |toplevel| {
             let minimized = toplevel.state().contains(ToplevelState::MINIMIZED);
+            let Some(shell) = weak.upgrade() else { return };
+            shell.refresh_tray_window_policy();
             if was_minimized.replace(minimized) || !minimized {
                 return;
             }
-            let Some(shell) = weak.upgrade() else { return };
             if !minimize_to_tray_requested(
                 &shell.settings.current.borrow(),
                 shell.chrome.window.is_visible(),
@@ -818,6 +929,19 @@ fn attach_minimize_to_tray(shell: &Rc<Shell>) {
     shell.chrome.window.connect_realize(move |_| {
         if let Some(shell) = weak.upgrade() {
             attach(&shell);
+        }
+    });
+    let weak = Rc::downgrade(shell);
+    shell.chrome.window.connect_visible_notify(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            shell.refresh_tray_window_policy();
+        }
+    });
+    // GTK can set visible before the native window is mapped.
+    let weak = Rc::downgrade(shell);
+    shell.chrome.window.connect_map(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            shell.refresh_tray_window_policy();
         }
     });
 }
@@ -927,6 +1051,30 @@ mod tests {
         assert!(!super::minimize_to_tray_requested(&settings, true, true, true));
         settings.tray_enabled = false;
         assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+    }
+
+    #[test]
+    fn freequency_tray_window_click_single_and_double_do_not_duplicate_actions() {
+        let now = super::Instant::now();
+        let interval = super::Duration::from_millis(500);
+        let mut clicks = super::TrayClickState::default();
+        clicks.down();
+        clicks.up(now, interval);
+        assert!(!clicks.take_due(now));
+        assert!(clicks.take_due(now + interval));
+        assert!(!clicks.take_due(now + interval));
+        clicks.down();
+        clicks.up(now, interval);
+        clicks.double();
+        clicks.up(now, interval);
+        assert!(!clicks.take_due(now + interval));
+        clicks.down();
+        clicks.up(now, interval);
+        assert!(clicks.take_due(now + interval));
+        clicks.down();
+        clicks.up(now, interval);
+        clicks.cancel();
+        assert!(!clicks.take_due(now + interval));
     }
 
     #[test]

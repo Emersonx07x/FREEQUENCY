@@ -676,6 +676,26 @@ impl FullscreenPaneSettings {
     }
 }
 
+/// Windows window visibility preference. The legacy minimize flag is retained on disk.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FreequencyWindowBehavior {
+    Standard,
+    MinimizeToTray,
+    TrayOnly,
+}
+
+impl FreequencyWindowBehavior {
+    pub const ALL: [Self; 3] = [Self::Standard, Self::MinimizeToTray, Self::TrayOnly];
+
+    pub fn index(self) -> u32 {
+        match self {
+            Self::Standard => 0,
+            Self::MinimizeToTray => 1,
+            Self::TrayOnly => 2,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Settings {
     #[serde(flatten)]
@@ -731,6 +751,9 @@ pub struct Settings {
     /// Opt in to hiding the minimized Windows desktop window in the notification area.
     #[serde(default)]
     pub freequency_minimize_to_tray: bool,
+    /// Also remove the taskbar button while the main window is visible.
+    #[serde(default)]
+    pub freequency_tray_only: bool,
     /// Start the main desktop window maximized, not fullscreen.
     #[serde(default = "default_start_maximized")]
     pub freequency_start_maximized: bool,
@@ -809,6 +832,7 @@ impl Default for Settings {
             keep_running_after_close: false,
             start_minimized: false,
             freequency_minimize_to_tray: false,
+            freequency_tray_only: false,
             freequency_start_maximized: default_start_maximized(),
             type_to_search_enabled: true,
             input: super::shortcuts::InputSettings::default(),
@@ -836,6 +860,26 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub fn window_behavior(&self) -> FreequencyWindowBehavior {
+        if !self.tray_enabled {
+            FreequencyWindowBehavior::Standard
+        } else if self.freequency_tray_only {
+            FreequencyWindowBehavior::TrayOnly
+        } else if self.freequency_minimize_to_tray {
+            FreequencyWindowBehavior::MinimizeToTray
+        } else {
+            FreequencyWindowBehavior::Standard
+        }
+    }
+
+    pub fn set_window_behavior(&mut self, mode: FreequencyWindowBehavior) -> bool {
+        let before = (self.freequency_minimize_to_tray, self.freequency_tray_only);
+        self.freequency_minimize_to_tray =
+            self.tray_enabled && mode != FreequencyWindowBehavior::Standard;
+        self.freequency_tray_only = self.tray_enabled && mode == FreequencyWindowBehavior::TrayOnly;
+        before != (self.freequency_minimize_to_tray, self.freequency_tray_only)
+    }
+
     pub fn set_discography_category(
         &mut self, uri: &str, category: Option<library::DiscographyCategory>,
     ) -> bool {
@@ -978,6 +1022,9 @@ impl Settings {
         if !self.tray_enabled {
             self.start_minimized = false;
             self.freequency_minimize_to_tray = false;
+            self.freequency_tray_only = false;
+        } else if self.freequency_tray_only {
+            self.freequency_minimize_to_tray = true;
         }
         if let Some((width, height)) = sanitized_window_size(self.window_width, self.window_height)
         {
@@ -1327,6 +1374,34 @@ mod tests {
         old.sanitize();
         assert!(!old.freequency_minimize_to_tray);
         assert!(old.tray_enabled && old.start_minimized && old.keep_running_after_close);
+    }
+
+    #[test]
+    fn freequency_window_behavior_migrates_and_roundtrips() {
+        use super::FreequencyWindowBehavior as Mode;
+        let mut settings = Settings::default();
+        assert_eq!(settings.window_behavior(), Mode::Standard);
+        assert!(!settings.set_window_behavior(Mode::TrayOnly));
+        settings.tray_enabled = true;
+        settings.freequency_minimize_to_tray = true;
+        let mut legacy = serde_json::to_value(&settings).unwrap();
+        legacy.as_object_mut().unwrap().remove("freequency_tray_only");
+        let mut restored: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(restored.window_behavior(), Mode::MinimizeToTray);
+        assert!(restored.set_window_behavior(Mode::TrayOnly));
+        assert!(restored.freequency_minimize_to_tray);
+        assert!(!restored.set_window_behavior(Mode::TrayOnly));
+        let mut restored: Settings =
+            serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
+        assert_eq!(restored.window_behavior(), Mode::TrayOnly);
+        restored.freequency_minimize_to_tray = false;
+        restored.sanitize();
+        assert!(restored.freequency_minimize_to_tray);
+        restored.tray_enabled = false;
+        restored.sanitize();
+        assert_eq!(restored.window_behavior(), Mode::Standard);
+        assert!(!restored.freequency_tray_only && !restored.freequency_minimize_to_tray);
+        assert!(!restored.start_minimized && !restored.keep_running_after_close);
     }
 
     #[test]

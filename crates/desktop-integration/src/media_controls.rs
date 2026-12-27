@@ -822,6 +822,12 @@ mod windows {
             }
         }
 
+        pub fn set_taskbar_hidden(&self, hidden: bool) {
+            if let Some(bar) = self.thumb_bar.borrow().as_ref() {
+                bar.set_taskbar_hidden(hidden);
+            }
+        }
+
         pub fn observe(
             self: &Rc<Self>,
             playback: Option<&PlaybackView>,

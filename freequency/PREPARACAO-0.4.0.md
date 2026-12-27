@@ -146,3 +146,27 @@ compilação, testes interativos e baseline de desempenho continuam pendentes.
   sem afirmar economia mensurada antes do teste.
 - Pendentes: desligamento/descarregamento dos demais módulos opcionais,
   Modular Build System completo, modos de bandeja e atualização segura.
+
+## Quarto checkpoint — modos de janela e recuperação
+
+- Preservadas as alterações encontradas no ambiente restaurado: três modos
+  de janela (Padrão, Somente bandeja ao minimizar, Exclusivamente bandeja),
+  compatibilidade com preferências anteriores, menu de bandeja dinâmico
+  e arbitragem entre clique simples e duplo. A política de taskbar usa
+  a integração Win32 existente e exige uma bandeja disponível.
+- O bloqueio por verificador antigo da linha de preferências foi corrigido:
+  o gate agora exige o seletor de três modos, migração, fallback de segurança,
+  rótulos PT-BR e encaminhamento dos cliques. Dois novos filtros de testes
+  de regressão (47 no total). Validar os testes Rust/GTK e Win32 no futuro.
+- O roadmap oficial registra checkpoints posteriores, até a preparação
+  da 0.5.0-dev com editor bilíngue. O ambiente que retornou após a pausa
+  contém somente o histórico até `d8b7fae` e as alterações de janela acima;
+  não estavam disponíveis os objetos dos commits posteriores. Não marcar
+  os checkpoints documentados como recuperados sem verificar o código.
+- Manter a entrega única 0.5.0, sem instaladores intermediários. Recuperar
+  primeiro os checkpoints de atualização segura, exportação sob demanda
+  e modularização de compilação; depois os checkpoints 0.5.0 (dock,
+  monitor/EQ, importador e editor bilíngue). Se não houver os arquivos
+  originais, reconstruir a partir dos critérios aprovados e testar.
+- Guardar checkpoints persistentes do histórico Git após cada bloco de
+  trabalho. Não substituir a branch 0.3.1 ou a versão instalada.

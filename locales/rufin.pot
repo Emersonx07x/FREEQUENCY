@@ -8065,3 +8065,18 @@ msgstr ""
 
 msgid "Monitoring"
 msgstr ""
+
+msgid "Window behavior"
+msgstr ""
+
+msgid "Standard"
+msgstr ""
+
+msgid "Tray only when minimized"
+msgstr ""
+
+msgid "Tray only"
+msgstr ""
+
+msgid "Restore window"
+msgstr ""

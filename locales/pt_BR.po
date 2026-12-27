@@ -8559,3 +8559,18 @@ msgstr "Aguardando dependências"
 
 msgid "Monitoring"
 msgstr "Monitorando"
+
+msgid "Window behavior"
+msgstr "Comportamento da janela"
+
+msgid "Standard"
+msgstr "Padrão"
+
+msgid "Tray only when minimized"
+msgstr "Somente bandeja ao minimizar"
+
+msgid "Tray only"
+msgstr "Exclusivamente bandeja"
+
+msgid "Restore window"
+msgstr "Restaurar janela"

@@ -375,7 +375,31 @@ assert "self.start_minimized = false;\n            self.freequency_minimize_to_t
 assert '("general.minimize_to_tray", "/freequency_minimize_to_tray")' in settings_file
 assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
 assert "window_group.remove(&minimize_to_tray_row)" in tray_ui
-assert "|settings| &mut settings.freequency_minimize_to_tray" in tray_ui
+assert 'settings.set_window_behavior(mode)' in tray_ui
+assert '#[serde(default)]\n    pub freequency_tray_only: bool' in settings_app
+assert 'freequency_tray_only: false' in settings_app
+assert '("general.tray_only", "/freequency_tray_only")' in settings_file
+assert 'self.freequency_tray_only = false;' in settings_app
+assert 'Mode::ALL.get(row.selected() as usize).copied()' in tray_ui
+assert 'row.set_selected(settings.window_behavior().index());' in tray_ui
+assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert 'class="AdwComboRow" id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert '&& self.settings.current.borrow().window_behavior() == Mode::TrayOnly' in tray_lifecycle
+assert 'self.desktop.media_controls.set_taskbar_hidden(hidden);' in tray_lifecycle
+assert 'desktop_integration::TrayIntent::PrimaryDouble' in tray_lifecycle
+assert 'clicks.double();' in tray_lifecycle and 'clicks.take_due(Instant::now())' in tray_lifecycle
+assert 'TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }' in tray_native
+assert 'self.taskbar.DeleteTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
+assert 'self.taskbar.AddTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
+for label, translation in {
+    "Window behavior": "Comportamento da janela",
+    "Tray only when minimized": "Somente bandeja ao minimizar",
+    "Tray only": "Exclusivamente bandeja",
+    "Restore window": "Restaurar janela",
+}.items():
+    assert pt[(None, label)][1] == [translation]
+for test in ("rufin-core freequency_window_behavior_", "ui freequency_tray_window_click_"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
 assert "minimize_to_tray_row_for_tray.set_visible(enabled)" in tray_ui
 assert "toplevel.connect_state_notify" in tray_lifecycle
 assert "was_minimized.replace(minimized)" in tray_lifecycle
