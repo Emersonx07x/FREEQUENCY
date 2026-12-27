@@ -11,6 +11,15 @@ use rufin_core::presence::files::{self, TextFile};
 
 use crate::shell::shell::Shell;
 
+pub(super) fn bind_export_switch(shell: &Rc<Shell>, row: &adw::SwitchRow) {
+    shell.settings.bind_switch(
+        row,
+        "now playing files setting",
+        |settings| &mut settings.now_playing_files.enabled,
+        |_| {},
+    );
+}
+
 pub(super) fn bind(shell: &Rc<Shell>, builder: &gtk::Builder) {
     let resource = "preferences/integrations.ui";
     crate::objects!(builder, resource, {
@@ -22,12 +31,7 @@ pub(super) fn bind(shell: &Rc<Shell>, builder: &gtk::Builder) {
         now_playing_cover_row: adw::SwitchRow,
         now_playing_cover_name_row: adw::EntryRow,
     });
-    shell.settings.bind_switch(
-        &now_playing_files_row,
-        "now playing files setting",
-        |settings| &mut settings.now_playing_files.enabled,
-        |_| {},
-    );
+    bind_export_switch(shell, &now_playing_files_row);
     shell.settings.bind_switch(
         &now_playing_cover_row,
         "now playing cover setting",

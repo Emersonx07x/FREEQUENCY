@@ -194,3 +194,33 @@ compilação, testes interativos e baseline de desempenho continuam pendentes.
   digest, integridade do cache, bloqueio nativo e layout instalável.
   Os verificadores de fonte não substituem a compilação e execução dos
   testes Rust/GTK/Win32. Não gerar instalador intermediário.
+
+## Sexto checkpoint reconstruído — exportação sob demanda
+
+- Somente quando habilitada e com pasta não vazia: a integração OBS/arquivos
+  cria uma sessão, worker de escrita e assinatura de reprodução. Desabilitada
+  ou sem pasta, conserva apenas o observador de configurações; nenhuma
+  assinatura dedicada de reprodução ou solicitação de capa é criada.
+- O observador de configurações compara a configuração efetiva (incluindo
+  política de arte) e revoga a sessão ao mudar. Reiniciar usa o estado atual
+  da reprodução. Jobs revogados são descartados, a consulta anterior de capa
+  é cancelada e a geração é conferida novamente antes da escrita.
+  I/O bloqueante que já começou pode terminar; o lock compartilhado permanece
+  com a operação até seu término e serializa gravações entre sessões.
+- Preservados o formato e nomes dos arquivos, templates, arte PNG, privacidade
+  da consulta de capa e comportamento de reprodução/pausa/parada. Desativar
+  ou trocar a pasta não apaga arquivos anteriormente exportados.
+- Gerenciador de módulos e Integrações usam os mesmos controles persistidos
+  de Discord Rich Presence e arquivos de reprodução atual, sem criar flags
+  paralelas. Mantida a ajuda de integração Discord.
+- Quatro casos de regressão: ativação com destino, revogação sem apagar
+  arquivos, geração de capa obsoleta e revogação durante espera de I/O.
+  52 filtros em oito pacotes no gate; três validadores de fonte e sintaxe
+  shell passaram. Compilação e testes Rust/GTK/Windows, comportamento no OBS
+  e medição de desempenho continuam pendentes.
+- Reteste: ativar sem pasta e escolher pasta, mudar a faixa, pausar/parar,
+  trocar rapidamente a faixa, desligar e reativar na mesma pasta ou outra,
+  alternar permissão de arte; verificar textos e PNG no OBS, preservação de
+  arquivos e sincronização entre os controles. Nenhuma compilação ou
+  publicação intermediária. Próximo: reconstruir a fronteira modular do
+  backend de atualização e otimizar a reutilização do cache de CI.

@@ -41,6 +41,16 @@ pub(super) fn add_groups(shell: &Rc<Shell>, page: &adw::PreferencesPage) {
     // flags that could disagree with the General or Theme page.
     controls.add(&super::general::analysis_row(shell));
     controls.add(&super::themes::artist_motion_row(shell));
+    let discord = adw::SwitchRow::builder()
+        .title(tr("Discord Rich Presence"))
+        .build();
+    super::integrations::bind_discord_presence_switch(shell, &discord);
+    controls.add(&discord);
+    let export = adw::SwitchRow::builder()
+        .title(tr("Write now playing files"))
+        .build();
+    super::now_playing_files::bind_export_switch(shell, &export);
+    controls.add(&export);
     page.add(&controls);
 
     let services = adw::PreferencesGroup::builder()

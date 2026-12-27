@@ -74,6 +74,7 @@ run_filter windows-updater freequency_update_release_
 run_filter windows-updater freequency_update_cache_
 run_filter windows-updater installed_layout_requires_the_canonical_root_and_uninstaller
 run_filter rufin-core freequency_release_history_
+run_filter rufin-core freequency_export_
 
 for package in "${packages[@]}"; do
   started="$SECONDS"

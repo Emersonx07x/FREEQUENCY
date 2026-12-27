@@ -877,3 +877,28 @@ for package, prefix in (
 ):
     assert f"run_filter {package} {prefix}" in test_runner
 print("PASS: independent stable origin, exact installer, digest recheck, closed core/native gates and regression filters (source checks only).")
+
+# Checkpoint 6: export work belongs to an explicitly enabled, configured session.
+presence = read("crates/rufin-core/src/presence/mod.rs")
+export = read("crates/rufin-core/src/presence/files.rs")
+export_follow = presence.split("fn follow_files(", 1)[1].split("fn follow_discord(", 1)[0]
+assert "stored.ui.now_playing_files.active()" in export_follow
+assert "drop(running.take())" in export_follow
+assert "if let Some(config) = desired" in export_follow
+assert export_follow.index("if let Some(config) = desired") < export_follow.index("RunningFiles::start(")
+assert "let mut updates = playback.updates.subscribe()" in export_follow.split("impl RunningFiles", 1)[1]
+assert "self.writer.revoke();" in export_follow and "self.observer.abort();" in export_follow
+assert "self.enabled && !self.folder.trim().is_empty()" in export
+assert "self.session.revoke()" in export and "self.worker.abort()" in export
+assert "lookup.abort()" in export and "self.session.next_cover()" in export
+assert "cover_generation: Some(generation)" in export
+assert "let guard = Arc::clone(writes).lock_owned().await" in export
+assert "let _guard = guard" in export
+assert export.count("if !session.accepts(job.cover_generation)") == 2
+assert "if !settings.active() || !self.session.accepts(None)" in export
+assert "super::integrations::bind_discord_presence_switch(shell, &discord)" in module_ui
+assert "super::now_playing_files::bind_export_switch(shell, &export)" in module_ui
+assert "bind_discord_presence_switch(shell, &presence_row)" in read("crates/ui/src/preferences/preferences/integrations.rs")
+assert "bind_export_switch(shell, &now_playing_files_row)" in read("crates/ui/src/preferences/preferences/now_playing_files.rs")
+assert "run_filter rufin-core freequency_export_" in test_runner
+print("PASS: demand-driven OBS export, revocable sessions, serialized writes, stale-cover checks and shared module controls; native tests pending.")
