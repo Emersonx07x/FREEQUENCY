@@ -3571,7 +3571,7 @@ msgid "March {year}"
 msgstr "Março de {year}"
 
 msgid "Match"
-msgstr "Correspondido"
+msgstr "Atender"
 
 msgid "Match: {have}/{songs}"
 msgstr "Correspondência: {have}/{songs}"
@@ -4672,7 +4672,7 @@ msgid "Plays a quiet tone through it, pausing what plays"
 msgstr "Reproduz um tom suave no dispositivo, pausando o áudio atual"
 
 msgid "Plays from"
-msgstr "Reproduzindo de"
+msgstr "Período das reproduções"
 
 msgid "Plays this device's music on the others"
 msgstr "Reproduz a música deste dispositivo nos demais"
@@ -7105,13 +7105,13 @@ msgid "after"
 msgstr "depois"
 
 msgid "all"
-msgstr "todos"
+msgstr "todas"
 
 msgid "and {count} more"
 msgstr "e mais {count}"
 
 msgid "any"
-msgstr "Qualquer"
+msgstr "qualquer uma"
 
 msgid "before"
 msgstr "antes"

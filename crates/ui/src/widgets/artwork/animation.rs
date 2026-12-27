@@ -2,11 +2,48 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gtk::{gdk, glib, prelude::*};
 
 use super::ArtworkTile;
+
+// Limit texture presentation, not source-frame duration. In particular, a
+// 60 fps video converted to animated WebP must not become half-speed at 30 fps.
+const MOTION_PRESENT_INTERVAL: Duration = Duration::from_micros(33_334);
+const MOTION_MAX_LAG: Duration = Duration::from_millis(250);
+
+#[derive(Default)]
+struct MotionClock {
+    next_frame: Option<Instant>,
+    next_presentation: Option<Instant>,
+}
+
+impl MotionClock {
+    fn advance(&mut self, now: Instant, duration: Duration) -> (bool, Instant) {
+        let start = match self.next_frame {
+            Some(start) if now.saturating_duration_since(start) <= MOTION_MAX_LAG => start,
+            _ => {
+                // A long scheduler stall must not cause an unbounded catch-up burst.
+                self.next_presentation = None;
+                now
+            }
+        };
+        let end = start + duration;
+        self.next_frame = Some(end);
+        let due = self.next_presentation.unwrap_or(start);
+        let present = start >= due && now < end;
+        if present {
+            let next = due + MOTION_PRESENT_INTERVAL;
+            self.next_presentation = Some(if next <= start {
+                start + MOTION_PRESENT_INTERVAL
+            } else {
+                next
+            });
+        }
+        (present, end)
+    }
+}
 
 pub(super) struct Animations {
     sessions: HashMap<rufin_core::artwork::ArtworkKey, Weak<Session>>,
@@ -218,44 +255,56 @@ impl Session {
             if request_tx.send(size).await.is_err() {
                 return;
             }
+            let mut motion_clock = MotionClock::default();
             loop {
                 let Ok(frame) = frame_rx.recv().await else {
                     break;
                 };
-                let width = frame.pixels.width() as i32;
-                let height = frame.pixels.height() as i32;
-                let bytes = glib::Bytes::from_owned(frame.pixels);
-                let texture: gdk::Texture = gdk::MemoryTexture::new(
-                    width,
-                    height,
-                    gdk::MemoryFormat::R8g8b8a8,
-                    &bytes,
-                    width as usize * 4,
-                )
-                .upcast();
-                let size = {
-                    let Some(session) = session.upgrade() else {
-                        break;
-                    };
-                    session.current.replace(texture.clone());
-                    session.present(&texture);
-                    let artist_motion = session.targets.borrow().iter().any(|target|
-                        !target.animation_mirrors.borrow().is_empty() && target.mapped());
-                    (session.render_size.get(), artist_motion)
-                };
-                let (size, artist_motion) = size;
-                if request_tx.send(size).await.is_err() {
-                    break;
-                }
                 let duration = if frame.duration.is_zero() {
                     Duration::from_millis(100)
                 } else {
                     frame.duration
                 };
-                let duration = if artist_motion {
-                    duration.max(Duration::from_millis(34))
-                } else { duration };
-                glib::timeout_future(duration).await;
+                let (size, deadline, artist_motion) = {
+                    let Some(session) = session.upgrade() else {
+                        break;
+                    };
+                    let artist_motion = session.targets.borrow().iter().any(|target|
+                        !target.animation_mirrors.borrow().is_empty() && target.mapped());
+                    let (present, deadline) = if artist_motion {
+                        motion_clock.advance(Instant::now(), duration)
+                    } else {
+                        motion_clock = MotionClock::default();
+                        (true, Instant::now() + duration)
+                    };
+                    if present {
+                        let width = frame.pixels.width() as i32;
+                        let height = frame.pixels.height() as i32;
+                        let bytes = glib::Bytes::from_owned(frame.pixels);
+                        let texture: gdk::Texture = gdk::MemoryTexture::new(
+                            width,
+                            height,
+                            gdk::MemoryFormat::R8g8b8a8,
+                            &bytes,
+                            width as usize * 4,
+                        )
+                        .upcast();
+                        session.current.replace(texture.clone());
+                        session.present(&texture);
+                    }
+                    (session.render_size.get(), deadline, artist_motion)
+                };
+                if request_tx.send(size).await.is_err() {
+                    break;
+                }
+                let wait = if artist_motion {
+                    deadline.saturating_duration_since(Instant::now())
+                } else {
+                    duration
+                };
+                // Even if late, yield to the UI instead of monopolizing it while
+                // decoding the next frame. The worker queue remains bounded.
+                glib::timeout_future(wait.max(Duration::from_millis(1))).await;
             }
         })));
     }
@@ -303,5 +352,35 @@ impl Drop for Session {
         if let Some(task) = self.task.get_mut().take() {
             task.abort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn motion_cap_preserves_source_timeline() {
+        let origin = Instant::now();
+        let frame = Duration::from_millis(10);
+        let mut clock = MotionClock::default();
+        let mut displayed = 0;
+        for index in 0..100 {
+            let now = origin + frame * index;
+            let (present, end) = clock.advance(now, frame);
+            if present { displayed += 1; }
+            assert_eq!(end, origin + frame * (index + 1));
+        }
+        assert_eq!(displayed, 30);
+    }
+
+    #[test]
+    fn motion_clock_restarts_after_a_long_stall() {
+        let origin = Instant::now();
+        let frame = Duration::from_millis(20);
+        let mut clock = MotionClock::default();
+        assert!(clock.advance(origin, frame).0);
+        let after_stall = origin + Duration::from_secs(1);
+        assert_eq!(clock.advance(after_stall, frame), (true, after_stall + frame));
     }
 }

@@ -92,9 +92,10 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
         }
         stack.set_visible_child_name("advanced");
     };
-    let quick_content = QuickEditor::build(shell, &popover, open_advanced);
-    quick.set_child(Some(&quick_content));
-    stack.add_named(&quick, Some("quick"));
+    // Keep the native switch and close button out of the scrolled gesture
+    // area. This also keeps them accessible on shorter windows.
+    let (quick_page, quick_header) = QuickEditor::build(shell, &popover, &quick, open_advanced);
+    stack.add_named(&quick_page, Some("quick"));
 
     let advanced_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -124,6 +125,7 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
 
     // Keep both pages above the bar, inside the application's vertical space.
     let weak_header = header.downgrade();
+    let weak_quick_header = quick_header.downgrade();
     let weak_stack = stack.downgrade();
     popover.connect_show(move |popover| {
         let Some(stack) = weak_stack.upgrade() else { return };
@@ -134,7 +136,8 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
         let height = gtk::Orientation::Vertical;
         let frame = popover.measure(height, -1).1 - stack.measure(height, -1).1;
         let room = (bounds.y() as i32 - frame).max(1);
-        quick.set_max_content_height(room);
+        let quick_header_height = weak_quick_header.upgrade().map_or(0, |h| h.measure(height, -1).1 + 16);
+        quick.set_max_content_height((room - quick_header_height).max(1));
         let header_height = weak_header.upgrade().map_or(0, |h| h.measure(height, -1).1 + 6);
         advanced.set_max_content_height((room - header_height).max(1));
     });
@@ -187,7 +190,12 @@ impl Drop for QuickEditor {
 }
 
 impl QuickEditor {
-    fn build(shell: &Rc<Shell>, popover: &gtk::Popover, open_advanced: impl Fn() + 'static) -> gtk::Box {
+    fn build(
+        shell: &Rc<Shell>,
+        popover: &gtk::Popover,
+        scroller: &gtk::ScrolledWindow,
+        open_advanced: impl Fn() + 'static,
+    ) -> (gtk::Box, gtk::Box) {
         let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
         root.add_css_class("freequency-quick-eq");
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -201,6 +209,9 @@ impl QuickEditor {
         header.append(&enabled);
         header.append(&close_button(popover));
         root.append(&header);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        scroller.set_child(Some(&content));
+        root.append(scroller);
 
         let preset_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         preset_row.append(&gtk::Label::new(Some(&tr("Saved preset"))));
@@ -215,7 +226,7 @@ impl QuickEditor {
         preset_modified.set_tooltip_text(Some(&tr("Preset modified")));
         preset_modified.update_property(&[gtk::accessible::Property::Label(&tr("Preset modified"))]);
         preset_row.append(&preset_modified);
-        root.append(&preset_row);
+        content.append(&preset_row);
 
         let fader_row = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         fader_row.set_homogeneous(true);
@@ -243,22 +254,22 @@ impl QuickEditor {
             fader_row.append(&column);
             faders.push(Fader { scale, frequency, value });
         }
-        root.append(&fader_row);
+        content.append(&fader_row);
 
         let status = gtk::Label::new(None);
         status.set_wrap(true);
         status.set_xalign(0.0);
         status.add_css_class("dim-label");
-        root.append(&status);
+        content.append(&status);
         let gain = gtk::Label::new(None);
         gain.set_xalign(0.0);
         gain.add_css_class("dim-label");
-        root.append(&gain);
+        content.append(&gain);
         let error = gtk::Label::new(None);
         error.set_wrap(true);
         error.set_xalign(0.0);
         error.add_css_class("error");
-        root.append(&error);
+        content.append(&error);
 
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let reset = gtk::Button::with_label(&tr("Reset bands"));
@@ -269,7 +280,7 @@ impl QuickEditor {
         advanced.connect_clicked(move |_| open_advanced());
         footer.append(&reset);
         footer.append(&advanced);
-        root.append(&footer);
+        content.append(&footer);
 
         let owner = shell.products.playback.clone();
         let view = owner.equalizer_view(String::new());
@@ -304,7 +315,7 @@ impl QuickEditor {
         });
         // The root owns the UI projection; every signal callback refers to it weakly.
         let _ = root.add_weak_ref_notify_local(move || drop(editor));
-        root
+        (root, header)
     }
 
     fn subscribe(self: &Rc<Self>) {
