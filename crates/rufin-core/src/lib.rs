@@ -43,6 +43,7 @@ pub mod feedback;
 pub mod filters;
 pub mod local_time;
 pub mod mix;
+pub mod modules;
 pub mod paths;
 pub mod playback;
 pub mod plugins;

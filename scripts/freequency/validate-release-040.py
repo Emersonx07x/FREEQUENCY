@@ -729,3 +729,57 @@ assert "gtk::PropagationPhase::Capture" in preferences
 assert "widget.is::<gtk::Button>()" in preferences
 assert "widget.is::<gtk::Editable>()" in preferences
 print("PASS: same-commit CI gate, shared album transport state, busy-pipe retry and scoped preferences header guard; native validation pending.")
+
+# 0.4.0 checkpoint 2: the existing feature supervisor owns the module state.
+module_core = read("crates/rufin-core/src/modules.rs")
+feature_supervisor = read("crates/rufin-core/src/features.rs")
+module_ui = read("crates/ui/src/preferences/preferences/modules.rs")
+for module, path in {
+    "CoverMosaics": "source/mosaics.rs",
+    "LinkedPlaylists": "playlist_files.rs",
+    "WholeLibraryAnalysis": "analysis.rs",
+    "PendingMetadataWrites": "source/outbox.rs",
+    "AutomaticAssets": "source/download.rs",
+    "DownloadRules": "downloads/mod.rs",
+}.items():
+    assert f"BackgroundModule::{module}" in read(f"crates/rufin-core/src/{path}")
+    assert f"Self::{module}" in module_core
+assert "let modules = crate::features::run(" in read("crates/rufin-core/src/app.rs")
+assert "pub modules: crate::modules::ModuleManager" in read("crates/rufin-core/src/runtime/mod.rs")
+assert "if full || links_changed" in feature_supervisor
+assert "feature.module().settings_change_lifecycle()" in feature_supervisor
+assert "self.statuses.send_if_modified" in feature_supervisor
+assert "apply_pass(feature, changes, gate.as_deref()).await" in feature_supervisor
+assert "apply_pass(Arc::clone(&feature), None, Some(&gate)).await" in feature_supervisor
+for name in ("Initializing", "Disabled", "Waiting", "Listening"):
+    assert f"ModuleState::{name}" in module_ui
+assert "follow_while_mapped(" in module_ui and "manager.subscribe()" in module_ui
+assert "super::modules::add_groups(shell, &page)" in read("crates/ui/src/preferences/preferences/advanced.rs")
+assert "super::general::analysis_row(shell)" in module_ui
+assert "super::themes::artist_motion_row(shell)" in module_ui
+for flag in ("download_artwork_automatically", "download_lyrics_automatically"):
+    assert f"settings.application.{flag}" in module_ui
+assert "refresh_while_mapped(row" in read("crates/ui/src/preferences/preferences/storage.rs")
+assert "run_filter rufin-core freequency_modules_" in test_runner
+for label, translation in {
+    "Modules": "Módulos",
+    "Background services": "Serviços em segundo plano",
+    "Monitoring": "Monitorando",
+    "Waiting for dependencies": "Aguardando dependências",
+}.items():
+    assert pt[(None,label)][1] == [translation]
+print("PASS: shared module controls, six existing service states, lifecycle filtering, serialized timed work, PT-BR and tests wired (source checks only).")
+
+# Dependency audit and compatible build metadata, no feature or codec removal.
+audit = read("scripts/freequency/audit-windows-dependencies.sh")
+assert 'for package in rufin cli xtask' in audit
+assert 'cargo tree --locked --target "$host"' in audit
+assert '--edges normal,build' in audit
+assert 'run: bash scripts/freequency/audit-windows-dependencies.sh' in workflow
+assert workflow.index("Restore Rust build cache") < workflow.index("Audit resolved Windows dependencies") < workflow.index("Build unsigned installer")
+assert 'export RUFIN_PACKAGE="Windows installer"' in test_runner
+assert f'export RUFIN_COMMIT="${{commit}}-freequency-v{VERSION}"' in test_runner
+assert 'set(RUFIN_PACKAGE "Windows installer")' in cmake
+assert 'Report Rust cache selection' in workflow and 'Report Rust cache selection' in regressions
+assert 'time cmake --build --preset release-package --target rufin-native-package' in read('scripts/freequency/build-windows.sh')
+print("PASS: Windows dependency audit, matching build-info inputs, cache selection logs and timing hooks; no measured gain until CI.")

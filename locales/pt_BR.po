@@ -8511,3 +8511,51 @@ msgstr "Outro lançamento"
 
 msgid "Play disc"
 msgstr "Reproduzir disco"
+
+msgid "Modules"
+msgstr "Módulos"
+
+msgid "Control optional work without removing saved files or changing playback quality."
+msgstr "Controle tarefas opcionais sem excluir arquivos salvos nem alterar a qualidade da reprodução."
+
+msgid "Automatic artwork downloads"
+msgstr "Download automático de capas"
+
+msgid "Fetch artwork for the library in the background."
+msgstr "Baixar capas da biblioteca em segundo plano."
+
+msgid "Automatic lyrics downloads"
+msgstr "Download automático de letras"
+
+msgid "Fetch lyrics for the library in the background."
+msgstr "Baixar letras da biblioteca em segundo plano."
+
+msgid "Background services"
+msgstr "Serviços em segundo plano"
+
+msgid "Monitoring indicates a scheduled service, not continuous activity."
+msgstr "Monitorando indica um serviço habilitado, não atividade contínua."
+
+msgid "Automatic cover mosaics"
+msgstr "Mosaicos automáticos de capas"
+
+msgid "Whole-library analysis"
+msgstr "Análise da biblioteca inteira"
+
+msgid "Pending metadata writes"
+msgstr "Gravações de metadados pendentes"
+
+msgid "Automatic artwork and lyrics downloads"
+msgstr "Download automático de capas e letras"
+
+msgid "Download rules"
+msgstr "Regras de download"
+
+msgid "Initializing"
+msgstr "Inicializando"
+
+msgid "Waiting for dependencies"
+msgstr "Aguardando dependências"
+
+msgid "Monitoring"
+msgstr "Monitorando"

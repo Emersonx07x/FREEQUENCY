@@ -8017,3 +8017,51 @@ msgstr ""
 
 msgid "Play disc"
 msgstr ""
+
+msgid "Modules"
+msgstr ""
+
+msgid "Control optional work without removing saved files or changing playback quality."
+msgstr ""
+
+msgid "Automatic artwork downloads"
+msgstr ""
+
+msgid "Fetch artwork for the library in the background."
+msgstr ""
+
+msgid "Automatic lyrics downloads"
+msgstr ""
+
+msgid "Fetch lyrics for the library in the background."
+msgstr ""
+
+msgid "Background services"
+msgstr ""
+
+msgid "Monitoring indicates a scheduled service, not continuous activity."
+msgstr ""
+
+msgid "Automatic cover mosaics"
+msgstr ""
+
+msgid "Whole-library analysis"
+msgstr ""
+
+msgid "Pending metadata writes"
+msgstr ""
+
+msgid "Automatic artwork and lyrics downloads"
+msgstr ""
+
+msgid "Download rules"
+msgstr ""
+
+msgid "Initializing"
+msgstr ""
+
+msgid "Waiting for dependencies"
+msgstr ""
+
+msgid "Monitoring"
+msgstr ""

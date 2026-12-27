@@ -166,6 +166,10 @@ impl LibraryPass {
 }
 
 impl Feature for LibraryPass {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::WholeLibraryAnalysis
+    }
+
     fn wanted(&self, settings: &StoredSettings, _: &Catalog) -> bool {
         settings.ui.application.analysis_form == AnalysisForm::WholeLibrary
     }

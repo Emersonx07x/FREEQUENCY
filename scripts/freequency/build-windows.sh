@@ -32,8 +32,8 @@ if [[ ! -d .git && ! -f .git ]]; then git init --quiet; fi
 mkdir -p dist
 export RUFIN_ARTIFACT_ROOT="$(cygpath -m "$ROOT")/dist"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
-cmake --preset release-package "-DRUFIN_COMMIT=${commit}-freequency-v0.4.0"
-cmake --build --preset release-package --target rufin-native-package
+time cmake --preset release-package "-DRUFIN_COMMIT=${commit}-freequency-v0.4.0"
+time cmake --build --preset release-package --target rufin-native-package
 if [[ "$MSYSTEM" == CLANGARM64 ]]; then
   installer=dist/FREEQUENCY-0.4.0-arm64-setup.exe
 else

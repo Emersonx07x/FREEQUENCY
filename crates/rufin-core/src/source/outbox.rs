@@ -46,6 +46,10 @@ impl Outbox {
 }
 
 impl Feature for Outbox {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::PendingMetadataWrites
+    }
+
     fn wanted(&self, settings: &StoredSettings, _: &Catalog) -> bool {
         settings.sources.configured.iter().any(|source| {
             tags_in_files(source)

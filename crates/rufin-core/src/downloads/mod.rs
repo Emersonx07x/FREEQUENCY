@@ -1015,6 +1015,10 @@ struct Rules(async_channel::WeakSender<Command>);
 /// Library changes reach the rules of the sources that have them; rule edits reach them
 /// through the settings alone.
 impl Feature for Rules {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::DownloadRules
+    }
+
     fn wanted(&self, _: &StoredSettings, _: &Catalog) -> bool {
         true
     }

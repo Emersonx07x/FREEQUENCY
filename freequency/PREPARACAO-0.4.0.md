@@ -62,3 +62,51 @@ podem ser executadas localmente. A execução simulada do gate valida agrupament
 rejeição de filtros vazios e propagação de falhas, não o Rust.
 Não há compilador Rust/GTK ou runner nativo Windows disponível nesta sessão;
 compilação, testes interativos e baseline de desempenho continuam pendentes.
+
+## Segundo checkpoint — Core Optimization e Modular Architecture
+
+- Auditoria estática dos manifests: 25 pacotes internos alcançáveis de
+  `rufin` em um grafo conservador de dependências normais/build, incluindo
+  condições e opcionais sem resolvê-los; não equivale ao grafo Windows real.
+  Os pacotes `rufin-android` e `japanese-dictionary` não aparecem nesse
+  fechamento; o segundo é ferramenta de manutenção, não o motor de letras.
+  `rufin-controller` e `web` são dependências atuais de GUI e `--headless`:
+  não remover arbitrariamente, porque o controle remoto é aprovado.
+- `cli` e `xtask` têm cada qual fechamento interno de dois pacotes, incluindo
+  o próprio pacote. O instalador seleciona `rufin` e `cli` e executa `xtask`
+  como ferramenta. Não compila o workspace inteiro. GStreamer, codecs,
+  sincronização, fontes, casting, letras e atualizador continuam preservados.
+- Adicionada auditoria real `cargo tree --locked --target <host Windows>` no
+  workflow manual, abrangendo rufin/cli/xtask separadamente; registra dependências
+  normais e de build, sem remover features. Logs do cache e tempos por pacote
+  e por configuração/build do instalador facilitam estabelecer baseline.
+  Regressores e instalador passam os mesmos valores `RUFIN_COMMIT`,
+  `RUFIN_PACKAGE` e `RUFIN_VERSION` para evitar invalidar `build-info`
+  desnecessariamente entre os jobs. Ganho temporal ainda não medido.
+- Module Manager inicial, Configurações > Avançado > Módulos: controles para
+  download automático de capas, download automático de letras, análise de áudio
+  e Artist Motion compartilham os campos e ações das páginas já existentes.
+  Nenhuma flag paralela de persistência. Controles de Armazenamento seguem
+  novamente o valor publicado ao reabrir a página.
+- Painel de serviços informa seis listeners reais do supervisor existente:
+  mosaicos, playlists vinculadas, análise da biblioteca inteira, gravações
+  pendentes, downloads de capas/letras e regras de download. Estados:
+  Inicializando, Desativado, Aguardando dependências, Monitorando. Monitorando
+  significa listener programado, não uso ativo de CPU ou acesso à rede.
+  UI segue eventos apenas quando mapeada. Nenhuma pausa forçada do DSP, de
+  gravações previstas ou de downloads explícitos.
+- O supervisor não reavalia os seis serviços a cada mudança de catálogo:
+  apenas alterações de vínculo/playlist exigem nova decisão da disponibilidade
+  de playlists vinculadas, e um reload completo reconsidera todos. Cada listener
+  mantém o processamento dos eventos relevantes. O timer e o feed de playlists
+  vinculadas compartilham uma exclusão assíncrona para não criar passagens
+  periódicas/por edição em paralelo. Não adotar encerramento de processos externos
+  ou cancelamento do núcleo de áudio.
+- Quatro testes determinísticos adicionados ao filtro `freequency_modules_`:
+  escopo das decisões, estado inicial, toggles reais de configuração com serviço
+  simulado e exclusão entre "timer" e mudança. A validação Rust/GTK dependerá do
+  próximo workflow consolidado. Ainda não há métricas de FPS/CPU/RAM/tempo.
+- Pendentes: módulos de rede opcionais, gestão de memória/estado de todos os
+  renderizadores, features de compilação seletivas após auditoria efetiva,
+  atualização integrada segura e modos de bandeja. Não afirmar que o Resource
+  Manager ou a arquitetura modular inteiros estão concluídos.

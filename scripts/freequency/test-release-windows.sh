@@ -6,6 +6,11 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
 export RUFIN_VERSION=0.4.0
 export CMAKE_GENERATOR=Ninja
+# Match the installer build-info inputs for this exact commit. Otherwise
+# build-info and dependent crates are invalidated when the installer starts.
+export RUFIN_PACKAGE="Windows installer"
+commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
+export RUFIN_COMMIT="${commit}-freequency-v0.4.0"
 # List tests once per package, then preserve each existing isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
 declare -a packages=()
@@ -59,8 +64,10 @@ run_filter cli freequency_windows_gui_mutex_
 run_filter ui native_drag_cover_is_bounded_for_all_aspect_ratios
 run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets
 run_filter ui economical_budget_evicts_retained_textures_but_keeps_visible_ones
+run_filter rufin-core freequency_modules_
 
 for package in "${packages[@]}"; do
+  started="$SECONDS"
   listing="$(cargo test --locked --release -p "$package" --lib -- --list)"
   printf '%s\n' "$listing"
   # Reject any stale filter before executing a single test from this package.
@@ -75,5 +82,6 @@ for package in "${packages[@]}"; do
     [[ -n "$filter" ]] || continue
     cargo test --locked --release -p "$package" --lib "$filter"
   done <<< "${filters[$package]}"
+  printf 'Regression package %s: %ss\n' "$package" "$((SECONDS - started))"
 done
 echo 'Focused Rust regression tests passed.'

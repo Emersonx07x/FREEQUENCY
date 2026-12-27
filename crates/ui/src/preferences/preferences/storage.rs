@@ -57,29 +57,35 @@ pub(super) fn page(
     let controls = navigation_controls.clone();
     navigation.connect_popped(move |_, _| controls.set_nested_page_visible(false));
     storage_page.add(&reset_group);
-    let settings = shell.settings.persistence.load();
-    artwork_download.set_selected(u32::from(
-        settings.application.download_artwork_automatically,
-    ));
-    lyrics_download.set_selected(u32::from(
-        settings.application.download_lyrics_automatically,
-    ));
-    let settings = Rc::clone(&shell.settings);
-    artwork_download.connect_selected_notify(move |row| {
-        settings.set_app_setting(
+    for (row, action, field) in [
+        (
+            &artwork_download,
             "automatic artwork download",
-            row.selected() == 1,
-            |settings| &mut settings.application.download_artwork_automatically,
-        );
-    });
-    let settings = Rc::clone(&shell.settings);
-    lyrics_download.connect_selected_notify(move |row| {
-        settings.set_app_setting(
-            "automatic lyrics download",
-            row.selected() == 1,
-            |settings| &mut settings.application.download_lyrics_automatically,
-        );
-    });
+            (|settings: &mut rufin_core::settings::Settings| &mut settings.application.download_artwork_automatically)
+                as fn(&mut rufin_core::settings::Settings) -> &mut bool,
+        ),
+        (&lyrics_download, "automatic lyrics download", |settings| {
+            &mut settings.application.download_lyrics_automatically
+        }),
+    ] {
+        row.set_selected(u32::from(*field(&mut shell.settings.current.borrow_mut())));
+        let following = Rc::new(std::cell::Cell::new(false));
+        let weak = row.downgrade();
+        let guard = Rc::clone(&following);
+        shell.settings.refresh_while_mapped(row, move |settings| {
+            if let Some(row) = weak.upgrade() {
+                guard.set(true);
+                row.set_selected(u32::from(*field(&mut settings.clone())));
+                guard.set(false);
+            }
+        });
+        let settings = Rc::clone(&shell.settings);
+        row.connect_selected_notify(move |row| {
+            if !following.get() {
+                settings.set_app_setting(action, row.selected() == 1, field);
+            }
+        });
+    }
 
     let controls = [
         (

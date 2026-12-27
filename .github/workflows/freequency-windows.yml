@@ -66,8 +66,10 @@ jobs:
           msgfmt --check --check-format -o /dev/null locales/pt_BR.po
           bash -n scripts/freequency/build-windows.sh
           bash -n scripts/freequency/test-release-windows.sh
+          bash -n scripts/freequency/audit-windows-dependencies.sh
 
       - name: Restore Rust build cache
+        id: rust-cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -78,6 +80,20 @@ jobs:
           restore-keys: |
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
+
+      - name: Report Rust cache selection
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.rust-cache.outputs.cache-matched-key }}
+        run: |
+          Write-Host "Exact cache hit: $env:CACHE_HIT"
+          if ($env:CACHE_MATCHED_KEY) { Write-Host "Restored key: $env:CACHE_MATCHED_KEY" }
+          else { Write-Host "No matched cache key reported." }
+
+      - name: Audit resolved Windows dependencies
+        shell: msys2 {0}
+        run: bash scripts/freequency/audit-windows-dependencies.sh
 
       - name: Build unsigned installer
         shell: msys2 {0}

@@ -19,6 +19,10 @@ use sources::{SourceProgress, SourceProgressStage};
 pub(crate) struct AutomaticDownloads(pub(crate) Weak<Shared>);
 
 impl Feature for AutomaticDownloads {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::AutomaticAssets
+    }
+
     fn wanted(&self, settings: &StoredSettings, _: &Catalog) -> bool {
         settings.automatic_downloads() != (false, false)
     }
