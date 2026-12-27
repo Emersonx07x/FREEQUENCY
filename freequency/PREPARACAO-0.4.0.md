@@ -170,3 +170,27 @@ compilação, testes interativos e baseline de desempenho continuam pendentes.
   originais, reconstruir a partir dos critérios aprovados e testar.
 - Guardar checkpoints persistentes do histórico Git após cada bloco de
   trabalho. Não substituir a branch 0.3.1 ou a versão instalada.
+
+## Quinto checkpoint reconstruído — preparação do atualizador seguro
+
+- Identidade de releases independente: `Emersonx07x/FREEQUENCY` e
+  layout Windows `bin/FREEQUENCY.exe`; não buscar releases do Rufin.
+- O histórico e a seleção de instalador aceitam exclusivamente versões
+  canônicas X.Y.Z com tag vX.Y.Z e flags draft/prerelease explicitamente
+  falsas. Histórico em cache de outra origem ou tag inválida é descartado.
+- Seleção exige um único ativo com nome da arquitetura e URL HTTPS exata
+  do release próprio, e digest SHA-256 válido. Download limitado a 512 MiB,
+  arquivo temporário exclusivo e revalidação do arquivo em disco antes
+  de entregar ao NSIS. A identificação do layout também verifica arquivos
+  regulares e o diretório de instalação registrado.
+- Os bloqueios do core e do módulo Windows continuam fechados. SHA-256
+  verifica integridade, não autenticidade do publicador; o caminho ainda
+  precisa de validação de assinatura e confiança, proteção contra trocas
+  de arquivo entre validação e abertura, backup de dados, restauração de
+  sessão, confirmação, progresso/cancelamento e testes reais. Não ativar
+  o canal experimental ou instalação automática nesta etapa.
+- Quatro filtros adicionados ao gate (51 filtros, oito pacotes, incluindo
+  o módulo windows-updater). Casos negativos de versão, origem, ativo,
+  digest, integridade do cache, bloqueio nativo e layout instalável.
+  Os verificadores de fonte não substituem a compilação e execução dos
+  testes Rust/GTK/Win32. Não gerar instalador intermediário.

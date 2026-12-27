@@ -357,6 +357,13 @@ impl ReleaseUpdateOwner {
 
     pub fn update(&self, version: String) {
         let version = version.trim().to_string();
+        if !FREEQUENCY_UPDATES_ENABLED {
+            let _ = self.events.try_send(ReleaseUpdate::Failed {
+                version,
+                error: "FREEQUENCY's trusted update channel is not established.".to_string(),
+            });
+            return;
+        }
         if self.ready_version().as_deref() == Some(version.as_str()) {
             let installer = self.installer.as_ref().expect("prepared installer");
             let update = match installer.install_ready(true) {
@@ -566,9 +573,15 @@ fn release_history(
 
 fn read_release_cache(path: &Path) -> Result<Option<ReleaseCache>, String> {
     match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)
-            .map(Some)
-            .map_err(|error| error.to_string()),
+        Ok(bytes) => {
+            let mut cache: ReleaseCache = serde_json::from_slice(&bytes)
+                .map_err(|error| error.to_string())?;
+            cache.notes.retain(|note| {
+                app_identity::stable_release_tag_url(&note.version).as_deref()
+                    == Some(note.url.as_str())
+            });
+            Ok(Some(cache))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
@@ -592,7 +605,8 @@ fn write_release_cache(path: &Path, cache: &ReleaseCache) -> Result<(), String> 
 fn fetch_release_update(channel: ReleaseChannel) -> Result<Option<FetchedReleaseUpdate>, String> {
     let client = reqwest::blocking::Client::builder()
         .timeout(RELEASE_CHECK_TIMEOUT)
-        .user_agent(format!("Rufin/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("FREEQUENCY/{}", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
         .build()
         .map_err(|error| error.to_string())?;
     let ceiling = match channel.version_url() {
@@ -662,14 +676,8 @@ fn release_update_from_github_json(
         .as_array()?
         .iter()
         .filter(|release| {
-            !release
-                .get("draft")
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(false)
-                && !release
-                    .get("prerelease")
-                    .and_then(serde_json::Value::as_bool)
-                    .unwrap_or(false)
+            release.get("draft").and_then(serde_json::Value::as_bool) == Some(false)
+                && release.get("prerelease").and_then(serde_json::Value::as_bool) == Some(false)
         })
         .filter_map(release_note_from_github_json)
         .filter(|note| {
@@ -685,15 +693,13 @@ fn release_update_from_github_json(
 }
 
 fn release_note_from_github_json(value: &serde_json::Value) -> Option<ReleaseNote> {
-    let tag = value.get("tag_name")?.as_str()?.trim();
-    let version = tag.strip_prefix('v').unwrap_or(tag).trim();
-    if version.is_empty() {
-        return None;
-    }
+    let tag = value.get("tag_name")?.as_str()?;
+    let version = tag.strip_prefix('v')?;
+    let expected_url = app_identity::stable_release_tag_url(version)?;
     let published_at = value.get("published_at")?.as_str()?.trim();
     let date = published_at.get(..10).unwrap_or(published_at).to_string();
-    let url = value.get("html_url")?.as_str()?.trim();
-    if url.is_empty() {
+    let url = value.get("html_url")?.as_str()?;
+    if url != expected_url {
         return None;
     }
     let body = value
@@ -816,7 +822,7 @@ mod tests {
         ReleaseNote {
             version: version.to_string(),
             date: String::new(),
-            url: format!("https://github.com/rufin-app/rufin/releases/tag/v{version}"),
+            url: format!("https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v{version}"),
             body: String::new(),
         }
     }
@@ -854,7 +860,7 @@ mod tests {
             notes: vec![ReleaseNote {
                 version: "2.0.0".to_string(),
                 date: "2026-01-02".to_string(),
-                url: "https://github.com/rufin-app/rufin/releases/tag/v2.0.0".to_string(),
+                url: "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v2.0.0".to_string(),
                 body: "Summary\n\n- Item".to_string(),
             }],
         };
@@ -865,6 +871,52 @@ mod tests {
             read_release_cache(&path).expect("read release cache"),
             Some(cache)
         );
+    }
+
+    #[test]
+    fn freequency_release_history_filters_legacy_and_invalid_cached_notes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("releases.json");
+        let mut upstream = note("9.0.0");
+        upstream.url = "https://github.com/rufin-app/rufin/releases/tag/v9.0.0".to_owned();
+        let mut wrong_tag = note("8.0.0");
+        wrong_tag.url = note("7.0.0").url;
+        let valid = note("1.2.3");
+        let cache = ReleaseCache {
+            notes: vec![upstream, wrong_tag, note("2.0.0-beta"), note("01.2.3"), valid.clone()],
+        };
+        write_release_cache(&path, &cache).unwrap();
+        assert_eq!(read_release_cache(&path).unwrap().unwrap().notes, vec![valid]);
+    }
+
+    #[test]
+    fn freequency_release_history_requires_explicit_stable_own_repository_metadata() {
+        let valid = serde_json::json!({
+            "tag_name": "v1.2.3",
+            "published_at": "2026-01-02",
+            "html_url": note("1.2.3").url,
+            "draft": false,
+            "prerelease": false,
+            "body": "Release body"
+        });
+        for (field, value) in [
+            ("tag_name", serde_json::json!("1.2.3")),
+            ("tag_name", serde_json::json!("v1.2.3-beta")),
+            ("html_url", serde_json::json!("https://github.com/rufin-app/rufin/releases/tag/v1.2.3")),
+            ("draft", serde_json::json!(true)),
+            ("prerelease", serde_json::json!(true)),
+            ("draft", serde_json::Value::Null),
+            ("prerelease", serde_json::Value::Null),
+        ] {
+            let mut invalid = valid.clone();
+            invalid[field] = value;
+            assert!(release_update_from_github_json(&serde_json::json!([invalid]), None).is_none());
+        }
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove("draft");
+        assert!(release_update_from_github_json(&serde_json::json!([missing]), None).is_none());
+        let fetched = release_update_from_github_json(&serde_json::json!([valid]), None).unwrap();
+        assert_eq!(fetched.notes[0].version, "1.2.3");
     }
 
     #[test]
@@ -1081,7 +1133,7 @@ mod tests {
             {
                 "tag_name": "v1.0.0",
                 "published_at": "2026-01-01T00:00:00Z",
-                "html_url": "https://github.com/rufin-app/rufin/releases/tag/v1.0.0",
+                "html_url": "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v1.0.0",
                 "draft": false,
                 "prerelease": false,
                 "body": "Older item"
@@ -1089,7 +1141,7 @@ mod tests {
             {
                 "tag_name": "v2.0.0",
                 "published_at": "2026-06-28T12:34:56Z",
-                "html_url": "https://github.com/rufin-app/rufin/releases/tag/v2.0.0",
+                "html_url": "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v2.0.0",
                 "draft": false,
                 "prerelease": false,
                 "body": "Summary & context.\n\n## Changelog\n\n- First item by @someone in #123"
@@ -1097,7 +1149,7 @@ mod tests {
             {
                 "tag_name": "v2.1.0-beta.1",
                 "published_at": "2026-07-01T12:34:56Z",
-                "html_url": "https://github.com/rufin-app/rufin/releases/tag/v2.1.0-beta.1",
+                "html_url": "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v2.1.0-beta.1",
                 "draft": false,
                 "prerelease": true,
                 "body": "Preview"
@@ -1111,7 +1163,7 @@ mod tests {
                     ReleaseNote {
                         version: "2.0.0".to_string(),
                         date: "2026-06-28".to_string(),
-                        url: "https://github.com/rufin-app/rufin/releases/tag/v2.0.0".to_string(),
+                        url: "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v2.0.0".to_string(),
                         body:
                             "Summary & context.\n\n## Changelog\n\n- First item by @someone in #123"
                                 .to_string(),
@@ -1119,7 +1171,7 @@ mod tests {
                     ReleaseNote {
                         version: "1.0.0".to_string(),
                         date: "2026-01-01".to_string(),
-                        url: "https://github.com/rufin-app/rufin/releases/tag/v1.0.0".to_string(),
+                        url: "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v1.0.0".to_string(),
                         body: "Older item".to_string(),
                     }
                 ],
@@ -1135,7 +1187,7 @@ mod tests {
                     "tag_name": format!("v1.0.{version}"),
                     "published_at": "2026-06-28T12:34:56Z",
                     "html_url": format!(
-                        "https://github.com/rufin-app/rufin/releases/tag/v1.0.{version}"
+                        "https://github.com/Emersonx07x/FREEQUENCY/releases/tag/v1.0.{version}"
                     ),
                     "draft": false,
                     "prerelease": false,

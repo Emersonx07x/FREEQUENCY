@@ -842,3 +842,38 @@ for package, prefix in (("rufin-core", "freequency_scrobbling_status_"),
                         ("ui", "freequency_cache_"), ("ui", "freequency_peak_meter_")):
     assert f"run_filter {package} {prefix}" in test_runner
 print("PASS: idle Last.fm status and dB meter observers, weak animation index, oversized cover guard and new regression filters; native tests pending.")
+
+# Checkpoint 5: accept only independent stable releases; both launch gates remain closed.
+updater = read("crates/windows-updater/src/lib.rs")
+core_updates = read("crates/rufin-core/src/release_update.rs")
+assert 'RELEASES_REPOSITORY: &str = "Emersonx07x/FREEQUENCY"' in identity
+assert 'pub fn stable_release_version(' in identity
+assert 'parts.len() == 3' in identity and 'part.parse::<u64>().is_ok()' in identity
+assert 'pub fn stable_release_tag_url(' in identity
+assert 'FREEQUENCY_NATIVE_UPDATES_ENABLED: bool = false' in updater
+assert updater.count('if !FREEQUENCY_NATIVE_UPDATES_ENABLED') == 3
+assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in core_updates
+assert 'OsStr::new("FREEQUENCY.exe")' in updater
+assert 'regular_owned_file(executable)' in updater
+assert 'release.tag_name != format!("v{version}")' in updater
+assert '|| release.draft' in updater and '|| release.prerelease' in updater
+assert 'matches.next().is_some() || asset.browser_download_url != expected_url' in updater
+assert 'https://github.com/{RELEASES_REPOSITORY}/releases/download/v{version}/{expected_name}' in updater
+assert 'and_then(parse_sha256)' in updater
+assert '.https_only(true)' in updater
+assert '.create_new(true)' in updater
+assert 'verify_cached_installer(&update.installer, &update.installer_digest)' in updater
+assert '.and_then(|()| launch_installer(&update.installer, relaunch, &result))' in updater
+assert 'cache.notes.retain(' in core_updates
+assert 'app_identity::stable_release_tag_url(version)?' in core_updates
+assert 'release.get("draft").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
+assert 'release.get("prerelease").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
+assert 'pub fn wait_for_updated_restart()' in updater
+for package, prefix in (
+    ("windows-updater", "freequency_update_release_"),
+    ("windows-updater", "freequency_update_cache_"),
+    ("windows-updater", "installed_layout_requires_the_canonical_root_and_uninstaller"),
+    ("rufin-core", "freequency_release_history_"),
+):
+    assert f"run_filter {package} {prefix}" in test_runner
+print("PASS: independent stable origin, exact installer, digest recheck, closed core/native gates and regression filters (source checks only).")

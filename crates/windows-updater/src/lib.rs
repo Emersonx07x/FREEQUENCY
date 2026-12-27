@@ -22,9 +22,9 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 
 #[cfg(any(target_os = "windows", test))]
-use app_identity::RELEASED_PROJECT_NAME;
+use app_identity::{RELEASED_PROJECT_NAME, RELEASES_REPOSITORY, stable_release_version};
 #[cfg(target_os = "windows")]
-use app_identity::{PROJECT_NAME, RELEASES_REPOSITORY};
+use app_identity::PROJECT_NAME;
 #[cfg(target_os = "windows")]
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
@@ -36,6 +36,10 @@ use thiserror::Error;
 const HELPER_FILE: &str = "rufin-update-helper.exe";
 #[cfg(any(target_os = "windows", test))]
 const HELPER_SENTINEL: &str = "rufin-update-helper.complete";
+// Independent from the core switch: no updater until publisher trust and recovery
+// have been implemented and the Windows installation flow has been validated.
+#[cfg(any(target_os = "windows", test))]
+const FREEQUENCY_NATIVE_UPDATES_ENABLED: bool = false;
 const UPDATE_CACHE_DIR: &str = "windows-update";
 const RESULT_FILE: &str = "result.json";
 #[cfg(target_os = "windows")]
@@ -116,6 +120,9 @@ enum UpdateUnavailable {
     #[cfg(any(target_os = "windows", test))]
     #[error("this copy of Rufin is not installed in the Windows package layout")]
     NotInstalled,
+    #[cfg(target_os = "windows")]
+    #[error("FREEQUENCY's trusted update channel is not established")]
+    TrustNotEstablished,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -145,6 +152,8 @@ struct PreparedUpdate {
     version: String,
     #[cfg(target_os = "windows")]
     installer: PathBuf,
+    #[cfg(target_os = "windows")]
+    installer_digest: String,
 }
 
 impl InstalledUpdater {
@@ -159,6 +168,9 @@ impl InstalledUpdater {
 
         #[cfg(target_os = "windows")]
         {
+            if !FREEQUENCY_NATIVE_UPDATES_ENABLED {
+                return Ok(None);
+            }
             let executable = std::env::current_exe().map_err(|error| error.to_string())?;
             let install_root = registered_install_root()
                 .and_then(|expected| detect_install_root(&executable, &expected).ok());
@@ -184,10 +196,19 @@ impl InstalledUpdater {
 
         #[cfg(target_os = "windows")]
         {
-            let version = normalize_version(version).map_err(|error| error.to_string())?;
-            let installer = download_installer(&version, &update_root(&self.cache_dir))
+            if !FREEQUENCY_NATIVE_UPDATES_ENABLED {
+                return Err(UpdateUnavailable::TrustNotEstablished.to_string());
+            }
+            if !stable_release_version(version) {
+                return Err(UpdateError::InvalidVersion(version.to_owned()).to_string());
+            }
+            let (installer, installer_digest) = download_installer(version, &update_root(&self.cache_dir))
                 .map_err(|error| error.to_string())?;
-            *self.prepared.lock() = Some(PreparedUpdate { version, installer });
+            *self.prepared.lock() = Some(PreparedUpdate {
+                version: version.to_owned(),
+                installer,
+                installer_digest,
+            });
             Ok(())
         }
     }
@@ -203,6 +224,9 @@ impl InstalledUpdater {
     pub fn install_ready(&self, relaunch: bool) -> Result<(), String> {
         #[cfg(target_os = "windows")]
         {
+            if !FREEQUENCY_NATIVE_UPDATES_ENABLED {
+                return Err(UpdateUnavailable::TrustNotEstablished.to_string());
+            }
             let mut prepared = self.prepared.lock();
             if let Some(update) = prepared.as_ref() {
                 let result = result_path(&self.cache_dir);
@@ -216,7 +240,10 @@ impl InstalledUpdater {
                     serde_json::to_vec(&pending).expect("update result"),
                 )
                 .map_err(|error| error.to_string())?;
-                if let Err(error) = launch_installer(&update.installer, relaunch, &result) {
+                // A prepared path is not proof that the cached file is unchanged.
+                let install = verify_cached_installer(&update.installer, &update.installer_digest)
+                    .and_then(|()| launch_installer(&update.installer, relaunch, &result));
+                if let Err(error) = install {
                     let _ = remove_file_if_present(&result);
                     return Err(error.to_string());
                 }
@@ -238,7 +265,7 @@ impl InstalledUpdater {
 
         #[cfg(target_os = "windows")]
         {
-            true
+            FREEQUENCY_NATIVE_UPDATES_ENABLED
         }
     }
 }
@@ -268,7 +295,7 @@ enum UpdateError {
     #[cfg(target_os = "windows")]
     #[error("could not download the Windows installer: {0}")]
     Download(#[from] reqwest::Error),
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", test))]
     #[error("the downloaded Windows installer did not match its published SHA-256 digest")]
     DigestMismatch,
     #[cfg(any(target_os = "windows", test))]
@@ -280,6 +307,12 @@ enum UpdateError {
     #[cfg(any(target_os = "windows", test))]
     #[error("the downloaded Windows installer was larger than 512 MiB")]
     InstallerTooLarge,
+    #[cfg(any(target_os = "windows", test))]
+    #[error("the release is not the expected stable FREEQUENCY release")]
+    UntrustedRelease,
+    #[cfg(any(target_os = "windows", test))]
+    #[error("the expected FREEQUENCY installer is missing, ambiguous or untrusted")]
+    UntrustedAsset,
     #[error("the previous update result is invalid")]
     InvalidResult,
 }
@@ -287,6 +320,9 @@ enum UpdateError {
 #[cfg(any(target_os = "windows", test))]
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
     assets: Vec<GitHubAsset>,
 }
 
@@ -427,7 +463,7 @@ fn detect_install_root(
     executable: &Path,
     expected_install_root: &Path,
 ) -> Result<PathBuf, UpdateUnavailable> {
-    if executable.file_name() != Some(OsStr::new("rufin.exe"))
+    if executable.file_name() != Some(OsStr::new("FREEQUENCY.exe"))
         || executable.parent().and_then(Path::file_name) != Some(OsStr::new("bin"))
     {
         return Err(UpdateUnavailable::NotInstalled);
@@ -444,7 +480,11 @@ fn detect_install_root(
     {
         return Err(UpdateUnavailable::NotInstalled);
     }
-    if !regular_owned_file(&install_root.join("Uninstall.exe")) {
+    if !regular_owned_directory(install_root)
+        || !executable.parent().is_some_and(regular_owned_directory)
+        || !regular_owned_file(executable)
+        || !regular_owned_file(&install_root.join("Uninstall.exe"))
+    {
         return Err(UpdateUnavailable::NotInstalled);
     }
     Ok(install_root.to_path_buf())
@@ -550,16 +590,25 @@ fn release_installer<'a>(
     release: &'a GitHubRelease,
     version: &str,
 ) -> Result<(&'a str, String), UpdateError> {
+    if !stable_release_version(version)
+        || release.tag_name != format!("v{version}")
+        || release.draft
+        || release.prerelease
+    {
+        return Err(UpdateError::UntrustedRelease);
+    }
     let expected_name = installer_asset_name(version);
-    release
-        .assets
-        .iter()
-        .find(|asset| asset.name == expected_name)
-        .and_then(|asset| {
-            let digest = parse_sha256(asset.digest.as_deref()?)?;
-            Some((asset.browser_download_url.as_str(), digest))
-        })
-        .ok_or(UpdateError::MissingDigest)
+    let mut matches = release.assets.iter().filter(|asset| asset.name == expected_name);
+    let asset = matches.next().ok_or(UpdateError::UntrustedAsset)?;
+    let expected_url = format!(
+        "https://github.com/{RELEASES_REPOSITORY}/releases/download/v{version}/{expected_name}"
+    );
+    if matches.next().is_some() || asset.browser_download_url != expected_url {
+        return Err(UpdateError::UntrustedAsset);
+    }
+    let digest = asset.digest.as_deref().and_then(parse_sha256)
+        .ok_or(UpdateError::MissingDigest)?;
+    Ok((asset.browser_download_url.as_str(), digest))
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -589,10 +638,40 @@ fn validate_installer_size(size: u64) -> Result<(), UpdateError> {
     }
 }
 
+/// Re-read the file rather than trusting the digest remembered at download time.
+#[cfg(any(target_os = "windows", test))]
+fn verify_cached_installer(path: &Path, expected_digest: &str) -> Result<(), UpdateError> {
+    if !path.parent().is_some_and(regular_owned_directory) || !regular_owned_file(path) {
+        return Err(UpdateError::UntrustedAsset);
+    }
+    let mut input = File::open(path)?;
+    validate_installer_size(input.metadata()?.len())?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    let mut total = 0_u64;
+    loop {
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        total = total.checked_add(read as u64).ok_or(UpdateError::InstallerTooLarge)?;
+        if total > MAX_INSTALLER_BYTES {
+            return Err(UpdateError::InstallerTooLarge);
+        }
+        hasher.update(&buffer[..read]);
+    }
+    validate_installer_size(total)?;
+    if lowercase_hex(&hasher.finalize()) != expected_digest {
+        return Err(UpdateError::DigestMismatch);
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "windows")]
-fn download_installer(version: &str, update_root: &Path) -> Result<PathBuf, UpdateError> {
+fn download_installer(version: &str, update_root: &Path) -> Result<(PathBuf, String), UpdateError> {
     let client = Client::builder()
-        .user_agent(format!("Rufin/{}", env!("CARGO_PKG_VERSION")))
+        .user_agent(format!("FREEQUENCY/{}", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_secs(5 * 60))
         .build()?;
@@ -604,8 +683,20 @@ fn download_installer(version: &str, update_root: &Path) -> Result<PathBuf, Upda
         .and_then(reqwest::blocking::Response::json::<GitHubRelease>)?;
     let (installer_url, expected_digest) = release_installer(&release, version)?;
 
-    let downloads = update_root.join("downloads").join(version);
-    fs::create_dir_all(&downloads)?;
+    // Do not create a child under a redirected cache directory.
+    fs::create_dir_all(update_root.parent().ok_or(UpdateError::UntrustedAsset)?)?;
+    let download_root = update_root.join("downloads");
+    let downloads = download_root.join(version);
+    for directory in [update_root, download_root.as_path(), downloads.as_path()] {
+        match fs::create_dir(directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        if !regular_owned_directory(directory) {
+            return Err(UpdateError::UntrustedAsset);
+        }
+    }
     let installer = downloads.join(installer_asset_name(version));
     let partial = installer.with_extension("exe.part");
     remove_file_if_present(&partial)?;
@@ -615,7 +706,7 @@ fn download_installer(version: &str, update_root: &Path) -> Result<PathBuf, Upda
         if let Some(length) = response.content_length() {
             validate_installer_size(length)?;
         }
-        let mut output = File::create(&partial)?;
+        let mut output = fs::OpenOptions::new().write(true).create_new(true).open(&partial)?;
         let mut hasher = Sha256::new();
         let mut buffer = [0_u8; 64 * 1024];
         let mut downloaded = 0_u64;
@@ -641,7 +732,7 @@ fn download_installer(version: &str, update_root: &Path) -> Result<PathBuf, Upda
         }
         remove_file_if_present(&installer)?;
         fs::rename(&partial, &installer)?;
-        Ok(installer.clone())
+        Ok((installer.clone(), expected_digest.clone()))
     })();
     if download_result.is_err() {
         let _ = fs::remove_file(partial);
@@ -687,9 +778,9 @@ mod tests {
     use super::*;
 
     fn installed_fixture(root: &Path) -> PathBuf {
-        let executable = root.join("bin/rufin.exe");
+        let executable = root.join("bin/FREEQUENCY.exe");
         fs::create_dir_all(executable.parent().expect("binary directory")).expect("bin directory");
-        fs::write(&executable, b"rufin").expect("Rufin fixture");
+        fs::write(&executable, b"freequency").expect("FREEQUENCY fixture");
         fs::write(root.join("Uninstall.exe"), b"uninstaller").expect("uninstaller fixture");
         executable
     }
@@ -709,6 +800,12 @@ mod tests {
         assert_eq!(
             detect_install_root(&executable, fixture.path()).expect("installed layout"),
             fixture.path()
+        );
+        let wrong = executable.with_file_name("rufin.exe");
+        fs::write(&wrong, b"legacy").unwrap();
+        assert_eq!(
+            detect_install_root(&wrong, fixture.path()).unwrap_err(),
+            UpdateUnavailable::NotInstalled
         );
         fs::remove_file(fixture.path().join("Uninstall.exe")).expect("remove uninstaller");
         assert_eq!(
@@ -745,70 +842,112 @@ mod tests {
         assert!(fixture.path().join("updater/1.2.3").exists());
     }
 
-    #[test]
-    fn release_installer_requires_a_valid_digest_for_the_exact_asset() {
-        let digest = "a".repeat(64);
-        let release: GitHubRelease = serde_json::from_value(serde_json::json!({
-            "assets": [
-                {
-                    "name": installer_asset_name("1.2.3"),
-                    "browser_download_url": "https://github.com/rufin-app/rufin/releases/download/v1.2.3/Rufin-1.2.3-setup.exe",
-                    "digest": format!("sha256:{digest}")
-                }
-            ]
-        }))
-        .expect("release fixture");
-        assert_eq!(
-            release_installer(&release, "1.2.3").unwrap(),
-            (
-                "https://github.com/rufin-app/rufin/releases/download/v1.2.3/Rufin-1.2.3-setup.exe",
-                digest
-            )
-        );
-        assert!(matches!(
-            release_installer(&release, "1.2.4"),
-            Err(UpdateError::MissingDigest)
-        ));
-
-        let malformed: GitHubRelease = serde_json::from_value(serde_json::json!({
-            "assets": [
-                {
-                    "name": installer_asset_name("1.2.3"),
-                    "browser_download_url": "https://github.com/rufin-app/rufin/releases/download/v1.2.3/Rufin-1.2.3-setup.exe",
-                    "digest": "sha256:not-a-digest"
-                }
-            ]
-        }))
-        .expect("release fixture");
-        assert!(matches!(
-            release_installer(&malformed, "1.2.3"),
-            Err(UpdateError::MissingDigest)
-        ));
-        for digest in [
-            None,
-            Some(serde_json::Value::Null),
-            Some(serde_json::json!("sha256:")),
-        ] {
-            let mut asset = serde_json::json!({
-                "name": installer_asset_name("1.2.3"),
-                "browser_download_url": "https://github.com/rufin-app/rufin/releases/download/v1.2.3/Rufin-1.2.3-setup.exe",
-            });
-            if let Some(digest) = digest {
-                asset["digest"] = digest;
-            }
-            let release = serde_json::from_value(serde_json::json!({"assets": [asset]})).unwrap();
-            assert!(matches!(
-                release_installer(&release, "1.2.3"),
-                Err(UpdateError::MissingDigest)
-            ));
+    fn release_fixture() -> GitHubRelease {
+        let name = installer_asset_name("1.2.3");
+        GitHubRelease {
+            tag_name: "v1.2.3".to_owned(),
+            draft: false,
+            prerelease: false,
+            assets: vec![GitHubAsset {
+                browser_download_url: format!(
+                    "https://github.com/{RELEASES_REPOSITORY}/releases/download/v1.2.3/{name}"
+                ),
+                name,
+                digest: Some(format!("sha256:{}", "a".repeat(64))),
+            }],
         }
+    }
 
-        let mut hasher = Sha256::new();
-        hasher.update(b"Rufin installer");
+    #[test]
+    fn freequency_update_release_requires_exact_stable_tag_and_asset() {
         assert_eq!(
-            lowercase_hex(&hasher.finalize()),
+            lowercase_hex(&Sha256::digest(b"Rufin installer")),
             "b30917d3d80ea09c2634bb7e695e9cb2de9ae2ce5dcb87fb997c89fe892b850b"
         );
+        let mut release = release_fixture();
+        assert_eq!(release_installer(&release, "1.2.3").unwrap(),
+            (release.assets[0].browser_download_url.as_str(), "a".repeat(64)));
+        for version in ["1.2.4", "v1.2.3", "1.2", "01.2.3", "1.2.3-beta", "1.2.3+build", "1.2.3 ", "1.2.3.4"] {
+            assert!(matches!(release_installer(&release, version), Err(UpdateError::UntrustedRelease)));
+        }
+        release.draft = true;
+        assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedRelease)));
+        release.draft = false;
+        release.prerelease = true;
+        assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedRelease)));
+        release.prerelease = false;
+        release.tag_name = "1.2.3".to_owned();
+        assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedRelease)));
+        assert!(serde_json::from_value::<GitHubRelease>(serde_json::json!({
+            "tag_name": "v1.2.3", "assets": []
+        })).is_err());
+    }
+
+    #[test]
+    fn freequency_update_release_rejects_wrong_origin_architecture_and_digest() {
+        let mut release = release_fixture();
+        let valid_url = release.assets[0].browser_download_url.clone();
+        for url in [
+            valid_url.replace("https://", "http://"),
+            valid_url.replace(RELEASES_REPOSITORY, "rufin-app/rufin"),
+            format!("{valid_url}?download=1"),
+        ] {
+            release.assets[0].browser_download_url = url;
+            assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedAsset)));
+        }
+        release.assets[0].browser_download_url = valid_url;
+        let valid_name = release.assets[0].name.clone();
+        release.assets[0].name = if cfg!(target_arch = "aarch64") {
+            format!("{RELEASED_PROJECT_NAME}-1.2.3-setup.exe")
+        } else {
+            format!("{RELEASED_PROJECT_NAME}-1.2.3-arm64-setup.exe")
+        };
+        assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedAsset)));
+        release.assets[0].name = valid_name;
+        release.assets.push(release_fixture().assets.pop().unwrap());
+        assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::UntrustedAsset)));
+        release.assets.pop();
+        for digest in [None, Some("sha256:".to_owned()), Some("sha256:not-a-digest".to_owned())] {
+            release.assets[0].digest = digest;
+            assert!(matches!(release_installer(&release, "1.2.3"), Err(UpdateError::MissingDigest)));
+        }
+    }
+
+    #[test]
+    fn freequency_update_release_native_gate_is_closed() {
+        let fixture = tempfile::tempdir().unwrap();
+        let cache = fixture.path().join("cache");
+        assert!(!std::hint::black_box(FREEQUENCY_NATIVE_UPDATES_ENABLED));
+        assert!(InstalledUpdater::detect(cache.clone()).unwrap().is_none());
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn freequency_update_cache_detects_tampering_and_empty_files() {
+        let fixture = tempfile::tempdir().unwrap();
+        let installer = fixture.path().join("installer.exe");
+        let bytes = b"FREEQUENCY installer fixture";
+        let digest = lowercase_hex(&Sha256::digest(bytes));
+        fs::write(&installer, bytes).unwrap();
+        assert!(verify_cached_installer(&installer, &digest).is_ok());
+        fs::write(&installer, b"tampered").unwrap();
+        assert!(matches!(verify_cached_installer(&installer, &digest), Err(UpdateError::DigestMismatch)));
+        fs::write(&installer, b"").unwrap();
+        assert!(matches!(verify_cached_installer(&installer, &digest), Err(UpdateError::EmptyInstaller)));
+        fs::remove_file(&installer).unwrap();
+        assert!(matches!(verify_cached_installer(&installer, &digest), Err(UpdateError::UntrustedAsset)));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn freequency_update_cache_rejects_symlink() {
+        let fixture = tempfile::tempdir().unwrap();
+        let file = fixture.path().join("original.exe");
+        let link = fixture.path().join("link.exe");
+        fs::write(&file, b"installer").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let digest = lowercase_hex(&Sha256::digest(b"installer"));
+        assert!(matches!(verify_cached_installer(&link, &digest), Err(UpdateError::UntrustedAsset)));
     }
 
     #[test]
