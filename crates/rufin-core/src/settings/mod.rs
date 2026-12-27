@@ -1679,6 +1679,13 @@ pub(crate) fn decode_settings(
     raw: &serde_json::Value,
 ) -> Result<(StoredSettings, Vec<Vec<String>>), String> {
     let mut migrated = raw.clone();
+    // A saved file without the Discord migration marker is older than status v2.
+    // Keep this explicit through recovery, which otherwise starts with new defaults.
+    if let Some(fields) = migrated.as_object_mut() {
+        fields
+            .entry("discord_status_v2")
+            .or_insert(serde_json::Value::Bool(false));
+    }
     lift_source_ratings(&mut migrated);
     if migrated.get("equalizer").is_none()
         && let Some(legacy) = raw.get("playback").and_then(|p| p.get("equalizer"))

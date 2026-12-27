@@ -860,6 +860,47 @@ mod tests {
     }
 
     #[test]
+    fn discord_status_migration_is_persisted_and_can_be_changed_back_with_recovered_settings() {
+        use crate::presence::DisplayType;
+
+        for (old, marker, expected, persisted) in [
+            ("application", None, DisplayType::Track, "song"),
+            ("artist", None, DisplayType::Artist, "artist"),
+            ("application", Some(false), DisplayType::Track, "song"),
+            ("application", Some(true), DisplayType::Application, "application"),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("rufin.toml");
+            // An unsupported preference forces the recovery path.
+            let mut document = serde_json::json!({
+                "discord_display_type": old,
+                "discord_show_covers": false,
+                "volume_step": "future-choice"
+            });
+            if let Some(marker) = marker {
+                document["discord_status_v2"] = marker.into();
+            }
+            write(&path, &document).unwrap();
+
+            let settings = super::super::SettingsFile::open(path.clone()).unwrap();
+            let current = settings.load();
+            assert_eq!(current.ui.rich_presence.display_type, expected);
+            assert!(current.ui.rich_presence.status_v2);
+            assert!(!current.ui.rich_presence.show_covers);
+            let document = read(&path).unwrap().unwrap();
+            assert_eq!(document["discord_display_type"], persisted);
+            assert_eq!(document["discord_status_v2"], true);
+            assert_eq!(document["volume_step"], "future-choice");
+            drop(settings);
+
+            let reopened = super::super::SettingsFile::open(path).unwrap();
+            assert_eq!(reopened.load().ui.rich_presence.display_type, expected);
+            assert!(reopened.load().ui.rich_presence.status_v2);
+            assert!(!reopened.load().ui.rich_presence.show_covers);
+        }
+    }
+
+    #[test]
     fn a_save_keeps_what_was_written_by_hand() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rufin.toml");
