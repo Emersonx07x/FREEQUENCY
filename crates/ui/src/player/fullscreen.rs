@@ -1398,6 +1398,7 @@ pub fn connect_fullscreen_player_controls(shell: &Rc<crate::player::PlayerUi>) {
         adw::StyleManager::default().connect_high_contrast_notify(move |_| {
             if let Some(shell) = weak.upgrade() {
                 shell.apply_bar_accent();
+                shell.sync_refined_progress_style();
             }
         });
         let weak = Rc::downgrade(shell);

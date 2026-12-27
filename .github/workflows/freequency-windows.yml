@@ -1,4 +1,4 @@
-name: FREEQUENCY - Windows x64 (0.4.0 dev)
+name: FREEQUENCY - Windows x64 (0.5.0 dev)
 
 on:
   workflow_dispatch:
@@ -33,7 +33,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-stage-030.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/freequency/validate-release-040.py
+          python scripts/freequency/validate-release-050.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSYS2 UCRT64
@@ -103,19 +103,19 @@ jobs:
       - name: Verify installer and record checksum
         shell: pwsh
         run: |
-          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.4.0-setup.exe' -ErrorAction Stop
+          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.5.0-setup.exe' -ErrorAction Stop
           if ($file.Length -le 0) { throw "The installer is empty." }
           $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.4.0-setup.exe.sha256'
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.5.0-setup.exe.sha256'
           Write-Host "Installer: $($file.Length) bytes; SHA256: $hash"
 
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: FREEQUENCY-0.4.0-dev-Windows-x64
+          name: FREEQUENCY-0.5.0-dev-Windows-x64
           path: |
-            dist/FREEQUENCY-0.4.0-setup.exe
-            dist/FREEQUENCY-0.4.0-setup.exe.sha256
+            dist/FREEQUENCY-0.5.0-setup.exe
+            dist/FREEQUENCY-0.5.0-setup.exe.sha256
           if-no-files-found: error
 
       - name: Save Rust build cache

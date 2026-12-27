@@ -2396,6 +2396,21 @@ impl PlayerControls {
 }
 
 impl crate::player::PlayerUi {
+    /// The refined seek rail is limited to the normal desktop installer layout.
+    pub(super) fn sync_refined_progress_style(&self) {
+        let bar = &self.views.player_controls.bar;
+        let enabled = bar.has_css_class("freequency-floating-player")
+            && !adw::StyleManager::default().is_high_contrast()
+            && self.shell().is_some_and(|shell| {
+                shell.products.diagnostics.build().package == "Windows installer"
+            });
+        if enabled {
+            bar.add_css_class("freequency-progress-refined");
+        } else {
+            bar.remove_css_class("freequency-progress-refined");
+        }
+    }
+
     /// Arranges the bar for its size, the fullscreen player and the mini player.
     pub fn apply_bottom_player_layout(&self) {
         let player = &self.views.player_controls;
@@ -2423,6 +2438,7 @@ impl crate::player::PlayerUi {
         } else {
             player.bar.remove_css_class("freequency-floating-player");
         }
+        self.sync_refined_progress_style();
         let width = window_width - 2 * margin;
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);

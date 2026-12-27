@@ -4,13 +4,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
-export RUFIN_VERSION=0.4.0
+export RUFIN_VERSION=0.5.0
 export CMAKE_GENERATOR=Ninja
 # Match the installer build-info inputs for this exact commit. Otherwise
 # build-info and dependent crates are invalidated when the installer starts.
 export RUFIN_PACKAGE="Windows installer"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
-export RUFIN_COMMIT="${commit}-freequency-v0.4.0"
+export RUFIN_COMMIT="${commit}-freequency-v0.5.0"
 # List tests once per package, then preserve each existing isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
 declare -a packages=()

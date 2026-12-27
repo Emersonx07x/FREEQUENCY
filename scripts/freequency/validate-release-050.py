@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 EXE = f"FREEQUENCY-{VERSION}-setup.exe"
 
 def read(path):
@@ -31,7 +31,7 @@ regressions = read(".github/workflows/freequency-regressions.yml")
 for document in (workflow, regressions):
     assert "workflow_dispatch:" in document
     assert "validate-source.py" in document and "validate-stage-030.py" in document
-    assert "validate-release-040.py" in document
+    assert "validate-release-050.py" in document
     assert "msgfmt --check --check-format" in document
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
 assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
@@ -46,7 +46,7 @@ assert "Build unsigned installer" not in regressions and "Upload installer" not 
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
 assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
-assert "FREEQUENCY-0.4.0-dev-Windows-x64" in workflow
+assert "FREEQUENCY-0.5.0-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
 
@@ -938,3 +938,23 @@ assert 'default_updater' in audit and 'candidate_updater' in audit
 restore = workflow.split("restore-keys: |", 1)[1].split("- name:", 1)[0].strip().splitlines()
 assert restore[0].strip().endswith("${{ github.run_id }}-${{ github.run_attempt }}-regressions")
 print("PASS: optional candidate backend, dependency-free legacy handshake path, inactive blocked scheduler and same-run regression cache preference; resolved Cargo graph and native tests pending.")
+
+# The refined paint stays on the enabled, non-live desktop seek scale only.
+rail = css.split("/* Playback Bar 2.0:", 1)[1].split(".app-content-stack {", 1)[0]
+scope = ".freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled)"
+for selector in re.findall(r"([^{}]+)\{[^{}]*\}", rail.split("*/", 1)[1]):
+    assert all(part.strip().startswith(scope) for part in selector.split(","))
+assert "background-size: 100% 4px;" in rail
+assert "background-size: 100% 6px;" in rail
+assert "opacity: 1;" in rail and ":focus-visible slider" in rail
+assert "var(--accent-color)" in rail and "var(--window-fg-color)" in rail
+assert not re.search(r"\b(?:min-width|min-height|margin|padding|transition)\s*:", rail)
+bottom = read("crates/ui/src/player/bottom.rs")
+style_gate = bottom.split("pub(super) fn sync_refined_progress_style", 1)[1].split("/// Arranges", 1)[0]
+assert 'has_css_class("freequency-floating-player")' in style_gate
+assert "!adw::StyleManager::default().is_high_contrast()" in style_gate
+assert 'package == "Windows installer"' in style_gate
+assert "self.sync_refined_progress_style();" in bottom
+assert "shell.sync_refined_progress_style();" in read("crates/ui/src/player/fullscreen.rs")
+assert (ROOT / "freequency/design/playback-bar-2.0-recolhida-expandida-referencia.png").is_file()
+print("PASS: 0.5.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
