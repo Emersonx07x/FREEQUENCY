@@ -43,6 +43,8 @@ const FULLSCREEN_PLAYER_SLIDE_MS: u32 = 250;
 /// The strip's cover in the bar form and in the narrow form.
 const FULLSCREEN_PLAYER_STRIP_COVER_SIZE: i32 = 64;
 const FULLSCREEN_PLAYER_NARROW_STRIP_COVER_SIZE: i32 = 44;
+/// 0.3.1 stabilization: defer the expensive vinyl view until Core Optimization.
+const FREEQUENCY_VINYL_ENABLED: bool = false;
 
 /// The lyrics or the queue, as the toggles open them.
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
@@ -150,8 +152,8 @@ pub struct FullscreenPlayerParts {
     lyrics_layer: gtk::Overlay,
     pub(super) artist_lyrics_background: gtk::Picture,
     pub cover: ArtworkTile,
-    vinyl: super::vinyl::Vinyl,
-    vinyl_button: gtk::Button,
+    vinyl: Option<super::vinyl::Vinyl>,
+    vinyl_button: Option<gtk::Button>,
     vinyl_saved_panes: RefCell<Option<(bool, bool, Pane)>>,
     pub title: gtk::Label,
     pub artist: gtk::Label,
@@ -210,10 +212,14 @@ impl FullscreenPlayerParts {
     }
 
     pub(crate) fn vinyl_shown(&self) -> bool {
-        self.visible.get() && !self.mini() && self.vinyl_saved_panes.borrow().is_some()
+        self.vinyl.is_some()
+            && self.visible.get()
+            && !self.mini()
+            && self.vinyl_saved_panes.borrow().is_some()
     }
 
     fn set_vinyl(&self, enabled: bool) {
+        let enabled = enabled && self.vinyl.is_some();
         let mut saved = self.vinyl_saved_panes.borrow_mut();
         if enabled && saved.is_none() {
             *saved = Some((self.lyrics_open.get(), self.queue_open.get(), self.last.get()));
@@ -511,7 +517,9 @@ impl FullscreenPlayerParts {
             _ => cover,
         };
         self.cover.set_square_size(cover.max(48));
-        self.vinyl.set_size_request(cover.max(48), cover.max(48));
+        if let Some(vinyl) = &self.vinyl {
+            vinyl.set_size_request(cover.max(48), cover.max(48));
+        }
         self.under_host.set_size_request(
             -1,
             if under {
@@ -671,9 +679,13 @@ impl FullscreenPlayerParts {
     /// The visualizer follows its setting and the mini players.
     fn apply_mode(&self) {
         self.visualizer_panel.set_visible(self.visualizer_shown() && !self.vinyl_shown());
-        self.vinyl.set_visible(self.vinyl_shown());
+        if let Some(vinyl) = &self.vinyl {
+            vinyl.set_visible(self.vinyl_shown());
+        }
         self.cover.widget().set_visible(!self.vinyl_shown());
-        self.vinyl_button.set_label(if self.vinyl_shown() { "Capa" } else { "Vinil" });
+        if let Some(button) = &self.vinyl_button {
+            button.set_label(if self.vinyl_shown() { "Capa" } else { "Vinil" });
+        }
     }
 }
 
@@ -781,12 +793,18 @@ pub fn build_fullscreen_player(
     background.set_visible(false);
     cover.area.add_css_class("fullscreen-player-cover");
     cover_host.append(&cover.widget());
-    let vinyl = super::vinyl::Vinyl::new();
-    cover_host.append(&vinyl);
-    let vinyl_button = gtk::Button::with_label("Vinil");
-    vinyl_button.add_css_class("flat");
-    vinyl_button.set_tooltip_text(Some("Vinyl Experience / Capa"));
-    topbar.prepend(&vinyl_button);
+    // Do not allocate the widget or attach its frame callback while deferred.
+    let (vinyl, vinyl_button) = if FREEQUENCY_VINYL_ENABLED {
+        let vinyl = super::vinyl::Vinyl::new();
+        cover_host.append(&vinyl);
+        let button = gtk::Button::with_label("Vinil");
+        button.add_css_class("flat");
+        button.set_tooltip_text(Some("Vinyl Experience / Capa"));
+        topbar.prepend(&button);
+        (Some(vinyl), Some(button))
+    } else {
+        (None, None)
+    };
     main.remove(&column);
     let column_owner = crate::widgets::layout::allocation_owner(&column, |_, _| {});
     main.prepend(&column_owner);
@@ -1233,11 +1251,15 @@ pub fn connect_fullscreen_player_controls(shell: &Rc<crate::player::PlayerUi>) {
         return;
     };
     let parts = &shell.views.fullscreen_player;
-    parts.vinyl.connect_player(shell);
-    let weak = Rc::downgrade(shell);
-    parts.vinyl_button.connect_clicked(move |_| {
-        if let Some(player) = weak.upgrade() { player.toggle_vinyl_player(); }
-    });
+    if let (Some(vinyl), Some(button)) = (&parts.vinyl, &parts.vinyl_button) {
+        vinyl.connect_player(shell);
+        let weak = Rc::downgrade(shell);
+        button.connect_clicked(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.toggle_vinyl_player();
+            }
+        });
+    }
     let close_shell = Rc::downgrade(shell);
     parts.close_button.connect_clicked(move |_| {
         if let Some(shell) = close_shell.upgrade() {
@@ -1721,7 +1743,9 @@ impl crate::player::PlayerUi {
         let parts = &self.views.fullscreen_player;
         if self.mini.get() != super::MiniPlayer::Off { return; }
         if self.video_fullscreen_open() { self.close_video_fullscreen(); }
-        let enabled = !parts.vinyl_shown();
+        // The existing Now Playing sidebar action remains available in Cover mode.
+        // Neither it nor any legacy action can enable vinyl when the view is absent.
+        let enabled = parts.vinyl.is_some() && !parts.vinyl_shown();
         parts.set_vinyl(enabled);
         if !self.fullscreen_player_visible() {
             self.show_fullscreen_player(false);

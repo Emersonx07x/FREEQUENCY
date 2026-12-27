@@ -44,14 +44,14 @@ Estado: alterações de código preparadas para compilação e testes no Windows
 
 ## Novidades da versão 0.2.0
 
-- **Visualização → Vinyl Experience:** modo de reprodução em vinil com capa circular da faixa, rotação visual de 33⅓ RPM enquanto o transporte toca, pausa da rotação ao pausar, agulha que acompanha o progresso e espectro baseado nas amostras do visualizador nativo. Use o botão **Capa / Vinil** para alternar, **Esc** para sair e o controle de tela cheia existente para maximizar a experiência. A fila e as letras continuam disponíveis. Não há som de vinil artificial nem modificação do áudio.
+- **Em execução — modo Capa:** a visualização de vinil foi desativada temporariamente na 0.3.1 por decisão de estabilização; o código do disco permanece para o Core Optimization e Vinyl Experience 2.0. O atalho lateral abre o modo Capa, com fila, letras e controles existentes. Use **Esc** para sair; a visualização não altera o áudio.
 - **Discord Rich Presence:** mantido da base, com o Client ID editável em Preferências → Integrações → Discord. O Application ID oficial do FREEQUENCY é `1584666998837608570` e já vem configurado. Para trocar por outro aplicativo, use o campo de ID nas preferências. As chaves de fallback `rufin`, `playing` e `paused` foram preservadas. Não há token nem chave secreta a informar. A presença permanece desativada por padrão e respeita o modo privado/offline. A publicação do aplicativo Discord e o teste do status não foram realizados.
 - **Last.fm:** ícone da integração na barra inferior em layout desktop; ao clicar, mostra o estado salvo da conta e abre as configurações do Last.fm. Ícone atenuado sem conexão; estado de conta não significa confirmação de envio de scrobble. Em modos compactos, a configuração continua acessível em Preferências → Integrações.
 - **Seis temas FREEQUENCY:** Black Modern (padrão), Metallic, Piano Black, Midnight, Carbon e OLED Black. Todos mantêm o contraste escuro; Metallic e Piano Black acrescentam acabamento por gradientes CSS. Escolha o tema em Preferências → Tema.
 - **Acento:** a cor do álbum é extraída por agrupamento de matiz e saturação; imagem cinza, transparente ou muito escura recebe um tratamento neutro. O acento afeta o player e a interface dos temas FREEQUENCY; pode ser desativado em Preferências → Tema. O fundo dinâmico de Agora Tocando é uma opção independente.
 - **Neon no logo:** anel giratório com a cor da capa, com opções para desligar o neon ou deixar o efeito estático. A preferência de reduzir movimento também é respeitada.
 - **Painéis laterais:** painel esquerdo em três posições (expandido → ícones → oculto → expandido), painel direito alternável pelo controle de fila, divisores arrastáveis e preferências de larguras e perfis responsivos da base Rufin. Em janelas pequenas, a navegação oculta pode ser aberta como sobreposição.
-- **Foto do artista atrás das letras:** em Preferências → Tema, ative/desative fundo e foto acima da letra de forma independente. O painel de letras escurece a imagem para preservar a leitura. O fundo também é aplicado à área de letras de Agora Tocando/Vinil. No menu do ícone de imagem ao lado do nome do artista, escolha **Escolher imagem local**, **Buscar imagem automaticamente** (provedores e permissões do Rufin, sem garantia de resultado) ou **Buscar imagens na web** (abre a pesquisa no navegador; salve uma imagem autorizada e selecione-a como arquivo local). A escolha local salva o caminho por artista, não copia o arquivo; se o arquivo for movido ou removido, o player tenta voltar à imagem automática. Não é feito download arbitrário de imagens da web nem enviada a biblioteca musical ao mecanismo de busca. Uma busca manual aberta pelo usuário envia o nome do artista ao buscador.
+- **Foto do artista atrás das letras:** em Preferências → Tema, ative/desative fundo e foto acima da letra de forma independente. O painel de letras escurece a imagem para preservar a leitura. O fundo também é aplicado à área de letras de Em execução (modo Capa). No menu do ícone de imagem ao lado do nome do artista, escolha **Escolher imagem local**, **Buscar imagem automaticamente** (provedores e permissões do Rufin, sem garantia de resultado) ou **Buscar imagens na web** (abre a pesquisa no navegador; salve uma imagem autorizada e selecione-a como arquivo local). A escolha local salva o caminho por artista, não copia o arquivo; se o arquivo for movido ou removido, o player tenta voltar à imagem automática. Não é feito download arbitrário de imagens da web nem enviada a biblioteca musical ao mecanismo de busca. Uma busca manual aberta pelo usuário envia o nome do artista ao buscador.
 
 ## O que foi alterado na base e preservado
 
@@ -113,7 +113,7 @@ O fluxo é somente manual; as automações upstream foram arquivadas em `freeque
 5. Maximize em 2560×1080, 3440×1440, 3840×1600 ou 5120×1440. Redimensione os painéis pelos divisores ou recolha-os nos respectivos controles.
 6. Para Last.fm, clique no ícone da barra de reprodução e siga a integração de scrobbling nativa (chave e autenticação próprias, quando exigidas). Nenhuma senha ou chave está incorporada.
 
-7. Abra Visualização e verifique o disco, o braço, o espectro e as letras; teste Capa/Vinil e Esc.
+7. Abra Em execução e verifique capa, espectro e letras; confirme a ausência do seletor Vinil e teste Esc.
 8. No painel de letras, use o ícone de imagem do artista para escolher uma foto local ou retornar à busca automática.
 
 ## Plano de teste no Windows
@@ -126,7 +126,7 @@ O fluxo é somente manual; as automações upstream foram arquivadas em `freeque
 - Desmontar/reinstalar em conta de teste, inclusive com Rufin original instalado. Confirmar que as pastas e associações existentes do Rufin não são afetadas.
 - Verificar todas as dimensões e DPI (100%, 125%, 150%) sem truncamento, sobreposição ou controles inacessíveis.
 - Testar Last.fm somente se você quiser conectar a sua conta.
-- No modo Vinil, conferir a capa com e sem arte, girar/pausar, buscar posição, avançar faixa e voltar à biblioteca. Verificar 3440×1440 e janela pequena; a música deve continuar ao alternar.
+- No modo Capa, conferir a capa com e sem arte, rolagem do título, sincronização e hover das letras, progresso e tooltip de busca, pausa, avanço e retorno à biblioteca. Verificar 3440×1440 e janela pequena; a música deve continuar ao abrir/fechar Em execução. O reteste do disco fica para Core Optimization.
 - Alternar todos os temas, cor automática/manual, neon estático/desligado e redução de movimento. Conferir se o fundo preto permanece preto no modo biblioteca.
 - Escolher fotos locais diferentes para dois artistas; trocar faixa durante a seleção, reabrir o player, mover o arquivo original, retornar à busca automática, verificar modo privado/offline e legibilidade das letras.
 - Recolher os painéis de forma independente; testar os três estados da navegação e reabertura no mesmo perfil.

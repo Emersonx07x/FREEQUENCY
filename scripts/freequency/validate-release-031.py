@@ -178,6 +178,26 @@ assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-s
 assert icon in read("crates/ui/src/ui_resource.rs")
 print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
 
+# 0.3.1 defers the vinyl widget itself, not just its visibility. The existing
+# sidebar action must still show Cover without changing saved pane preferences.
+fullscreen = read("crates/ui/src/player/fullscreen.rs")
+assert "const FREEQUENCY_VINYL_ENABLED: bool = false;" in fullscreen
+construction = fullscreen.split("let (vinyl, vinyl_button) = if FREEQUENCY_VINYL_ENABLED {", 1)[1].split("};", 1)[0]
+assert construction.count("Vinyl::new()") == 1 and fullscreen.count("Vinyl::new()") == 1
+assert 'gtk::Button::with_label("Vinil")' in construction
+assert "(None, None)" in construction
+assert "if let (Some(vinyl), Some(button)) = (&parts.vinyl, &parts.vinyl_button)" in fullscreen
+assert fullscreen.count("vinyl.connect_player(shell)") == 1
+assert "let enabled = enabled && self.vinyl.is_some();" in fullscreen
+assert "let enabled = parts.vinyl.is_some() && !parts.vinyl_shown();" in fullscreen
+action = fullscreen.split("fn toggle_vinyl_player(", 1)[1].split("pub fn open_fullscreen_player", 1)[0]
+assert "parts.set_vinyl(enabled);" in action and "self.show_fullscreen_player(false);" in action
+assert 'self.cover.widget().set_visible(!self.vinyl_shown());' in fullscreen
+assert "shell.player_ui.toggle_vinyl_player();" in nav
+assert 'win.toggle-vinyl-player' in nav
+print("PASS: deferred vinyl is not constructed or connected; Now Playing retains Cover and pane memory. Windows retest pending.")
+
+
 # Lyrics follow uses an absolute timestamp deadline and widget-driven animation.
 timing = read("crates/ui/src/player/lyrics/timing.rs")
 lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
