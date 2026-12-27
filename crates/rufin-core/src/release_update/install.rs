@@ -4,12 +4,12 @@ use std::path::PathBuf;
 pub(super) enum InstallOutcome {
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Updated { restart_required: bool },
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    #[cfg_attr(not(all(target_os = "windows", feature = "windows-update-candidate")), allow(dead_code))]
     Ready,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg_attr(not(all(target_os = "windows", feature = "windows-update-candidate")), allow(dead_code))]
 pub(super) enum PreviousUpdateResult {
     Installed { version: String },
     Failed { version: String, message: String },
@@ -40,16 +40,16 @@ impl ReleaseInstaller {
     }
 
     pub(super) fn ready_version(&self) -> Option<String> {
-        #[cfg(target_os = "windows")]
+        #[cfg(all(target_os = "windows", feature = "windows-update-candidate"))]
         return self.0.inner.ready_version();
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(all(target_os = "windows", feature = "windows-update-candidate")))]
         None
     }
 
     pub(super) fn install_ready(&self, relaunch: bool) -> Result<(), String> {
-        #[cfg(target_os = "windows")]
+        #[cfg(all(target_os = "windows", feature = "windows-update-candidate"))]
         return self.0.inner.install_ready(relaunch);
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(all(target_os = "windows", feature = "windows-update-candidate")))]
         {
             let _ = relaunch;
             Ok(())
@@ -145,7 +145,7 @@ mod platform {
     }
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", feature = "windows-update-candidate"))]
 mod platform {
     use std::path::PathBuf;
 
@@ -187,7 +187,7 @@ mod platform {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(not(any(target_os = "macos", all(target_os = "windows", feature = "windows-update-candidate"))))]
 mod platform {
     use std::path::PathBuf;
 
@@ -227,6 +227,16 @@ fn brew_output_has_version(output: &[u8], version: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::brew_output_has_version;
+
+    #[cfg(not(any(target_os = "macos", all(target_os = "windows", feature = "windows-update-candidate"))))]
+    #[test]
+    fn freequency_update_backend_is_absent_from_the_default_windows_adapter() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = directory.path().join("cache");
+        assert!(super::ReleaseInstaller::detect(cache.clone()).is_none());
+        assert!(super::take_previous_update_result().is_none());
+        assert!(!cache.exists());
+    }
 
     #[test]
     fn homebrew_version_check_matches_a_complete_version_token() {

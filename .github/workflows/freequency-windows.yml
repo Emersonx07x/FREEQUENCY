@@ -78,6 +78,7 @@ jobs:
             ${{ github.workspace }}/target
           key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
           restore-keys: |
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-regressions
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
 

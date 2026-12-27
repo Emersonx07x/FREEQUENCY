@@ -282,8 +282,8 @@ print("PASS: artist-only camera and compact EQ activation wiring; manual Windows
 test_runner = read("scripts/freequency/test-release-windows.sh")
 assert "declare -A filters=()" in test_runner
 assert 'for package in "${packages[@]}"' in test_runner
-assert 'cargo test --locked --release -p "$package" --lib -- --list' in test_runner
-assert 'cargo test --locked --release -p "$package" --lib "$filter"' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"' in test_runner
 assert "exit 4" in test_runner
 assert "run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets" in test_runner
 print("PASS: grouped package discovery, zero-match gate and isolated test execution; centralized resource policy coverage.")
@@ -844,7 +844,8 @@ for package, prefix in (("rufin-core", "freequency_scrobbling_status_"),
 print("PASS: idle Last.fm status and dB meter observers, weak animation index, oversized cover guard and new regression filters; native tests pending.")
 
 # Checkpoint 5: accept only independent stable releases; both launch gates remain closed.
-updater = read("crates/windows-updater/src/lib.rs")
+updater = read("crates/windows-updater/src/candidate.rs")
+handshake = read("crates/windows-updater/src/lib.rs")
 core_updates = read("crates/rufin-core/src/release_update.rs")
 assert 'RELEASES_REPOSITORY: &str = "Emersonx07x/FREEQUENCY"' in identity
 assert 'pub fn stable_release_version(' in identity
@@ -868,7 +869,7 @@ assert 'cache.notes.retain(' in core_updates
 assert 'app_identity::stable_release_tag_url(version)?' in core_updates
 assert 'release.get("draft").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
 assert 'release.get("prerelease").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
-assert 'pub fn wait_for_updated_restart()' in updater
+assert 'pub fn wait_for_updated_restart()' in handshake
 for package, prefix in (
     ("windows-updater", "freequency_update_release_"),
     ("windows-updater", "freequency_update_cache_"),
@@ -902,3 +903,38 @@ assert "bind_discord_presence_switch(shell, &presence_row)" in read("crates/ui/s
 assert "bind_export_switch(shell, &now_playing_files_row)" in read("crates/ui/src/preferences/preferences/now_playing_files.rs")
 assert "run_filter rufin-core freequency_export_" in test_runner
 print("PASS: demand-driven OBS export, revocable sessions, serialized writes, stale-cover checks and shared module controls; native tests pending.")
+
+# Checkpoint 7: no candidate dependencies or idle scheduling in the default build.
+import tomllib
+updater_manifest = tomllib.loads(read("crates/windows-updater/Cargo.toml"))
+core_manifest = tomllib.loads(read("crates/rufin-core/Cargo.toml"))
+app_manifest = tomllib.loads(read("crates/rufin/Cargo.toml"))
+candidate_feature = "windows-update-candidate"
+assert updater_manifest["features"]["default"] == []
+for dep, spec in updater_manifest["dependencies"].items():
+    assert spec["optional"] and f"dep:{dep}" in updater_manifest["features"][candidate_feature]
+for dep, spec in updater_manifest["target"]['cfg(target_os = "windows")']["dependencies"].items():
+    assert spec["optional"] and f"dep:{dep}" in updater_manifest["features"][candidate_feature]
+assert '#[cfg(feature = "windows-update-candidate")]\nmod candidate;' in handshake
+assert 'use std::' in handshake and 'use reqwest' not in handshake
+assert "pub fn wait_for_updated_restart()" in handshake
+assert "windows_updater::wait_for_updated_restart()" in read("crates/rufin/src/main.rs")
+assert core_manifest["target"]['cfg(target_os = "windows")']["dependencies"]["windows-updater"]["optional"]
+assert "dep:windows-updater" in core_manifest["features"][candidate_feature]
+assert "windows-updater/windows-update-candidate" in core_manifest["features"][candidate_feature]
+assert "rufin-core/windows-update-candidate" in app_manifest["features"][candidate_feature]
+assert 'all(target_os = "windows", feature = "windows-update-candidate")' in read("crates/rufin-core/src/release_update/install.rs")
+periodic = core_updates.split("pub fn check_periodically(", 1)[1].split("pub async fn check_now", 1)[0]
+assert periodic.index("if !FREEQUENCY_UPDATES_ENABLED") < periodic.index("self.scheduler.add(")
+assert "return Arc::new(PeriodicReleaseChecks { running: None });" in periodic
+assert 'features=(--no-default-features --features windows-update-candidate)' in test_runner
+assert 'cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"' in test_runner
+assert "relaunch_protocol_accepts_only_owned_status_messages" in handshake
+assert "run_filter rufin-core freequency_update_backend_" in test_runner
+assert "run_filter rufin-core freequency_release_scheduler_" in test_runner
+assert '--package rufin --features windows-update-candidate --edges normal,build' in audit
+assert '--package windows-updater --no-default-features --edges normal,build' in audit
+assert 'default_updater' in audit and 'candidate_updater' in audit
+restore = workflow.split("restore-keys: |", 1)[1].split("- name:", 1)[0].strip().splitlines()
+assert restore[0].strip().endswith("${{ github.run_id }}-${{ github.run_attempt }}-regressions")
+print("PASS: optional candidate backend, dependency-free legacy handshake path, inactive blocked scheduler and same-run regression cache preference; resolved Cargo graph and native tests pending.")

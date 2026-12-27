@@ -224,3 +224,40 @@ compilação, testes interativos e baseline de desempenho continuam pendentes.
   arquivos e sincronização entre os controles. Nenhuma compilação ou
   publicação intermediária. Próximo: reconstruir a fronteira modular do
   backend de atualização e otimizar a reutilização do cache de CI.
+
+## Sétimo checkpoint reconstruído — fronteira modular de compilação
+
+- O crate windows-updater mantém apenas o protocolo legado de reinicialização
+  (READY/PRESENT/VISIBLE, timeout e argumento existente) no build padrão:
+  sem dependências normais/de build próprias. O módulo candidato e suas
+  dependências passam para a feature explícita `windows-update-candidate`,
+  propagada pelo executável e pelo core; o adaptador Windows padrão não
+  detecta instaladores nem consome resultados do backend.
+- Preservada a instalação manual, o formato dos resultados, a validação
+  SHA-256, a identidade independente e os bloqueios de confiança no core
+  e módulo nativo. Compilar a feature candidata não ativa atualização.
+  Nenhum codec, recurso de biblioteca, DSP ou integração foi removido.
+  Bibliotecas usadas por outros módulos podem continuar no grafo do app;
+  não inferir redução de tamanho/tempo de compilação a partir deste recorte.
+- Enquanto o canal permanece bloqueado, o handle de verificações periódicas
+  é inerte: não registra entrada no scheduler, não cria observador de
+  mudanças nem retém o owner. O ciclo de desligamento e a interface de
+  preferências permanecem compatíveis; verificação manual segue bloqueada.
+- Auditoria de Cargo resolve e compara a feature da build padrão e candidata,
+  verifica o handshake sem dependências normais/de build e falha em caso
+  de inclusão acidental. A restauração de cache do instalador prioriza
+  o cache das regressões da mesma execução/tentativa, com fingerprint da
+  toolchain/pacotes e hash do lockfile iguais; fallbacks existentes mantidos.
+- 54 filtros em oito pacotes, incluindo testes do adaptador padrão e do
+  scheduler bloqueado; candidato testa suas validações com a feature
+  explícita. Teste do handshake separado e obrigatório sem default features.
+  Testes de simulação de shell (Cargo/rustc simulados) passaram nos caminhos
+  positivos e recusaram filtro ausente, handshake ausente, candidato indevido,
+  feature candidata ausente e dependência indevida no handshake. Três
+  validadores estáticos e sintaxe shell passaram.
+- Pendentes: executar cargo tree real, compilar configurações padrão e
+  candidata, testes Rust/GTK/Win32, medir ganhos de cache, tempo e tamanho,
+  e homologar o instalador. Sem compilação ou publicação intermediária.
+  Esta é a fronteira modular inicial, não o Modular Build System completo.
+- Próximo: branch de desenvolvimento 0.5.0 a partir deste checkpoint,
+  reconstrução da Playback Bar 2.0 e das demais etapas aprovadas.

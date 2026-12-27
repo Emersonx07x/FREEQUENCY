@@ -42,7 +42,7 @@ rufin-core = { path = "crates/rufin-core" }
 secrets = { path = "crates/secrets" }
 sources = { path = "crates/sources" }
 ui = { path = "crates/ui" }
-windows-updater = { path = "crates/windows-updater" }
+windows-updater = { path = "crates/windows-updater", default-features = false }
 web = { path = "crates/web" }
 
 # External dependencies

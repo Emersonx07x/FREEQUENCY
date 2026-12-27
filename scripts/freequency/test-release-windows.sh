@@ -75,10 +75,16 @@ run_filter windows-updater freequency_update_cache_
 run_filter windows-updater installed_layout_requires_the_canonical_root_and_uninstaller
 run_filter rufin-core freequency_release_history_
 run_filter rufin-core freequency_export_
+run_filter rufin-core freequency_update_backend_
+run_filter rufin-core freequency_release_scheduler_
 
 for package in "${packages[@]}"; do
   started="$SECONDS"
-  listing="$(cargo test --locked --release -p "$package" --lib -- --list)"
+  features=()
+  if [[ "$package" == windows-updater ]]; then
+    features=(--no-default-features --features windows-update-candidate)
+  fi
+  listing="$(cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list)"
   printf '%s\n' "$listing"
   # Reject any stale filter before executing a single test from this package.
   while IFS= read -r filter; do
@@ -90,8 +96,22 @@ for package in "${packages[@]}"; do
   done <<< "${filters[$package]}"
   while IFS= read -r filter; do
     [[ -n "$filter" ]] || continue
-    cargo test --locked --release -p "$package" --lib "$filter"
+    cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"
   done <<< "${filters[$package]}"
   printf 'Regression package %s: %ss\n' "$package" "$((SECONDS - started))"
 done
+# Independently verify the default, std-only handshake configuration. No
+# candidate feature may be present here, even if it was tested above.
+handshake="relaunch_protocol_accepts_only_owned_status_messages"
+listing="$(cargo test --locked --release -p windows-updater --lib --no-default-features -- --list)"
+printf '%s\n' "$listing"
+if ! grep -E ':[[:space:]]+test$' <<< "$listing" | grep -F -- "$handshake" >/dev/null; then
+  echo 'No default-build restart handshake test found.' >&2
+  exit 4
+fi
+if grep -E 'candidate::tests::|freequency_update_release_' <<< "$listing"; then
+  echo 'Unexpected candidate tests in the default handshake build.' >&2
+  exit 5
+fi
+cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"
 echo 'Focused Rust regression tests passed.'

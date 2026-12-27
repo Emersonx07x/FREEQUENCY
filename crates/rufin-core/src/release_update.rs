@@ -827,6 +827,33 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn freequency_release_scheduler_stays_inactive_while_updates_are_blocked() {
+        use std::sync::Arc;
+        let directory = tempfile::tempdir().unwrap();
+        let settings = SettingsFile::open(directory.path().join("rufin.toml")).unwrap();
+        let scheduler = Arc::new(crate::schedule::Scheduler::default());
+        let (sender, receiver) = async_channel::unbounded();
+        let owner = super::ReleaseUpdateOwner::new(
+            settings,
+            tokio::runtime::Handle::current(),
+            Arc::clone(&scheduler),
+            sender,
+            directory.path().join("history.json"),
+            "0.4.0",
+            "Windows installer",
+            true,
+        );
+        let checks = Arc::clone(&owner).check_periodically();
+        assert!(checks.running.is_none());
+        assert_eq!(scheduler.test_entry_count(), 0);
+        assert_eq!(Arc::strong_count(&owner), 1);
+        assert!(!owner.check_now().await);
+        assert!(receiver.try_recv().is_err());
+        drop(checks);
+        assert_eq!(scheduler.test_entry_count(), 0);
+    }
+
     #[test]
     fn failed_checks_retain_cached_history() {
         let cache = ReleaseCache {
@@ -1287,18 +1314,24 @@ mod tests {
 /// Keeps periodic release checks running until it is dropped.
 #[cfg_attr(feature = "bindings", derive(uniffi::Object))]
 pub struct PeriodicReleaseChecks {
+    running: Option<PeriodicRegistration>,
+}
+
+struct PeriodicRegistration {
     watching: tokio::task::AbortHandle,
     checks: Arc<PeriodicChecks>,
 }
 
 impl Drop for PeriodicReleaseChecks {
     fn drop(&mut self) {
-        self.watching.abort();
-        let gone = Arc::as_ptr(&self.checks).cast::<()>();
-        self.checks
-            .owner
-            .scheduler
-            .replace(|entry| Arc::as_ptr(entry).cast::<()>() != gone, Vec::new());
+        if let Some(running) = self.running.take() {
+            running.watching.abort();
+            let gone = Arc::as_ptr(&running.checks).cast::<()>();
+            running.checks
+                .owner
+                .scheduler
+                .replace(|entry| Arc::as_ptr(entry).cast::<()>() != gone, Vec::new());
+        }
     }
 }
 
@@ -1339,6 +1372,11 @@ impl ReleaseUpdateOwner {
     /// Checks once per configured interval, never while it is "Off". Changing the interval
     /// starts a new wait.
     pub fn check_periodically(self: Arc<Self>) -> Arc<PeriodicReleaseChecks> {
+        // No timer registration, settings watcher or retained owner while trust
+        // is not established. Keep the existing UI/UniFFI handle compatible.
+        if !FREEQUENCY_UPDATES_ENABLED {
+            return Arc::new(PeriodicReleaseChecks { running: None });
+        }
         let interval = |settings: &crate::settings::Settings| {
             settings.application.release_check_interval_hours
         };
@@ -1367,8 +1405,10 @@ impl ReleaseUpdateOwner {
             }
         });
         Arc::new(PeriodicReleaseChecks {
-            watching: task.abort_handle(),
-            checks,
+            running: Some(PeriodicRegistration {
+                watching: task.abort_handle(),
+                checks,
+            }),
         })
     }
 
