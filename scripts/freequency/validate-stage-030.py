@@ -491,9 +491,10 @@ print("PASS: stage 3G physical output negotiation, selected device guard, PT-BR 
 # 4A: performance profiles affect visual work only, with persistent preferences.
 profile = read("crates/rufin-core/src/settings/app.rs")
 assert "pub enum FreequencyPerformanceProfile" in profile
-assert "Self::Economical => fps.min(20)" in profile
-assert "Self::Balanced => fps.min(30)" in profile
-assert "Self::Complete => fps" in profile
+resource_policy = read("crates/rufin-core/src/resource_policy.rs")
+assert "max_visualizer_fps: 20" in resource_policy
+assert "Balanced => 30" in resource_policy and "_ => 180" in resource_policy
+assert "self.resources().visualizer_fps(configured)" in profile
 assert "self.reduce_motion || self.freequency_performance_profile.reduces_decorative_motion()" in profile
 assert re.search(r'#\[serde\(default\)\]\s+freequency_performance_profile: FreequencyPerformanceProfile', profile)
 assert '("general.performance_profile", "/freequency_performance_profile")' in read("crates/rufin-core/src/settings/file.rs")
@@ -535,10 +536,11 @@ assert "host.add_tick_callback" in visualizer and "fn visualizer_tick_host" in v
 assert "super::widget_can_render(&stage.area)" in visualizer
 assert "refresh_animation_visibility" in artwork and "refresh_animation_visibility" in bottom
 cache = read("crates/ui/src/widgets/artwork/texture_cache.rs")
-assert "ECONOMICAL_MAX_TEXTURE_BYTES: usize = 16 * 1024 * 1024" in cache
-assert "MAX_TEXTURE_BYTES: usize = 32 * 1024 * 1024" in cache
-assert "fn set_economical" in cache and "self.evict_to_limits();" in cache
-assert "self.textures.borrow_mut().set_economical(economical)" in artwork
+resource_policy = read("crates/rufin-core/src/resource_policy.rs")
+assert "bytes: 16 * 1024 * 1024" in resource_policy
+assert "bytes: 32 * 1024 * 1024" in resource_policy
+assert "fn set_budget" in cache and "self.evict_to_limits();" in cache
+assert "self.textures.borrow_mut().set_budget(texture_budget)" in artwork
 print("PASS: stage 4B demand-triggered video previews, cached waveform bars, visible surface frame clock and economic texture budget.")
 
 # 4C: coalesced background work, optional artist backdrop, startup window preference.

@@ -309,17 +309,16 @@ pub enum FreequencyPerformanceProfile {
 impl FreequencyPerformanceProfile {
     pub const ALL: [Self; 3] = [Self::Economical, Self::Balanced, Self::Complete];
 
+    pub fn resources(self) -> crate::resource_policy::VisualResourcePolicy {
+        crate::resource_policy::VisualResourcePolicy::for_profile(self)
+    }
+
     pub fn visualizer_fps(self, configured: u32) -> u32 {
-        let fps = configured.clamp(1, 180);
-        match self {
-            Self::Economical => fps.min(20),
-            Self::Balanced => fps.min(30),
-            Self::Complete => fps,
-        }
+        self.resources().visualizer_fps(configured)
     }
 
     pub fn reduces_decorative_motion(self) -> bool {
-        self == Self::Economical
+        self.resources().reduces_decorative_motion()
     }
 }
 

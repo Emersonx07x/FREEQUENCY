@@ -6,12 +6,8 @@ use gtk::glib;
 use gtk::prelude::{Cast, ObjectExt};
 use rufin_core::artwork::{ArtworkKey, DecodedImage};
 
-// The byte budget remains authoritative for Rufin's smallest 32px cover while
-// still bounding anomalous sub-32px texture/object metadata.
-const MAX_TEXTURES: usize = 8_192;
-const MAX_TEXTURE_BYTES: usize = 32 * 1024 * 1024;
-const ECONOMICAL_MAX_TEXTURES: usize = 4_096;
-const ECONOMICAL_MAX_TEXTURE_BYTES: usize = 16 * 1024 * 1024;
+use rufin_core::resource_policy::TextureBudget;
+use rufin_core::settings::app::FreequencyPerformanceProfile;
 
 pub struct TextureCache {
     entries: HashMap<ArtworkKey, TextureEntry>,
@@ -69,12 +65,8 @@ impl TextureCache {
     }
 
     /// Limit retained textures, not the resolution or lifetime of visible covers.
-    pub(super) fn set_economical(&mut self, economical: bool) {
-        let (max_textures, max_bytes) = if economical {
-            (ECONOMICAL_MAX_TEXTURES, ECONOMICAL_MAX_TEXTURE_BYTES)
-        } else {
-            (MAX_TEXTURES, MAX_TEXTURE_BYTES)
-        };
+    pub(super) fn set_budget(&mut self, budget: TextureBudget) {
+        let (max_textures, max_bytes) = (budget.entries, budget.bytes);
         if (self.max_textures, self.max_bytes) == (max_textures, max_bytes) {
             return;
         }
@@ -198,7 +190,8 @@ impl TextureCache {
 
 impl Default for TextureCache {
     fn default() -> Self {
-        Self::with_limits(MAX_TEXTURES, MAX_TEXTURE_BYTES)
+        let budget = FreequencyPerformanceProfile::default().resources().texture_cache;
+        Self::with_limits(budget.entries, budget.bytes)
     }
 }
 
@@ -333,21 +326,24 @@ mod tests {
         cache.insert(keys[1].clone(), (visible.clone(), None), 12 * 1024 * 1024);
         cache.insert(keys[2].clone(), (texture(2), None), 12 * 1024 * 1024);
         assert_eq!(cache.bytes, 24 * 1024 * 1024);
-        cache.set_economical(true);
-        assert_eq!(cache.max_bytes, ECONOMICAL_MAX_TEXTURE_BYTES);
-        assert_eq!(cache.max_textures, ECONOMICAL_MAX_TEXTURES);
+        let budget = FreequencyPerformanceProfile::Economical.resources().texture_cache;
+        cache.set_budget(budget);
+        assert_eq!(cache.max_bytes, budget.bytes);
+        assert_eq!(cache.max_textures, budget.entries);
         assert!(cache.get(&keys[1]).is_none());
         assert_eq!(cache.cached_texture(&keys[1]).unwrap().0.as_ptr(), visible.as_ptr());
         cache.assert_consistent();
-        cache.set_economical(false);
-        assert_eq!(cache.max_bytes, MAX_TEXTURE_BYTES);
-        assert_eq!(cache.max_textures, MAX_TEXTURES);
+        let budget = FreequencyPerformanceProfile::Balanced.resources().texture_cache;
+        cache.set_budget(budget);
+        assert_eq!(cache.max_bytes, budget.bytes);
+        assert_eq!(cache.max_textures, budget.entries);
     }
 
     #[test]
     fn count_limit_does_not_preempt_the_budget_for_real_cover_sizes() {
         let smallest_cover_bytes = 32 * 32 * 4;
-        assert!(MAX_TEXTURES * smallest_cover_bytes >= MAX_TEXTURE_BYTES);
+        let budget = FreequencyPerformanceProfile::Balanced.resources().texture_cache;
+        assert!(budget.entries * smallest_cover_bytes >= budget.bytes);
     }
 
     proptest! {

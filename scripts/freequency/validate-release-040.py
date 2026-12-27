@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 EXE = f"FREEQUENCY-{VERSION}-setup.exe"
 
 def read(path):
@@ -31,7 +31,7 @@ regressions = read(".github/workflows/freequency-regressions.yml")
 for document in (workflow, regressions):
     assert "workflow_dispatch:" in document
     assert "validate-source.py" in document and "validate-stage-030.py" in document
-    assert "validate-release-031.py" in document
+    assert "validate-release-040.py" in document
     assert "msgfmt --check --check-format" in document
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
 assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
@@ -39,14 +39,14 @@ assert "run: bash scripts/freequency/test-release-windows.sh" in regressions
 assert "workflow_call:" in regressions
 assert "uses: ./.github/workflows/freequency-regressions.yml" in workflow
 assert "needs: regressions" in workflow
-assert "    branches:\n      - freequency-0.3.1-dev" in workflow
+assert "\n  push:" not in workflow  # Manual build only until the candidate is consolidated.
 assert "${{ github.run_attempt }}-installer" in workflow
 assert "${{ github.run_attempt }}-regressions" in regressions
 assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
 assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
-assert "FREEQUENCY-0.3.1-dev-Windows-x64" in workflow
+assert "FREEQUENCY-0.4.0-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
 
@@ -178,7 +178,7 @@ assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-s
 assert icon in read("crates/ui/src/ui_resource.rs")
 print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
 
-# 0.3.1 defers the vinyl widget itself, not just its visibility. The existing
+# The 0.3.1 stabilization defers the vinyl widget itself, not just its visibility. The existing
 # sidebar action must still show Cover without changing saved pane preferences.
 fullscreen = read("crates/ui/src/player/fullscreen.rs")
 assert "const FREEQUENCY_VINYL_ENABLED: bool = false;" in fullscreen
@@ -243,6 +243,8 @@ assert pt[(None, "Album artists")][1] == ["Artistas do álbum"]
 assert pt[(None, "Artwork")][1] == ["Imagem de capa"]
 assert pt[(None, "Album covers")][1] == ["Capas dos álbuns"]
 print("PASS: corrected Portuguese album artist and artwork terminology.")
+assert "O FREEQUENCY é um player de música nativo para Windows, desenvolvido para oferecer reprodução de alta qualidade, gerenciamento de bibliotecas musicais, interface adaptativa, letras sincronizadas e ferramentas avançadas de áudio." in read("locales/pt_BR.po")
+print("PASS: approved PT-BR installer welcome text; NSIS rendering pending.")
 
 assert pt[(None, "Disc subtitle")][1] == ["Subtítulo do disco"]
 assert pt[(None, "Disc number")][1] == ["Número do disco"]
@@ -259,13 +261,32 @@ for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performe
     assert signal in media_drag, signal
 assert "dismiss_last_media_drag_icon();" in media_drag
 assert "media_drag_content_provider(capture_collection_selection(" in media_drag
-windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("return;", 1)[0]
-assert "MemoryTexture::new(" in windows_drag and "source.set_icon(" in windows_drag
-assert "Bytes::from_static(&[0, 0, 0, 0])" in windows_drag
+windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("\n            return;", 1)[0]
+assert "source.connect_drag_begin" in windows_drag and "source.set_icon(" in windows_drag
+assert "frozen_native_drag_preview" in windows_drag and "drag_preview_texture" in windows_drag
 assert "connect_drag_end" in windows_drag and "connect_drag_cancel" in windows_drag
+assert windows_drag.count("release_native_drag_preview(source)") == 2
 assert "DragIcon::for_drag" not in windows_drag
 assert media_drag.index('if cfg!(target_os = "windows") {') < media_drag.index("gtk::DragIcon::for_drag")
-print("PASS: Windows bypasses the custom drag preview; drag cleanup and payload retained. Manual Windows drop check pending.")
+assert "const NATIVE_DRAG_SIZE: i32 = 64;" in media_drag
+assert "native_drag_cover_is_bounded_for_all_aspect_ratios" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows frozen native thumbnail, bounded size and cleanup; manual Windows drop check pending.")
+artist_camera = read("crates/ui/src/library/detail_showcase.rs")
+assert "append_artist_artwork_actions(" in artist_camera
+assert "Artist photo settings are writable independently of track tags." in artist_camera
+eq = read("crates/ui/src/player/quick_equalizer.rs")
+assert "enabled: gtk::ToggleButton" in eq and "self.enabled.connect_toggled" in eq
+assert "EqEdit::Enabled { value: button.is_active() }" in eq
+assert 'self.enabled.set_label(&tr(if view.enabled { "On" } else { "Off" }))' in eq
+print("PASS: artist-only camera and compact EQ activation wiring; manual Windows checks pending.")
+test_runner = read("scripts/freequency/test-release-windows.sh")
+assert "declare -A filters=()" in test_runner
+assert 'for package in "${packages[@]}"' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib -- --list' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib "$filter"' in test_runner
+assert "exit 4" in test_runner
+assert "run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets" in test_runner
+print("PASS: grouped package discovery, zero-match gate and isolated test execution; centralized resource policy coverage.")
 for message, expected in (("Match", "Atender"), ("all", "todas"), ("any", "qualquer uma"), ("Plays from", "Período das reproduções")):
     assert pt[(None, message)][1] == [expected]
 print("PASS: natural Portuguese smart-playlist condition labels.")

@@ -92,7 +92,7 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
         }
         stack.set_visible_child_name("advanced");
     };
-    // Keep the native switch and close button out of the scrolled gesture
+    // Keep the power button and close button out of the scrolled gesture
     // area. This also keeps them accessible on shorter windows.
     let (quick_page, quick_header) = QuickEditor::build(shell, &popover, &quick, open_advanced);
     stack.add_named(&quick_page, Some("quick"));
@@ -159,7 +159,7 @@ struct QuickEditor {
     view: RefCell<EqView>,
     syncing: Cell<bool>,
     preset_busy: Cell<bool>,
-    enabled: gtk::Switch,
+    enabled: gtk::ToggleButton,
     presets: gtk::DropDown,
     names: gtk::StringList,
     items: RefCell<Vec<EqPresetSummary>>,
@@ -204,7 +204,14 @@ impl QuickEditor {
         title.set_xalign(0.0);
         title.set_hexpand(true);
         header.append(&title);
-        let enabled = gtk::Switch::builder().valign(gtk::Align::Center).build();
+        // Native button activation (click, touch, Space/Enter) avoids GtkSwitch's
+        // competing slide/click gestures in the compact popover.
+        let enabled = gtk::ToggleButton::builder()
+            .valign(gtk::Align::Center)
+            .label(tr("Off"))
+            .css_classes(["pill", "quick-eq-power"])
+            .build();
+        enabled.set_tooltip_text(Some(&tr("Equalizer")));
         enabled.update_property(&[gtk::accessible::Property::Label(&tr("Equalizer"))]);
         header.append(&enabled);
         header.append(&close_button(popover));
@@ -351,9 +358,9 @@ impl QuickEditor {
 
     fn connect(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        self.enabled.connect_active_notify(move |switch| {
+        self.enabled.connect_toggled(move |button| {
             if let Some(editor) = weak.upgrade() {
-                editor.edit(EqEdit::Enabled { value: switch.is_active() }, false, false);
+                editor.edit(EqEdit::Enabled { value: button.is_active() }, false, false);
             }
         });
         let weak = Rc::downgrade(self);
@@ -497,6 +504,7 @@ impl QuickEditor {
         let editable = available && !self.preset_busy.get();
         let classic = Self::classic(&view);
         self.enabled.set_active(view.enabled);
+        self.enabled.set_label(&tr(if view.enabled { "On" } else { "Off" }));
         self.enabled.set_sensitive(editable);
         self.presets.set_sensitive(editable);
         self.reset.set_sensitive(editable && classic);

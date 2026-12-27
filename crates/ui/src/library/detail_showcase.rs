@@ -1452,16 +1452,52 @@ impl DetailShowcaseView {
         let builder = crate::ui_resource::builder(resource);
         crate::objects!(builder, resource, { edit_artwork: gtk::Button });
         overlay.add_overlay(&edit_artwork);
+        let hovered = Rc::new(Cell::new(false));
+        let menu_open = Rc::new(Cell::new(false));
+        let click_hovered = hovered.clone();
+        let click_menu_open = menu_open.clone();
         let view = self.downgrade();
-        edit_artwork.connect_clicked(move |_| {
+        edit_artwork.connect_clicked(move |button| {
+            if click_menu_open.get() {
+                return;
+            }
             if let Some((shell, row)) = view.upgrade().and_then(|view| view.shown()) {
-                shell.shell().edit_row_artwork(row);
+                match row {
+                    Row::Artist(artist) => {
+                        // Use the same artist-only actions as the artist context menu.
+                        // Do not open a batch editor for every track in the discography.
+                        let surface = ContextMenuSurface::new(
+                            button.upcast_ref(), "artist-artwork", None,
+                        );
+                        crate::menus::media_menus::append_artist_artwork_actions(
+                            &surface, shell.shell(), &artist,
+                        );
+                        click_menu_open.set(true);
+                        let open = click_menu_open.clone();
+                        let hovered = click_hovered.clone();
+                        let button = button.downgrade();
+                        surface.popover().connect_closed(move |_| {
+                            open.set(false);
+                            let (open, hovered, button) = (open.clone(), hovered.clone(), button.clone());
+                            glib::idle_add_local_once(move || {
+                                if !open.get() && !hovered.get()
+                                    && let Some(button) = button.upgrade()
+                                {
+                                    button.set_visible(false);
+                                }
+                            });
+                        });
+                        surface.popup();
+                    }
+                    row => shell.shell().edit_row_artwork(row),
+                }
             }
         });
         let (view, button) = (self.downgrade(), edit_artwork.downgrade());
         let show = Rc::new(move |shown: bool| {
+            hovered.set(shown);
             if let (Some(view), Some(button)) = (view.upgrade(), button.upgrade()) {
-                button.set_visible(shown && view.imp().artwork_writable.get());
+                button.set_visible((shown || menu_open.get()) && view.imp().artwork_writable.get());
             }
         });
         let motion = gtk::EventControllerMotion::new();
@@ -1474,6 +1510,20 @@ impl DetailShowcaseView {
 
     /// Reads whether `row`'s cover can change its picture.
     fn show_artwork_writable(&self, shell: &CatalogUi, row: Row, edit_metadata: bool) {
+        if let Some(button) = self.imp().artwork_button.borrow().as_ref() {
+            let label = tr(if matches!(&row, Row::Artist(_)) {
+                msgid("Select artist image")
+            } else {
+                msgid("Artwork")
+            });
+            button.set_tooltip_text(Some(&label));
+            button.update_property(&[gtk::accessible::Property::Label(&label)]);
+        }
+        if matches!(&row, Row::Artist(_)) {
+            // Artist photo settings are writable independently of track tags.
+            self.set_artwork_writable(true);
+            return;
+        }
         self.set_artwork_writable(false);
         let view = self.downgrade();
         let shell = Rc::clone(shell.shell());

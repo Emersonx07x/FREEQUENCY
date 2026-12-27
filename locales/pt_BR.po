@@ -7495,7 +7495,7 @@ msgid ""
 "This setup will install Rufin in your computer.\n"
 "\n"
 "Click Next to continue."
-msgstr "O FREEQUENCY é um player de música nativo compatível com servidores Jellyfin, Navidrome/OpenSubsonic, Plex e Emby; pastas locais; WebDAV, incluindo login direto pelo navegador do Nextcloud; e compartilhamentos Samba e NAS.\n\nEsta instalação instalará o FREEQUENCY no seu computador.\n\nClique em Avançar para continuar."
+msgstr "O FREEQUENCY é um player de música nativo para Windows, desenvolvido para oferecer reprodução de alta qualidade, gerenciamento de bibliotecas musicais, interface adaptativa, letras sincronizadas e ferramentas avançadas de áudio.\n\nEsta instalação instalará o FREEQUENCY no seu computador.\n\nClique em Avançar para continuar."
 
 #. Windows installer: CleanupFailed.
 msgctxt "Windows installer"

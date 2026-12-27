@@ -252,23 +252,127 @@ enum PlaylistDragPreviewArtwork {
     },
 }
 
+const NATIVE_DRAG_SIZE: i32 = 64;
+
+/// Paint one immutable frame at thumbnail size. A generic media icon is used
+/// for an uncached cover, so dragging does not start a decode or network job.
+fn frozen_native_drag_preview(
+    widget: &gtk::Widget,
+    artwork: Option<&gtk::gdk::Paintable>,
+) -> gtk::gdk::Paintable {
+    let theme = gtk::IconTheme::for_display(&widget.display());
+    let fallback = theme.lookup_icon(
+        "rufin-audio-x-generic-symbolic",
+        &[],
+        NATIVE_DRAG_SIZE,
+        widget.scale_factor(),
+        widget.direction(),
+        gtk::IconLookupFlags::FORCE_SYMBOLIC,
+    );
+    let Some(renderer) = widget.native().and_then(|native| native.renderer()) else {
+        return fallback.upcast();
+    };
+    let size = f64::from(NATIVE_DRAG_SIZE);
+    let bounds = gtk::graphene::Rect::new(0.0, 0.0, size as f32, size as f32);
+    let snapshot = gtk::Snapshot::new();
+    snapshot.push_clip(&bounds);
+    snapshot.append_color(&gtk::gdk::RGBA::new(0.18, 0.18, 0.18, 1.0), &bounds);
+    if let Some(artwork) = artwork {
+        let (width, height) = native_drag_cover_size(artwork.intrinsic_aspect_ratio());
+        snapshot.translate(&gtk::graphene::Point::new(
+            ((size - width) / 2.0) as f32,
+            ((size - height) / 2.0) as f32,
+        ));
+        artwork.snapshot(&snapshot, width, height);
+    } else {
+        snapshot.translate(&gtk::graphene::Point::new(16.0, 16.0));
+        fallback.snapshot_symbolic(
+            &snapshot, 32.0, 32.0,
+            &[gtk::gdk::RGBA::new(1.0, 1.0, 1.0, 1.0)],
+        );
+    }
+    snapshot.pop();
+    match snapshot.to_node() {
+        Some(node) => renderer.render_texture(node, Some(&bounds)).upcast(),
+        None => fallback.upcast(),
+    }
+}
+
+fn native_drag_cover_size(aspect_ratio: f64) -> (f64, f64) {
+    let size = f64::from(NATIVE_DRAG_SIZE);
+    // Cover-fit without division by zero or unusually large render targets.
+    let ratio = if aspect_ratio.is_finite() && aspect_ratio > 0.0 {
+        aspect_ratio.clamp(0.25, 4.0)
+    } else {
+        1.0
+    };
+    (size * ratio.max(1.0), size / ratio.min(1.0))
+}
+
+fn release_native_drag_preview(source: &gtk::DragSource) {
+    let weak = source.downgrade();
+    // The source owns the icon until GDK finishes the drag. Reset on the next
+    // main-loop turn, never while an active drag is still using its icon.
+    glib::idle_add_local_once(move || {
+        if let Some(source) = weak.upgrade()
+            && source.drag().is_none()
+        {
+            source.set_icon(None::<&gtk::gdk::Paintable>, 0, 0);
+        }
+    });
+}
+
+#[cfg(test)]
+mod native_drag_tests {
+    use super::*;
+
+    #[test]
+    fn native_drag_cover_is_bounded_for_all_aspect_ratios() {
+        assert_eq!(native_drag_cover_size(1.0), (64.0, 64.0));
+        assert_eq!(native_drag_cover_size(2.0), (128.0, 64.0));
+        assert_eq!(native_drag_cover_size(0.5), (64.0, 128.0));
+        for ratio in [0.0, f64::NAN, f64::INFINITY, 0.0001, 10000.0] {
+            let (width, height) = native_drag_cover_size(ratio);
+            assert!(width.is_finite() && height.is_finite());
+            assert!((64.0..=256.0).contains(&width));
+            assert!((64.0..=256.0).contains(&height));
+        }
+    }
+}
+
 impl MediaDragPreviewBinding {
     pub fn connect(&self, source: &gtk::DragSource) {
-        // On Windows the custom GTK drag surface can be left on top of
-        // other windows, even after all of its completion handlers run.
-        // Use an empty native drag paintable instead of creating that
-        // custom surface. Drop targets and the drag payload are unchanged.
+        // On Windows use a frozen, bounded native drag paintable instead of
+        // parenting our own live widget into GtkDragIcon. GTK owns the native
+        // icon lifetime; the existing payload and targets remain unchanged.
         if cfg!(target_os = "windows") {
-            let bytes = glib::Bytes::from_static(&[0, 0, 0, 0]);
-            let icon = gtk::gdk::MemoryTexture::new(
-                1, 1, gtk::gdk::MemoryFormat::R8g8b8a8, &bytes, 4,
-            );
-            source.set_icon(Some(&icon), 0, 0);
+            let prepared = Rc::clone(&self.prepared);
+            source.connect_drag_begin(move |source, _| {
+                let Some(widget) = source.widget() else { return };
+                let artwork = prepared.borrow().as_ref().and_then(|preview| {
+                    match &preview.artwork {
+                        PlaylistDragPreviewArtwork::Resident(artwork) => {
+                            artwork.as_ref().map(|paintable| paintable.current_image())
+                        }
+                        PlaylistDragPreviewArtwork::CacheOnly { artwork, binding } => {
+                            artwork.upgrade()
+                                .and_then(|artwork| artwork.drag_preview_texture(binding))
+                                .map(|texture| texture.upcast())
+                        }
+                    }
+                });
+                let icon = frozen_native_drag_preview(&widget, artwork.as_ref());
+                source.set_icon(Some(&icon), NATIVE_DRAG_SIZE / 2, NATIVE_DRAG_SIZE / 2);
+            });
             let finished = self.clone();
-            source.connect_drag_end(move |_, _, _| finished.clear());
+            source.connect_drag_end(move |source, _, _| {
+                finished.clear();
+                release_native_drag_preview(source);
+            });
             let cancelled = self.clone();
-            source.connect_drag_cancel(move |_, _, _| {
+            source.connect_drag_cancel(move |source, _, _| {
                 cancelled.clear();
+                release_native_drag_preview(source);
                 false
             });
             return;

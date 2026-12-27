@@ -1,12 +1,13 @@
-FREEQUENCY 0.3.1-dev — Desenvolvimento antecipado
-================================================
-Nao e uma atualizacao pronta para instalar. Nao substituir a versao 0.3.0
-em validacao com esta copia.
+FREEQUENCY 0.4.0-dev — Desenvolvimento
+====================================
+Nao e uma atualizacao pronta para instalar. A 0.3.1-dev continua como
+base de recuperacao. Nenhuma migracao de biblioteca e necessaria neste
+checkpoint; nao instalar sem os testes e a homologacao Windows.
 
-Leia freequency/PREPARACAO-0.3.1.md e freequency/ROADMAP-0.3.1.md.
-
-As instrucoes LEIA-ME-UPDATE.md e README-FREEQUENCY-PTBR.md da base 0.3.0
-sao referencia historica enquanto a 0.3.1 estiver em desenvolvimento.
+Leia freequency/PREPARACAO-0.4.0.md. As notas de versoes anteriores
+continuam disponiveis para historico, compatibilidade e retestes.
+O workflow Windows da 0.4.0-dev e acionado manualmente, apenas quando
+o lote de desenvolvimento estiver pronto para validacao.
 
 GPL-3.0-or-later; LICENSE original incluida.
 Origem: https://github.com/rufin-app/rufin

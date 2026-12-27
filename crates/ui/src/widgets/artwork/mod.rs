@@ -79,12 +79,12 @@ impl ArtworkState {
 
     pub(crate) fn refresh_animation_policy(&self) {
         let preferences = self.settings.current.borrow();
-        let economical = preferences.application.freequency_performance_profile
-            == rufin_core::settings::app::FreequencyPerformanceProfile::Economical;
+        let texture_budget = preferences.application.freequency_performance_profile
+            .resources().texture_cache;
         let enabled = !preferences.application.decorative_motion_reduced()
             && gtk::Settings::default().is_none_or(|settings| settings.is_gtk_enable_animations());
         drop(preferences);
-        self.textures.borrow_mut().set_economical(economical);
+        self.textures.borrow_mut().set_budget(texture_budget);
         let sessions = self.animations.borrow_mut().set_enabled(enabled);
         for session in sessions {
             session.set_enabled(enabled);
@@ -110,6 +110,30 @@ impl ArtworkState {
         render_size: i32,
     ) {
         self.bind_artwork_tile_request(tile, artwork, render_size, false, false);
+    }
+
+    /// A drag preview must never schedule artwork loads or animation sessions.
+    /// Prefer a texture already on screen or in the decoded cache.
+    pub(crate) fn drag_preview_texture(&self, binding: &ArtworkBinding) -> Option<gtk::gdk::Texture> {
+        if binding.stable_identity().is_empty() {
+            return None;
+        }
+        let policy = self.settings.current.borrow().artwork_policy();
+        for display_size in [36, 32, 40, 48, 64, 96] {
+            let render_size = cover_decode_size(display_size, self.artwork_scale());
+            let request = ArtworkRequest {
+                fetch_size: ImageSize::Thumbnail(cover_fetch_size(render_size)),
+                ..ArtworkRequest::new(binding.clone(), render_size)
+            }.with_external(policy.clone());
+            let key = self.service.key(&request);
+            if let Some((texture, _)) = self.textures.borrow_mut().cached_texture(&key) {
+                return Some(texture);
+            }
+        }
+        // An already prepared low-resolution preview is safe when no full texture is resident.
+        self.service
+            .preview_with_policy(binding.clone(), &cache_only_artwork_external_policy())
+            .and_then(|preview| texture_cache::texture_from_preview(preview.image.clone()))
     }
 
     pub fn bind_cache_only_artwork_tile(

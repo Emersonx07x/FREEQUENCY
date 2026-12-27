@@ -49,6 +49,7 @@ pub mod plugins;
 pub mod presence;
 pub mod radio;
 pub mod release_update;
+pub mod resource_policy;
 pub mod room;
 pub mod route;
 pub mod runtime;

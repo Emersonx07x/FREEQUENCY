@@ -3726,6 +3726,15 @@ entry.lyrics-offset-value.flat:focus-within {
   background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
 }
 .freequency-quick-eq { padding: 4px; }
+.freequency-quick-eq button.quick-eq-power {
+  min-width: 64px;
+  font-weight: 600;
+}
+.freequency-quick-eq button.quick-eq-power:checked {
+  color: var(--accent-fg-color);
+  background-color: var(--accent-bg-color);
+}
+
 .freequency-quick-eq-bands {
   padding: 8px 3px;
   border-radius: 9px;
