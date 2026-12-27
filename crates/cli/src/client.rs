@@ -6,6 +6,14 @@ impl<T: Read + Write> Connection for T {}
 
 /// `None` when no Rufin runs on this profile.
 pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
+    connect_with_activation(false)
+}
+
+pub(crate) fn connect_for_open() -> io::Result<Option<Box<dyn Connection>>> {
+    connect_with_activation(true)
+}
+
+fn connect_with_activation(_activate_window: bool) -> io::Result<Option<Box<dyn Connection>>> {
     let Some(endpoint) = crate::endpoint() else {
         return Ok(None);
     };
@@ -17,6 +25,7 @@ pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
         // A pipe takes one client at a time; the next instance is there a moment later.
         const BUSY: i32 = 231;
         let started = std::time::Instant::now();
+        let timeout = opening_pipe_timeout(_activate_window);
         loop {
             match std::fs::OpenOptions::new()
                 .read(true)
@@ -25,11 +34,17 @@ pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
             {
                 Err(error)
                     if error.raw_os_error() == Some(BUSY)
-                        && started.elapsed() < std::time::Duration::from_secs(2) =>
+                        && started.elapsed() < timeout =>
                 {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
-                opened => break opened.map(|pipe| Box::new(pipe) as Box<dyn Connection>),
+                Ok(pipe) => {
+                    if _activate_window {
+                        crate::windows_instance::allow_server_foreground(&pipe);
+                    }
+                    break Ok(Box::new(pipe) as Box<dyn Connection>);
+                }
+                Err(error) => break Err(error),
             }
         }
     };
@@ -44,6 +59,26 @@ pub(crate) fn connect() -> io::Result<Option<Box<dyn Connection>>> {
             Ok(None)
         }
         Err(error) => Err(error),
+    }
+}
+
+/// An explicit GUI activation should survive a temporarily occupied local
+/// IPC pipe (e.g. concurrent shortcut launches or an in-progress command).
+/// Ordinary CLI requests retain their short wait. Retry only the connection,
+/// never an open request that may already have reached the server.
+#[cfg(windows)]
+fn opening_pipe_timeout(activate_window: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if activate_window { 30 } else { 2 })
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freequency_windows_gui_mutex_activation_can_wait_for_busy_pipe() {
+        assert_eq!(opening_pipe_timeout(true), std::time::Duration::from_secs(30));
+        assert_eq!(opening_pipe_timeout(false), std::time::Duration::from_secs(2));
     }
 }
 

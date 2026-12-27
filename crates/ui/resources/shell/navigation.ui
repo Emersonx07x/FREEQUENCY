@@ -55,11 +55,22 @@
                     <child type="overlay">
                       <object class="GtkImage">
                         <property name="icon-name">local.freequency.player</property>
-                        <property name="pixel-size">112</property>
+                        <property name="pixel-size">144</property>
                         <property name="halign">center</property>
                         <property name="valign">center</property>
                         <property name="accessible-role">presentation</property>
                         <style><class name="freequency-brand"/></style>
+                      </object>
+                    </child>
+                    <child type="overlay">
+                      <object class="GtkButton" id="recognition_brand_button">
+                        <property name="visible">false</property>
+                        <property name="halign">fill</property>
+                        <property name="valign">fill</property>
+                        <style>
+                          <class name="flat"/>
+                          <class name="freequency-recognition-brand"/>
+                        </style>
                       </object>
                     </child>
                   </object>
@@ -93,6 +104,26 @@
       <class name="sidebar-pane" />
       <class name="compact-rail-slot" />
     </style>
+    <child>
+      <object class="GtkButton" id="recognition_rail_button">
+        <property name="visible">false</property>
+        <property name="halign">center</property>
+        <property name="width-request">44</property>
+        <property name="height-request">44</property>
+        <property name="margin-top">6</property>
+        <property name="margin-bottom">6</property>
+        <style>
+          <class name="flat"/>
+          <class name="freequency-recognition-rail"/>
+        </style>
+        <child>
+          <object class="GtkImage">
+            <property name="icon-name">local.freequency.player-symbolic</property>
+            <property name="pixel-size">32</property>
+          </object>
+        </child>
+      </object>
+    </child>
     <child>
       <object class="GtkScrolledWindow" id="compact_nav_scroller">
         <property name="overlay-scrolling">true</property>

@@ -323,11 +323,11 @@ msgstr ""
 "local podem precisar ser selecionadas novamente."
 
 msgid ""
-"Required. Last.fm answers only keys whose owner has a Last.fm Pro "
-"subscription."
+"Creating a new Last.fm API key requires Pro. Existing keys can scrobble "
+"without Pro."
 msgstr ""
-"Reuisito. O Last.fm responde apenas a chaves cujo proprietário possui uma "
-"assinatura Last.fm Pro."
+"Criar uma nova chave de API do Last.fm exige Pro. Chaves existentes podem "
+"enviar scrobbles sem Pro."
 
 msgid ""
 "Route server media through this device instead of sharing provider URLs with "
@@ -770,13 +770,13 @@ msgid "Album artist"
 msgstr "Artista do álbum"
 
 msgid "Album artists"
-msgstr "Artistas do álbuns"
+msgstr "Artistas do álbum"
 
 msgid "Album comment"
 msgstr "Comentário do álbum"
 
 msgid "Album covers"
-msgstr "Ordenação do álbum"
+msgstr "Capas dos álbuns"
 
 msgid "Album date added"
 msgstr "Data de adição do álbum"
@@ -1010,7 +1010,7 @@ msgid "Artist rating"
 msgstr "Avaliação do artista"
 
 msgid "Artist sort"
-msgstr "Ordem por artista"
+msgstr "Ordenação do artista"
 
 msgid "Artist tracks"
 msgstr "Faixas do artista"
@@ -1034,7 +1034,7 @@ msgid "Artwork storage"
 msgstr "Armazenamento de capas"
 
 msgid "Artwork"
-msgstr "Capa de Álbum"
+msgstr "Imagem de capa"
 
 msgid "As you play"
 msgstr "Durante a reprodução"
@@ -1553,6 +1553,9 @@ msgstr "Limpar prévias de vídeo"
 
 msgid "Clear"
 msgstr "Limpar"
+
+msgid "Clear rating"
+msgstr "Limpar avaliação"
 
 msgid "Clearing queue also clears the current song"
 msgstr "Limpar a fila também limpa a música atual"
@@ -2136,7 +2139,7 @@ msgid "Disc number"
 msgstr "Número do disco"
 
 msgid "Disc subtitle"
-msgstr "Número do disco"
+msgstr "Subtítulo do disco"
 
 msgid "Disc total"
 msgstr "Total de discos"
@@ -4206,7 +4209,7 @@ msgid "November {year}"
 msgstr "Novembro de {year}"
 
 msgid "Now Playing"
-msgstr "Nova playlist"
+msgstr "Em execução"
 
 msgid "Now playing files"
 msgstr "Arquivos de reprodução atual"
@@ -4376,6 +4379,9 @@ msgstr "Abrir sala quando o FREEQUENCY iniciar"
 
 msgid "Open settings"
 msgstr "Abrir configurações"
+
+msgid "Open quick panel"
+msgstr "Abrir painel rápido"
 
 msgid "Open"
 msgstr "Abrir"
@@ -4633,7 +4639,7 @@ msgid "Playing stream"
 msgstr "Transmitindo fluxo"
 
 msgid "Playing"
-msgstr "Nova playlist"
+msgstr "Em reprodução"
 
 msgid "Playlist File"
 msgstr "Arquivo de playlist"
@@ -4837,6 +4843,9 @@ msgstr "Quick Connect"
 msgid "Quick Mix"
 msgstr "Mix rápido"
 
+msgid "Quick panel"
+msgstr "Painel rápido"
+
 msgid "Quit"
 msgstr "Sair"
 
@@ -4926,6 +4935,9 @@ msgstr "Atualizar automaticamente"
 
 msgid "Refresh"
 msgstr "Atualizar"
+
+msgid "Refresh devices"
+msgstr "Atualizar dispositivos"
 
 msgid "Regenerate access token"
 msgstr "Regenerar token de acesso"
@@ -5555,7 +5567,7 @@ msgid "Searching..."
 msgstr "Pesquisando..."
 
 msgid "Secondary release types"
-msgstr "Abrir notas de lançamento"
+msgstr "Tipos secundários de lançamento"
 
 msgid "Secret storage"
 msgstr "Armazenamento secreto"
@@ -5797,7 +5809,7 @@ msgid "Show sidebar"
 msgstr "Mostrar barra lateral"
 
 msgid "Show star ratings"
-msgstr "Mostrar ícone na bandeja"
+msgstr "Mostrar avaliações por estrelas"
 
 msgid "Show tray icon"
 msgstr "Mostrar ícone na bandeja"
@@ -6590,7 +6602,7 @@ msgid "Transparent background"
 msgstr "Fundo transparente"
 
 msgid "Tray icon"
-msgstr "Mostrar ícone na bandeja"
+msgstr "Estilo do ícone da bandeja"
 
 msgid "Treble"
 msgstr "Agudos"
@@ -7553,6 +7565,18 @@ msgstr "Primeiro informe a chave de API e o segredo compartilhado do Last.fm."
 msgid "Queue a track to begin"
 msgstr "Adicione uma faixa à fila para começar"
 
+msgid "Search images on the web"
+msgstr "Buscar imagens na web"
+
+msgid "Use artist image"
+msgstr "Usar imagem do artista"
+
+msgid "Enable external metadata lookup and leave private/offline mode to search images."
+msgstr "Ative a busca externa de metadados e saia do modo privado/offline para pesquisar imagens."
+
+msgid "Could not save artist image"
+msgstr "Não foi possível salvar a imagem do artista"
+
 #~ msgid "Add a matching server prefix"
 #~ msgstr "Adicionar um prefixo de servidor correspondente"
 
@@ -8290,8 +8314,8 @@ msgid "Paused"
 msgstr "Pausado"
 
 
-msgid "Select animated artist image"
-msgstr "Escolher imagem animada do artista…"
+msgid "Select artist animation or video"
+msgstr "Escolher imagem animada ou vídeo…"
 
 
 msgid "Remove animated artist image"
@@ -8308,11 +8332,6 @@ msgstr "Artist Motion"
 
 msgid "Animate selected artist portraits; keep the still image when disabled."
 msgstr "Animar as imagens escolhidas dos artistas; manter a foto estática ao desativar."
-
-
-#: crates/ui/src/shell/shell/navigation.rs
-msgid "Visualization"
-msgstr "Visualização"
 
 
 msgid "Discreet"
@@ -8369,3 +8388,126 @@ msgstr "Até 30 FPS; animações conforme suas preferências."
 
 msgid "Uses your configured FPS and animation settings."
 msgstr "Usa suas configurações de FPS e animações."
+
+msgid "Choose a video up to 15 seconds long."
+msgstr "Escolha um vídeo de até 15 segundos."
+
+msgid "The video or its animation is too large. Choose a smaller clip."
+msgstr "O vídeo ou a animação é muito grande. Escolha um clipe menor."
+
+msgid "Could not import the video. Choose a supported MP4 or WebM clip."
+msgstr "Não foi possível importar o vídeo. Escolha um clipe MP4 ou WebM compatível."
+
+msgid "Could not save the artist animation."
+msgstr "Não foi possível salvar a animação do artista."
+
+msgid "Another artist animation is being prepared."
+msgstr "Outra animação de artista está sendo preparada."
+
+msgid "Preparing artist video…"
+msgstr "Preparando vídeo do artista…"
+
+msgid "Artist video imported."
+msgstr "Vídeo do artista importado."
+
+msgid "Minimize to tray"
+msgstr "Minimizar para a bandeja"
+
+msgid "Hide the window from the taskbar when minimized"
+msgstr "Ocultar a janela da barra de tarefas ao minimizar"
+
+msgid "Unknown track"
+msgstr "Faixa desconhecida"
+
+msgid "Identify music"
+msgstr "Identificar música"
+
+msgid "Music identification is unavailable in private or offline mode"
+msgstr "A identificação de músicas está indisponível no modo privado ou offline"
+
+msgid "Cancelling identification..."
+msgstr "Cancelando identificação…"
+
+msgid "Identifying music..."
+msgstr "Identificando música…"
+
+msgid "Identification cancelled"
+msgstr "Identificação cancelada"
+
+msgid "Media session lookup timed out"
+msgstr "A consulta às sessões multimídia excedeu o tempo limite"
+
+msgid "Windows media sessions are unavailable"
+msgstr "As sessões multimídia do Windows estão indisponíveis"
+
+msgid "Reads music information shared by active Windows apps. No audio is recorded or uploaded."
+msgstr "Lê informações de músicas compartilhadas por aplicativos ativos do Windows. Nenhum áudio é gravado ou enviado."
+
+msgid "No identifiable title. Some media sessions could not be read."
+msgstr "Nenhum título identificável. Algumas sessões multimídia não puderam ser lidas."
+
+msgid "No other active media session found"
+msgstr "Nenhuma outra sessão multimídia ativa encontrada"
+
+msgid "Results from Windows media sessions (partial)"
+msgstr "Resultados das sessões multimídia do Windows (parciais)"
+
+msgid "Results from Windows media sessions"
+msgstr "Resultados das sessões multimídia do Windows"
+
+msgid "Search in library"
+msgstr "Pesquisar na biblioteca"
+
+msgid "Save discovery"
+msgstr "Salvar descoberta"
+
+msgid "Discovery saved"
+msgstr "Descoberta salva"
+
+msgid "Could not save discovery"
+msgstr "Não foi possível salvar a descoberta"
+
+msgid "Remote controller"
+msgstr "Controlador remoto"
+
+msgid "Shared rooms"
+msgstr "Salas compartilhadas"
+
+msgid "Top bar"
+msgstr "Barra superior"
+
+msgid "Keep selected shortcuts visible. Others stay in Connect. Narrow windows and the mini player group them all."
+msgstr "Mantenha os atalhos selecionados visíveis. Os demais ficam em Conectar. Janelas estreitas e o mini player agrupam todos."
+
+msgid "Connect (active session)"
+msgstr "Conectar (sessão ativa)"
+
+msgid "Collapse left sidebar"
+msgstr "Recolher painel esquerdo"
+
+msgid "Hide left sidebar"
+msgstr "Ocultar painel esquerdo"
+
+msgid "Show left sidebar"
+msgstr "Mostrar painel esquerdo"
+
+msgid "Hide right sidebar"
+msgstr "Ocultar painel direito"
+
+msgid "Show right sidebar"
+msgstr "Mostrar painel direito"
+
+msgid "Make the window wider to show the right sidebar"
+msgstr "Aumente a largura da janela para mostrar o painel direito"
+
+msgid "Studio album"
+msgstr "Álbum de estúdio"
+
+msgid "Live album"
+msgstr "Álbum ao vivo"
+
+msgid "Other release"
+msgstr "Outro lançamento"
+
+msgid "Play disc"
+msgstr "Reproduzir disco"

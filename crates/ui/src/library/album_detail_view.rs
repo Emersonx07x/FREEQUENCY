@@ -10,7 +10,7 @@ use crate::library::CatalogUi;
 use crate::library::LibraryListKey;
 use crate::widgets::mounted_route::MountedRoute;
 use crate::widgets::view_model::Rows;
-use localization::{msgid, track_count_text};
+use localization::{msgid, tr, track_count_text};
 use rufin_core::settings::presentation::format_duration_units;
 use rufin_core::view::Opened;
 
@@ -39,7 +39,7 @@ impl CatalogUi {
         let album = *album;
         let current_album = Rc::new(RefCell::new(album.clone()));
 
-        let wrapper = detail_route_wrapper(22);
+        let wrapper = detail_route_wrapper(14);
         wrapper.set_margin_top(ROUTE_TOP_MARGIN);
 
         let inner_content_width =
@@ -59,11 +59,12 @@ impl CatalogUi {
         let cover = media_cover_projection(
             self,
             crate::widgets::library_fields::opaque_artwork(album.row.artwork_binding.as_deref()),
-            ShowcaseShape::Detail.cover_size(inner_content_width),
+            ShowcaseShape::Album.cover_size(inner_content_width),
             "album-detail-cover",
         );
         let showcase_view = DetailShowcaseView::new(&album.metadata.title);
         showcase_view.replace_summary(&album_summary_items(&album));
+        showcase_view.set_release_category(&album_release_label(self, &album));
         let track_count = Rc::new(Cell::new(album.row.summary.track_count.max(0) as u32));
         let localized_track_count = Rc::clone(&track_count);
         showcase_view.bind_summary_text_with(1, move || {
@@ -107,7 +108,7 @@ impl CatalogUi {
             self,
             ShowcaseSubject::Row(library::Row::Album(album.row.clone())),
             ShowcaseMount {
-                shape: ShowcaseShape::Detail,
+                shape: ShowcaseShape::Album,
                 initial_width: inner_content_width,
                 cover: ShowcaseCover::Single(cover.clone()),
                 play,
@@ -152,6 +153,7 @@ impl CatalogUi {
                 showcase.show_row(library::Row::Album(next.row.clone()));
                 showcase.set_title(&next.metadata.title);
                 showcase.replace_summary(&album_summary_items(&next));
+                showcase.set_release_category(&album_release_label(&shell, &next));
                 track_count.set(next.row.summary.track_count.max(0) as u32);
                 showcase.replace_external_links(album_external_links(&shell, &next));
                 showcase.set_genres(
@@ -182,10 +184,13 @@ impl CatalogUi {
             let shell = Rc::downgrade(self);
             let track_projection = track_projection.clone();
             let reads = reads.clone();
+            let showcase = showcase_view.clone();
+            let album = Rc::clone(&current_album);
             Rc::new(move || {
                 let Some(shell) = shell.upgrade() else {
                     return;
                 };
+                showcase.set_release_category(&album_release_label(&shell, &album.borrow()));
                 let settings = shell
                     .settings
                     .current
@@ -211,6 +216,68 @@ impl CatalogUi {
             .with_layout_cycle(layout_cycle)
             .with_item_navigation(item_navigation)
             .with_initial_demand(Rc::new(move || rows.resume_initial_demand()))
+    }
+}
+
+fn album_release_category(
+    album_uri: &str,
+    release_class: library::AlbumReleaseClass,
+    overrides: &library::DiscographyOverrides,
+) -> library::DiscographyCategory {
+    overrides
+        .get(album_uri)
+        .copied()
+        .unwrap_or_else(|| library::DiscographyCategory::automatic(release_class))
+}
+
+fn album_release_label(shell: &CatalogUi, album: &AlbumView) -> String {
+    let category = album_release_category(
+        &album.row.media_uri,
+        album.row.release_class,
+        &shell.settings.current.borrow().freequency_album_categories,
+    );
+    use library::DiscographyCategory::*;
+    tr(match category {
+        Studio => msgid("Studio album"),
+        Live => msgid("Live album"),
+        Ep => msgid("EP"),
+        Single => msgid("Single"),
+        Compilation => msgid("Compilation"),
+        BSides => msgid("B-Sides"),
+        Soundtrack => msgid("Soundtrack"),
+        Remix => msgid("Remix"),
+        Demo => msgid("Demo"),
+        Other => msgid("Other release"),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use library::{AlbumReleaseClass, DiscographyCategory, DiscographyOverrides};
+
+    #[test]
+    fn freequency_album_category_respects_manual_override_and_reset() {
+        let mut overrides = DiscographyOverrides::new();
+        let uri = "album:test";
+        assert_eq!(
+            album_release_category(uri, AlbumReleaseClass::Live, &overrides),
+            DiscographyCategory::Live
+        );
+        overrides.insert(uri.into(), DiscographyCategory::BSides);
+        assert_eq!(
+            album_release_category(uri, AlbumReleaseClass::Live, &overrides),
+            DiscographyCategory::BSides
+        );
+        assert_eq!(
+            album_release_category("album:other", AlbumReleaseClass::Album, &overrides),
+            DiscographyCategory::Studio
+        );
+        overrides.remove(uri);
+        assert_eq!(
+            album_release_category(uri, AlbumReleaseClass::Live, &overrides),
+            DiscographyCategory::Live
+        );
     }
 }
 

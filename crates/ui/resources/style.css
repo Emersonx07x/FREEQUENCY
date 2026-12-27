@@ -2799,9 +2799,11 @@ scale.volume-slider.vertical trough fill {
 }
 
 
-/* Play is an accent circle, as on Android. */
+/* Play is an accent circle. Round the actual CSS box as well as the gradient:
+   the floating-player glow and focus indication must follow the circle. */
 .player-play-button {
-  border-radius: 0;
+  border-radius: 999px;
+  outline: none;
   background: radial-gradient(circle closest-side,
     var(--accent-bg-color) calc(100% - 1px), transparent 100%);
   transform: scale(1);
@@ -2878,10 +2880,12 @@ scale.volume-slider.vertical trough fill {
 .lyrics-instrumental {
   color: var(--window-fg-color);
   font-size: 14.25pt;
-  font-weight: 650;
+  /* Keep text metrics stable when the active row changes; opacity, scale and
+     color distinguish the current lyric without rewrapping nearby lines. */
+  font-weight: 700;
   transition:
-    color 180ms ease,
-    opacity 360ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 120ms ease-out,
+    transform 160ms ease-out;
 }
 
 .lyrics-instrumental {
@@ -2897,7 +2901,6 @@ scale.volume-slider.vertical trough fill {
 .lyrics-row-active .lyrics-line {
   color: color-mix(in srgb,
     var(--lyrics-highlight-color, var(--accent-color)) var(--freequency-lyrics-tint), var(--window-fg-color));
-  font-weight: 800;
 }
 
 .lyrics-row {
@@ -2907,16 +2910,23 @@ scale.volume-slider.vertical trough fill {
   background: transparent;
 }
 
-.lyrics-row:hover {
-  background: color-mix(in srgb, var(--accent-bg-color) 8%, transparent);
+/* Timed lyric rows are buttons. Do not inherit Adwaita's button hover
+   transitions: pointing at a verse is independent from the sung-line fade. */
+button.lyrics-row,
+button.lyrics-row:hover,
+button.lyrics-row:active,
+button.lyrics-row:focus-visible {
+  transition: none;
+  background-image: none;
 }
 
-.lyrics-row-active {
-  background: transparent;
+button.lyrics-row:hover,
+button.lyrics-row:focus-visible {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
 }
 
-.lyrics-row-active:hover {
-  background: color-mix(in srgb, var(--accent-bg-color) 8%, transparent);
+button.lyrics-row:active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
 }
 
 .table-link {
@@ -3764,6 +3774,13 @@ scale.quick-eq-scale:disabled { opacity: 0.5; }
 
 .freequency-floating-player .player-play-button {
   box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) var(--freequency-glow-tint), transparent);
+}
+
+/* Retain a visible, contrasting circular focus indicator for keyboard navigation.
+   It overrides the decorative glow while focused, without changing hit area. */
+button.player-play-button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-fg-color);
 }
 
 .freequency-identity-actions .player-favorite-button {
@@ -5140,4 +5157,120 @@ row .plugin-lines text { background: transparent; }
     outline: 2px solid var(--accent-color);
     outline-offset: -2px;
   }
+}
+
+/* The Windows tray companion inherits the live FREEQUENCY theme. Its cover is
+   a fixed-size overlay, and there are no animated background surfaces. */
+.freequency-tray-panel {
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+}
+.freequency-tray-panel .freequency-tray-cover {
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--window-fg-color) 9%, var(--shell-frame-bg-color));
+  color: var(--window-fg-color);
+}
+.freequency-tray-panel .player-play-button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.freequency-tray-panel progressbar trough {
+  min-height: 5px;
+  border-radius: 99px;
+}
+.freequency-tray-panel progressbar progress {
+  border-radius: 99px;
+  background: var(--accent-bg-color);
+}
+
+/* Recognition actions sit above navigation, never inside the ordered routes.
+   The wide action is transparent so the existing brand art and glow stay. */
+button.freequency-recognition-brand {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 14px;
+}
+button.freequency-recognition-brand:hover,
+button.freequency-recognition-rail:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 9%, transparent);
+}
+button.freequency-recognition-brand:focus-visible,
+button.freequency-recognition-rail:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+button.freequency-recognition-rail {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 2px;
+  border-radius: 10px;
+}
+.freequency-recognition-panel {
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+}
+.freequency-recognition-result {
+  padding: 10px;
+  border: 1px solid var(--shell-separator-color);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--shell-frame-bg-color) 95%, var(--window-fg-color));
+}
+
+/* The Connect menu moves the same controls between its rows and the header. */
+.freequency-connect-popover contents {
+  padding: 6px;
+}
+.freequency-connect-popover row {
+  min-height: 38px;
+}
+menubutton.freequency-connect-menu.accent > button image {
+  color: var(--accent-color);
+}
+
+/* FREEQUENCY panel controls: fixed headers, and small overlay tabs when hidden.
+ * Overlay tabs have no measured width; hidden panels give all their room to the page. */
+.freequency-panel-header {
+  border-radius: var(--radius);
+  color: var(--window-fg-color);
+}
+.freequency-left-panel-header {
+  background: var(--shell-sidebar-bg-color);
+}
+.freequency-right-panel-header {
+  background: var(--shell-right-sidebar-bg-color);
+}
+button.freequency-panel-toggle,
+button.freequency-panel-edge-tab {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  color: var(--window-fg-color);
+  border-radius: 7px;
+}
+button.freequency-panel-edge-tab {
+  min-height: 36px;
+  background: var(--shell-content-bg-color);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 16%, transparent);
+  box-shadow: none;
+}
+button.freequency-panel-edge-left {
+  border-radius: 0 9px 9px 0;
+}
+button.freequency-panel-edge-right {
+  border-radius: 9px 0 0 9px;
+}
+button.freequency-panel-toggle:hover,
+button.freequency-panel-edge-tab:hover {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 16%, var(--shell-content-bg-color));
+}
+button.freequency-panel-toggle:focus-visible,
+button.freequency-panel-edge-tab:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
 }

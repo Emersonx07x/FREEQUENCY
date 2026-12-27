@@ -243,12 +243,15 @@ impl PlayerUi {
         }
         let lyrics = self.visible_lyrics();
         // Playback moves on at its rate since it was observed.
-        let rate = self
-            .selected_playback()
-            .as_deref()
-            .map_or(1.0, |player| player.transport.playback_rate);
-        let current_position = position_millis
-            .saturating_add((observed_at.elapsed().as_millis() as f64 * rate) as u64);
+        let current_position = if self.playback_advancing() {
+            let rate = self
+                .selected_playback()
+                .as_deref()
+                .map_or(1.0, |player| player.transport.playback_rate);
+            position_millis.saturating_add((observed_at.elapsed().as_millis() as f64 * rate) as u64)
+        } else {
+            position_millis
+        };
         let lyrics_position_millis = self.lyrics_position_millis(current_position);
         let Some(selected_lyrics) = self.selected_lyrics() else {
             return;
@@ -378,6 +381,7 @@ impl PlayerUi {
         if let Some(shell) = self.shell() {
             shell.products.playback.seek_millis(position_millis);
         }
+        self.cancel_scheduled_lyrics_highlight();
         self.update_lyrics_highlight_at(position_millis, std::time::Instant::now());
     }
 }

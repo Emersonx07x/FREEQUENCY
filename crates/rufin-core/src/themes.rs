@@ -391,7 +391,13 @@ pub fn builtins() -> Vec<Theme> {
         "freequency-piano",
         "freequency-midnight",
         "freequency-carbon",
-        "freequency-oled"
+        "freequency-oled",
+        "freequency-black-chrome",
+        "freequency-obsidian",
+        "freequency-crimson",
+        "freequency-midnight-blue",
+        "freequency-amethyst",
+        "freequency-champagne"
     )
 }
 

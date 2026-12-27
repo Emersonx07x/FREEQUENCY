@@ -82,6 +82,8 @@ pub(crate) struct NavigationWidgets {
     pub(super) left_resize_handle: gtk::Box,
     pub(super) normal_nav_panel: gtk::Box,
     pub(super) brand_neon: gtk::DrawingArea,
+    pub(super) recognition_brand_button: gtk::Button,
+    pub(super) recognition_rail_button: gtk::Button,
     /// The full sidebar's entries, which keep their width while the sidebar moves.
     pub(super) normal_nav: gtk::Box,
     pub(super) normal_nav_routes: adw::Sidebar,
@@ -233,8 +235,8 @@ pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
         sidebar_item.set_icon_name(Some(descriptor.icon_name));
         section.append(sidebar_item);
     }
-    let vinyl = adw::SidebarItem::new(&tr("Visualization"));
-    vinyl.set_icon_name(Some("rufin-audio-x-generic-symbolic"));
+    let vinyl = adw::SidebarItem::new(&tr("Now Playing"));
+    vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));
     section.append(vinyl);
     shell.navigation_view.normal_nav_routes.append(section);
     append_sidebar_pins(shell);
@@ -255,8 +257,8 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
             .compact_nav
             .append(&rail_button(shell, entry.item));
     }
-    let vinyl = rail_item_button("Visualization", "rufin-audio-x-generic-symbolic");
-    vinyl.set_tooltip_text(Some(&tr("Visualization")));
+    let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");
+    vinyl.set_tooltip_text(Some(&tr("Now Playing")));
     vinyl.set_action_name(Some("win.toggle-vinyl-player"));
     shell.navigation_view.compact_nav.append(&vinyl);
     append_compact_sidebar_pins(shell);
@@ -363,6 +365,10 @@ impl Shell {
             if previous.playback.show_video != current.playback.show_video {
                 self.refresh_page_displays();
             }
+        }
+        #[cfg(target_os = "windows")]
+        if previous.playback.audio_output != current.playback.audio_output {
+            self.refresh_tray_audio_outputs();
         }
         // Private mode, offline, or the first run's setup ending.
         if previous.private() != current.private()
@@ -596,6 +602,24 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
     super::brand_glow::install(shell, &shell.navigation_view.brand_neon);
+    for button in [
+        &shell.navigation_view.recognition_brand_button,
+        &shell.navigation_view.recognition_rail_button,
+    ] {
+        button.set_visible(cfg!(target_os = "windows"));
+        #[cfg(target_os = "windows")]
+        {
+            let label = tr("Identify music");
+            button.set_tooltip_text(Some(&label));
+            button.update_property(&[gtk::accessible::Property::Label(&label)]);
+            let weak = Rc::downgrade(shell);
+            button.connect_clicked(move |_| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.identify_music();
+                }
+            });
+        }
+    }
     let weak_shell = Rc::downgrade(shell);
     shell
         .navigation_view

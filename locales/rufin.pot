@@ -263,8 +263,8 @@ msgid ""
 msgstr ""
 
 msgid ""
-"Required. Last.fm answers only keys whose owner has a Last.fm Pro "
-"subscription."
+"Creating a new Last.fm API key requires Pro. Existing keys can scrobble "
+"without Pro."
 msgstr ""
 
 msgid ""
@@ -1469,6 +1469,9 @@ msgid "Clear video previews"
 msgstr ""
 
 msgid "Clear"
+msgstr ""
+
+msgid "Clear rating"
 msgstr ""
 
 msgid "Clearing queue also clears the current song"
@@ -4321,6 +4324,9 @@ msgstr ""
 msgid "Open settings"
 msgstr ""
 
+msgid "Open quick panel"
+msgstr ""
+
 msgid "Open"
 msgstr ""
 
@@ -4781,6 +4787,9 @@ msgstr ""
 msgid "Quick Mix"
 msgstr ""
 
+msgid "Quick panel"
+msgstr ""
+
 msgid "Quit"
 msgstr ""
 
@@ -4869,6 +4878,9 @@ msgid "Refresh automatically"
 msgstr ""
 
 msgid "Refresh"
+msgstr ""
+
+msgid "Refresh devices"
 msgstr ""
 
 msgid "Regenerate access token"
@@ -7796,7 +7808,7 @@ msgid "Paused"
 msgstr ""
 
 
-msgid "Select animated artist image"
+msgid "Select artist animation or video"
 msgstr ""
 
 
@@ -7813,11 +7825,6 @@ msgstr ""
 
 
 msgid "Animate selected artist portraits; keep the still image when disabled."
-msgstr ""
-
-
-#: crates/ui/src/shell/shell/navigation.rs
-msgid "Visualization"
 msgstr ""
 
 
@@ -7874,4 +7881,139 @@ msgid "Up to 30 FPS; animations follow your preferences."
 msgstr ""
 
 msgid "Uses your configured FPS and animation settings."
+msgstr ""
+
+msgid "Search images on the web"
+msgstr ""
+
+msgid "Use artist image"
+msgstr ""
+
+msgid "Enable external metadata lookup and leave private/offline mode to search images."
+msgstr ""
+
+msgid "Could not save artist image"
+msgstr ""
+
+msgid "Choose a video up to 15 seconds long."
+msgstr ""
+
+msgid "The video or its animation is too large. Choose a smaller clip."
+msgstr ""
+
+msgid "Could not import the video. Choose a supported MP4 or WebM clip."
+msgstr ""
+
+msgid "Could not save the artist animation."
+msgstr ""
+
+msgid "Another artist animation is being prepared."
+msgstr ""
+
+msgid "Preparing artist video…"
+msgstr ""
+
+msgid "Artist video imported."
+msgstr ""
+
+msgid "Minimize to tray"
+msgstr ""
+
+msgid "Hide the window from the taskbar when minimized"
+msgstr ""
+
+msgid "Unknown track"
+msgstr ""
+
+msgid "Identify music"
+msgstr ""
+
+msgid "Music identification is unavailable in private or offline mode"
+msgstr ""
+
+msgid "Cancelling identification..."
+msgstr ""
+
+msgid "Identifying music..."
+msgstr ""
+
+msgid "Identification cancelled"
+msgstr ""
+
+msgid "Media session lookup timed out"
+msgstr ""
+
+msgid "Windows media sessions are unavailable"
+msgstr ""
+
+msgid "Reads music information shared by active Windows apps. No audio is recorded or uploaded."
+msgstr ""
+
+msgid "No identifiable title. Some media sessions could not be read."
+msgstr ""
+
+msgid "No other active media session found"
+msgstr ""
+
+msgid "Results from Windows media sessions (partial)"
+msgstr ""
+
+msgid "Results from Windows media sessions"
+msgstr ""
+
+msgid "Search in library"
+msgstr ""
+
+msgid "Save discovery"
+msgstr ""
+
+msgid "Discovery saved"
+msgstr ""
+
+msgid "Could not save discovery"
+msgstr ""
+
+msgid "Remote controller"
+msgstr ""
+
+msgid "Shared rooms"
+msgstr ""
+
+msgid "Top bar"
+msgstr ""
+
+msgid "Keep selected shortcuts visible. Others stay in Connect. Narrow windows and the mini player group them all."
+msgstr ""
+
+msgid "Connect (active session)"
+msgstr ""
+
+msgid "Collapse left sidebar"
+msgstr ""
+
+msgid "Hide left sidebar"
+msgstr ""
+
+msgid "Show left sidebar"
+msgstr ""
+
+msgid "Hide right sidebar"
+msgstr ""
+
+msgid "Show right sidebar"
+msgstr ""
+
+msgid "Make the window wider to show the right sidebar"
+msgstr ""
+
+msgid "Studio album"
+msgstr ""
+
+msgid "Live album"
+msgstr ""
+
+msgid "Other release"
+msgstr ""
+
+msgid "Play disc"
 msgstr ""

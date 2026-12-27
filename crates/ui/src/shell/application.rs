@@ -296,6 +296,15 @@ pub(crate) fn present_window(window: &impl IsA<gtk::Window>) {
     desktop_integration::show_in_dock(true);
     let window = window.as_ref();
     let had_focus = gtk::prelude::RootExt::focus(window).is_some();
+    // A window hidden after a Windows minimize can retain its native minimized
+    // state. Restore it explicitly before the shared presentation path.
+    #[cfg(target_os = "windows")]
+    if window.surface()
+        .and_then(|surface| surface.dynamic_cast::<gtk::gdk::Toplevel>().ok())
+        .is_some_and(|toplevel| toplevel.state().contains(gtk::gdk::ToplevelState::MINIMIZED))
+    {
+        window.unminimize();
+    }
     window.present();
     if !had_focus {
         gtk::prelude::RootExt::set_focus(window, None::<&gtk::Widget>);

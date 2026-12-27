@@ -11,12 +11,6 @@
     <child type="start"><object class="GtkBox" id="navigation">
       <property name="spacing">2</property>
       <child><object class="GtkBox" id="player_host"/></child>
-      <child><object class="GtkButton" id="sidebar">
-        <property name="icon-name">rufin-sidebar-show-symbolic</property>
-        <property name="tooltip-text" translatable="yes">Show sidebar</property>
-        <accessibility><property name="label" translatable="yes">Show sidebar</property></accessibility>
-        <style><class name="flat"/><class name="topbar-button"/></style>
-      </object></child>
       <child><object class="GtkButton" id="back">
         <property name="icon-name">rufin-go-previous-symbolic</property>
         <property name="action-name">win.go-back</property>
@@ -33,18 +27,27 @@
       </object></child>
       <child><object class="GtkBox" id="playback_targets">
         <property name="spacing">2</property>
-        <child><object class="GtkMenuButton" id="controller">
-          <property name="icon-name">rufin-phonelink-symbolic</property>
-          <property name="tooltip-text" translatable="yes">Controller</property>
-          <accessibility><property name="label" translatable="yes">Controller</property></accessibility>
-          <style><class name="flat"/><class name="topbar-button"/></style>
+        <child><object class="GtkBox" id="pinned_targets">
+          <property name="spacing">2</property>
+          <child><object class="GtkMenuButton" id="controller">
+            <property name="icon-name">rufin-phonelink-symbolic</property>
+            <property name="tooltip-text" translatable="yes">Controller</property>
+            <accessibility><property name="label" translatable="yes">Controller</property></accessibility>
+            <style><class name="flat"/><class name="topbar-button"/></style>
+          </object></child>
+          <child><object class="GtkBox" id="casting_host"/></child>
+          <child><object class="GtkMenuButton" id="rooms">
+            <property name="icon-name">rufin-people-symbolic</property>
+            <property name="tooltip-text" translatable="yes">Rooms</property>
+            <accessibility><property name="label" translatable="yes">Rooms</property></accessibility>
+            <style><class name="flat"/><class name="topbar-button"/></style>
+          </object></child>
         </object></child>
-        <child><object class="GtkBox" id="casting_host"/></child>
-        <child><object class="GtkMenuButton" id="rooms">
-          <property name="icon-name">rufin-people-symbolic</property>
-          <property name="tooltip-text" translatable="yes">Rooms</property>
-          <accessibility><property name="label" translatable="yes">Rooms</property></accessibility>
-          <style><class name="flat"/><class name="topbar-button"/></style>
+        <child><object class="GtkMenuButton" id="connect_menu">
+          <property name="icon-name">rufin-network-hotspot-symbolic</property>
+          <property name="tooltip-text" translatable="yes">Connect</property>
+          <accessibility><property name="label" translatable="yes">Connect</property></accessibility>
+          <style><class name="flat"/><class name="topbar-button"/><class name="freequency-connect-menu"/></style>
         </object></child>
       </object></child>
     </object></child>

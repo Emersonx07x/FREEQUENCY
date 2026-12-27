@@ -40,6 +40,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
         "/keep_running_after_close",
     ),
     ("general.start_minimized", "/start_minimized"),
+    ("general.minimize_to_tray", "/freequency_minimize_to_tray"),
     ("general.start_maximized", "/freequency_start_maximized"),
     ("general.tray", "/tray_enabled"),
     ("general.symbolic_tray_icon", "/symbolic_tray_icon"),
@@ -83,6 +84,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("layout.narrow_enabled", "/layout/narrow_enabled"),
     ("layout.narrow_threshold", "/layout/narrow_threshold"),
     ("layout.narrow_profile", "/layout/narrow_profile"),
+    ("layout.connect_shortcuts", "/layout/connect_shortcuts"),
     (
         "fullscreen.dynamic_background",
         "/fullscreen_dynamic_background",
@@ -784,6 +786,25 @@ mod tests {
     }
 
     #[test]
+    fn freequency_connect_shortcuts_use_preferences_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "layout": {
+                "connect_shortcuts": {"controller": true, "casting": false, "rooms": true},
+                "preferred_left_sidebar_width": 245
+            }
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert!(state["layout"].get("connect_shortcuts").is_none());
+        assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
     fn freequency_appearance_state_preserves_existing_choices_and_artwork_paths() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("rufin.toml");
@@ -798,6 +819,8 @@ mod tests {
             "freequency_artist_motion": false,
             "freequency_intensity": "discreet",
             "freequency_start_maximized": false,
+            "freequency_minimize_to_tray": true,
+            "tray_enabled": true,
             "freequency_performance_profile": "economical"
         });
         write(&path, &document).unwrap();
@@ -809,6 +832,8 @@ mod tests {
         assert_eq!(state["freequency_artist_images"], document["freequency_artist_images"]);
         assert_eq!(state["freequency_artist_motion_images"], document["freequency_artist_motion_images"]);
         assert!(state.get("freequency_start_maximized").is_none());
+        assert!(state.get("freequency_minimize_to_tray").is_none());
+        assert_eq!(persisted["freequency_minimize_to_tray"], true);
         assert_eq!(persisted["freequency_start_maximized"], false);
     }
 

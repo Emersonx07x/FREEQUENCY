@@ -495,17 +495,12 @@ impl crate::player::PlayerUi {
             });
     }
 
-    /// Show sidebar in the window; in the fullscreen player's desktop row, Queue, on while the
-    /// player's queue is open.
+    /// The bottom row's Queue control is exclusive to the fullscreen player.
     pub fn update_right_panel_button(&self) {
         let controls = &self.views.player_controls;
         let button = &controls.queue_button;
-        let queue =
-            (controls.view_seat_shown()).then(|| self.views.fullscreen_player.queue_shown());
-        let label = if let Some(open) = queue {
-            controls
-                .queue_icon
-                .set_icon_name(Some("rufin-queue-symbolic"));
+        if controls.view_seat_shown() {
+            let open = self.views.fullscreen_player.queue_shown();
             if open {
                 button.set_state_flags(gtk::StateFlags::CHECKED, false);
             } else {
@@ -516,20 +511,10 @@ impl crate::player::PlayerUi {
             } else {
                 gtk::AccessibleTristate::False
             })]);
-            tr("Queue")
         } else {
-            let visible = self.right_sidebar_visible();
-            crate::player::icons::set_queue_sidebar_icon(&controls.queue_icon, visible);
             button.unset_state_flags(gtk::StateFlags::CHECKED);
             button.reset_state(gtk::AccessibleState::Pressed);
-            if visible {
-                tr("Hide sidebar")
-            } else {
-                tr("Show sidebar")
-            }
-        };
-        button.set_tooltip_text(Some(&label));
-        button.update_property(&[gtk::accessible::Property::Label(&label)]);
+        }
     }
 
     pub fn set_right_panel_combined(self: &Rc<Self>, combined: bool) {
@@ -673,8 +658,8 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     box_.set_margin_start(8); box_.set_margin_end(8);
     let local = gtk::Button::with_label("Escolher imagem local…");
     let automatic = gtk::Button::with_label("Buscar imagem automaticamente");
-    let web = gtk::Button::with_label("Buscar imagens na web");
-    let motion = gtk::Button::with_label(&tr("Select animated artist image"));
+    let web = gtk::Button::with_label(&tr("Search images on the web"));
+    let motion = gtk::Button::with_label(&tr("Select artist animation or video"));
     let remove_motion = gtk::Button::with_label(&tr("Remove animated artist image"));
     box_.append(&local); box_.append(&motion); box_.append(&remove_motion);
     box_.append(&automatic); box_.append(&web);
@@ -733,15 +718,11 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
         if let Some(popover) = popup.upgrade() { popover.popdown(); }
         let Some(player) = weak.upgrade() else { return };
         let Some(shell) = player.shell() else { return };
-        if shell.settings.current.borrow().no_third_parties() {
-            shell.control_feedback.show_feedback_toast("Desative o modo privado/offline para pesquisar imagens na web.".into());
+        let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() else {
+            shell.control_feedback.show_feedback_toast("O artista precisa estar identificado na biblioteca.".into());
             return;
-        }
-        let artist = player.right_panel.artist_name.text();
-        if artist.is_empty() { return; }
-        let query = gtk::glib::uri_escape_string(&format!("{artist} musician portrait"), None::<&str>, false);
-        let url = format!("https://www.google.com/search?tbm=isch&q={query}");
-        gtk::UriLauncher::new(&url).launch(Some(&shell.chrome.window), None::<&gtk::gio::Cancellable>, |_| {});
+        };
+        crate::library::artist_web::open(&shell, &uri, album_artist, &player.right_panel.artist_name.text());
     });
 }
 

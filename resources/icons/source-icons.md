@@ -9,3 +9,5 @@ Logos are only resized for display. Plex and the Plex Play logo are trademarks o
 The phonelink icon comes from [Valent (CC0-1.0)](https://github.com/andyholmes/valent/blob/df82168bc37ad1ec700c66b0f0f5dfd7a07be485/src/plugins/gnome/data/icons/scalable/devices/phonelink-symbolic.svg).
 
 Most icons either come directly from the [GNOME Icon Development Kit (CC0-1.0)](https://gitlab.gnome.org/Teams/Design/icon-development-kit/-/tree/156946fbae49beff62bd6ac1503f11c5cc6dc548/icons), or are modified slightly.
+
+The FREEQUENCY left-sidebar collapse icon is a horizontal mirror of the existing right-sidebar collapse icon.

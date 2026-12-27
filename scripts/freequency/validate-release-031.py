@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""Cross-check version, PT-BR catalog completeness and preserved local identity.
+This is a source check, not msgfmt, cargo test, or a Windows build.
+"""
+from collections import Counter
+import codecs
+import json
+from pathlib import Path
+import re
+
+ROOT = Path(__file__).resolve().parents[2]
+VERSION = "0.3.1"
+EXE = f"FREEQUENCY-{VERSION}-setup.exe"
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+cmake = read("CMakeLists.txt")
+workflow = read(".github/workflows/freequency-windows.yml")
+build = read("scripts/freequency/build-windows.sh")
+native = read("cmake/RufinWindows.cmake")
+assert f'set(RUFIN_VERSION "{VERSION}")' in cmake
+assert "RUFIN_VERSION=${RUFIN_VERSION}" in read("cmake/RufinCargo.cmake")
+assert "${RUFIN_PROJECT_NAME}-${RUFIN_VERSION}-setup.exe" in native
+assert f"freequency-v{VERSION}" in build and f"dist/{EXE}" in build
+assert f"dist/{EXE}" in workflow and f"dist/{EXE}.sha256" in workflow
+assert "Get-FileHash" in workflow and "SHA256" in workflow
+assert "msgfmt --check --check-format" in workflow
+assert "validate-source.py" in workflow and "validate-stage-030.py" in workflow
+regressions = read(".github/workflows/freequency-regressions.yml")
+for document in (workflow, regressions):
+    assert "workflow_dispatch:" in document
+    assert "validate-source.py" in document and "validate-stage-030.py" in document
+    assert "validate-release-031.py" in document
+    assert "msgfmt --check --check-format" in document
+    assert "Restore Rust build cache" in document and "Save Rust build cache" in document
+assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
+assert "run: bash scripts/freequency/test-release-windows.sh" in regressions
+assert "workflow_call:" in regressions
+assert "uses: ./.github/workflows/freequency-regressions.yml" in workflow
+assert "needs: regressions" in workflow
+assert "    branches:\n      - freequency-0.3.1-dev" in workflow
+assert "${{ github.run_attempt }}-installer" in workflow
+assert "${{ github.run_attempt }}-regressions" in regressions
+assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
+assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
+assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
+assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
+assert "FREEQUENCY-0.3.1-dev-Windows-x64" in workflow
+assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
+assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
+
+identity = read("crates/app-identity/src/lib.rs")
+paths = read("crates/rufin-core/src/paths.rs")
+schema = read("crates/library/src/schema.rs")
+assert 'STABLE_APP_ID: &str = "local.freequency.player"' in identity
+assert 'STABLE_PROJECT_NAME: &str = "FREEQUENCY"' in identity
+assert '"rufin-library.sqlite"' in paths and '"rufin.toml"' in paths
+assert "STORE_VERSION: i64 = 79" in schema and "PRAGMA user_version = 79;" in schema
+assert "FREEQUENCY_UPDATES_ENABLED: bool = false" in read("crates/rufin-core/src/release_update.rs")
+assert 'pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";' in read("crates/rufin-core/src/presence/mod.rs")
+
+settings = read("crates/rufin-core/src/settings/file.rs")
+for key in (
+    "album_categories", "radio_favorites", "dynamic_accent", "intensity",
+    "neon", "neon_animated", "artist_background", "artist_above",
+    "artist_images", "artist_motion", "artist_motion_images",
+):
+    assert f'"/freequency_{key}"' in settings, key
+
+def field(block, name):
+    """Decode PO strings including gettext's UTF-8 octal escapes in the template."""
+    match = re.search(r"^" + re.escape(name) + r' (".*")((?:\n".*")*)', block, re.M)
+    if not match:
+        return None
+    lines = [match[1], *match[2].strip().splitlines()]
+    return b"".join(codecs.escape_decode(line[1:-1].encode("utf-8"))[0] for line in lines).decode("utf-8")
+
+def catalog(path):
+    entries = {}
+    for block in read(path).split("\n\n"):
+        key = field(block, "msgid")
+        if not key:  # header or obsolete message
+            continue
+        ident = (field(block, "msgctxt"), key)
+        assert ident not in entries, f"Duplicate PO key: {ident}"
+        plural = field(block, "msgid_plural")
+        values = [field(block, "msgstr")] if plural is None else [
+            field(block, "msgstr[0]"), field(block, "msgstr[1]")
+        ]
+        entries[ident] = (plural, values, bool(re.search(r"^#,.*\bfuzzy\b", block, re.M)))
+    return entries
+
+pt = catalog("locales/pt_BR.po")
+template = catalog("locales/rufin.pot")
+assert set(pt) == set(template), (
+    "Missing PT-BR entries", set(template) - set(pt), "Extra PT-BR entries", set(pt) - set(template)
+)
+placeholder = re.compile(r"\{(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+)?\}")
+for key, (plural, values, fuzzy) in pt.items():
+    assert not fuzzy, f"Unreviewed active PO entry: {key}"
+    assert plural == template[key][0], f"Plural changed: {key}"
+    sources = [key[1]] if plural is None else [key[1], plural]
+    for source, translation in zip(sources, values):
+        assert translation, f"Untranslated active PO entry: {key}"
+        assert Counter(placeholder.findall(source)) == Counter(placeholder.findall(translation)), (
+            f"Placeholder mismatch: {source}", translation
+        )
+assert pt[(None, "Time word")][1] == ["Sincronizar palavra"]
+assert pt[(None, "Soundtrack")][1] == ["Trilha sonora"]
+assert pt[(None, "Rufin Connect")][1] == ["Rufin Connect"]
+print(f"PASS: FREEQUENCY {VERSION} package, workflow, unchanged data identity and {len(pt)} active PT-BR messages matched to the checked-in template with no empty/fuzzy entries or placeholder mismatch.")
+
+# Validate the new opt-in palette resources and basic opaque text/accent contrast.
+def luminance(hex_color):
+    assert re.fullmatch(r"#[0-9a-fA-F]{6}", hex_color), hex_color
+    values = [int(hex_color[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    values = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in values]
+    return sum(v * w for v, w in zip(values, (.2126, .7152, .0722)))
+
+def contrast(a, b):
+    light, dark = sorted((luminance(a), luminance(b)), reverse=True)
+    return (light + .05) / (dark + .05)
+
+themes_rs = read("crates/rufin-core/src/themes.rs")
+base = json.loads(read("resources/themes/freequency-premium.json"))
+for slug in ("black-chrome", "obsidian", "crimson", "midnight-blue", "amethyst", "champagne"):
+    stem = f"freequency-{slug}"
+    assert themes_rs.count(f'"{stem}"') == 1, stem
+    theme = json.loads(read(f"resources/themes/{stem}.json"))
+    assert theme["mode"] == "dark"
+    assert theme["name"].startswith("FREEQUENCY ")
+    colors = theme["colors"]
+    assert set(colors) == set(base["colors"])
+    for surface in ("window", "view", "headerbar", "sidebar", "secondary-sidebar", "card",
+                    "dialog", "popover", "thumbnail", "overview"):
+        assert contrast(colors[f"{surface}-bg-color"], colors[f"{surface}-fg-color"]) >= 4.5, (stem, surface)
+    accents = theme["accents"]
+    assert len({accent["name"] for accent in accents}) == len(accents)
+    for accent in accents:
+        assert contrast(accent["color"], accent["foreground"]) >= 4.5, (stem, accent)
+    for semantic in ("destructive", "success", "warning"):
+        for part in ("bg-color", "fg-color", "color"):
+            key = f"{semantic}-{part}"
+            assert colors[key] == base["colors"][key], (stem, key)
+assert 'ThemePreference::Named("builtin:freequency-premium".to_owned())' in read("crates/rufin-core/src/settings/app.rs")
+print("PASS: six opt-in dark palette resources, theme registrations, default unchanged and opaque text/accent contrast >= 4.5:1; not a full rendered accessibility test.")
+
+
+# Preserve the accent circle and round its underlying box, not just the fill.
+css = read("crates/ui/resources/style.css")
+play = css.split("\n.player-play-button {", 1)[1].split("}", 1)[0]
+focus = css.split("\nbutton.player-play-button:focus-visible {", 1)[1].split("}", 1)[0]
+assert "border-radius: 999px;" in play and "radial-gradient(circle closest-side" in play
+assert "box-shadow: inset 0 0 0 2px var(--accent-fg-color);" in focus
+assert ".freequency-floating-player .player-play-button {" in css
+print("PASS: round play/pause box, glow and explicit keyboard focus style; rendered Windows check pending.")
+
+
+# Both sidebar modes point to the same independent Now Playing action.
+from xml.etree import ElementTree as ET
+nav = read("crates/ui/src/shell/shell/navigation.rs")
+assert 'adw::SidebarItem::new(&tr("Now Playing"))' in nav
+assert 'vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));' in nav
+assert 'let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");' in nav
+assert 'vinyl.set_tooltip_text(Some(&tr("Now Playing")));' in nav
+assert 'let accessible_label = tr(title);' in nav
+assert 'gtk::accessible::Property::Label(&accessible_label)' in nav
+assert 'translated.split_whitespace().collect::<Vec<_>>()' in nav
+assert 'Some(format!("{}\\n{}", words[0], words[1]))' in nav
+assert pt[(None, "Now Playing")][1] == ["Em execução"]
+icon = "scalable/actions/rufin-vinyl-symbolic.svg"
+icon_svg = read(f"resources/icons/hicolor/{icon}")
+root = ET.fromstring(icon_svg)
+assert root.attrib["viewBox"] == "0 0 16 16"
+assert "currentColor" in icon_svg and "<image" not in icon_svg
+assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-symbolic.svg")
+assert icon in read("crates/ui/src/ui_resource.rs")
+print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
+
+# Lyrics follow uses an absolute timestamp deadline and widget-driven animation.
+timing = read("crates/ui/src/player/lyrics/timing.rs")
+lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
+lyrics_state = read("crates/ui/src/player/lyrics/state.rs")
+events = read("crates/ui/src/shell/shell/events.rs")
+assert "deadline.saturating_sub(elapsed)" in timing.replace("\n", "").replace(" ", "")
+assert "observed_at.elapsed()," in timing
+assert "let anchor_lyrics_position = self.lyrics_position_millis(position_millis);" in timing
+assert "let current_position = if self.playback_advancing()" in lyrics_state
+assert "let observed_at = Instant::now();" in events
+assert ".update_lyrics_highlight_at(next_player.transport.position_millis, observed_at);" in events
+scroll_animation = lyrics_view.split("fn animate_lyrics_scroll(", 1)[1].split("fn centered_scroll_target(", 1)[0]
+assert "scroller.add_tick_callback" in scroll_animation and "timeout_add_local" not in scroll_animation
+assert "scroll_generation.get() != generation || !scroller.is_mapped()" in scroll_animation
+assert "is_gtk_enable_animations()" in scroll_animation
+assert "gap.saturating_sub(LYRICS_SCROLL_MS)" in lyrics_view and ".min(gap)" in lyrics_view
+lyric_style = css.split("\n.lyrics-line,\n.lyrics-instrumental {", 1)[1].split("}", 1)[0]
+active_lyric_style = css.split("\n.lyrics-row-active .lyrics-line {", 1)[1].split("}", 1)[0]
+assert "opacity 120ms" in lyric_style and "transform 160ms" in lyric_style
+assert "color 180ms" not in lyric_style and "font-weight" not in active_lyric_style
+for test in ("lyric_deadline_", "lyrics_finish_line", "rapid_lyrics_do_not_fall_back_to_long_scrolls"):
+    assert f"run_filter ui {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: lyric deadline/rate/offset hooks, frame-driven finite scrolling and short stable-metric transitions; compiled regressions and visual/audio checks pending.")
+
+# Timed lyrics provide immediate hover feedback, without affecting the sung row.
+hover_style = css.split("\nbutton.lyrics-row,\nbutton.lyrics-row:hover,", 1)[1].split("}", 1)[0]
+assert "transition: none;" in hover_style and "background-image: none;" in hover_style
+assert "button.lyrics-row:focus-visible" in hover_style
+assert "\n.lyrics-row:hover {" not in css
+timed_row = lyrics_view.split("let row: gtk::Widget = if let Some(start_millis) = line.start_millis {", 1)[1].split("} else {", 1)[0]
+assert 'row.set_cursor_from_name(Some("pointer"));' in timed_row
+assert "row.connect_clicked(move |_| seek(start_millis));" in timed_row
+print("PASS: timed lyric hover/press/focus state has no inherited transition; click-to-seek preserved. Windows response check pending.")
+
+# Distinguish the visibility switch, the tray appearance selector and ratings.
+assert pt[(None, "Show tray icon")][1] == ["Mostrar ícone na bandeja"]
+assert pt[(None, "Tray icon")][1] == ["Estilo do ícone da bandeja"]
+assert pt[(None, "Show star ratings")][1] == ["Mostrar avaliações por estrelas"]
+print("PASS: distinct Portuguese tray and star-rating settings labels.")
+
+# Metadata terminology: generic artwork does not imply an album-wide write.
+assert pt[(None, "Album artists")][1] == ["Artistas do álbum"]
+assert pt[(None, "Artwork")][1] == ["Imagem de capa"]
+assert pt[(None, "Album covers")][1] == ["Capas dos álbuns"]
+print("PASS: corrected Portuguese album artist and artwork terminology.")
+
+assert pt[(None, "Disc subtitle")][1] == ["Subtítulo do disco"]
+assert pt[(None, "Disc number")][1] == ["Número do disco"]
+assert pt[(None, "Secondary release types")][1] == ["Tipos secundários de lançamento"]
+assert pt[(None, "Artist sort")][1] == ["Ordenação do artista"]
+print("PASS: distinct disc-number/subtitle, secondary release types and artist sort metadata labels.")
+
+# Media drag previews must be dismissed on both the widget and native drag paths.
+media_drag = read("crates/ui/src/widgets/media_drag.rs")
+dismiss = media_drag.split("fn dismiss_drag_icon(", 1)[1].split("\n}", 1)[0]
+assert "set_visible(false)" in dismiss and "set_child(None::<&gtk::Widget>)" in dismiss
+assert "active_icon: Rc<RefCell<Option<glib::WeakRef<gtk::DragIcon>>>>" in media_drag
+for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performed", "connect_dnd_finished", "connect_cancel"):
+    assert signal in media_drag, signal
+assert "dismiss_last_media_drag_icon();" in media_drag
+assert "media_drag_content_provider(capture_collection_selection(" in media_drag
+print("PASS: shared media drag preview dismissal hooks and preserved drag payload; Windows drag lifecycle check pending.")
+
+web_artist = read("crates/ui/src/library/artist_web.rs")
+web_panel = read("crates/ui/src/player/right_panel.rs")
+web_menu = read("crates/ui/src/menus/media_menus.rs")
+web_backend = read("crates/metadata-lookup/src/images.rs")
+assert "artist_web::open" in web_panel and "artist_web::open" in web_menu
+assert "google.com/search?tbm=isch" not in web_panel
+assert "ArtworkQuery::ArtistWeb" in web_artist and "ArtworkQuery::ArtistWeb" in web_backend
+assert "allows_external_metadata_lookup()" in web_artist
+assert "freequency_artist_images.insert" in web_artist and 'join("artist-images")' in web_artist
+assert "metadata::download_artwork" in web_artist and "generation.get() != sequence" in web_artist
+assert "UriLauncher" not in web_artist
+assert pt[(None, "Search images on the web")][1] == ["Buscar imagens na web"]
+assert pt[(None, "Use artist image")][1] == ["Usar imagem do artista"]
+assert "run_filter metadata-lookup freequency_commons_search_filters_and_orders_images" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: native artist image search wiring, authorized network policy, selected image persistence and translations; online/Windows checks pending.")
+
+# Windows no-argument shortcuts activate the existing local GUI before startup.
+cli_main = read("crates/cli/src/lib.rs")
+cli_client = read("crates/cli/src/client.rs")
+instance = read("crates/cli/src/windows_instance.rs")
+launcher = read("crates/rufin/src/main.rs")
+shell_build = read("crates/ui/src/shell/shell/build.rs")
+assert '#[cfg(not(windows))]\n    if arguments.is_empty()' in cli_main
+assert "None => open(&arguments)" in cli_main
+assert 'client::request(connection, "POST", "/api/open", Some(&body))' in cli_main
+assert "client::connect_for_open()" in cli_main
+assert "allow_server_foreground(&pipe)" in cli_client
+assert "GetNamedPipeServerProcessId" in instance and "AllowSetForegroundWindow(pid)" in instance
+assert 'format!(r"Local\\{profile}-gtk-instance")' in instance
+assert "WAIT_ABANDONED" in instance and "ReleaseMutex(self.mutex)" in instance
+assert "crate::open(open_arguments)" in instance
+assert launcher.index("cli::claim_gui_instance(") < launcher.index("app::runtime_inputs(")
+assert launcher.index("return rufin_controller::run") < launcher.index("cli::claim_gui_instance(")
+assert "shell.startup.window_waits.take();" in shell_build
+assert "shell.chrome.application.activate();" in shell_build and "if !files.is_empty()" in shell_build
+assert "StoreInUse" in read("crates/library/src/db.rs")
+assert "freequency_empty_open_payload_is_window_only" in read("scripts/freequency/test-release-windows.sh")
+assert "freequency_windows_gui_mutex_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows shortcut activation, profile-scoped startup mutex, foreground handoff and unchanged Store protection; compiled and interactive checks pending.")
+
+# The native artist-video import uses the existing animation cache/render path;
+# packaging must retain the GStreamer factories even without role auto-detection.
+motion = read("crates/audio-processing/src/artist_motion.rs")
+photo = read("crates/ui/src/library/artist_photo.rs")
+for token in [
+    "MAX_SECONDS: u64 = 15", "MAX_EDGE: i32 = 720", "FPS: u32 = 20",
+    "INPUT_LIMIT: u64 = 128 * 1024 * 1024", "OUTPUT_LIMIT: usize = 32 * 1024 * 1024",
+    "uridecodebin3 name=decoder", "gst::StreamType::VIDEO",
+    'decoder.connect("select-stream"', "webpenc quality=80", "videorate",
+    "sink.try_pull_sample", "set_state(gst::State::Null)", 'b"ANIM", &[0; 6]',
+]:
+    assert token in motion, token
+assert ".seek" not in motion and "autoaudiosink" not in motion
+assert "videoparsersbad videorate webp" in cmake
+assert "    webpenc\n" in cmake
+for token in [
+    '"*.mp4"', '"*.webm"', 'join("artist-motion")', "prepare_motion(path)",
+    "artist_motion_webp(&path)", "valid_motion(imported.path())",
+    "request.cancelled = true", "file.keep()", "PreparedMotion::Original(path)",
+]:
+    assert token in photo, token
+assert "run_filter ui artist_motion_video_import_" in read("scripts/freequency/test-release-windows.sh")
+assert "run_filter audio-processing artist_motion_mux_" in read("scripts/freequency/test-release-windows.sh")
+for name in ["artist-motion.mp4", "artist-motion.webm", "artist-motion-too-long.webm"]:
+    assert (ROOT / "crates/ui/tests/fixtures" / name).is_file()
+    assert f'include_bytes!("../../tests/fixtures/{name}")' in photo
+assert pt[(None, "Select artist animation or video")][1] == ["Escolher imagem animada ou vídeo…"]
+print("PASS: bounded silent MP4/WebM import, WebP mux, native plugin packaging, existing artwork path, test fixtures and PT-BR labels; Rust and Windows player tests pending.")
+
+# System Tray 2.0: preference is a user choice and defaults off for old
+# profiles. Native window state is rechecked before hiding, and the original
+# activation route must stay in place.
+settings_app = read("crates/rufin-core/src/settings/app.rs")
+settings_file = read("crates/rufin-core/src/settings/file.rs")
+tray_ui = read("crates/ui/src/preferences/preferences/mod.rs")
+tray_lifecycle = read("crates/ui/src/shell/player/desktop/mod.rs")
+tray_native = read("crates/desktop-integration/src/tray.rs")
+application = read("crates/ui/src/shell/application.rs")
+assert '#[serde(default)]\n    pub freequency_minimize_to_tray: bool' in settings_app
+assert "freequency_minimize_to_tray: false" in settings_app
+assert "self.start_minimized = false;\n            self.freequency_minimize_to_tray = false;" in settings_app
+assert '("general.minimize_to_tray", "/freequency_minimize_to_tray")' in settings_file
+assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert "window_group.remove(&minimize_to_tray_row)" in tray_ui
+assert "|settings| &mut settings.freequency_minimize_to_tray" in tray_ui
+assert "minimize_to_tray_row_for_tray.set_visible(enabled)" in tray_ui
+assert "toplevel.connect_state_notify" in tray_lifecycle
+assert "was_minimized.replace(minimized)" in tray_lifecycle
+assert "current_surface != original_surface" in tray_lifecycle
+assert "current_surface.state().contains(ToplevelState::MINIMIZED)" in tray_lifecycle
+assert "if requested && shell.ensure_tray() {\n                    hide_to_tray(&shell);" in tray_lifecycle
+assert "window.unminimize();" in application
+assert "SETTINGS_ID => TrayIntent::OpenSettings" in tray_native
+assert 'MenuItem::with_id(SETTINGS_ID, tr("Open settings"), true, None)' in tray_native
+assert "desktop_integration::TrayIntent::OpenSettings" in tray_lifecycle
+assert "present_preferences_dialog(&shell)" in tray_lifecycle
+assert pt[(None, "Minimize to tray")][1] == ["Minimizar para a bandeja"]
+assert pt[(None, "Hide the window from the taskbar when minimized")][1] == ["Ocultar a janela da barra de tarefas ao minimizar"]
+for test in ("rufin-core freequency_minimize_to_tray_", "ui freequency_minimize_to_tray_",
+             "desktop-integration native_tray_menu_maps_every_command"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: opt-in Windows minimize-to-tray state checks, ordinary-minimize fallback, restored window presentation, persisted preference, menu settings action and PT-BR; Windows runtime tests pending.")
+
+# System Tray 2.0: event-driven playback summary and existing quick actions.
+tray_playback = read("crates/desktop-integration/src/tray_playback.rs")
+tray_events = read("crates/ui/src/shell/shell/events.rs")
+for token in [
+    'if private {', 'localization::tr("Private mode")',
+    'current.map_or_else(|| localization::tr("Nothing playing"), media_summary)',
+    'media.live.is_none() && !track.media_uri.trim().is_empty()',
+    'if let Some(live) = &media.live', '!live.announced',
+    'volume.is_finite()', '.take(512)', 'ch.is_control()',
+    'player.controls.muted',
+]:
+    assert token in tray_playback, token
+assert 'view.summary.replace(\'&\', "&&")' in tray_native
+assert 'self.favorite.set_enabled(view.favorite.is_some())' in tray_native
+assert 'self.quick.apply(view);' in tray_native
+for token in [
+    'FAVORITE_ID => TrayIntent::ToggleFavorite',
+    'VOLUME_UP_ID => TrayIntent::VolumeUp',
+    'VOLUME_DOWN_ID => TrayIntent::VolumeDown',
+    'MUTE_ID => TrayIntent::ToggleMute',
+]:
+    assert token in tray_native, token
+for token in [
+    'if previous.as_ref() != Some(&view)',
+    'tray.update_playback(&view)',
+    'self.settings.current.borrow().private()',
+    'TrayPlayback::favorite_target(',
+    'self.set_favorite(library::FavoriteTarget::Track(uri), !favorite)',
+    'actions::adjust_volume(&shell, 1.0)',
+    'actions::adjust_volume(&shell, -1.0)',
+    'actions::toggle_mute_shortcut(&shell)',
+]:
+    assert token in tray_lifecycle, token
+assert 'if !position_only {\n        // This also catches mute' in tray_events
+assert 'shell.refresh_tray_playback();' in tray_events
+assert pt[(None, "Unknown track")][1] == ["Faixa desconhecida"]
+assert "run_filter desktop-integration freequency_tray_playback_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows tray playback summary, private and radio guards, native action wiring, event-driven updates and PT-BR; compiled and interactive checks pending.")
+
+# Rating and hardware choice in the Windows tray, reusing the real source and
+# playback settings paths rather than new persistence or device enumeration.
+tray_outputs = read("crates/ui/src/player/outputs.rs")
+for token in [
+    'pub rating: Option<Option<u8>>',
+    'Self::favorite_target(player, private).map(|_|',
+    '.filter(|rating| (1..=10).contains(rating))',
+    'freequency_tray_playback_rating_uses_library_scale',
+]:
+    assert token in tray_playback, token
+for token in [
+    'let value = stars * 2;',
+    'self.rating.set_enabled(view.rating.is_some())',
+    'value @ (2 | 4 | 6 | 8 | 10)',
+    'id.strip_prefix(DEVICE_PREFIX)',
+    'self.quick.outputs.apply(local, selected, choices)',
+    'self.menu.set_enabled(*local)',
+    'REFRESH_OUTPUTS_ID => TrayIntent::RefreshAudioOutputs',
+]:
+    assert token in tray_native, token
+assert 'self.set_rating(library::FavoriteTarget::Track(uri), rating)' in tray_lifecycle
+assert 'crate::player::outputs::local_output_options(' in tray_lifecycle
+assert 'crate::player::outputs::select_tray_audio_output(&shell, id)' in tray_lifecycle
+assert 'tray_output_allowed(' in tray_outputs
+assert 'is_physical_output(output) && id.is_none_or' in tray_outputs
+assert 'discovered.iter().any(|output| output.id == id)' in tray_outputs
+assert 'update_playback_settings(|settings| settings.audio_output = id)' in tray_outputs
+assert 'shell.refresh_tray_audio_outputs();' in tray_outputs
+assert 'previous.playback.audio_output != current.playback.audio_output' in read("crates/ui/src/shell/shell/navigation.rs")
+assert pt[(None, "Clear rating")][1] == ["Limpar avaliação"]
+assert pt[(None, "Refresh devices")][1] == ["Atualizar dispositivos"]
+assert "run_filter ui freequency_tray_output_guard_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows tray ratings, stable audio device IDs, shared output cache and settings, physical-output guard and translations; hardware tests pending.")
+
+# Windows quick panel must stay a companion of the existing Shell, with
+# privacy-safe static artwork and event-driven position instead of a timer.
+quick_panel = read("crates/ui/src/shell/player/desktop/quick_panel.rs")
+assert 'QUICK_PANEL_ID => TrayIntent::OpenQuickPanel' in tray_native
+assert 'MenuItem::with_id(QUICK_PANEL_ID, tr("Open quick panel"), true, None)' in tray_native
+assert 'TrayIntent::OpenQuickPanel => shell.open_tray_panel()' in tray_lifecycle
+for token in [
+    'quick_panel: RefCell<Option<Rc<quick_panel::QuickPanel>>>',
+    'let existing = self.desktop.quick_panel.borrow().clone()',
+    'panel.window.destroy();',
+    'self.close_tray_panel();',
+    'self.refresh_tray_panel();',
+]:
+    assert token in tray_lifecycle, token
+for token in [
+    'pub struct TrayPanelMedia',
+    'return empty("Private mode")',
+    'artwork_binding: None',
+    'pub enum TrayPanelPosition',
+    'TrayPanelPosition::Hidden',
+    'if media.live.is_some()',
+    'freequency_tray_panel_hides_identity_artwork_and_position_in_private_mode',
+]:
+    assert token in tray_playback, token
+for token in [
+    'let window = gtk::Window::builder()',
+    'connect_close_request',
+    'gdk::Key::Escape',
+    'shell.products.playback.play_pause()',
+    'shell.toggle_tray_favorite()',
+    'shell.player_ui.apply_user_volume(scale.value() / 100.0)',
+    '!panel.syncing_volume.get()',
+    '!fixed && controls.volume_percent.is_some()',
+    'self.cover.set_paintable(None::<&gdk::Texture>)',
+    'shell.cached_cover(media, super::THUMB_COVER_SIZE)',
+    'COVER_INPUT_LIMIT: u64 = 16 * 1024 * 1024',
+    'spawn_blocking(move || decode_cached_cover(path))',
+    'generation != panel.cover_generation.get()',
+    'shell.settings.current.borrow().private()',
+    'widget_can_render(&self.window)',
+    'self.position.replace(Some(position)) == Some(position)',
+]:
+    assert token in quick_panel, token
+assert '.application(' not in quick_panel and 'timeout_add' not in quick_panel
+assert 'shell.refresh_tray_panel_position();' in tray_events
+assert 'shell.refresh_tray_panel_cover();' in read("crates/ui/src/shell/shell/build.rs")
+assert '.freequency-tray-panel .freequency-tray-cover' in read("crates/ui/resources/style.css")
+assert pt[(None, "Open quick panel")][1] == ["Abrir painel rápido"]
+assert pt[(None, "Quick panel")][1] == ["Painel rápido"]
+for test in ("desktop-integration freequency_tray_panel_", "ui freequency_tray_panel_cache_"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows companion quick panel, sole Shell ownership, privacy, bounded cached artwork and position updates; visual and hardware tests pending.")
+
+# Recognition 1.0 stage 1: one on-demand metadata-only Windows controller.
+recognition = read("crates/desktop-integration/src/recognition.rs")
+recognition_panel = read("crates/ui/src/shell/player/desktop/recognition_panel.rs")
+recognition_deps = read("crates/desktop-integration/Cargo.toml")
+for token in (
+    '"Media_Control"', '"Win32_System_WinRT"', 'windows-future = "0.3.2"',
+):
+    assert token in recognition_deps, token
+for token in (
+    'Manager::RequestAsync()', 'manager.GetSessions()', 'session.SourceAppUserModelId()',
+    'app_identity::STABLE_APP_ID', 'status == Status::Playing',
+    'if !playing(&session).unwrap_or(false)', 'operation.Cancel()',
+    'MAX_SESSIONS: u32 = 24', 'MAX_RESULTS: usize = 8',
+    'TOTAL_WAIT: Duration = Duration::from_secs(8)',
+    'freequency_recognition_cancelled_does_not_query_windows',
+):
+    assert token in recognition, token
+assert recognition.index('if own_session(&source)') < recognition.index('session.TryGetMediaPropertiesAsync()')
+for token in ('ActivateAudioInterfaceAsync(', 'IAudioCaptureClient', '.TryPlayAsync(', '.TrySkipNextAsync(', 'reqwest::'):
+    assert token not in recognition, token
+assert 'IDENTIFY_MUSIC_ID => TrayIntent::IdentifyMusic' in tray_native
+assert 'MenuItem::with_id(IDENTIFY_MUSIC_ID, tr("Identify music"), true, None)' in tray_native
+assert 'TrayIntent::IdentifyMusic => shell.identify_music()' in tray_lifecycle
+assert 'recognition_panel::RecognitionState::open(self)' in tray_lifecycle
+assert 'self.desktop.recognition.privacy_changed(self)' in tray_lifecycle
+assert 'self.desktop.recognition.close()' in tray_lifecycle
+assert 'shell.identify_music();' in nav
+assert 'button.set_visible(cfg!(target_os = "windows"));' in nav
+navigation_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
+for ident in ('recognition_brand_button', 'recognition_rail_button'):
+    button = navigation_ui.find(f".//object[@id='{ident}']")
+    assert button is not None and button.get("class") == "GtkButton"
+    assert button.find("property[@name='visible']").text == "false"
+    assert ident in nav
+assert navigation_ui.find(".//object[@id='recognition_rail_button']/property[@name='height-request']").text == "44"
+for token in (
+    'shell.settings.current.borrow().no_third_parties()',
+    'if state.running.borrow().is_some()', 'spawn_blocking(move || identify_external_sessions',
+    'cancel.store(true, Ordering::Relaxed)', 'Arc::ptr_eq(current, &cancel)',
+    'Rc::ptr_eq(&old, &current)', 'if blocked(&shell)', 'panel.clear_results()',
+    'shell.search_session.set_mode(library::SearchMode::Title)',
+    'shell.search_session.submit()', 'chooser.save_future(Some(&panel.window))',
+    'if blocked(&shell) || !current || file.path().is_none()',
+    'file.replace_contents_future(', 'gdk::Key::Escape',
+):
+    assert token in recognition_panel, token
+assert 'timeout_add' not in recognition_panel and '.application(' not in recognition_panel
+assert pt[(None, "Identify music")][1] == ["Identificar música"]
+assert pt[(None, "Save discovery")][1] == ["Salvar descoberta"]
+assert "run_filter desktop-integration freequency_recognition_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: on-demand Windows media-session lookup, shared entry points, cancellation, privacy, metadata-only results and explicit save; Windows API and visual checks pending.")
+
+# The expanded mark grows inside the original square; the compact rail is unchanged.
+brand_image = next(i for i in navigation_ui.findall(".//object[@class='GtkImage']")
+                   if i.find("./property[@name='icon-name']") is not None
+                   and i.find("./property[@name='icon-name']").text == "local.freequency.player")
+assert brand_image.find("./property[@name='pixel-size']").text == "144"
+assert navigation_ui.find(".//object[@id='recognition_rail_button']//object[@class='GtkImage']/property[@name='pixel-size']").text == "32"
+print("PASS: expanded logo at 144 logical px, preserved compact logo and matched glow geometry; visual check pending.")
+
+# Topbar & Connectivity: the grouped and pinned presentations share the
+# real controller, casting and rooms widgets, and preserve separate local audio.
+topbar = read("crates/ui/src/shell/shell/topbar.rs")
+topbar_ui = ET.fromstring(read("crates/ui/resources/shell/topbar.ui"))
+assert topbar_ui.find(".//object[@id='connect_menu']/property[@name='tooltip-text']").text == "Connect"
+for ident in ("back", "forward", "controller", "casting_host", "rooms"):
+    assert len(topbar_ui.findall(f".//object[@id='{ident}']")) == 1
+for token in (
+    'saved.effective(self.narrow.get() || self.mini.get())',
+    'self.close_connection_popups();',
+    'self.controller.upcast_ref()', 'self.casting_host.upcast_ref()', 'self.rooms.upcast_ref()',
+    'host.append(widget)', 'host.reorder_child_after(widget, previous_pinned)',
+    'self.connect_rows[index].set_visible(!pinned)',
+    'self.connect_menu.set_visible(effective.has_grouped())',
+    'self.navigation.set_visible(true)', 'self.forward.set_visible(library && !mini)',
+    'controller::bind_popover(&shell, &self.controller)',
+    'rooms::bind_popover(shell, &self.rooms)',
+    'button.popup()', 'button.emit_clicked()',
+    'icon.has_css_class("active-output")', 'self.rooms.has_css_class("accent")',
+):
+    assert token in topbar, token
+# No new network discovery when the group itself opens.
+assert 'connect_menu.set_create_popup_func' not in topbar
+assert 'topbar.casting_host.append(&player_controls.output_button)' in read("crates/ui/src/shell/shell/build.rs")
+assert 'present_local_output_popover(button, &app)' in read("crates/ui/src/player/bottom.rs")
+assert 'Some(&shell.chrome.window)' in read("crates/ui/src/preferences/preferences/rooms.rs")
+layout_settings = read("crates/rufin-core/src/settings/layout.rs")
+assert 'pub struct ConnectShortcuts' in layout_settings
+assert 'connect_shortcuts: ConnectShortcuts::default()' in layout_settings
+assert '("layout.connect_shortcuts", "/layout/connect_shortcuts")' in settings
+prefs_ui = ET.fromstring(read("crates/ui/resources/preferences/appearance.ui"))
+for ident in ('pin_controller', 'pin_casting', 'pin_rooms', 'topbar_reset'):
+    assert prefs_ui.find(f".//object[@id='{ident}']") is not None
+prefs = read("crates/ui/src/preferences/preferences/customization.rs")
+assert 'layout.connect_shortcuts = ConnectShortcuts::default()' in prefs
+assert 'self.settings.current.borrow().layout.connect_shortcuts' in read("crates/ui/src/shell/shell/layout.rs")
+assert 'run_filter rufin-core freequency_connect_shortcuts_' in read("scripts/freequency/test-release-windows.sh")
+assert pt[(None, "Remote controller")][1] == ["Controlador remoto"]
+assert pt[(None, "Shared rooms")][1] == ["Salas compartilhadas"]
+assert pt[(None, "Top bar")][1] == ["Barra superior"]
+print("PASS: grouped/pinned Connect controls, startup defaults, persistence mapping, mini access, separate physical audio, and PT-BR; actual nested popover/connectivity checks pending.")
+
+# The approved sidebar-owned controls replace the duplicate topbar/playback toggles.
+assert topbar_ui.find(".//object[@id='sidebar']") is None
+panel_controls = read("crates/ui/src/shell/shell/panel_controls.rs")
+for token in (
+    "shell_layout.set_measure_overlay(tab, false)",
+    "shell_layout.set_clip_overlay(tab, true)",
+    "right_frame.append(right_slot)",
+    "right_split.set_end_child(Some(&right_frame))",
+    "set_visible(&self.left_tab, !shown)",
+    "set_visible(&self.right_tab, !right_shown)",
+    "shell.toggle_active_left_sidebar_size()",
+    "split.set_show_sidebar(!split.shows_sidebar())",
+    "shell.set_right_sidebar_visible(true)",
+    "shell.set_right_sidebar_visible(false)",
+    "right_sidebar_fits_when_shown",
+    "freequency_panel_edge_reopen_fits_without_changing_profiles",
+):
+    assert token in panel_controls, token
+build = read("crates/ui/src/shell/shell/build.rs")
+assert "panel_controls.left_frame(&sidebar_layers)" in build
+assert "shell.chrome.panel_controls.bind(&shell)" in build
+layout = read("crates/ui/src/shell/shell/layout.rs")
+assert "self.chrome.panel_controls.sync(" in layout
+bottom = read("crates/ui/src/player/bottom.rs")
+library_actions = bottom.split("pub fn bottom_player_actions(", 1)[1].split("\n}", 1)[0]
+assert "BottomPlayerActions::Queue" not in library_actions
+assert "if seat {" in bottom and "self.apply_bottom_player_actions(BottomPlayerActions::Queue);" in bottom
+assert 'fullscreen_queue_button("Queue")' in bottom
+assert "queue_shell.toggle_right_panel();" not in bottom
+ET.fromstring(read("resources/icons/hicolor/scalable/actions/rufin-sidebar-collapse-left-symbolic.svg"))
+for key in (
+    "Collapse left sidebar", "Hide left sidebar", "Show left sidebar",
+    "Hide right sidebar", "Show right sidebar",
+    "Make the window wider to show the right sidebar",
+):
+    assert pt[(None, key)][1]
+assert "run_filter ui freequency_panel_edge_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: sidebar headers, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
+
+# Album Experience, first increment: static wiring, not rendered UI/playback.
+album_detail = read("crates/ui/src/library/album_detail_view.rs")
+showcase = read("crates/ui/src/library/detail_showcase.rs")
+disc_table = read("crates/ui/src/library/collections.rs")
+album_template = ET.fromstring(read("crates/ui/resources/routes/detail_showcase.ui"))
+assert album_template.find(".//object[@id='release_category']") is not None
+disc_template = ET.fromstring(read("crates/ui/resources/routes/disc_header.ui"))
+assert disc_template.find(".//object[@id='play_disc']") is not None
+for token in (
+    "ShowcaseShape::Album",
+    "album_release_label",
+    "freequency_album_categories",
+    "freequency_album_category_respects_manual_override_and_reset",
+):
+    assert token in album_detail, token
+for token in (
+    "album.tile.connect_static_texture_state",
+    "replace_band_stops(rufin_core::artwork::showcase_band(&[], 0, 0, 0))",
+    "imp.actions.measure(gtk::Orientation::Vertical, text_width)",
+    "freequency_album_showcase_keeps_cover_inside_band",
+):
+    assert token in showcase, token
+for token in (
+    "album_disc_selection(&rows, header.start())",
+    "list.section_heading(start)?",
+    "album_disc_member_range(start, list.section(start), list.n_items())?",
+    "view.members()?.clone()",
+    "ranges: Some(vec![range])",
+    "library::QueuePlacement::Replace { anchor_index: 0 }",
+    "freequency_album_disc_range_uses_only_the_current_section",
+):
+    assert token in disc_table, token
+for key in ("Studio album", "Live album", "Other release", "Play disc"):
+    assert pt[(None, key)][1], key
+assert "run_filter ui freequency_album_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: album-specific header and disc playback wiring, exact section range and PT-BR strings; live GTK/playback checks pending.")
+
+# Keep the album detail action and grid in sync without rebuilding a playing queue.
+showcase = read("crates/ui/src/library/detail_showcase.rs")
+grid_cells = read("crates/ui/src/library/grid_cells.rs")
+current_track = read("crates/ui/src/widgets/mounted_route.rs")
+assert "current.belongs_to_album(uri)" in grid_cells
+assert "current.belongs_to_album(&album.media_uri)" in showcase
+assert "view.is_current_album(shell.current.borrow().as_ref())" in showcase
+assert "shell.products.playback.play_pause();" in showcase
+assert "shell.register_current_route_track_selection" in showcase
+assert "freequency_album_playback_matches_paused_and_playing_tracks_independent_of_origin" in current_track
+assert "freequency_album_playback_uses_context_only_when_album_metadata_is_missing" in current_track
+assert album_template.find(".//object[@id='play_icon']") is not None
+assert "freequency_album_playback_actions_reflect_current_and_paused_state" in showcase
+assert "opening_pipe_timeout(_activate_window)" in cli_client
+assert "freequency_windows_gui_mutex_activation_can_wait_for_busy_pipe" in cli_client
+# Guard only the embedded preferences header; nested dialogs and other titlebars keep their behavior.
+preferences = read("crates/ui/src/preferences/preferences/mod.rs")
+assert "guard_embedded_preferences_header(&page_header)" in preferences
+assert "gtk::PropagationPhase::Capture" in preferences
+assert "widget.is::<gtk::Button>()" in preferences
+assert "widget.is::<gtk::Editable>()" in preferences
+print("PASS: same-commit CI gate, shared album transport state, busy-pipe retry and scoped preferences header guard; native validation pending.")

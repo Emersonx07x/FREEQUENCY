@@ -1,0 +1,256 @@
+//! On-demand external media-session identification. This is supplied metadata,
+//! not acoustic recognition. No audio capture, remote calls, or control of
+//! another app's media session.
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExternalTrack {
+    pub source: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RecognitionBatch {
+    pub tracks: Vec<ExternalTrack>,
+    /// Some sessions could not be inspected, lacked a title, or exceeded a limit.
+    pub incomplete: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecognitionError {
+    Cancelled,
+    TimedOut,
+    Unavailable,
+}
+
+/// Filter the registered app identifiers (all profiles), plus the executable
+/// forms some desktop session providers use if the explicit AUMID is absent.
+/// Match complete identities, not arbitrary substrings of an external app ID.
+fn own_session(source: &str) -> bool {
+    let source = source.trim();
+    let leaf = source.rsplit(['\\', '/']).next().unwrap_or(source);
+    [
+        app_identity::APP_ID,
+        app_identity::STABLE_APP_ID,
+        app_identity::DEVELOPMENT_APP_ID,
+        app_identity::NIGHTLY_APP_ID,
+        "app.rufin.rufin",
+        "app.rufin.rufin.Devel",
+        "app.rufin.rufin.Nightly",
+        "rufin.exe",
+        "freequency.exe",
+        "rufin",
+        "freequency",
+    ]
+    .iter()
+    .any(|identity| source.eq_ignore_ascii_case(identity) || leaf.eq_ignore_ascii_case(identity))
+}
+
+fn clean(value: &str, limit: usize) -> String {
+    let value = value.chars().take(1024)
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>();
+    let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = value.chars();
+    let mut result = chars.by_ref().take(limit).collect::<String>();
+    if chars.next().is_some() {
+        result.push('…');
+    }
+    result
+}
+
+fn external_track(source: &str, title: &str, artist: &str, album: &str) -> Option<ExternalTrack> {
+    let title = clean(title, 180);
+    let source_label = clean(source, 100);
+    if source_label.is_empty() || title.is_empty() || own_session(source) {
+        return None;
+    }
+    Some(ExternalTrack {
+        source: source_label,
+        title,
+        artist: clean(artist, 120),
+        album: clean(album, 120),
+    })
+}
+
+#[cfg(target_os = "windows")]
+mod native {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+    use windows::Media::Control::{
+        GlobalSystemMediaTransportControlsSession as Session,
+        GlobalSystemMediaTransportControlsSessionManager as Manager,
+        GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
+    };
+    use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize};
+    use windows::core::RuntimeType;
+    use windows_future::{AsyncStatus, IAsyncOperation};
+
+    const TOTAL_WAIT: Duration = Duration::from_secs(8);
+    const SESSION_WAIT: Duration = Duration::from_millis(1_500);
+    const MAX_SESSIONS: u32 = 24;
+    const MAX_RESULTS: usize = 8;
+
+    // The worker owns this apartment, and releases every session before
+    // uninitializing it. RequestAsync is not run on the GTK thread.
+    struct Apartment;
+    impl Apartment {
+        fn enter() -> Result<Self, RecognitionError> {
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| RecognitionError::Unavailable)?;
+            Ok(Self)
+        }
+    }
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            unsafe { RoUninitialize() };
+        }
+    }
+
+    fn wait<T: RuntimeType + 'static>(
+        operation: IAsyncOperation<T>,
+        deadline: Instant,
+        cancel: &AtomicBool,
+    ) -> Result<T, RecognitionError> {
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = operation.Cancel();
+                return Err(RecognitionError::Cancelled);
+            }
+            if Instant::now() >= deadline {
+                let _ = operation.Cancel();
+                return Err(RecognitionError::TimedOut);
+            }
+            match operation.Status().map_err(|_| RecognitionError::Unavailable)? {
+                AsyncStatus::Completed => return operation.GetResults().map_err(|_| RecognitionError::Unavailable),
+                AsyncStatus::Started => std::thread::sleep(Duration::from_millis(25)),
+                _ => return Err(RecognitionError::Unavailable),
+            }
+        }
+    }
+
+    fn playing(session: &Session) -> Result<bool, RecognitionError> {
+        session.GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+            .map(|status| status == Status::Playing)
+            .map_err(|_| RecognitionError::Unavailable)
+    }
+
+    /// A single bounded pass, only when explicitly requested by the user.
+    /// It never calls TryPlay/Skip/etc., reads an audio device, or performs
+    /// external lookups. OS metadata can be missing or stale.
+    pub fn identify_external_sessions(cancel: &AtomicBool) -> Result<RecognitionBatch, RecognitionError> {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(RecognitionError::Cancelled);
+        }
+        let _apartment = Apartment::enter()?;
+        let deadline = Instant::now() + TOTAL_WAIT;
+        let manager = wait(Manager::RequestAsync().map_err(|_| RecognitionError::Unavailable)?, deadline, cancel)?;
+        let sessions = manager.GetSessions().map_err(|_| RecognitionError::Unavailable)?;
+        let count = sessions.Size().map_err(|_| RecognitionError::Unavailable)?;
+        let mut batch = RecognitionBatch { incomplete: count > MAX_SESSIONS, ..Default::default() };
+        for index in 0..count.min(MAX_SESSIONS) {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(RecognitionError::Cancelled);
+            }
+            if Instant::now() >= deadline || batch.tracks.len() >= MAX_RESULTS {
+                batch.incomplete = true;
+                break;
+            }
+            let Ok(session) = sessions.GetAt(index) else {
+                batch.incomplete = true;
+                continue;
+            };
+            let Ok(source) = session.SourceAppUserModelId() else {
+                batch.incomplete = true;
+                continue;
+            };
+            let source = source.to_string_lossy();
+            if source.trim().is_empty() {
+                batch.incomplete = true;
+                continue;
+            }
+            if own_session(&source) {
+                continue;
+            }
+            match playing(&session) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => { batch.incomplete = true; continue; }
+            }
+            let Ok(operation) = session.TryGetMediaPropertiesAsync() else {
+                batch.incomplete = true;
+                continue;
+            };
+            let properties = match wait(operation, deadline.min(Instant::now() + SESSION_WAIT), cancel) {
+                Ok(properties) => properties,
+                Err(RecognitionError::Cancelled) => return Err(RecognitionError::Cancelled),
+                Err(_) => { batch.incomplete = true; continue; }
+            };
+            // Do not report a session that stopped or paused during the read.
+            if !playing(&session).unwrap_or(false) {
+                batch.incomplete = true;
+                continue;
+            }
+            let title = properties.Title().map(|value| value.to_string_lossy()).unwrap_or_default();
+            let artist = properties.Artist().map(|value| value.to_string_lossy()).unwrap_or_default();
+            let album = properties.AlbumTitle().map(|value| value.to_string_lossy()).unwrap_or_default();
+            if let Some(track) = external_track(&source, &title, &artist, &album) {
+                if !batch.tracks.contains(&track) {
+                    batch.tracks.push(track);
+                }
+            } else {
+                batch.incomplete = true;
+            }
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(RecognitionError::Cancelled);
+        }
+        Ok(batch)
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use native::identify_external_sessions;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn freequency_recognition_cancelled_does_not_query_windows() {
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        assert_eq!(
+            identify_external_sessions(&cancel),
+            Err(RecognitionError::Cancelled),
+        );
+    }
+
+    #[test]
+    fn freequency_recognition_excludes_registered_player_and_executable_paths() {
+        for source in [
+            app_identity::STABLE_APP_ID, app_identity::DEVELOPMENT_APP_ID, app_identity::NIGHTLY_APP_ID,
+            "LOCAL.FREEQUENCY.PLAYER", "C:\\Apps\\FREEQUENCY\\rufin.exe", "C:/Apps/freequency.exe",
+        ] {
+            assert!(own_session(source), "{source}");
+            assert!(external_track(source, "Title", "Artist", "Album").is_none());
+        }
+        assert!(!own_session("Other.Freequency.Radio"));
+        assert!(!own_session("Browser.App"));
+        assert!(external_track("Browser.App", "Title", "", "").is_some());
+    }
+
+    #[test]
+    fn freequency_recognition_does_not_invent_metadata_and_bounds_text() {
+        assert!(external_track("", "Title", "Artist", "Album").is_none());
+        assert!(external_track("Browser", " \n\t ", "Artist", "Album").is_none());
+        let track = external_track("Browser", "  A\t&B\nC ", "", "").unwrap();
+        assert_eq!(track.title, "A &B C");
+        assert!(track.artist.is_empty() && track.album.is_empty());
+        let long = external_track("Browser", &"á".repeat(200), "", "").unwrap();
+        assert_eq!(long.title.chars().count(), 181);
+        assert!(long.title.ends_with('…'));
+    }
+}

@@ -13,6 +13,10 @@ mod client;
 mod controls;
 mod endpoint;
 mod verbs;
+#[cfg(windows)]
+mod windows_instance;
+#[cfg(windows)]
+pub use windows_instance::{GuiInstance, claim_gui_instance};
 
 pub use endpoint::endpoint;
 pub use verbs::{VERBS, Verb, usage};
@@ -25,8 +29,17 @@ const MISUSED: u8 = 2;
 /// own start.
 pub fn run(arguments: impl Iterator<Item = OsString>) -> Option<ExitCode> {
     let arguments = arguments.collect::<Vec<_>>();
-    let first = arguments.first()?;
-    let verb = first.to_str().and_then(verbs::find);
+    // Unix desktops already activate their existing GtkApplication. On Windows
+    // the Start Menu launches the executable without arguments, so send the
+    // same local open request as a file association, with an empty file list.
+    #[cfg(not(windows))]
+    if arguments.is_empty() {
+        return None;
+    }
+    let verb = arguments
+        .first()
+        .and_then(|first| first.to_str())
+        .and_then(verbs::find);
     if verb.is_none()
         && arguments
             .iter()
@@ -132,19 +145,34 @@ fn open(arguments: &[OsString]) -> Result<Option<()>, Failure> {
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let Some(connection) = client::connect().map_err(failed)? else {
+    let Some(connection) = client::connect_for_open().map_err(failed)? else {
         return Ok(None);
     };
     // The desktop's permission to raise a window, which it gave to this process.
     let activation = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
         .into_iter()
         .find_map(|name| std::env::var(name).ok().filter(|token| !token.is_empty()));
-    let body = json!({ "files": files, "activation": activation }).to_string();
+    let body = open_payload(&files, activation.as_deref());
     let (status, mut answer) =
         client::request(connection, "POST", "/api/open", Some(&body)).map_err(failed)?;
     let mut read = Vec::new();
     answer.read_to_end(&mut read).map_err(failed)?;
     succeeded(status, &read).map(Some)
+}
+
+fn open_payload(files: &[String], activation: Option<&str>) -> String {
+    json!({ "files": files, "activation": activation }).to_string()
+}
+
+#[cfg(test)]
+mod activation_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_empty_open_payload_is_window_only() {
+        let body: Value = serde_json::from_str(&open_payload(&[], None)).unwrap();
+        assert_eq!(body, json!({"files": [], "activation": null}));
+    }
 }
 
 /// Reads a route's answer.

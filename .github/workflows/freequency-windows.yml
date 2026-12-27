@@ -1,13 +1,10 @@
-
-name: FREEQUENCY - Windows x64
+name: FREEQUENCY - Windows x64 (0.3.1 dev)
 
 on:
   workflow_dispatch:
-    inputs:
-      run_regression_tests:
-        description: "Run focused Rust regression tests (longer build)"
-        type: boolean
-        default: false
+  push:
+    branches:
+      - freequency-0.3.1-dev
 
 permissions:
   contents: read
@@ -17,7 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Same-commit test gate; GitHub does not schedule the installer if it fails.
+  regressions:
+    uses: ./.github/workflows/freequency-regressions.yml
   installer:
+    needs: regressions
     runs-on: windows-latest
     timeout-minutes: 150
 
@@ -34,7 +35,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-stage-030.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/freequency/validate-release-030.py
+          python scripts/freequency/validate-release-031.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSYS2 UCRT64
@@ -66,6 +67,7 @@ jobs:
           set -euo pipefail
           msgfmt --check --check-format -o /dev/null locales/pt_BR.po
           bash -n scripts/freequency/build-windows.sh
+          bash -n scripts/freequency/test-release-windows.sh
 
       - name: Restore Rust build cache
         uses: actions/cache/restore@v4
@@ -74,7 +76,7 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
           restore-keys: |
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
@@ -83,10 +85,23 @@ jobs:
         shell: msys2 {0}
         run: bash scripts/freequency/build-windows.sh
 
-      - name: Focused Rust regression tests
-        if: ${{ inputs.run_regression_tests }}
-        shell: msys2 {0}
-        run: bash scripts/freequency/test-release-windows.sh
+      - name: Verify installer and record checksum
+        shell: pwsh
+        run: |
+          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.3.1-setup.exe' -ErrorAction Stop
+          if ($file.Length -le 0) { throw "The installer is empty." }
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.3.1-setup.exe.sha256'
+          Write-Host "Installer: $($file.Length) bytes; SHA256: $hash"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: FREEQUENCY-0.3.1-dev-Windows-x64
+          path: |
+            dist/FREEQUENCY-0.3.1-setup.exe
+            dist/FREEQUENCY-0.3.1-setup.exe.sha256
+          if-no-files-found: error
 
       - name: Save Rust build cache
         if: ${{ !cancelled() && steps.build-env.outcome == 'success' }}
@@ -97,22 +112,4 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Verify installer and record checksum
-        shell: pwsh
-        run: |
-          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.3.0-setup.exe' -ErrorAction Stop
-          if ($file.Length -le 0) { throw "The installer is empty." }
-          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.3.0-setup.exe.sha256'
-          Write-Host "Installer: $($file.Length) bytes; SHA256: $hash"
-
-      - name: Upload installer
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: FREEQUENCY-Windows-x64
-          path: |
-            dist/FREEQUENCY-0.3.0-setup.exe
-            dist/FREEQUENCY-0.3.0-setup.exe.sha256
-          if-no-files-found: error
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer

@@ -1,4 +1,8 @@
 pub(crate) mod lifecycle;
+#[cfg(target_os = "windows")]
+mod quick_panel;
+#[cfg(target_os = "windows")]
+mod recognition_panel;
 
 use std::cell::Cell;
 use std::cell::RefCell;
@@ -37,6 +41,12 @@ pub(crate) struct DesktopState {
     pub(crate) notifications: Rc<desktop_integration::Notifications>,
     tray: RefCell<Option<desktop_integration::Tray>>,
     tray_command_source: RefCell<Option<glib::SourceId>>,
+    #[cfg(target_os = "windows")]
+    tray_playback: RefCell<Option<desktop_integration::TrayPlayback>>,
+    #[cfg(target_os = "windows")]
+    quick_panel: RefCell<Option<Rc<quick_panel::QuickPanel>>>,
+    #[cfg(target_os = "windows")]
+    recognition: recognition_panel::RecognitionState,
     /// GTK's cookie while playback keeps the computer from suspending; 0 when GTK refused.
     suspend_inhibit: Cell<Option<u32>>,
     #[cfg(target_os = "linux")]
@@ -81,6 +91,12 @@ impl DesktopState {
             notifications: desktop_integration::Notifications::new(application.clone().upcast()),
             tray: RefCell::new(None),
             tray_command_source: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            tray_playback: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            quick_panel: RefCell::new(None),
+            #[cfg(target_os = "windows")]
+            recognition: Default::default(),
             suspend_inhibit: Cell::new(None),
             #[cfg(target_os = "linux")]
             background_access: Cell::new(BackgroundAccess::Unavailable),
@@ -117,7 +133,10 @@ impl Shell {
         self.chrome.window.set_visible(false);
         self.shutdown_tray();
         #[cfg(target_os = "windows")]
-        desktop_integration::jump_list::clear();
+        {
+            self.desktop.recognition.close();
+            desktop_integration::jump_list::clear();
+        }
 
         let products = self.products.clone();
         let storage_reset = Rc::clone(&self.storage_reset);
@@ -290,6 +309,11 @@ impl Shell {
         if committed.tray_enabled {
             self.ensure_tray();
         } else {
+            // Do not strand a window hidden by a tray preference if that
+            // preference is changed while the main window is not visible.
+            if !self.chrome.window.is_visible() && !self.quitting.get() {
+                self.present_from_tray();
+            }
             self.shutdown_tray();
         }
     }
@@ -427,10 +451,17 @@ impl Shell {
             };
         *self.desktop.tray.borrow_mut() = Some(tray);
         self.install_tray_command_pump(receiver);
+        #[cfg(target_os = "windows")]
+        self.refresh_tray_playback();
         true
     }
 
     fn shutdown_tray(&self) {
+        #[cfg(target_os = "windows")]
+        {
+            *self.desktop.tray_playback.borrow_mut() = None;
+            self.close_tray_panel();
+        }
         if let Some(source) = self.desktop.tray_command_source.borrow_mut().take() {
             source.remove();
         }
@@ -440,6 +471,12 @@ impl Shell {
     }
 
     pub(crate) fn refresh_tray(&self) {
+        #[cfg(target_os = "windows")]
+        self.desktop.recognition.privacy_changed(self);
+        // Private mode must remove the track text immediately, without waiting
+        // for a new playback projection or fetching any metadata.
+        #[cfg(target_os = "windows")]
+        self.refresh_tray_playback();
         let settings = self.settings.current.borrow();
         if let Some(tray) = self.desktop.tray.borrow().as_ref() {
             tray.update(
@@ -447,6 +484,126 @@ impl Shell {
                 settings.application.offline,
                 settings.symbolic_tray_icon,
             );
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_playback(&self) {
+        let tray = self.desktop.tray.borrow();
+        let Some(tray) = tray.as_ref() else { return };
+        let private = self.settings.current.borrow().private();
+        let view = desktop_integration::TrayPlayback::from_view(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        );
+        let mut previous = self.desktop.tray_playback.borrow_mut();
+        if previous.as_ref() != Some(&view) {
+            tray.update_playback(&view);
+            *previous = Some(view);
+        }
+        drop(previous);
+        self.refresh_tray_audio_outputs();
+        self.refresh_tray_panel();
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn identify_music(self: &Rc<Self>) {
+        recognition_panel::RecognitionState::open(self);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn open_tray_panel(self: &Rc<Self>) {
+        if self.quitting.get() || self.desktop.tray.borrow().is_none() {
+            return;
+        }
+        let existing = self.desktop.quick_panel.borrow().clone();
+        let panel = existing.unwrap_or_else(|| {
+            let panel = quick_panel::QuickPanel::new(self);
+            *self.desktop.quick_panel.borrow_mut() = Some(Rc::clone(&panel));
+            panel
+        });
+        // Populate before presentation to avoid flashing a previous track.
+        panel.refresh(self);
+        if panel.window.surface()
+            .and_then(|surface| surface.dynamic_cast::<gtk::gdk::Toplevel>().ok())
+            .is_some_and(|surface| surface.state().contains(gtk::gdk::ToplevelState::MINIMIZED))
+        {
+            panel.window.unminimize();
+        }
+        panel.window.present();
+    }
+
+    #[cfg(target_os = "windows")]
+    fn close_tray_panel(&self) {
+        let panel = self.desktop.quick_panel.borrow_mut().take();
+        if let Some(panel) = panel {
+            panel.window.destroy();
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn refresh_tray_panel(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh(self);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_panel_position(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh_position(self);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_panel_cover(&self) {
+        let panel = self.desktop.quick_panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.refresh_cover(self);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn refresh_tray_audio_outputs(&self) {
+        let tray = self.desktop.tray.borrow();
+        let Some(tray) = tray.as_ref() else { return };
+        let local = matches!(self.products.playback.playback_output(), playback::PlaybackOutput::Local);
+        let selected = self.settings.current.borrow().playback.audio_output.clone();
+        let choices = crate::player::outputs::local_output_options(
+            &self.player_ui.controls.audio_outputs.borrow(),
+            selected.as_deref(),
+        );
+        tray.update_audio_outputs(local, selected, choices);
+    }
+
+    #[cfg(target_os = "windows")]
+    fn set_tray_rating(&self, rating: Option<u8>) {
+        if rating.is_some_and(|rating| !matches!(rating, 2 | 4 | 6 | 8 | 10)) {
+            return;
+        }
+        let private = self.settings.current.borrow().private();
+        let target = desktop_integration::TrayPlayback::favorite_target(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        )
+        .map(|(uri, _)| uri.to_owned());
+        if let Some(uri) = target {
+            self.set_rating(library::FavoriteTarget::Track(uri), rating);
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn toggle_tray_favorite(self: &Rc<Self>) {
+        let private = self.settings.current.borrow().private();
+        let target = desktop_integration::TrayPlayback::favorite_target(
+            self.player_ui.selected_playback().as_deref(),
+            private,
+        )
+        .map(|(uri, favorite)| (uri.to_owned(), favorite));
+        if let Some((uri, favorite)) = target {
+            self.set_favorite(library::FavoriteTarget::Track(uri), !favorite);
         }
     }
 
@@ -462,6 +619,14 @@ impl Shell {
             while let Ok(intent) = receiver.try_recv() {
                 match intent {
                     desktop_integration::TrayIntent::Present => shell.present_from_tray(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::OpenQuickPanel => shell.open_tray_panel(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::IdentifyMusic => shell.identify_music(),
+                    desktop_integration::TrayIntent::OpenSettings => {
+                        shell.present_from_tray();
+                        crate::preferences::preferences::present_preferences_dialog(&shell);
+                    }
                     desktop_integration::TrayIntent::PlayPause => {
                         shell.products.playback.play_pause();
                     }
@@ -470,6 +635,30 @@ impl Shell {
                     }
                     desktop_integration::TrayIntent::NextTrack => {
                         shell.products.playback.next();
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::ToggleFavorite => shell.toggle_tray_favorite(),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::SetRating(rating) => shell.set_tray_rating(rating),
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::SelectAudioOutput(id) => {
+                        crate::player::outputs::select_tray_audio_output(&shell, id);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::RefreshAudioOutputs => {
+                        crate::player::outputs::warm_audio_output_cache(&shell);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::VolumeUp => {
+                        crate::shell::shell::actions::adjust_volume(&shell, 1.0);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::VolumeDown => {
+                        crate::shell::shell::actions::adjust_volume(&shell, -1.0);
+                    }
+                    #[cfg(target_os = "windows")]
+                    desktop_integration::TrayIntent::ToggleMute => {
+                        crate::shell::shell::actions::toggle_mute_shortcut(&shell);
                     }
                     desktop_integration::TrayIntent::TogglePrivateMode => {
                         let enabled = !shell.settings.current.borrow().application.private_mode;
@@ -493,6 +682,8 @@ impl Shell {
     }
 
     fn present_from_tray(&self) {
+        #[cfg(target_os = "windows")]
+        self.close_tray_panel();
         crate::shell::application::present_window(&self.chrome.window);
     }
 }
@@ -510,6 +701,7 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
     #[cfg(target_os = "windows")]
     {
         attach_taskbar(shell);
+        attach_minimize_to_tray(shell);
         desktop_integration::jump_list::publish();
     }
     let close_shell = Rc::clone(shell);
@@ -535,6 +727,90 @@ fn attach_taskbar(shell: &Rc<Shell>) {
             .media_controls
             .attach_window(surface.handle().0);
     }
+    if shell.chrome.window.is_realized() {
+        attach(shell);
+    }
+    let weak = Rc::downgrade(shell);
+    shell.chrome.window.connect_realize(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            attach(&shell);
+        }
+    });
+}
+
+/// A normal minimize remains a normal minimize unless the user opts in.
+/// Check actual surface state rather than intercepting a particular button
+/// so the Windows taskbar and system shortcuts follow the same policy.
+#[cfg(any(target_os = "windows", test))]
+fn minimize_to_tray_requested(
+    settings: &UiSettings,
+    visible: bool,
+    minimized: bool,
+    quitting: bool,
+) -> bool {
+    settings.tray_enabled
+        && settings.freequency_minimize_to_tray
+        && visible
+        && minimized
+        && !quitting
+}
+
+#[cfg(target_os = "windows")]
+fn attach_minimize_to_tray(shell: &Rc<Shell>) {
+    use gtk::gdk::{Toplevel, ToplevelState};
+
+    fn attach(shell: &Rc<Shell>) {
+        let Some(toplevel) = shell.chrome.window.surface()
+            .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+        else {
+            return;
+        };
+        let was_minimized = Cell::new(toplevel.state().contains(ToplevelState::MINIMIZED));
+        let weak = Rc::downgrade(shell);
+        toplevel.connect_state_notify(move |toplevel| {
+            let minimized = toplevel.state().contains(ToplevelState::MINIMIZED);
+            if was_minimized.replace(minimized) || !minimized {
+                return;
+            }
+            let Some(shell) = weak.upgrade() else { return };
+            if !minimize_to_tray_requested(
+                &shell.settings.current.borrow(),
+                shell.chrome.window.is_visible(),
+                minimized,
+                shell.quitting.get(),
+            ) {
+                return;
+            }
+            // Leave the native state-notify callback before hiding the window.
+            // By then Windows may have restored it or the surface may have
+            // changed: check the current state and preferences again.
+            let weak = Rc::downgrade(&shell);
+            let original_surface = toplevel.clone();
+            glib::idle_add_local_once(move || {
+                let Some(shell) = weak.upgrade() else { return };
+                let Some(current_surface) = shell.chrome.window.surface()
+                    .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+                else {
+                    return;
+                };
+                if current_surface != original_surface {
+                    return;
+                }
+                let requested = minimize_to_tray_requested(
+                    &shell.settings.current.borrow(),
+                    shell.chrome.window.is_visible(),
+                    current_surface.state().contains(ToplevelState::MINIMIZED),
+                    shell.quitting.get(),
+                );
+                // A failed tray creation must leave the ordinary minimized
+                // window in the taskbar so the user can always restore it.
+                if requested && shell.ensure_tray() {
+                    hide_to_tray(&shell);
+                }
+            });
+        });
+    }
+
     if shell.chrome.window.is_realized() {
         attach(shell);
     }
@@ -636,6 +912,22 @@ pub(crate) fn present_initial_window(shell: &Rc<Shell>, force_visible: bool) {
 #[cfg(test)]
 mod tests {
     use super::close_should_hide;
+
+    #[test]
+    fn freequency_minimize_to_tray_only_when_opted_in_and_an_actual_minimize() {
+        let mut settings = super::UiSettings::default();
+        settings.tray_enabled = true;
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+        settings.freequency_minimize_to_tray = true;
+        assert!(super::minimize_to_tray_requested(&settings, true, true, false));
+        assert!(!settings.keep_running_after_close);
+        assert!(!settings.start_minimized);
+        assert!(!super::minimize_to_tray_requested(&settings, true, false, false));
+        assert!(!super::minimize_to_tray_requested(&settings, false, true, false));
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, true));
+        settings.tray_enabled = false;
+        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+    }
 
     #[test]
     fn close_setting_off_never_hides() {

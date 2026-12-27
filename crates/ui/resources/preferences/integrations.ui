@@ -188,7 +188,7 @@
                         <child>
                           <object class="AdwPreferencesGroup">
                             <property name="title" translatable="yes">Your API key</property>
-                            <property name="description" translatable="yes">Required. Last.fm answers only keys whose owner has a Last.fm Pro subscription.</property>
+                            <property name="description" translatable="yes">Creating a new Last.fm API key requires Pro. Existing keys can scrobble without Pro.</property>
                             <child>
                               <object class="AdwPasswordEntryRow" id="lastfm_api_key">
                                 <property name="title" translatable="yes">API key</property>

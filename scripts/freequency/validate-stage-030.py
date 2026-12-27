@@ -334,7 +334,8 @@ assert "freequency_artist_motion: bool = true" in settings
 assert "settings.appearance.freequency_artist_motion && !settings.application.decorative_motion_reduced()" in photo
 assert photo.index('local_candidate(path, "freequency-artist-photo")') < photo.index('local_candidate(path, "freequency-artist-motion")')
 assert "file.take(IMAGE_LIMIT + 1)" in photo
-assert "tokio::task::spawn_blocking(move || valid_motion(&check))" in photo
+assert "tokio::task::spawn_blocking(move || prepare_motion(path))" in photo
+assert "if valid_motion(&path)" in photo
 assert "Animation::new(bytes.into(), 128)" in photo
 assert artist.count("super::artist_photo::motion_binding(") == 2
 assert "super::artist_photo::binding(&shell, &row)" in read("crates/ui/src/library/grid_cells.rs")
@@ -352,7 +353,7 @@ assert "if presenting_frame.get()" in tile
 assert "freequency_artist_motion" in read("crates/ui/src/preferences/preferences/themes.rs")
 assert "serde_json.workspace = true" in read("crates/ui/Cargo.toml").split("[dev-dependencies]")[0]
 for key, value in {
-    "Select animated artist image": "Escolher imagem animada do artista…",
+    "Select artist animation or video": "Escolher imagem animada ou vídeo…",
     "Remove animated artist image": "Remover imagem animada do artista",
     "Choose an animated GIF or WebP up to 32 MB.": "Escolha um GIF ou WebP animado de até 32 MB.",
     "Artist Motion": "Artist Motion",
@@ -365,7 +366,7 @@ print("PASS: stage 3D Artist Motion selection, local validation, still fallback,
 
 # Compact rail: independent vinyl action shares the route button's presentation.
 nav = read("crates/ui/src/shell/shell/navigation.rs")
-assert 'let vinyl = rail_item_button("Visualization", "rufin-audio-x-generic-symbolic");' in nav
+assert 'let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");' in nav
 assert 'vinyl.set_action_name(Some("win.toggle-vinyl-player"));' in nav
 assert 'let button = rail_item_button(descriptor.title, descriptor.icon_name);' in nav
 assert 'let text = gtk::Label::new(Some(&compact_sidebar_label_text(title)));' in nav
@@ -373,9 +374,9 @@ assert 'const COMPACT_NAV_ICON_SIZE: i32 = 24;' in nav
 assert 'icon.set_pixel_size(COMPACT_NAV_ICON_SIZE);' in nav
 assert 'icon.set_size_request(COMPACT_NAV_ICON_SIZE, COMPACT_NAV_ICON_SIZE);' in nav
 assert 'icon.add_css_class("nav-icon");' in nav
-assert 'adw::SidebarItem::new(&tr("Visualization"))' in nav
-assert 'msgid "Visualization"\nmsgstr "Visualização"' in read("locales/pt_BR.po")
-assert 'msgid "Visualization"\nmsgstr ""' in read("locales/rufin.pot")
+assert 'adw::SidebarItem::new(&tr("Now Playing"))' in nav
+assert 'msgid "Now Playing"\nmsgstr "Em execução"' in read("locales/pt_BR.po")
+assert 'msgid "Now Playing"\nmsgstr ""' in read("locales/rufin.pot")
 print("PASS: compact vinyl icon, localized label, shared layout and action.")
 
 # Stage 3E: adaptive identity, theme contrast, real alpha contour and intensity.
@@ -403,11 +404,18 @@ assert "brand_glow::install" in nav
 assert "fn masks(occupied:" in glow and "if occupied[index] { continue; }" in glow
 assert "local.freequency.player.png" in glow
 assert "TextureDownloader::new(&texture)" in glow and "alpha| *alpha >= 96" in glow
-assert "LOGO_SIZE: usize = 112" in glow
 brand_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
-assert any(i.find("./property[@name='pixel-size']") is not None
-    and i.find("./property[@name='pixel-size']").text == "112"
-    for i in brand_ui.findall(".//object[@class='GtkImage']"))
+brand_size = int(re.search(r"const LOGO_SIZE: usize = (\d+);", glow)[1])
+mask_size = int(re.search(r"const SIZE: usize = (\d+);", glow)[1])
+halo_radius = int(re.search(r"const RADIUS: usize = (\d+);", glow)[1])
+assert mask_size >= brand_size + 2 * halo_radius
+brand_overlay = next(o for o in brand_ui.findall(".//object[@class='GtkOverlay']")
+                     if o.find(".//object[@id='brand_neon']") is not None)
+brand_image = next(i for i in brand_overlay.findall(".//object[@class='GtkImage']")
+                   if i.find("./property[@name='icon-name']").text == "local.freequency.player")
+assert int(brand_image.find("./property[@name='pixel-size']").text) == brand_size
+assert all(int(brand_overlay.find(f"./property[@name='{dim}-request']").text) >= mask_size
+           for dim in ("width", "height"))
 assert "mask_surface(&self.edge" in glow and "cr.arc(" not in glow
 assert "area.connect_unmap" in glow and "id.remove()" in glow
 assert "window_can_render" in glow and "33_333" in glow

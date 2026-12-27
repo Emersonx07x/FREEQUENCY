@@ -6,8 +6,8 @@ use gtk::{cairo, gio, glib};
 
 use super::Shell;
 
-const SIZE: usize = 144;
-const LOGO_SIZE: usize = 112; // navigation.ui GtkImage
+const SIZE: usize = 166;
+const LOGO_SIZE: usize = 144; // navigation.ui GtkImage
 const MARGIN: usize = (SIZE - LOGO_SIZE) / 2;
 const RADIUS: usize = 8;
 const ICON_RESOURCE: &str =
@@ -66,7 +66,7 @@ impl Glow {
         downloader.set_format(gtk::gdk::MemoryFormat::R8g8b8a8);
         let (pixels, stride) = downloader.download_bytes();
         let (w, h) = (texture.width() as usize, texture.height() as usize);
-        // Match the GtkImage's logical 112px footprint. Alpha threshold leaves
+        // Match the GtkImage's logical LOGO_SIZE footprint. Alpha threshold leaves
         // the faint translucent background/shadow out of the contour.
         let mut occupied = vec![false; SIZE*SIZE];
         for y in 0..LOGO_SIZE {
@@ -93,7 +93,8 @@ impl Glow {
         if let Some(phase) = phase {
             let center_x = f64::from(width)/2.0;
             let center_y = f64::from(height)/2.0;
-            let (dx,dy) = (phase.cos()*58.0, phase.sin()*58.0);
+            let reach = LOGO_SIZE as f64 / 2.0 + 2.0;
+            let (dx,dy) = (phase.cos()*reach, phase.sin()*reach);
             let gradient = cairo::LinearGradient::new(
                 center_x-dx, center_y-dy, center_x+dx, center_y+dy);
             gradient.add_color_stop_rgba(0.0, r,g,b, 0.18*strength);

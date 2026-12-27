@@ -88,6 +88,12 @@
           </object>
         </child>
         <child>
+          <object class="AdwSwitchRow" id="minimize_to_tray_row">
+            <property name="title" translatable="yes">Minimize to tray</property>
+            <property name="subtitle" translatable="yes">Hide the window from the taskbar when minimized</property>
+          </object>
+        </child>
+        <child>
           <object class="AdwSwitchRow" id="keep_running_row">
             <property name="title" translatable="yes">Keep Rufin running after closing the window</property>
           </object>

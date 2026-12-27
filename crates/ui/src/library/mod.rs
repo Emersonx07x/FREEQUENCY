@@ -10,6 +10,7 @@ mod album_detail;
 mod album_detail_view;
 mod artist;
 pub(crate) mod artist_photo;
+pub(crate) mod artist_web;
 mod artist_releases;
 pub(crate) mod discography;
 pub(crate) mod cards;

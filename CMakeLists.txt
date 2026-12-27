@@ -85,7 +85,7 @@ endif()
 string(REGEX REPLACE [=[^version = "([^"]+)".*]=] "\\1" RUFIN_VERSION
   "${RUFIN_VERSION_LINE}")
 if(RUFIN_BUILD_IDENTITY STREQUAL "stable" OR RUFIN_BUILD_IDENTITY STREQUAL "development")
-  set(RUFIN_VERSION "0.3.0") # FREEQUENCY version; keep the upstream Cargo.lock intact.
+  set(RUFIN_VERSION "0.3.1") # FREEQUENCY version; keep the upstream Cargo.lock intact.
 endif()
 if(NOT RUFIN_NIGHTLY_VERSION STREQUAL "")
   if(NOT RUFIN_NIGHTLY_VERSION MATCHES [=[^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$]=])
@@ -146,7 +146,7 @@ set(RUFIN_REQUIRED_GSTREAMER_PLUGINS
   aiff alaw apetag asf audioparsers autodetect fdkaac flac gme id3demux
   isomp4 libav matroska mpg123 musepack mulaw ogg openmpt opus opusparse
   pbtypes replaygain speex vorbis wavpack wavparse
-  jpeg pango subparse videoconvertscale videoparsersbad
+  jpeg pango subparse videoconvertscale videoparsersbad videorate webp
 )
 if(APPLE)
   # Homebrew's libav supplies AAC; its package does not include FDK-AAC.
@@ -242,6 +242,8 @@ if(RUFIN_VALIDATE_DEVELOPMENT_RUNTIME)
     jpegenc
     textoverlay
     videoconvertscale
+    videorate
+    webpenc
   )
   if(APPLE)
     list(APPEND RUFIN_REQUIRED_GSTREAMER_ELEMENTS avdec_aac)

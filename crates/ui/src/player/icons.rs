@@ -140,8 +140,8 @@ pub fn mix_icon_button(label: &str) -> gtk::Button {
     widget_icon_button(label, &transport_image("rufin-mix-symbolic"))
 }
 
-pub fn queue_sidebar_button(label: &str) -> (gtk::Button, gtk::Image) {
-    let icon = gtk::Image::from_icon_name("rufin-sidebar-collapse-right-symbolic");
+pub fn fullscreen_queue_button(label: &str) -> gtk::Button {
+    let icon = gtk::Image::from_icon_name("rufin-queue-symbolic");
     let button = gtk::Button::new();
     button.add_css_class("icon-button");
     button.add_css_class("flat");
@@ -150,13 +150,5 @@ pub fn queue_sidebar_button(label: &str) -> (gtk::Button, gtk::Image) {
     button.set_tooltip_text(Some(&label));
     button.update_property(&[gtk::accessible::Property::Label(&label)]);
     button.set_child(Some(&icon));
-    (button, icon)
-}
-
-pub fn set_queue_sidebar_icon(icon: &gtk::Image, visible: bool) {
-    icon.set_icon_name(Some(if visible {
-        "rufin-sidebar-collapse-right-symbolic"
-    } else {
-        "rufin-sidebar-expand-right-symbolic"
-    }));
+    button
 }

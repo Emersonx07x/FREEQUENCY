@@ -1,8 +1,9 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
+use rufin_core::settings::layout::ConnectShortcuts;
 
-use super::{Shell, layout::ResolvedLeftSidebarMode};
+use super::Shell;
 
 pub(crate) struct Topbar {
     pub window_content: gtk::Box,
@@ -20,7 +21,6 @@ pub(crate) struct Topbar {
     search_shortcut: adw::ShortcutLabel,
     pub menu: gtk::MenuButton,
     fullscreen_toggle: gtk::Button,
-    sidebar: gtk::Button,
     navigation: gtk::Box,
     /// Holds the fullscreen player's own buttons, ahead of the library's.
     player_host: gtk::Box,
@@ -31,7 +31,11 @@ pub(crate) struct Topbar {
     controller: gtk::MenuButton,
     rooms: gtk::MenuButton,
     room_offer: std::cell::RefCell<Option<Box<dyn Fn(&str)>>>,
-    playback_targets: gtk::Box,
+    pinned_targets: gtk::Box,
+    connect_menu: gtk::MenuButton,
+    connect_rows: [adw::ActionRow; 3],
+    connect_hosts: [gtk::Box; 3],
+    effective_shortcuts: std::cell::Cell<Option<ConnectShortcuts>>,
     pub casting_host: gtk::Box,
     mini_title: adw::WindowTitle,
     /// Stands in for the title while the fullscreen player shows what is playing itself.
@@ -126,7 +130,6 @@ impl Topbar {
             search_shortcut: adw::ShortcutLabel,
             menu: gtk::MenuButton,
             fullscreen_toggle: gtk::Button,
-            sidebar: gtk::Button,
             navigation: gtk::Box,
             player_host: gtk::Box,
             back: gtk::Button,
@@ -135,7 +138,8 @@ impl Topbar {
             source: gtk::MenuButton,
             controller: gtk::MenuButton,
             rooms: gtk::MenuButton,
-            playback_targets: gtk::Box,
+            pinned_targets: gtk::Box,
+            connect_menu: gtk::MenuButton,
             casting_host: gtk::Box,
             mini_title: adw::WindowTitle,
         });
@@ -163,6 +167,30 @@ impl Topbar {
         titlebar.set_vexpand(false);
         titlebar.set_minimum_size(Some(0), None);
         window_content.prepend(&titlebar);
+        // Group the actual existing controls, not proxies or additional
+        // connection services. The individual popup is opened only on demand.
+        let connect_popover = gtk::Popover::new();
+        connect_popover.add_css_class("freequency-connect-popover");
+        connect_popover.set_position(gtk::PositionType::Bottom);
+        let list = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .css_classes(["boxed-list"])
+            .width_request(238)
+            .build();
+        let connect_rows = [
+            adw::ActionRow::builder().title(localization::tr("Remote controller")).build(),
+            adw::ActionRow::builder().title(localization::tr("Casting")).build(),
+            adw::ActionRow::builder().title(localization::tr("Shared rooms")).build(),
+        ];
+        let connect_hosts = std::array::from_fn(|index| {
+            let host = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+            host.set_valign(gtk::Align::Center);
+            connect_rows[index].add_suffix(&host);
+            list.append(&connect_rows[index]);
+            host
+        });
+        connect_popover.set_child(Some(&list));
+        connect_menu.set_popover(Some(&connect_popover));
         Self {
             window_content,
             content_host,
@@ -176,7 +204,6 @@ impl Topbar {
             search_shortcut,
             menu,
             fullscreen_toggle,
-            sidebar,
             navigation,
             player_host,
             back,
@@ -186,7 +213,11 @@ impl Topbar {
             controller,
             rooms,
             room_offer: std::cell::RefCell::new(None),
-            playback_targets,
+            pinned_targets,
+            connect_menu,
+            connect_rows,
+            connect_hosts,
+            effective_shortcuts: std::cell::Cell::new(None),
             casting_host,
             mini_title,
             no_title: gtk::Box::new(gtk::Orientation::Horizontal, 0),
@@ -209,30 +240,103 @@ impl Topbar {
         self.mini_title.set_subtitle(artist);
     }
 
-    /// A narrow window keeps navigation and search; the controller and output buttons move to the
-    /// fullscreen player's bar. The mini player keeps only the window controls and what is playing.
-    pub fn apply_window_size(&self, narrow: bool, mini: bool, playback_targets_host: &gtk::Box) {
+    /// Group all shortcuts in narrow/mini layouts without changing their saved
+    /// visibility. The single Connect button stays in the header even in mini.
+    pub fn apply_window_size(
+        &self,
+        narrow: bool,
+        mini: bool,
+        playback_targets_host: &gtk::Box,
+        shortcuts: ConnectShortcuts,
+    ) {
         if narrow {
             self.header.add_css_class("narrow");
         } else {
             self.header.remove_css_class("narrow");
         }
         self.narrow.set(narrow);
-        let targets_host = if narrow || mini {
-            playback_targets_host
-        } else {
-            &self.navigation
-        };
-        if self.playback_targets.parent().as_ref() != Some(targets_host.upcast_ref()) {
-            if let Some(parent) = self.playback_targets.parent().and_downcast::<gtk::Box>() {
-                parent.remove(&self.playback_targets);
-            }
-            targets_host.append(&self.playback_targets);
-        }
-        // Empty, the player's host for them would add a gap after its buttons.
-        playback_targets_host.set_visible(narrow || mini);
         self.mini.set(mini);
+        playback_targets_host.set_visible(false);
+        self.apply_connection_shortcuts(shortcuts);
         self.sync_mode();
+    }
+
+    fn cast_button(&self) -> Option<gtk::Button> {
+        self.casting_host.first_child()?.downcast().ok()
+    }
+
+    /// Popdowns precede reparenting. In particular the cast popup owns discovery
+    /// work that its existing closed handler cancels.
+    fn close_connection_popups(&self) {
+        for button in [&self.controller, &self.rooms] {
+            if button.popover().is_some_and(|popover| popover.is_visible()) {
+                button.popdown();
+            }
+        }
+        if let Some(button) = self.cast_button() {
+            let mut child = button.first_child();
+            while let Some(current) = child {
+                child = current.next_sibling();
+                if let Ok(popover) = current.downcast::<gtk::Popover>() {
+                    popover.popdown();
+                }
+            }
+        }
+        if self.connect_menu.popover().is_some_and(|popover| popover.is_visible()) {
+            self.connect_menu.popdown();
+        }
+    }
+
+    fn apply_connection_shortcuts(&self, saved: ConnectShortcuts) {
+        let effective = saved.effective(self.narrow.get() || self.mini.get());
+        if self.effective_shortcuts.get() == Some(effective) {
+            return;
+        }
+        self.close_connection_popups();
+        self.effective_shortcuts.set(Some(effective));
+        let widgets: [&gtk::Widget; 3] = [
+            self.controller.upcast_ref(),
+            self.casting_host.upcast_ref(),
+            self.rooms.upcast_ref(),
+        ];
+        let mut previous_pinned: Option<&gtk::Widget> = None;
+        for (index, (widget, pinned)) in widgets.into_iter().zip(effective.pins()).enumerate() {
+            let host = if pinned { &self.pinned_targets } else { &self.connect_hosts[index] };
+            if widget.parent().as_ref() != Some(host.upcast_ref()) {
+                if let Some(parent) = widget.parent().and_downcast::<gtk::Box>() {
+                    parent.remove(widget);
+                }
+                host.append(widget);
+            }
+            if pinned {
+                host.reorder_child_after(widget, previous_pinned);
+                previous_pinned = Some(widget);
+            }
+            self.connect_rows[index].set_visible(!pinned);
+        }
+        self.pinned_targets.set_visible(previous_pinned.is_some());
+        self.connect_menu.set_visible(effective.has_grouped());
+        self.refresh_connect_indicator();
+    }
+
+    /// Don't lose the existing room and casting active-state affordances
+    /// when their controls are grouped. The tooltip and accessible label
+    /// convey the state as well as the accent.
+    fn refresh_connect_indicator(&self) {
+        let pins = self.effective_shortcuts.get().unwrap_or_default();
+        let casting = self.cast_button().and_then(|button| button.child())
+            .is_some_and(|icon| icon.has_css_class("active-output"));
+        let active = (!pins.casting && casting)
+            || (!pins.rooms && self.rooms.has_css_class("accent"));
+        let label = if active {
+            self.connect_menu.add_css_class("accent");
+            localization::tr("Connect (active session)")
+        } else {
+            self.connect_menu.remove_css_class("accent");
+            localization::tr("Connect")
+        };
+        self.connect_menu.set_tooltip_text(Some(&label));
+        self.connect_menu.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
     /// Puts the fullscreen player's own buttons at the start of the header.
@@ -255,16 +359,15 @@ impl Topbar {
         let library = !player || mini;
         // A button hidden while it was pressed or under the pointer would fade out of that look
         // when shown again: the buttons take their look at once as the header changes.
-        if self.sidebar.is_visible() != library {
+        if self.back.is_visible() != (library && !mini) {
             crate::player::fullscreen::arrive(&self.header, "settling");
         }
-        self.sidebar.set_visible(library);
         // The player's buttons take the library's slots; an empty host would shift them.
         self.player_host.set_visible(!library);
-        self.back.set_visible(library);
-        self.forward.set_visible(library && !self.narrow.get());
+        self.back.set_visible(library && !mini);
+        self.forward.set_visible(library && !mini);
         self.source.set_visible(library);
-        self.navigation.set_visible(!mini);
+        self.navigation.set_visible(true); // Connect stays accessible in mini.
         self.actions.set_visible(!mini);
         let title_widget: &gtk::Widget = if mini || (player && title) {
             self.mini_title.upcast_ref()
@@ -316,6 +419,38 @@ impl Topbar {
         crate::preferences::preferences::controller::bind_popover(&shell, &self.controller);
         let offer = crate::preferences::preferences::rooms::bind_popover(shell, &self.rooms);
         self.room_offer.replace(Some(Box::new(offer)));
+        // Rows select the same widgets exposed as individually pinned shortcuts.
+        // Clicking Connect itself does not open any of the three nested popups.
+        let controller = self.controller.downgrade();
+        self.connect_rows[0].set_activatable(true);
+        self.connect_rows[0].connect_activated(move |_| {
+            if let Some(button) = controller.upgrade() { button.popup(); }
+        });
+        if let Some(button) = self.cast_button() {
+            let cast = button.downgrade();
+            self.connect_rows[1].set_activatable(true);
+            self.connect_rows[1].connect_activated(move |_| {
+                if let Some(button) = cast.upgrade() { button.emit_clicked(); }
+            });
+            if let Some(icon) = button.child() {
+                let weak = Rc::downgrade(shell);
+                icon.connect_notify_local(Some("css-classes"), move |_, _| {
+                    if let Some(shell) = weak.upgrade() { shell.chrome.topbar.refresh_connect_indicator(); }
+                });
+            }
+        }
+        let rooms = self.rooms.downgrade();
+        self.connect_rows[2].set_activatable(true);
+        self.connect_rows[2].connect_activated(move |_| {
+            if let Some(button) = rooms.upgrade() { button.popup(); }
+        });
+        let weak = Rc::downgrade(shell);
+        self.rooms.connect_notify_local(Some("css-classes"), move |_, _| {
+            if let Some(shell) = weak.upgrade() { shell.chrome.topbar.refresh_connect_indicator(); }
+        });
+        let shortcuts = shell.settings.current.borrow().layout.connect_shortcuts;
+        self.apply_connection_shortcuts(shortcuts);
+
         let weak = Rc::downgrade(shell);
         self.source.set_create_popup_func(move |button| {
             if let Some(shell) = weak.upgrade() {
@@ -328,33 +463,5 @@ impl Topbar {
                 crate::widgets::interactions::replace_native_menu_checkmarks(&popover);
             }
         });
-
-        let weak = Rc::downgrade(shell);
-        self.sidebar.connect_clicked(move |_| {
-            if let Some(shell) = weak.upgrade() {
-                if shell.left_sidebar_mode() == ResolvedLeftSidebarMode::Hidden && shell.layout_width() < 900 {
-                    let split = &shell.navigation_view.split_view;
-                    split.set_show_sidebar(!split.shows_sidebar());
-                } else {
-                    gtk::prelude::ActionGroupExt::activate_action(
-                        &shell.chrome.window,
-                        "toggle-left-sidebar",
-                        None,
-                    );
-                }
-            }
-        });
-    }
-
-    pub fn update_sidebar(&self, mode: ResolvedLeftSidebarMode) {
-        let label = match mode {
-            ResolvedLeftSidebarMode::Full => "Collapse sidebar",
-            ResolvedLeftSidebarMode::Compact => "Recolher menu lateral",
-            ResolvedLeftSidebarMode::Hidden => "Show sidebar",
-        };
-        let label = localization::tr(label);
-        self.sidebar.set_tooltip_text(Some(&label));
-        self.sidebar
-            .update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 }

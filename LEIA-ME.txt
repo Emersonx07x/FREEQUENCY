@@ -1,13 +1,12 @@
-FREEQUENCY v0.3.0 — Candidato para Windows
-===========================================
-O pacote de atualização contém arquivos cumulativos do projeto nativo derivado do Rufin. Aplique-os sobre seu checkout da base existente antes de compilar. NÃO contém um EXE pronto.
+FREEQUENCY 0.3.1-dev — Desenvolvimento antecipado
+================================================
+Nao e uma atualizacao pronta para instalar. Nao substituir a versao 0.3.0
+em validacao com esta copia.
 
-1. Leia README-FREEQUENCY-PTBR.md para requisitos e instruções.
-2. Para compilar em seu Windows: instale MSYS2, atualize UCRT64 e execute
-   Compilar-Windows.cmd ou scripts/freequency/build-windows.sh.
-3. Quando a compilação concluir, procure dist/FREEQUENCY-0.3.0-setup.exe.
-4. Se preferir a compilação em nuvem, use o workflow manual do GitHub Actions.
+Leia freequency/PREPARACAO-0.3.1.md e freequency/ROADMAP-0.3.1.md.
 
-GPL-3.0-or-later; LICENSE original incluída.
+As instrucoes LEIA-ME-UPDATE.md e README-FREEQUENCY-PTBR.md da base 0.3.0
+sao referencia historica enquanto a 0.3.1 estiver em desenvolvimento.
+
+GPL-3.0-or-later; LICENSE original incluida.
 Origem: https://github.com/rufin-app/rufin
-Commit da base: 03bf00d886bbc6959efc392a2cbdf83d226997e2

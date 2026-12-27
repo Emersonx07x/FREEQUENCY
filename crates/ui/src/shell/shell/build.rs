@@ -79,6 +79,7 @@ pub async fn build(
         app_content_overlay: gtk::Overlay,
         app_content_stack: gtk::Stack,
         upper: gtk::Box,
+        shell_layout: gtk::Overlay,
         split_view: adw::OverlaySplitView,
         content_row: gtk::Box,
         left_resize_handle: gtk::Box,
@@ -224,6 +225,8 @@ pub async fn build(
     crate::objects!(navigation_builder, navigation_resource, {
         normal_nav_panel: gtk::Box,
         brand_neon: gtk::DrawingArea,
+        recognition_brand_button: gtk::Button,
+        recognition_rail_button: gtk::Button,
         sidebar_modes: gtk::Overlay,
         normal_nav: gtk::Box,
         normal_nav_routes: adw::Sidebar,
@@ -241,6 +244,11 @@ pub async fn build(
     let route_host = content_chrome.route_host;
     let route_loading = content_chrome.route_loading;
     let startup_loading_status = content_chrome.route_loading_status;
+    let panel_controls = super::panel_controls::PanelControls::new(
+        &shell_layout,
+        &content_chrome.right_split,
+        &content_chrome.right_panel_slot,
+    );
     let player_right_panel = build_right_panel(
         &visualizer.sidebar_area,
         &settings,
@@ -267,7 +275,7 @@ pub async fn build(
     let morph = super::sidebar_morph::SidebarMorph::new();
     sidebar_layers.add_overlay(&morph);
     sidebar_layers.set_clip_overlay(&morph, true);
-    split_view.set_sidebar(Some(&sidebar_layers));
+    split_view.set_sidebar(Some(&panel_controls.left_frame(&sidebar_layers)));
     app_content_overlay.add_overlay(&fullscreen_player.root);
     app_content_overlay.set_measure_overlay(&fullscreen_player.root, false);
     app_content_overlay.set_clip_overlay(&fullscreen_player.root, true);
@@ -295,6 +303,7 @@ pub async fn build(
         application: app.clone(),
         window,
         topbar,
+        panel_controls,
         root_stack,
         app_root_overlay,
         app_content_overlay,
@@ -309,6 +318,8 @@ pub async fn build(
         left_resize_handle,
         normal_nav_panel,
         brand_neon,
+        recognition_brand_button,
+        recognition_rail_button,
         normal_nav,
         normal_nav_routes,
         normal_nav_pins,
@@ -364,6 +375,8 @@ pub async fn build(
                         let player = shell.player_ui.selected_playback().as_deref().cloned();
                         shell.refresh_now_playing_notification(player.as_ref());
                         shell.update_media_controls();
+                        #[cfg(target_os = "windows")]
+                        shell.refresh_tray_panel_cover();
                     }
                 })
             },
@@ -476,11 +489,20 @@ pub async fn build(
             let Some(shell) = weak.upgrade() else {
                 break;
             };
+            if shell.quitting.get() {
+                if let Some((_, answer)) = opening.command {
+                    let _ = answer.send(Err("Rufin is closing".into()));
+                }
+                continue;
+            }
             let answer = opening.command.map(|(activation, answer)| {
                 // The desktop's opens come with the window already raised; a command's do not.
                 if let Some(activation) = activation {
                     shell.chrome.window.set_startup_id(&activation);
                 }
+                // A second shortcut is an explicit request to show the window.
+                // Do not let a pending initial "start minimized" restore hide it again.
+                let _ = shell.startup.window_waits.take();
                 shell.chrome.application.activate();
                 answer
             });
@@ -513,6 +535,7 @@ pub async fn build(
     });
     app.connect_shutdown(move |_| open_task.abort());
     shell.chrome.topbar.bind(&shell);
+    shell.chrome.panel_controls.bind(&shell);
     install_application_quit(&shell);
     install_desktop_lifecycle(&shell);
     connect_queue_panel_controls(&shell.player_ui);

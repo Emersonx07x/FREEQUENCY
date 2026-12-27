@@ -151,6 +151,15 @@
                           </object>
                         </child>
                         <child>
+                          <object class="GtkLabel" id="release_category">
+                            <property name="visible">false</property>
+                            <property name="xalign">0</property>
+                            <property name="single-line-mode">true</property>
+                            <property name="ellipsize">end</property>
+                            <style><class name="caption"/></style>
+                          </object>
+                        </child>
+                        <child>
                           <!-- The facts on their own row, on a page that gives the genres theirs. -->
                           <object class="GtkBox" id="facts_row">
                             <property name="visible">false</property>
@@ -278,7 +287,7 @@
                           <object class="GtkBox">
                             <property name="spacing">7</property>
                             <property name="halign">center</property>
-                            <child><object class="GtkImage"><property name="icon-name">rufin-media-playback-start-symbolic</property></object></child>
+                            <child><object class="GtkImage" id="play_icon"><property name="icon-name">rufin-media-playback-start-symbolic</property></object></child>
                             <child><object class="GtkLabel" id="play_text"><property name="label" translatable="yes">Play</property></object></child>
                           </object>
                         </property>

@@ -15,6 +15,10 @@ mod path_display;
 #[cfg(target_os = "windows")]
 mod thumbbar;
 mod tray;
+#[cfg(any(target_os = "windows", test))]
+pub mod recognition;
+#[cfg(any(target_os = "windows", test))]
+mod tray_playback;
 
 #[cfg(target_os = "windows")]
 use tracing::warn;
@@ -36,6 +40,8 @@ pub use notification::{
 pub use open_events::OpenLinks;
 pub use path_display::display_path;
 pub use tray::{Tray, TrayIntent};
+#[cfg(target_os = "windows")]
+pub use tray_playback::{TrayPanelMedia, TrayPanelPosition, TrayPlayback};
 
 pub struct Platform {
     #[cfg(target_os = "windows")]

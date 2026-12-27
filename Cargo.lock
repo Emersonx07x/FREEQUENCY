@@ -1195,6 +1195,7 @@ version = "0.23.0"
 dependencies = [
  "app-identity",
  "serde_json",
+ "windows",
  "windows-registry 0.100.0",
 ]
 
@@ -1783,6 +1784,7 @@ dependencies = [
  "tray-icon",
  "url",
  "windows",
+ "windows-future",
  "winsafe",
 ]
 
