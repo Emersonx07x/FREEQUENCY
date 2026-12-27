@@ -239,7 +239,16 @@ for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performe
     assert signal in media_drag, signal
 assert "dismiss_last_media_drag_icon();" in media_drag
 assert "media_drag_content_provider(capture_collection_selection(" in media_drag
-print("PASS: shared media drag preview dismissal hooks and preserved drag payload; Windows drag lifecycle check pending.")
+windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("return;", 1)[0]
+assert "MemoryTexture::new(" in windows_drag and "source.set_icon(" in windows_drag
+assert "Bytes::from_static(&[0, 0, 0, 0])" in windows_drag
+assert "connect_drag_end" in windows_drag and "connect_drag_cancel" in windows_drag
+assert "DragIcon::for_drag" not in windows_drag
+assert media_drag.index('if cfg!(target_os = "windows") {') < media_drag.index("gtk::DragIcon::for_drag")
+print("PASS: Windows bypasses the custom drag preview; drag cleanup and payload retained. Manual Windows drop check pending.")
+for message, expected in (("Match", "Atender"), ("all", "todas"), ("any", "qualquer uma"), ("Plays from", "Período das reproduções")):
+    assert pt[(None, message)][1] == [expected]
+print("PASS: natural Portuguese smart-playlist condition labels.")
 
 web_artist = read("crates/ui/src/library/artist_web.rs")
 web_panel = read("crates/ui/src/player/right_panel.rs")

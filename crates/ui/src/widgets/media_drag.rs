@@ -254,6 +254,26 @@ enum PlaylistDragPreviewArtwork {
 
 impl MediaDragPreviewBinding {
     pub fn connect(&self, source: &gtk::DragSource) {
+        // On Windows the custom GTK drag surface can be left on top of
+        // other windows, even after all of its completion handlers run.
+        // Use an empty native drag paintable instead of creating that
+        // custom surface. Drop targets and the drag payload are unchanged.
+        if cfg!(target_os = "windows") {
+            let bytes = glib::Bytes::from_static(&[0, 0, 0, 0]);
+            let icon = gtk::gdk::MemoryTexture::new(
+                1, 1, gtk::gdk::MemoryFormat::R8g8b8a8, &bytes, 4,
+            );
+            source.set_icon(Some(&icon), 0, 0);
+            let finished = self.clone();
+            source.connect_drag_end(move |_, _, _| finished.clear());
+            let cancelled = self.clone();
+            source.connect_drag_cancel(move |_, _, _| {
+                cancelled.clear();
+                false
+            });
+            return;
+        }
+
         let prepared = Rc::clone(&self.prepared);
         let active_tile = Rc::clone(&self.active_tile);
         let active_icon = Rc::clone(&self.active_icon);

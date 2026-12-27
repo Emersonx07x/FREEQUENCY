@@ -155,6 +155,10 @@ for hook in (
 ):
     assert hook in quick, hook
 assert 'EqEdit::Layout' not in quick
+assert "root.append(&header);" in quick and "root.append(scroller);" in quick
+assert "scroller.set_child(Some(&content));" in quick
+assert "content.append(&fader_row);" in quick
+assert "header.append(&enabled);" in quick
 assert 'mod quick_equalizer;' in read("crates/ui/src/player/mod.rs")
 assert 'player.quick_equalizer_button.set_visible(!popover)' in bar
 assert 'crate::player::quick_equalizer::configure(' in bar
@@ -348,7 +352,10 @@ assert "self.playback || self.mirrors || self.request.cache_only" in tile
 assert "tile.has_animation_mirrors() || request.cache_only" in artwork
 assert "crate::player::widget_can_render(&picture)" in animation
 assert "task.abort()" in animation and "async_channel::bounded" in animation
-assert "duration.max(Duration::from_millis(34))" in animation
+assert "MOTION_PRESENT_INTERVAL" in animation and "motion_clock.advance(Instant::now(), duration)" in animation
+assert "deadline.saturating_duration_since(Instant::now())" in animation
+assert "duration.max(Duration::from_millis(34))" not in animation
+assert "motion_cap_preserves_source_timeline" in animation
 assert "if presenting_frame.get()" in tile
 assert "freequency_artist_motion" in read("crates/ui/src/preferences/preferences/themes.rs")
 assert "serde_json.workspace = true" in read("crates/ui/Cargo.toml").split("[dev-dependencies]")[0]

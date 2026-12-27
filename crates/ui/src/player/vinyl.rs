@@ -2,6 +2,10 @@
 use gtk::{cairo, glib, graphene, prelude::*, subclass::prelude::*};
 use std::{cell::{Cell, OnceCell}, f64::consts::TAU, rc::{Rc, Weak}};
 
+fn freequency_vinyl_elapsed(last: Option<i64>, now: i64) -> f64 {
+    last.map_or(0.0, |last| (now.saturating_sub(last).max(0) as f64) / 1_000_000.0)
+}
+
 mod imp {
     use super::*;
 
@@ -94,12 +98,18 @@ impl Vinyl {
     }
     pub fn connect_player(&self, player: &Rc<super::PlayerUi>) {
         let _ = self.imp().player.set(Rc::downgrade(player));
-        // Gtk's frame clock drives the animation only while the widget is mapped.
+        // Do not carry old frame times across hidden/minimized intervals.
+        self.connect_map(|widget| widget.imp().last.set(None));
+        self.connect_unmap(|widget| widget.imp().last.set(None));
         self.add_tick_callback(|widget, clock| {
             let imp = widget.imp();
+            if !super::widget_can_render(widget) {
+                imp.last.set(None);
+                return glib::ControlFlow::Continue;
+            }
             let now = clock.frame_time();
-            let dt = imp.last.replace(Some(now)).map_or(0.0, |last|
-                ((now - last) as f64 / 1_000_000.0).clamp(0.0, 0.1));
+            // Preserve the configured speed even if the frame clock misses a frame.
+            let dt = freequency_vinyl_elapsed(imp.last.replace(Some(now)), now);
             if let Some(player) = imp.player.get().and_then(Weak::upgrade) {
                 let playing = player.selected_playback().is_some_and(|p|
                     p.transport.effective_state() == playback::TransportStatus::Playing);
@@ -196,4 +206,16 @@ fn arm(cr: &cairo::Context, [r,g,b]: [f64;3], progress: Option<f64>) {
     cr.line_to(sx-5.0,sy+5.0);
     let _ = cr.stroke();
     circle(cr,865.0,190.0,21.0,[0.70,0.72,0.74]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::freequency_vinyl_elapsed;
+
+    #[test]
+    fn freequency_vinyl_elapsed_does_not_slow_on_late_frames() {
+        assert_eq!(freequency_vinyl_elapsed(Some(1_000_000), 1_250_000), 0.25);
+        assert_eq!(freequency_vinyl_elapsed(None, 2_000_000), 0.0);
+        assert_eq!(freequency_vinyl_elapsed(Some(2_000_000), 1_000_000), 0.0);
+    }
 }
