@@ -287,7 +287,7 @@
                           <object class="GtkBox">
                             <property name="spacing">7</property>
                             <property name="halign">center</property>
-                            <child><object class="GtkImage"><property name="icon-name">rufin-media-playback-start-symbolic</property></object></child>
+                            <child><object class="GtkImage" id="play_icon"><property name="icon-name">rufin-media-playback-start-symbolic</property></object></child>
                             <child><object class="GtkLabel" id="play_text"><property name="label" translatable="yes">Play</property></object></child>
                           </object>
                         </property>

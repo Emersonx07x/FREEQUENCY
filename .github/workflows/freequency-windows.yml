@@ -2,6 +2,9 @@ name: FREEQUENCY - Windows x64 (0.3.1 dev)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - freequency-0.3.1-dev
 
 permissions:
   contents: read
@@ -11,7 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Same-commit test gate; GitHub does not schedule the installer if it fails.
+  regressions:
+    uses: ./.github/workflows/freequency-regressions.yml
   installer:
+    needs: regressions
     runs-on: windows-latest
     timeout-minutes: 150
 
@@ -69,7 +76,7 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
           restore-keys: |
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
@@ -105,4 +112,4 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer

@@ -1007,21 +1007,7 @@ impl MediaPlayingBinding {
         };
         let playing = current.is_some_and(|current| match self.target.borrow().as_ref() {
             Some(MediaPlayingTarget::Track(key)) => Some(*key) == current.track_key,
-            Some(MediaPlayingTarget::Album(uri)) => {
-                // The current track can come from a playlist, search or a manual queue.
-                // Match its library album, not just the context used to start playback.
-                current.album_uri.as_deref() == Some(uri.as_str())
-                    || (current.album_uri.is_none()
-                        && current.context.as_ref().is_some_and(|context| {
-                            let expected = rufin_core::view::context_base(
-                                &rufin_core::route::Route::AlbumDetail(uri.clone()),
-                            );
-                            rufin_core::collection_context::plays_context(
-                                &expected,
-                                &context.context_id,
-                            )
-                        }))
-            }
+            Some(MediaPlayingTarget::Album(uri)) => current.belongs_to_album(uri),
             Some(MediaPlayingTarget::Collection(expected)) => {
                 current.context.as_ref().is_some_and(|context| {
                     rufin_core::collection_context::plays_context(expected, &context.context_id)

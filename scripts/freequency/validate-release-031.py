@@ -36,6 +36,12 @@ for document in (workflow, regressions):
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
 assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
 assert "run: bash scripts/freequency/test-release-windows.sh" in regressions
+assert "workflow_call:" in regressions
+assert "uses: ./.github/workflows/freequency-regressions.yml" in workflow
+assert "needs: regressions" in workflow
+assert "    branches:\n      - freequency-0.3.1-dev" in workflow
+assert "${{ github.run_attempt }}-installer" in workflow
+assert "${{ github.run_attempt }}-regressions" in regressions
 assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
@@ -641,3 +647,26 @@ for key in ("Studio album", "Live album", "Other release", "Play disc"):
     assert pt[(None, key)][1], key
 assert "run_filter ui freequency_album_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: album-specific header and disc playback wiring, exact section range and PT-BR strings; live GTK/playback checks pending.")
+
+# Keep the album detail action and grid in sync without rebuilding a playing queue.
+showcase = read("crates/ui/src/library/detail_showcase.rs")
+grid_cells = read("crates/ui/src/library/grid_cells.rs")
+current_track = read("crates/ui/src/widgets/mounted_route.rs")
+assert "current.belongs_to_album(uri)" in grid_cells
+assert "current.belongs_to_album(&album.media_uri)" in showcase
+assert "view.is_current_album(shell.current.borrow().as_ref())" in showcase
+assert "shell.products.playback.play_pause();" in showcase
+assert "shell.register_current_route_track_selection" in showcase
+assert "freequency_album_playback_matches_paused_and_playing_tracks_independent_of_origin" in current_track
+assert "freequency_album_playback_uses_context_only_when_album_metadata_is_missing" in current_track
+assert album_template.find(".//object[@id='play_icon']") is not None
+assert "freequency_album_playback_actions_reflect_current_and_paused_state" in showcase
+assert "opening_pipe_timeout(_activate_window)" in cli_client
+assert "freequency_windows_gui_mutex_activation_can_wait_for_busy_pipe" in cli_client
+# Guard only the embedded preferences header; nested dialogs and other titlebars keep their behavior.
+preferences = read("crates/ui/src/preferences/preferences/mod.rs")
+assert "guard_embedded_preferences_header(&page_header)" in preferences
+assert "gtk::PropagationPhase::Capture" in preferences
+assert "widget.is::<gtk::Button>()" in preferences
+assert "widget.is::<gtk::Editable>()" in preferences
+print("PASS: same-commit CI gate, shared album transport state, busy-pipe retry and scoped preferences header guard; native validation pending.")

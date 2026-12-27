@@ -33,6 +33,17 @@ use rufin_core::view::PlayTarget;
 const LARGE_WIDTH: i32 = 840;
 const STEP_BUTTON_SIZE: i32 = 34;
 
+fn album_play_action(current: bool, paused: bool) -> (&'static str, &'static str) {
+    if current && !paused {
+        ("rufin-media-playback-pause-symbolic", "Pause")
+    } else if current {
+        (crate::widgets::controls::PLAY_ICON, "Resume")
+    } else {
+        (crate::widgets::controls::PLAY_ICON, "Play")
+    }
+}
+
+
 mod showcase_imp {
     use super::*;
 
@@ -120,6 +131,8 @@ mod showcase_imp {
         #[template_child]
         pub play: TemplateChild<gtk::Button>,
         #[template_child]
+        pub play_icon: TemplateChild<gtk::Image>,
+        #[template_child]
         pub play_text: TemplateChild<gtk::Label>,
         #[template_child]
         pub radio: TemplateChild<gtk::Button>,
@@ -143,6 +156,7 @@ mod showcase_imp {
         pub subject: RefCell<Option<ShowcaseSubject>>,
         pub(crate) shell: RefCell<Weak<CatalogUi>>,
         pub offers_download: Cell<bool>,
+        pub album_transport: Cell<bool>,
         /// The cover's Artwork button, under the pointer while the row's picture can change.
         pub artwork_button: RefCell<Option<gtk::Button>>,
         pub artwork_writable: Cell<bool>,
@@ -1140,8 +1154,19 @@ impl DetailShowcaseView {
             self.install_artwork_button(&overlay);
         }
         self.imp().cover_host.append(&slot);
+        self.imp().album_transport.set(shape == ShowcaseShape::Album);
         self.bind_actions(shell, play, menu, download);
         self.show(subject);
+        if shape == ShowcaseShape::Album {
+            let view = self.downgrade();
+            shell.register_current_route_track_selection(Rc::new(move |current| {
+                let Some(view) = view.upgrade() else {
+                    return false;
+                };
+                view.refresh_album_playback(current);
+                true
+            }));
+        }
         self.present(shape, initial_width, Some(cover))
     }
 
@@ -1206,7 +1231,48 @@ impl DetailShowcaseView {
             msgid("Download")
         })));
         imp.subject.replace(Some(subject));
+        self.refresh_album_playback(shell.current.borrow().as_ref());
         self.refit();
+    }
+
+    fn is_current_album(
+        &self,
+        current: Option<&crate::widgets::mounted_route::RouteCurrentTrack>,
+    ) -> bool {
+        if !self.imp().album_transport.get() {
+            return false;
+        }
+        let subject = self.imp().subject.borrow();
+        matches!(
+            (subject.as_ref().and_then(ShowcaseSubject::row), current),
+            (Some(Row::Album(album)), Some(current)) if current.belongs_to_album(&album.media_uri)
+        )
+    }
+
+    fn refresh_album_playback(
+        &self,
+        current: Option<&crate::widgets::mounted_route::RouteCurrentTrack>,
+    ) {
+        // Only album headers toggle the existing album; other collection
+        // headers retain their original Play action.
+        if !self.imp().album_transport.get() {
+            return;
+        }
+        let (icon, label) = album_play_action(
+            self.is_current_album(current),
+            current.is_some_and(|track| track.paused),
+        );
+        let imp = self.imp();
+        let localized = tr(label);
+        if imp.play_icon.icon_name().as_deref() != Some(icon)
+            || imp.play_text.text().as_str() != localized.as_str()
+        {
+            imp.play_icon.set_icon_name(Some(icon));
+            imp.play_text.set_text(&localized);
+            self.refit();
+        }
+        crate::widgets::localization::bind_widget_tooltip(&*imp.play, label);
+        crate::widgets::localization::bind_widget_accessible_label(&*imp.play, label);
     }
 
     /// Lays the header out again at its last width, after its text changed.
@@ -1296,8 +1362,17 @@ impl DetailShowcaseView {
         let imp = self.imp();
         imp.shell.replace(Rc::downgrade(shell));
         imp.offers_download.set(download);
-        imp.play
-            .connect_clicked(move |_| play(QueuePlacement::Now, false));
+        let view = self.downgrade();
+        let play_shell = Rc::downgrade(shell);
+        imp.play.connect_clicked(move |_| {
+            if let (Some(view), Some(shell)) = (view.upgrade(), play_shell.upgrade()) {
+                if view.is_current_album(shell.current.borrow().as_ref()) {
+                    shell.products.playback.play_pause();
+                } else {
+                    play(QueuePlacement::Now, false);
+                }
+            }
+        });
         // The menu hangs from the button row under ⋯: a popover is no child for a button.
         let row = imp.actions.downgrade();
         imp.more.connect_clicked(move |button| {
@@ -1915,6 +1990,14 @@ mod tests {
                 assert!(render >= shape.cover_size(width));
             }
         }
+    }
+
+    #[test]
+    fn freequency_album_playback_actions_reflect_current_and_paused_state() {
+        assert_eq!(album_play_action(false, false), (crate::widgets::controls::PLAY_ICON, "Play"));
+        assert_eq!(album_play_action(false, true), (crate::widgets::controls::PLAY_ICON, "Play"));
+        assert_eq!(album_play_action(true, false), ("rufin-media-playback-pause-symbolic", "Pause"));
+        assert_eq!(album_play_action(true, true), (crate::widgets::controls::PLAY_ICON, "Resume"));
     }
 
     #[test]

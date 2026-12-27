@@ -17,6 +17,59 @@ pub struct RouteCurrentTrack {
     pub context: Option<RouteCurrentTrackContext>,
     pub paused: bool,
 }
+impl RouteCurrentTrack {
+    /// A known album URI takes precedence over the queue's origin. A missing
+    /// URI can still be resolved from the existing album context.
+    pub fn belongs_to_album(&self, uri: &str) -> bool {
+        self.album_uri.as_deref() == Some(uri)
+            || (self.album_uri.is_none()
+                && self.context.as_ref().is_some_and(|context| {
+                    let expected = rufin_core::view::context_base(
+                        &rufin_core::route::Route::AlbumDetail(uri.to_owned()),
+                    );
+                    rufin_core::collection_context::plays_context(
+                        &expected,
+                        &context.context_id,
+                    )
+                }))
+    }
+}
+
+#[cfg(test)]
+mod album_playback_tests {
+    use super::*;
+
+    fn current(album: Option<&str>, context_album: Option<&str>, paused: bool) -> RouteCurrentTrack {
+        RouteCurrentTrack {
+            track_key: None,
+            media_uri: "track".into(),
+            album_uri: album.map(str::to_owned),
+            context: context_album.map(|uri| RouteCurrentTrackContext {
+                context_id: rufin_core::view::context_base(
+                    &rufin_core::route::Route::AlbumDetail(uri.to_owned()),
+                ),
+                source_rank: 0,
+            }),
+            paused,
+        }
+    }
+
+    #[test]
+    fn freequency_album_playback_matches_paused_and_playing_tracks_independent_of_origin() {
+        for paused in [false, true] {
+            assert!(current(Some("album-a"), None, paused).belongs_to_album("album-a"));
+            assert!(!current(Some("album-b"), Some("album-a"), paused).belongs_to_album("album-a"));
+        }
+    }
+
+    #[test]
+    fn freequency_album_playback_uses_context_only_when_album_metadata_is_missing() {
+        assert!(current(None, Some("album-a"), false).belongs_to_album("album-a"));
+        assert!(!current(None, Some("album-b"), false).belongs_to_album("album-a"));
+        assert!(!current(None, None, false).belongs_to_album("album-a"));
+    }
+}
+
 pub fn route_current_track(player: Option<&playback::PlaybackView>) -> Option<RouteCurrentTrack> {
     let player = player?;
     let entry = player.transport.current.as_ref()?;

@@ -491,6 +491,41 @@ pub fn present_bit_perfect_settings(shell: &Rc<Shell>) {
     );
 }
 
+/// AdwHeaderBar includes a window handle. In an embedded preferences
+/// dialog on Windows, it can forward titlebar drags to the player window.
+/// Consume presses on the noninteractive title/background before that
+/// handle sees them. Keep the existing dialog host and its nested dialogs;
+/// a movable standalone preferences window needs separate validation.
+#[cfg(windows)]
+fn guard_embedded_preferences_header(header: &adw::HeaderBar) {
+    let click = gtk::GestureClick::new();
+    click.set_button(1);
+    click.set_propagation_phase(gtk::PropagationPhase::Capture);
+    let weak_header = header.downgrade();
+    click.connect_pressed(move |gesture, _, x, y| {
+        let Some(header) = weak_header.upgrade() else {
+            return;
+        };
+        let mut picked = header.pick(x, y, gtk::PickFlags::DEFAULT);
+        while let Some(widget) = picked {
+            if &widget == header.upcast_ref::<gtk::Widget>() {
+                break;
+            }
+            // Do not take clicks from close/back/search buttons, text editing
+            // or other interactive descendants (including the native controls).
+            if widget.is::<gtk::Button>()
+                || widget.is::<gtk::MenuButton>()
+                || widget.is::<gtk::Editable>()
+            {
+                return;
+            }
+            picked = widget.parent();
+        }
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+    });
+    header.add_controller(click);
+}
+
 fn build_preferences_dialog(
     shell: &Rc<Shell>,
     dialog: &adw::Dialog,
@@ -517,6 +552,8 @@ fn build_preferences_dialog(
     });
     crate::widgets::controls::configure_search_entry(&search_entry);
     crate::widgets::controls::configure_dialog_header(&page_header);
+    #[cfg(windows)]
+    guard_embedded_preferences_header(&page_header);
     let navigation_controls = PreferencesNavigationControls::new(back.clone(), &split_view);
     let update_header: Rc<dyn Fn()> = {
         let split = split_view.downgrade();

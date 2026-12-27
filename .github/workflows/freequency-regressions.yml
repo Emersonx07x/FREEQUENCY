@@ -2,6 +2,7 @@ name: FREEQUENCY - Windows regression tests (0.3.1 dev)
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -69,7 +70,7 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-regressions
           restore-keys: |
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
@@ -87,4 +88,4 @@ jobs:
             ${{ steps.build-env.outputs.cargo_home }}/registry
             ${{ steps.build-env.outputs.cargo_home }}/git
             ${{ github.workspace }}/target
-          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-regressions
