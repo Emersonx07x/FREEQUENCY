@@ -472,6 +472,15 @@ print("PASS: Windows companion quick panel, sole Shell ownership, privacy, bound
 
 # Recognition 1.0 stage 1: one on-demand metadata-only Windows controller.
 recognition = read("crates/desktop-integration/src/recognition.rs")
+# Keep the workspace deny(unsafe_code) policy intact; the two WinRT FFI
+# calls alone use local exceptions and a thread-bound, balanced RAII guard.
+assert 'unsafe_code = "deny"' in read("Cargo.toml")
+assert "struct Apartment(std::marker::PhantomData<std::rc::Rc<()>>)" in recognition
+assert "#[allow(unsafe_code)]\n        fn enter()" in recognition
+assert "#[allow(unsafe_code)]\n        fn drop(&mut self)" in recognition
+assert recognition.count("#[allow(unsafe_code)]") == 2
+assert "unsafe { RoInitialize(RO_INIT_MULTITHREADED) }" in recognition
+assert "unsafe { RoUninitialize() }" in recognition
 recognition_panel = read("crates/ui/src/shell/player/desktop/recognition_panel.rs")
 recognition_deps = read("crates/desktop-integration/Cargo.toml")
 for token in (
