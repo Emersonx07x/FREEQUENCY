@@ -95,15 +95,26 @@ mod native {
 
     // The worker owns this apartment, and releases every session before
     // uninitializing it. RequestAsync is not run on the GTK thread.
-    struct Apartment;
+    // WinRT initialization is thread-affine: this guard must not move to
+    // another thread, even if its caller is later refactored.
+    struct Apartment(std::marker::PhantomData<std::rc::Rc<()>>);
     impl Apartment {
+        #[allow(unsafe_code)]
         fn enter() -> Result<Self, RecognitionError> {
-            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.map_err(|_| RecognitionError::Unavailable)?;
-            Ok(Self)
+            // SAFETY: initialize WinRT on the calling worker thread before
+            // creating any media-session objects. Only a successful call
+            // constructs a guard, including S_FALSE (already initialized).
+            unsafe { RoInitialize(RO_INIT_MULTITHREADED) }
+                .map_err(|_| RecognitionError::Unavailable)?;
+            Ok(Self(std::marker::PhantomData))
         }
     }
     impl Drop for Apartment {
+        #[allow(unsafe_code)]
         fn drop(&mut self) {
+            // SAFETY: exactly one successful initialization is paired with
+            // this drop on the same thread; the !Send guard cannot migrate.
+            // Session objects declared after the guard are dropped first.
             unsafe { RoUninitialize() };
         }
     }
