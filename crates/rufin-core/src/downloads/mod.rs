@@ -1289,6 +1289,10 @@ async fn run(mut actor: Actor, receiver: Receiver<Command>, rule_results: Receiv
     actor.attach_configured(&mut active).await;
     loop {
         actor.fill_slots(&mut active).await;
+        // Retry only while a connection retry or rule grace period is pending.
+        let retry_needed = actor.ahead.waiting || !actor.leaving.is_empty()
+            || actor.jobs.values().any(|jobs| jobs.first().is_some_and(|job|
+                job.state == DownloadQueueState::WaitingForConnection));
         // Commands come first, then prepared rules, then transfers and the settings.
         tokio::select! {
             biased;
@@ -1319,7 +1323,7 @@ async fn run(mut actor: Actor, receiver: Receiver<Command>, rule_results: Receiv
                 }
                 previous = current;
             }
-            _ = retry.tick() => {
+            _ = retry.tick(), if retry_needed => {
                 actor.retry_waiting();
                 actor.release_left();
             }
