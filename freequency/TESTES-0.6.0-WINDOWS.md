@@ -94,3 +94,21 @@ pendentes nesta etapa.
   em sequência; confirmar atualização completa e parcial corretas.
 - [ ] Simular erro de leitura/saída da página antes de conclusão; reabrir
   e verificar ausência de filtro pendente residual ou resposta órfã.
+
+## Adaptive Library Grid — checkpoint 8 (seleção e colunas)
+
+- [ ] Selecionar vários álbuns/artistas (Ctrl e Shift) e alternar entre
+  grade/lista sem mudar filtro ou ordenação; confirmar destaque, ações
+  de seleção e arraste dos mesmos itens. Repetir em favoritos; conferir
+  foco e navegação por teclado, inclusive com itens fora da viewport.
+- [ ] Em álbuns, alternar para Detalhe e voltar: não interpretar
+  posições de cabeçalhos/faixas como seleção de álbuns. Mudar filtro,
+  sort e origem; nenhuma seleção de uma lista diferente fica ativa.
+- [ ] Alterar, ocultar, inserir e reordenar colunas, inclusive títulos
+  iguais/sem título. Conferir alinhamento, largura, posição acessível,
+  clique de ordenação, direção, e ausência de cabeçalhos duplicados.
+- [ ] Abrir/fechar colunas auxiliares ao editar playlists; verificar
+  alinhamento durante transição e retorno de ordenação.
+- [ ] Testar também cabeçalhos da fila (componente compartilhado),
+  modo expandido, largura reduzida, DPI e mudança da lista durante
+  arraste/seleção. Sem ações em itens diferentes do que a seleção mostra.

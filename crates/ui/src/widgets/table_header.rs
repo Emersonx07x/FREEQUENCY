@@ -97,10 +97,8 @@ impl HeaderCell {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
         let cell: Self = glib::Object::new();
         let imp = cell.imp();
-        cell.update_property(&[gtk::accessible::Property::Label(title)]);
-        cell.update_relation(&[gtk::accessible::Relation::ColIndex(position as i32 + 1)]);
-        imp.label.set_label(title);
-        imp.icon.set_tooltip_text(Some(title));
+        cell.set_title(title);
+        cell.set_position(position);
         imp.label
             .set_xalign(if field == Some(LibraryField::RowIndex) {
                 0.5
@@ -122,6 +120,17 @@ impl HeaderCell {
         imp.icon.set_icon_name(icon);
         imp.icon.set_visible(icon.is_some());
         cell
+    }
+
+    fn set_title(&self, title: &str) {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        self.update_property(&[gtk::accessible::Property::Label(title)]);
+        self.imp().label.set_label(title);
+        self.imp().icon.set_tooltip_text(Some(title));
+    }
+
+    fn set_position(&self, position: usize) {
+        self.update_relation(&[gtk::accessible::Relation::ColIndex(position as i32 + 1)]);
     }
 
     /// Makes a click sort the list by this column with `sort`, and tells assistive technologies
@@ -172,13 +181,25 @@ impl HeaderSort {
     }
 }
 
+struct BoundHeaderCell {
+    column: gtk::ColumnViewColumn,
+    cell: HeaderCell,
+    field: Option<LibraryField>,
+    bindings: [glib::Binding; 2],
+}
+
+/// Consume an existing binding once, preserving all other candidates.
+fn take_header_cell<T>(previous: &mut Vec<T>, matches: impl Fn(&T) -> bool) -> Option<T> {
+    let index = previous.iter().position(matches)?;
+    Some(previous.remove(index))
+}
+
 #[derive(Clone)]
 pub struct ColumnViewHeader {
     /// Clips the header like the table's scroller, so the column widths never set a minimum width.
     clip: gtk::ScrolledWindow,
     root: gtk::Box,
-    bindings: Rc<RefCell<Vec<glib::Binding>>>,
-    cells: Rc<RefCell<Vec<(HeaderCell, Option<LibraryField>)>>>,
+    cells: Rc<RefCell<Vec<BoundHeaderCell>>>,
     sort: Rc<RefCell<Option<HeaderSort>>>,
 }
 
@@ -198,7 +219,6 @@ impl ColumnViewHeader {
         Self {
             clip,
             root,
-            bindings: Rc::default(),
             cells: Rc::default(),
             sort: Rc::default(),
         }
@@ -207,12 +227,12 @@ impl ColumnViewHeader {
     /// Lets the column headers sort the list, or not with none.
     pub fn set_sort(&self, sort: Option<HeaderSort>) {
         if let Some(sort) = &sort {
-            for (cell, field) in self.cells.borrow().iter() {
-                sort.apply(cell, *field);
+            for entry in self.cells.borrow().iter() {
+                sort.apply(&entry.cell, entry.field);
             }
         } else {
-            for (cell, _) in self.cells.borrow().iter() {
-                cell.set_sort(None, None);
+            for entry in self.cells.borrow().iter() {
+                entry.cell.set_sort(None, None);
             }
         }
         self.sort.replace(sort);
@@ -223,37 +243,60 @@ impl ColumnViewHeader {
     }
 
     pub fn replace(&self, columns: &[(gtk::ColumnViewColumn, Option<LibraryField>)]) {
-        for binding in self.bindings.take() {
-            binding.unbind();
-        }
-        while let Some(child) = self.root.first_child() {
-            self.root.remove(&child);
-        }
-        let mut bindings = Vec::with_capacity(columns.len() * 2);
+        let mut previous = self.cells.take();
         let mut cells = Vec::with_capacity(columns.len());
         let sort = self.sort.borrow().clone();
         for (position, (column, field)) in columns.iter().enumerate() {
-            let title = column.title().unwrap_or_default();
-            let cell = HeaderCell::new(&title, *field, position);
+            let entry = take_header_cell(&mut previous, |entry| {
+                &entry.column == column && entry.field == *field
+            })
+            .unwrap_or_else(|| {
+                let title = column.title().unwrap_or_default();
+                let cell = HeaderCell::new(&title, *field, position);
+                let bindings = [
+                    column
+                        .bind_property("fixed-width", &cell, "width-request")
+                        .sync_create()
+                        .build(),
+                    column
+                        .bind_property("visible", &cell, "visible")
+                        .sync_create()
+                        .build(),
+                ];
+                BoundHeaderCell {
+                    column: column.clone(),
+                    cell,
+                    field: *field,
+                    bindings,
+                }
+            });
+            // Keep current title and accessibility index even for retained cells.
+            entry.cell.set_title(&column.title().unwrap_or_default());
+            entry.cell.set_position(position);
             if let Some(sort) = &sort {
-                sort.apply(&cell, *field);
+                sort.apply(&entry.cell, entry.field);
+            } else {
+                entry.cell.set_sort(None, None);
             }
-            bindings.push(
-                column
-                    .bind_property("fixed-width", &cell, "width-request")
-                    .sync_create()
-                    .build(),
-            );
-            bindings.push(
-                column
-                    .bind_property("visible", &cell, "visible")
-                    .sync_create()
-                    .build(),
-            );
-            self.root.append(&cell);
-            cells.push((cell, *field));
+            cells.push(entry);
         }
-        self.bindings.replace(bindings);
+        for entry in previous {
+            for binding in entry.bindings {
+                binding.unbind();
+            }
+            self.root.remove(&entry.cell);
+        }
+        let mut after: Option<&HeaderCell> = None;
+        for entry in &cells {
+            if entry.cell.parent().is_none() {
+                self.root.insert_child_after(&entry.cell, after);
+            } else if entry.cell.prev_sibling().as_ref()
+                != after.map(|cell| cell.upcast_ref::<gtk::Widget>())
+            {
+                self.root.reorder_child_after(&entry.cell, after);
+            }
+            after = Some(&entry.cell);
+        }
         self.cells.replace(cells);
     }
 
@@ -295,5 +338,27 @@ impl TableFrame {
             self.header_host.append(header);
         }
         self.header_host.set_visible(header.is_some());
+    }
+}
+
+
+#[cfg(test)]
+mod freequency_header_tests {
+    use super::take_header_cell;
+
+    #[test]
+    fn freequency_library_grid_header_reuses_only_matching_column_identity() {
+        let mut previous = vec![(1, "title"), (2, "year"), (3, "year")];
+        assert_eq!(
+            take_header_cell(&mut previous, |entry| entry.0 == 3),
+            Some((3, "year"))
+        );
+        assert_eq!(
+            take_header_cell(&mut previous, |entry| entry.0 == 1),
+            Some((1, "title"))
+        );
+        assert_eq!(take_header_cell(&mut previous, |entry| entry.0 == 3), None);
+        assert_eq!(take_header_cell(&mut previous, |entry| entry.0 == 4), None);
+        assert_eq!(previous, [(2, "year")]);
     }
 }

@@ -1408,3 +1408,27 @@ assert "filters.requested()" in toolbar_filters
 assert "let (support, set) = self.shown().unwrap_or_default();" in toolbar_filters
 assert "run_filter ui freequency_library_grid_" in test_runner
 print("PASS: pending page options, cancellation generation, cumulative filter edits, displayed view isolation and existing regression gate (source checks only).")
+
+# Simple album/artist presentations share selection by row model; the
+# detail representation must not inherit positions from album cards.
+collections = read("crates/ui/src/library/collections.rs")
+table_header = read("crates/ui/src/widgets/table_header.rs")
+assert "PositionSelectionModel::new(models.borrow().rows().list_model())" in collections
+assert "PositionSelectionModel::new(sparse.list_model())" in collections
+assert "selection.unselect_all();" in collections
+assert collections.count("selection.clone().upcast(),") >= 4
+for token in (
+    "struct BoundHeaderCell",
+    "take_header_cell(&mut previous",
+    "&entry.column == column && entry.field == *field",
+    "entry.cell.set_position(position)",
+    'bind_property("fixed-width", &cell, "width-request")',
+    'bind_property("visible", &cell, "visible")',
+    "binding.unbind()",
+    "self.root.remove(&entry.cell)",
+    "self.root.insert_child_after(&entry.cell, after)",
+    "self.root.reorder_child_after(&entry.cell, after)",
+    "freequency_library_grid_header_reuses_only_matching_column_identity",
+):
+    assert token in table_header, token
+print("PASS: shared album/artist position selection, isolated detail and retained column header bindings (source checks only).")

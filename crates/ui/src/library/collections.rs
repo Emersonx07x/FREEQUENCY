@@ -27,7 +27,7 @@ use crate::widgets::library_fields::{
     column_fit_width, column_width, compact_header_column_width, grid_label_with_label,
 };
 use crate::widgets::recycled_cells::TrackRowPlayingIndicator;
-use crate::widgets::selection::PlayTarget;
+use crate::widgets::selection::{PlayTarget, PositionSelectionModel};
 use crate::widgets::table_header::{ColumnViewHeader, HeaderSort, TableFrame};
 use crate::widgets::table_sizing::{ColumnViewWidthFit, install_column_view_width_fit};
 use rufin_core::route::Route;
@@ -604,15 +604,24 @@ pub fn album_collection_projection(
 ) -> LibraryCollectionProjection {
     let settings = shell.settings.current.borrow().library_list(key);
     let shell = Rc::clone(shell);
+    // Both simple album presentations use the same RowList for their lifetime.
+    // Detail has a different position space (album headings and tracks).
+    let selection = PositionSelectionModel::new(models.borrow().rows().list_model());
     LibraryCollectionProjection::new(
         settings,
         Rc::new(move |layout| {
             let models = models.borrow().clone();
             match layout {
                 LibraryLayout::Row => {
-                    LibraryPresentationProjection::Row(album_table(&shell, models.albums(), key))
+                    LibraryPresentationProjection::Row(album_table(
+                        &shell,
+                        models.albums(),
+                        key,
+                        selection.clone().upcast(),
+                    ))
                 }
                 LibraryLayout::Detail if key.supports_layout(LibraryLayout::Detail) => {
+                    selection.unselect_all();
                     LibraryPresentationProjection::AlbumDetail(album_detail_list(
                         &shell,
                         models.detail(),
@@ -620,7 +629,12 @@ pub fn album_collection_projection(
                     ))
                 }
                 LibraryLayout::Grid | LibraryLayout::Detail => {
-                    LibraryPresentationProjection::Grid(album_grid(&shell, &models, key))
+                    LibraryPresentationProjection::Grid(album_grid(
+                        &shell,
+                        &models,
+                        key,
+                        selection.clone().upcast(),
+                    ))
                 }
             }
         }),
@@ -634,14 +648,23 @@ pub fn artist_collection_projection(
 ) -> LibraryCollectionProjection {
     let settings = shell.settings.current.borrow().library_list(key);
     let shell = Rc::clone(shell);
+    let selection = PositionSelectionModel::new(sparse.list_model());
     LibraryCollectionProjection::new(
         settings,
         Rc::new(move |layout| match layout {
-            LibraryLayout::Row => {
-                LibraryPresentationProjection::Row(artist_table(&shell, sparse.list_model(), key))
-            }
+            LibraryLayout::Row => LibraryPresentationProjection::Row(artist_table(
+                &shell,
+                sparse.list_model(),
+                key,
+                selection.clone().upcast(),
+            )),
             LibraryLayout::Grid | LibraryLayout::Detail => {
-                LibraryPresentationProjection::Grid(artist_grid(&shell, &sparse, key))
+                LibraryPresentationProjection::Grid(artist_grid(
+                    &shell,
+                    &sparse,
+                    key,
+                    selection.clone().upcast(),
+                ))
             }
         }),
     )
@@ -702,6 +725,7 @@ pub fn album_grid(
     shell: &Rc<CatalogUi>,
     models: &AlbumCollectionModels,
     key: LibraryListKey,
+    selection: gtk::SelectionModel,
 ) -> CollectionGridProjection {
     let settings = shell.settings.current.borrow().library_list(key);
     let fields = settings.grid_fields;
@@ -712,7 +736,7 @@ pub fn album_grid(
     let activate_shell = Rc::clone(shell);
     collection_grid(
         sparse.list_model(),
-        None,
+        Some(selection),
         &fields,
         move |fields| AlbumGridCell::new(&cell_shell, fields),
         move |_, album: AlbumRow| {
@@ -725,6 +749,7 @@ pub fn artist_grid(
     shell: &Rc<CatalogUi>,
     sparse: &Rows<Row>,
     key: LibraryListKey,
+    selection: gtk::SelectionModel,
 ) -> CollectionGridProjection {
     let fields = shell
         .settings
@@ -736,7 +761,7 @@ pub fn artist_grid(
     let activate_shell = Rc::clone(shell);
     collection_grid(
         sparse.list_model(),
-        None,
+        Some(selection),
         &fields,
         move |fields| ArtistGridCell::new(&cell_shell, fields),
         move |_, artist: ArtistRow| {
@@ -793,6 +818,7 @@ pub fn album_table<M>(
     shell: &Rc<CatalogUi>,
     model: M,
     key: LibraryListKey,
+    selection: gtk::SelectionModel,
 ) -> CollectionTableProjection
 where
     M: IsA<gio::ListModel> + Clone + 'static,
@@ -813,7 +839,7 @@ where
                 activate_shell.open_route(Route::AlbumDetail(album.media_uri.clone()))
             });
         })),
-        None,
+        Some(selection),
         shell.table_initial_width(0),
     )
 }
@@ -822,6 +848,7 @@ pub fn artist_table<M>(
     shell: &Rc<CatalogUi>,
     model: M,
     key: LibraryListKey,
+    selection: gtk::SelectionModel,
 ) -> CollectionTableProjection
 where
     M: IsA<gio::ListModel> + Clone + 'static,
@@ -844,7 +871,7 @@ where
                 || activate_shell.open_route(Route::of_artist(&artist)),
             );
         })),
-        None,
+        Some(selection),
         shell.table_initial_width(0),
     )
 }

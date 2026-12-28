@@ -154,3 +154,24 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   integral. São testes da lógica de composição, não testes GTK.
 - Sem mudanças em banco, preferências, engine de áudio ou branch 0.5.0.
   Compilação Rust e teste interativo continuam pendentes.
+
+## Checkpoint 8 — seleção e colunas da biblioteca
+
+- Álbuns e artistas passam a manter o mesmo PositionSelectionModel ao
+  alternar entre grade e lista, como já ocorria com faixas. Não carrega
+  itens fora da janela nem cria um segundo seletor. A seleção continua
+  posicional: mudanças estruturais da lista invalidam posições pelo
+  mecanismo existente; ao entrar em Detalhe de álbuns, limpa a seleção
+  da lista simples, pois a representação de cabeçalhos e faixas é outra.
+- Cabeçalhos de tabela passam a reaproveitar células pela identidade da
+  coluna GTK e pelo campo, preservando os vínculos com largura e
+  visibilidade; removem somente células ausentes, inserem novas e movem
+  as necessárias. Atualizam título, índice acessível e destino da
+  ordenação. A fila reutiliza o componente compartilhado, sem mudar sua
+  lógica ou configuração. Teste Rust de retenção e consumo único no gate
+  `freequency_library_grid_`.
+- Sem alteração em preferências, banco, reprodução, seleção de faixas
+  ou lógica de reordenação da fila. Manter testes de seleção e arraste
+  durante atualização concorrente da biblioteca: o checkpoint não
+  garante seleção por identidade após mudança de ordem no catálogo.
+- Rust/GTK/Windows ainda pendentes; não há medição de ganho de desempenho.
