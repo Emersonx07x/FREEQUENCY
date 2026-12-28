@@ -581,7 +581,7 @@ assert 'MenuItem::with_id(IDENTIFY_MUSIC_ID, tr("Identify music"), true, None)' 
 assert 'TrayIntent::IdentifyMusic => shell.identify_music()' in tray_lifecycle
 assert 'recognition_panel::RecognitionState::open(self)' in tray_lifecycle
 assert 'self.desktop.recognition.privacy_changed(self)' in tray_lifecycle
-assert 'self.desktop.recognition.close()' in tray_lifecycle
+assert 'self.desktop.recognition.close(self)' in tray_lifecycle
 assert 'shell.identify_music();' in nav
 assert 'button.set_visible(cfg!(target_os = "windows"));' in nav
 navigation_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
@@ -590,7 +590,7 @@ for ident in ('recognition_brand_button', 'recognition_rail_button'):
     assert button is not None and button.get("class") == "GtkButton"
     assert button.find("property[@name='visible']").text == "false"
     assert ident in nav
-assert navigation_ui.find(".//object[@id='recognition_rail_button']/property[@name='height-request']").text == "44"
+assert navigation_ui.find(".//object[@id='recognition_rail_button']/property[@name='height-request']").text == "48"
 for token in (
     'shell.settings.current.borrow().no_third_parties()',
     'if state.running.borrow().is_some()', 'spawn_blocking(move || identify_external_sessions',
@@ -608,13 +608,13 @@ assert pt[(None, "Save discovery")][1] == ["Salvar descoberta"]
 assert "run_filter desktop-integration freequency_recognition_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: on-demand Windows media-session lookup, shared entry points, cancellation, privacy, metadata-only results and explicit save; Windows API and visual checks pending.")
 
-# The expanded mark grows inside the original square; the compact rail is unchanged.
+# The expanded mark keeps its original square; the approved compact rail gets its own asset.
 brand_image = next(i for i in navigation_ui.findall(".//object[@class='GtkImage']")
                    if i.find("./property[@name='icon-name']") is not None
                    and i.find("./property[@name='icon-name']").text == "local.freequency.player")
 assert brand_image.find("./property[@name='pixel-size']").text == "144"
-assert navigation_ui.find(".//object[@id='recognition_rail_button']//object[@class='GtkImage']/property[@name='pixel-size']").text == "32"
-print("PASS: expanded logo at 144 logical px, preserved compact logo and matched glow geometry; visual check pending.")
+assert navigation_ui.find(".//object[@id='recognition_rail_button']//object[@class='GtkImage']/property[@name='pixel-size']").text == "44"
+print("PASS: expanded logo at 144 logical px and independent compact logo at 44 logical px; visual check pending.")
 
 # Topbar & Connectivity: the grouped and pinned presentations share the
 # real controller, casting and rooms widgets, and preserve separate local audio.
@@ -1262,3 +1262,33 @@ assert 'slot.widget.add_css_class("row-pending")' in artist_grid
 assert 'slot.widget.remove_css_class("row-pending")' in artist_grid
 assert ".album-grid:not(.display-no-hover) .artist-grid-card:hover:not(.row-pending):not(:disabled)" in css
 print("PASS: keyed field reuse, pending-field placeholder path, grouped artist hover and existing regression gate (source checks only).")
+
+
+# Scorpion Compact 2.0 — dedicated full-color art, existing action and real state.
+import struct
+rail = navigation_ui.find(".//object[@id='recognition_rail_button']")
+assert rail.find("property[@name='width-request']").text == "48"
+assert rail.find(".//object[@class='GtkImage']/property[@name='icon-name']").text == "freequency-compact-scorpion"
+dot = rail.find(".//object[@id='recognition_rail_indicator']")
+assert dot.find("property[@name='visible']").text == "false"
+assert dot.find("property[@name='can-target']").text == "false"
+for size in (64, 512):
+    image = (ROOT / f"resources/icons/hicolor/{size}x{size}/apps/freequency-compact-scorpion.png").read_bytes()
+    assert image[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height, depth, color_type = struct.unpack(">IIBB", image[16:26])
+    assert (width, height, depth, color_type) == (size, size, 8, 6)
+assert "pub(super) const COMPACT_RAIL_WIDTH: i32 = 72;" in read("crates/ui/src/shell/shell/layout.rs")
+assert "recognition_rail_indicator: gtk::Box" in nav
+assert "recognition_rail_indicator: gtk::Box" in read("crates/ui/src/shell/shell/build.rs")
+assert "recognition_rail_indicator.set_visible(active)" in nav
+assert 'rail.add_css_class("scorpion-neon")' in nav and 'rail.remove_css_class("scorpion-neon")' in nav
+assert "settings.appearance.freequency_neon" in nav
+assert "shell.settings.refresh_while_mapped(rail" in nav
+assert recognition_panel.count("shell.set_recognition_indicator(true)") == 1
+assert recognition_panel.count("shell.set_recognition_indicator(false)") == 3
+assert recognition_panel.index("*state.running.borrow_mut() = Some(Arc::clone(&cancel))") < recognition_panel.index("shell.set_recognition_indicator(true)")
+assert recognition_panel.index("*running = None") < recognition_panel.index("shell.set_recognition_indicator(false)")
+assert "state.cancel(&shell)" in recognition_panel and "self.close(shell)" in recognition_panel
+assert ".freequency-recognition-rail.scorpion-neon.recognition-active image" in css
+assert " -gtk-icon-shadow: 0 0 3px var(--accent-color);" in css
+print("PASS: dedicated compact scorpion PNGs, unchanged rail width, existing neon setting, state-bound recognition indicator and cancellation (source checks only).")

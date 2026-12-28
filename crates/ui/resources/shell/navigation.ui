@@ -108,8 +108,8 @@
       <object class="GtkButton" id="recognition_rail_button">
         <property name="visible">false</property>
         <property name="halign">center</property>
-        <property name="width-request">44</property>
-        <property name="height-request">44</property>
+        <property name="width-request">48</property>
+        <property name="height-request">48</property>
         <property name="margin-top">6</property>
         <property name="margin-bottom">6</property>
         <style>
@@ -117,9 +117,27 @@
           <class name="freequency-recognition-rail"/>
         </style>
         <child>
-          <object class="GtkImage">
-            <property name="icon-name">local.freequency.player-symbolic</property>
-            <property name="pixel-size">32</property>
+          <object class="GtkOverlay">
+            <property name="can-target">false</property>
+            <child>
+              <object class="GtkImage">
+                <property name="icon-name">freequency-compact-scorpion</property>
+                <property name="pixel-size">44</property>
+                <property name="accessible-role">presentation</property>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkBox" id="recognition_rail_indicator">
+                <property name="visible">false</property>
+                <property name="can-target">false</property>
+                <property name="accessible-role">presentation</property>
+                <property name="halign">end</property>
+                <property name="valign">end</property>
+                <property name="width-request">6</property>
+                <property name="height-request">6</property>
+                <style><class name="freequency-recognition-indicator"/></style>
+              </object>
+            </child>
           </object>
         </child>
       </object>

@@ -174,7 +174,7 @@ impl Shell {
         self.shutdown_tray();
         #[cfg(target_os = "windows")]
         {
-            self.desktop.recognition.close();
+            self.desktop.recognition.close(self);
             desktop_integration::jump_list::clear();
         }
 

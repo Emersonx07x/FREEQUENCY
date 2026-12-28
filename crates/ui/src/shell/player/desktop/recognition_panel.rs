@@ -61,6 +61,7 @@ impl RecognitionState {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         *state.running.borrow_mut() = Some(Arc::clone(&cancel));
+        shell.set_recognition_indicator(true);
         panel.set_status(&tr("Identifying music..."), true, false);
         let worker_cancel = Arc::clone(&cancel);
         let worker = shell.products.runtime.spawn_blocking(move || identify_external_sessions(&worker_cancel));
@@ -76,9 +77,10 @@ impl RecognitionState {
             }
             *running = None;
             drop(running);
+            shell.set_recognition_indicator(false);
             let Some(current) = state.panel.borrow().clone() else { return };
             if blocked(&shell) {
-                state.close();
+                state.close(&shell);
                 return;
             }
             // The only panel allowed to display results is the one that
@@ -98,7 +100,8 @@ impl RecognitionState {
         });
     }
 
-    fn cancel(&self) {
+    fn cancel(&self, shell: &Shell) {
+        shell.set_recognition_indicator(false);
         if let Some(cancel) = self.running.borrow().as_ref() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -108,7 +111,8 @@ impl RecognitionState {
         }
     }
 
-    pub(super) fn close(&self) {
+    pub(super) fn close(&self, shell: &Shell) {
+        shell.set_recognition_indicator(false);
         if let Some(cancel) = self.running.borrow().as_ref() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -121,7 +125,7 @@ impl RecognitionState {
 
     pub(super) fn privacy_changed(&self, shell: &Shell) {
         if blocked(shell) {
-            self.close();
+            self.close(shell);
         }
     }
 }
@@ -180,7 +184,7 @@ impl RecognitionPanel {
         });
         let weak = Rc::downgrade(shell);
         panel.cancel.connect_clicked(move |_| {
-            if let Some(shell) = weak.upgrade() { shell.desktop.recognition.cancel(); }
+            if let Some(shell) = weak.upgrade() { shell.desktop.recognition.cancel(&shell); }
         });
         let weak = panel.window.downgrade();
         close.connect_clicked(move |_| {
@@ -192,7 +196,7 @@ impl RecognitionPanel {
                 let state = &shell.desktop.recognition;
                 let belongs = state.panel.borrow().as_ref().is_some_and(|panel| &panel.window == window);
                 if belongs {
-                    state.cancel();
+                    state.cancel(&shell);
                     *state.panel.borrow_mut() = None;
                 }
             }
@@ -277,7 +281,7 @@ impl RecognitionPanel {
         search.connect_clicked(move |_| {
             let Some(shell) = weak.upgrade() else { return };
             if blocked(&shell) { return; }
-            shell.desktop.recognition.close();
+            shell.desktop.recognition.close(&shell);
             shell.present_from_tray();
             shell.search_session.set_mode(library::SearchMode::Title);
             shell.search_session.set_section(library::SearchSection::Tracks);

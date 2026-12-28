@@ -5341,10 +5341,31 @@ button.freequency-recognition-rail:focus-visible {
   outline-offset: -2px;
 }
 button.freequency-recognition-rail {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 2px;
   border-radius: 10px;
+}
+/* A static icon-shadow follows the alpha silhouette, not a separate ring.
+   The recognition dot is independent of the decorative neon preference. */
+button.freequency-recognition-rail.scorpion-neon:hover image {
+  -gtk-icon-shadow: 0 0 2px color-mix(in srgb, var(--accent-color) 65%, transparent);
+}
+button.freequency-recognition-rail.scorpion-neon.recognition-active image {
+  -gtk-icon-shadow: 0 0 3px var(--accent-color);
+}
+.freequency-recognition-indicator {
+  border-radius: 99px;
+  background-color: var(--accent-bg-color);
+}
+@media (prefers-contrast: more) {
+  button.freequency-recognition-rail.scorpion-neon:hover image,
+  button.freequency-recognition-rail.scorpion-neon.recognition-active image {
+    -gtk-icon-shadow: none;
+  }
+  .freequency-recognition-indicator {
+    background-color: currentColor;
+  }
 }
 .freequency-recognition-panel {
   background: var(--shell-frame-bg-color);

@@ -84,6 +84,7 @@ pub(crate) struct NavigationWidgets {
     pub(super) brand_neon: gtk::DrawingArea,
     pub(super) recognition_brand_button: gtk::Button,
     pub(super) recognition_rail_button: gtk::Button,
+    pub(super) recognition_rail_indicator: gtk::Box,
     /// The full sidebar's entries, which keep their width while the sidebar moves.
     pub(super) normal_nav: gtk::Box,
     pub(super) normal_nav_routes: adw::Sidebar,
@@ -279,6 +280,25 @@ pub(super) fn rebuild_navigation(shell: &Rc<Shell>) {
 impl Shell {
     pub(crate) fn refresh_brand_glow(&self) {
         self.navigation_view.brand_neon.queue_draw();
+    }
+
+    /// Reflect the real metadata lookup, not the lifetime of its dialog.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn set_recognition_indicator(&self, active: bool) {
+        let button = &self.navigation_view.recognition_rail_button;
+        self.navigation_view.recognition_rail_indicator.set_visible(active);
+        if active {
+            button.add_css_class("recognition-active");
+        } else {
+            button.remove_css_class("recognition-active");
+        }
+        let label = if active {
+            tr("Identifying music...")
+        } else {
+            tr("Identify music")
+        };
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
     pub(crate) fn follow_settings(self: &Rc<Self>) {
@@ -621,6 +641,21 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
     super::brand_glow::install(shell, &shell.navigation_view.brand_neon);
+    shell.navigation_view.recognition_rail_indicator.set_visible(false);
+    #[cfg(target_os = "windows")]
+    {
+        let rail = &shell.navigation_view.recognition_rail_button;
+        let weak_rail = rail.downgrade();
+        shell.settings.refresh_while_mapped(rail, move |settings| {
+            if let Some(rail) = weak_rail.upgrade() {
+                if settings.appearance.freequency_neon {
+                    rail.add_css_class("scorpion-neon");
+                } else {
+                    rail.remove_css_class("scorpion-neon");
+                }
+            }
+        });
+    }
     for button in [
         &shell.navigation_view.recognition_brand_button,
         &shell.navigation_view.recognition_rail_button,

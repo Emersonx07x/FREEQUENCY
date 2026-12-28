@@ -88,3 +88,23 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
 - Ainda requer verificação Rust e visual no Windows, inclusive foco,
   links, reciclagem, placeholders e mudança de campos em tempo real.
   Nenhuma medição de desempenho foi efetuada.
+
+## Checkpoint 3 — Scorpion Compact 2.0 (aprovado)
+
+- Emblema metálico original derivado da referência visual aprovada,
+  sem lettering, PNG RGBA em 64/512 px para o tema de ícones desktop.
+  Recurso independente do logotipo oficial, ícones da bandeja, Windows
+  e Discord. A arte é uma adaptação gráfica, não um recorte exato.
+- Ícone de 44 px lógicos em botão de 48 px (antes 32/44), sem alterar
+  largura de 72 px da barra lateral. Mantém ação Identificar música,
+  foco e clique do botão.
+- Neon estático de contorno usa a cor adaptativa já publicada e a
+  preferência de neon do logotipo. Sem temporizador, renderizador novo
+  ou animação contínua; sem glow em alto contraste.
+- Indicador de atividade independente da decoração: mostra somente
+  quando a consulta de sessões Windows é iniciada, remove ao concluir,
+  cancelar, fechar ou bloquear por privacidade. Mantém rótulo e tooltip
+  acessíveis. Não altera motor, fonte de identificação ou permissões.
+- Validar o carregamento do ícone, dimensões, hover, contraste e
+  estados de ciclo de vida no GTK/Windows; não confundir o mockup
+  ampliado com captura do aplicativo compilado.

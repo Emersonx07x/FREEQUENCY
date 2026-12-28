@@ -43,3 +43,18 @@ pendentes nesta etapa.
 - [ ] Verificar o novo teste de reordenação no filtro existente
   `freequency_library_grid_`; não confundir teste da lógica de identidade
   com comprovação de foco e renderização GTK.
+
+## Scorpion Compact 2.0 — checkpoint 3
+
+- [ ] Recolher/expandir a barra; confirmar carga do emblema metálico,
+  nitidez em 100–200% DPI, alinhamento, largura de 72 px preservada e
+  ausência de corte ou ícone genérico. Ícones Windows/Discord intactos.
+- [ ] Alternar tema, cor adaptativa, neon e alto contraste. Verificar
+  hover, foco por teclado, clique e rótulo acessível; sem glow permanente
+  quando neon desativado.
+- [ ] Iniciar identificação por clique, logo expandido e bandeja.
+  Recolher a barra durante a consulta; indicador representa o trabalho
+  real, não apenas o painel aberto. Conferir resultado, erro, timeout,
+  cancelamento, fuga/fechamento, reabertura e mudança de privacidade.
+- [ ] Com neon desligado, confirmar que o indicador continua legível;
+  sem atividade residual ou timer novo quando a consulta termina.
