@@ -40,6 +40,17 @@ mod imp {
     }
 
     impl WidgetImpl for Background {
+        fn unmap(&self) {
+            if let Some(tick) = self.tick_id.borrow_mut().take() {
+                tick.remove();
+            }
+            self.start_time.set(None);
+            self.previous_texture.borrow_mut().take();
+            self.previous_color.set(self.target_color.get());
+            self.current_color.set(self.target_color.get());
+            self.parent_unmap();
+        }
+
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let obj = self.obj();
             let (width, height) = (obj.width() as f32, obj.height() as f32);
@@ -336,9 +347,19 @@ impl FullscreenBackground {
             let tick = self.add_tick_callback(|widget, _frame_clock| {
                 let imp = widget.imp();
                 if let Some(start) = imp.start_time.get() {
-                    widget.queue_draw();
-                    if start.elapsed() < TRANSITION {
+                    if super::widget_can_render(widget)
+                        && widget.settings().is_gtk_enable_animations()
+                        && start.elapsed() < TRANSITION
+                    {
+                        widget.queue_draw();
                         return glib::ControlFlow::Continue;
+                    }
+                    imp.start_time.set(None);
+                    imp.previous_texture.borrow_mut().take();
+                    imp.previous_color.set(imp.target_color.get());
+                    imp.current_color.set(imp.target_color.get());
+                    if super::widget_can_render(widget) {
+                        widget.queue_draw();
                     }
                 }
                 *imp.tick_id.borrow_mut() = None;
