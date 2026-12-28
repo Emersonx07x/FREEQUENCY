@@ -110,6 +110,19 @@ pub(crate) fn suspend(shell: &Shell) {
     }
 }
 
+/// Localized action label with the user's current accelerator, if assigned.
+pub(crate) fn shortcut_tooltip(
+    input: &rufin_core::settings::shortcuts::InputSettings,
+    action: ShortcutAction,
+) -> String {
+    let label = localization::tr(action.title());
+    input.key(action, PLATFORM, false).map_or(label.clone(), |key| {
+        let caps = key.caps(PLATFORM).iter().map(|cap| localization::tr(cap)).collect::<Vec<_>>();
+        let key = caps.join(if PLATFORM == KeyPlatform::Mac { "" } else { "+" });
+        format!("{label} ({key})")
+    })
+}
+
 /// Gives every GTK action the key the settings hold.
 pub(crate) fn apply(shell: &Shell) {
     let settings = shell.settings.current.borrow();
@@ -153,6 +166,8 @@ pub(crate) fn apply(shell: &Shell) {
         .map(|key| key.accelerator(PLATFORM))
         .unwrap_or_default();
     shell.chrome.topbar.set_search_accelerator(&search);
+    shell.player_ui.refresh_dock_shortcut_tooltips(input);
+    shell.chrome.panel_controls.refresh_right_shortcut_tooltips(input);
     drop(settings);
     super::global_shortcuts::apply(shell);
 }

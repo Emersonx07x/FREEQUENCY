@@ -259,9 +259,22 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
         let shell = Rc::clone(shell);
         move || select_next_audio_output(&shell)
     });
+    // The persisted queue action now follows the queue's actual presentation.
     add_window_action(shell, "toggle-queue", {
         let shell = Rc::clone(shell);
+        move || shell.player_ui.toggle_queue_shortcut()
+    });
+    add_window_action(shell, "toggle-right-sidebar", {
+        let shell = Rc::clone(shell);
         move || shell.toggle_right_panel()
+    });
+    add_window_action(shell, "toggle-dock-equalizer", {
+        let shell = Rc::clone(shell);
+        move || shell.player_ui.toggle_dock_panel_shortcut(true)
+    });
+    add_window_action(shell, "toggle-dock-monitor", {
+        let shell = Rc::clone(shell);
+        move || shell.player_ui.toggle_dock_panel_shortcut(false)
     });
     add_window_action(shell, "show-visualizer-panel", {
         let shell = Rc::clone(shell);
@@ -423,7 +436,7 @@ fn menu_bar_model() -> gio::Menu {
             (tr("Search"), "win.focus-search"),
             (tr("Navigate to Search"), "win.navigate-search"),
             (tr("Switch between layouts"), "win.cycle-layout"),
-            (tr("Switch Search/Favorites tabs"), "win.cycle-tabs"),
+            (tr("Next tab"), "win.cycle-tabs"),
             (tr("Menu"), "win.show-primary-menu"),
         ],
     );
@@ -445,7 +458,10 @@ fn menu_bar_model() -> gio::Menu {
         &view,
         &[
             (tr("Collapse/expand sidebar"), "win.toggle-left-sidebar"),
-            (tr("Show/hide right sidebar"), "win.toggle-queue"),
+            (tr("Queue panel"), "win.toggle-queue"),
+            (tr("Show/hide right sidebar"), "win.toggle-right-sidebar"),
+            (tr("Show/hide equalizer"), "win.toggle-dock-equalizer"),
+            (tr("Show/hide audio monitoring"), "win.toggle-dock-monitor"),
             (tr("Show/hide lyrics"), "win.toggle-lyrics"),
             (tr("Private mode"), "win.toggle-private-mode"),
             (tr("Offline"), "win.toggle-offline"),
@@ -775,6 +791,9 @@ mod tests {
             "win.navigate-sidebar",
             "win.toggle-left-sidebar",
             "win.toggle-queue",
+            "win.toggle-right-sidebar",
+            "win.toggle-dock-equalizer",
+            "win.toggle-dock-monitor",
             "win.toggle-lyrics",
             "win.toggle-private-mode",
             "win.toggle-offline",

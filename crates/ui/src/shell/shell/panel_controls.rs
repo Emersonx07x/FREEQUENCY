@@ -62,6 +62,17 @@ impl PanelControls {
         &self.right_header
     }
 
+    pub(super) fn refresh_right_shortcut_tooltips(
+        &self,
+        input: &rufin_core::settings::shortcuts::InputSettings,
+    ) {
+        let tooltip = super::shortcuts::shortcut_tooltip(
+            input, rufin_core::settings::shortcuts::ShortcutAction::ToggleRightSidebar,
+        );
+        self.right_header.set_tooltip_text(Some(&tooltip));
+        self.right_tab.set_tooltip_text(Some(&tooltip));
+    }
+
     /// Both sidebar shapes are already laid out during the morph. Reserve the
     /// same amount of space *inside* each existing surface and draw one shared
     /// control above them, rather than giving the header its own background.

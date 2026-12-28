@@ -608,6 +608,15 @@ impl crate::player::PlayerUi {
             });
     }
 
+    /// Keyboard and menu actions follow the same queue as the visible player.
+    pub(crate) fn toggle_queue_shortcut(self: &Rc<Self>) {
+        if self.fullscreen_player_visible() {
+            self.toggle_fullscreen_queue();
+        } else {
+            self.toggle_library_queue(&self.views.player_controls.library_queue_button);
+        }
+    }
+
     /// Borrow the library queue for a popover anchored to the playback bar.
     /// The original fullscreen queue, playback state, and preference are not changed.
     pub(super) fn toggle_library_queue(self: &Rc<Self>, anchor: &gtk::Button) {

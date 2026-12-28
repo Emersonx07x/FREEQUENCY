@@ -5833,7 +5833,7 @@ msgid "Show/hide lyrics"
 msgstr "Mostrar/ocultar letras"
 
 msgid "Show/hide right sidebar"
-msgstr "Mostrar/ocultar barra lateral"
+msgstr "Mostrar/ocultar painel direito"
 
 msgid "Showcase"
 msgstr "Vitrine"

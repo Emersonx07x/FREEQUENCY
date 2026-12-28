@@ -167,3 +167,13 @@ pendentes nesta etapa.
 - [ ] Alterar um atalho e verificar a mesma descrição na ajuda, inclusive após reiniciar.
 - [ ] Idioma inglês: descrições originais; atalhos inalterados nos dois idiomas.
 - [ ] Rodar `freequency_shortcut_titles_`, teste de chaves padrão e `msgfmt --check --check-format`.
+
+## Checkpoint 14 — Keyboard Shortcuts 2.0 (primeiro incremento)
+
+- [ ] Alt+Shift+Q (ou personalizado): alterna fila na biblioteca e em Em execução; não altera seleção de painel direito/fixação.
+- [ ] Atribuir teclas para painel direito, equalizador e monitoramento nas preferências; sem conflito ou padrão novo.
+- [ ] Conferir ajuda e tooltip após atribuir, trocar e remover teclas; idioma PT-BR.
+- [ ] EQ/dB respeitam largura disponível, modo compacto/fullscreen/mini; comando não deixa expansão pendente.
+- [ ] Ctrl+Tab no artista e artista do álbum, alterna Discografia/Músicas, inclusive subseções; testar Voltar/Avançar.
+- [ ] Pesquisa/Favoritos continuam alternando abas; edição de texto e teclas existentes intactas.
+- [ ] Confirmar restauração de configurações antigas e atalhos personalizados; rodar filtros de regressão.

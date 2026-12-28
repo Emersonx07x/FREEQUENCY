@@ -90,6 +90,27 @@ fn artist_navigation_route(current: &Route, tab: ArtistNavigationTab) -> Option<
     (target != *current).then_some(target)
 }
 
+fn artist_next_tab_route(current: &Route) -> Option<Route> {
+    let next = match artist_navigation_tab(current)? {
+        ArtistNavigationTab::Discography => ArtistNavigationTab::Songs,
+        ArtistNavigationTab::Songs => ArtistNavigationTab::Discography,
+    };
+    artist_navigation_route(current, next)
+}
+
+fn artist_tab_cycle(
+    shell: &Rc<CatalogUi>,
+    current: &Route,
+) -> crate::widgets::mounted_route::MountedRouteCommand {
+    let shell = Rc::downgrade(shell);
+    let target = artist_next_tab_route(current);
+    Rc::new(move || {
+        if let (Some(shell), Some(target)) = (shell.upgrade(), target.as_ref()) {
+            shell.open_route(target.clone());
+        }
+    })
+}
+
 /// Mount navigation outside the existing scroll surface so it stays reachable
 /// without a second scroller or preloading another artist projection.
 fn artist_navigation_page(
@@ -353,6 +374,7 @@ impl CatalogUi {
                 })
             })
             .with_layout_cycle(releases.layout_cycle())
+            .with_tab_cycle(artist_tab_cycle(self, &current_route))
             .with_initial_demand({
                 let releases = Rc::clone(&releases);
                 Rc::new(move || releases.sparse.resume_initial_demand())
@@ -487,6 +509,7 @@ impl CatalogUi {
                 })
             })
             .with_layout_cycle(releases.layout_cycle())
+            .with_tab_cycle(artist_tab_cycle(self, &current_route))
             .with_initial_demand({
                 let releases = Rc::clone(&releases);
                 Rc::new(move || releases.sparse.resume_initial_demand())
@@ -548,6 +571,7 @@ impl CatalogUi {
             .with_catalog_refresh(Rc::new(move || reads.refresh()))
             .with_search(tracks.search())
             .with_layout_cycle(layout_cycle)
+            .with_tab_cycle(artist_tab_cycle(self, &current_route))
             .with_item_navigation(tracks.item_navigation())
             .with_initial_demand(Rc::new(move || rows.resume_initial_demand()))
     }
@@ -798,6 +822,9 @@ mod navigation_tests {
                 Route::AlbumArtistOtherTracks("artist:one".into()),
             ),
         ] {
+            assert_eq!(artist_next_tab_route(&overview), Some(tracks.clone()));
+            assert_eq!(artist_next_tab_route(&tracks), Some(overview.clone()));
+            assert_eq!(artist_next_tab_route(&albums), Some(tracks.clone()));
             assert_eq!(artist_navigation_tab(&overview), Some(Discography));
             assert_eq!(artist_navigation_route(&overview, Discography), None);
             assert_eq!(artist_navigation_route(&overview, Songs), Some(tracks.clone()));
@@ -808,11 +835,13 @@ mod navigation_tests {
             assert_eq!(artist_navigation_route(&tracks, Songs), None);
             assert_eq!(artist_navigation_route(&tracks, Discography), Some(overview.clone()));
             for section in [favorites, other] {
+                assert_eq!(artist_next_tab_route(&section), Some(overview.clone()));
                 assert_eq!(artist_navigation_tab(&section), Some(Songs));
                 assert_eq!(artist_navigation_route(&section, Songs), Some(tracks.clone()));
                 assert_eq!(artist_navigation_route(&section, Discography), Some(overview.clone()));
             }
         }
+        assert_eq!(artist_next_tab_route(&Route::Albums), None);
         assert_eq!(artist_navigation_tab(&Route::Albums), None);
         assert_eq!(artist_navigation_route(&Route::Albums, Songs), None);
     }

@@ -3039,6 +3039,33 @@ impl crate::player::PlayerUi {
         }
     }
 
+    /// Do not leave a pending expansion when the relevant control is unavailable.
+    pub(crate) fn toggle_dock_panel_shortcut(&self, equalizer: bool) {
+        let controls = &self.views.player_controls;
+        let button = if equalizer {
+            &controls.dock_eq_button
+        } else {
+            &controls.dock_monitor_button
+        };
+        if button.is_mapped() && button.is_sensitive() {
+            self.toggle_dock_panel(equalizer);
+        }
+    }
+
+    pub(crate) fn refresh_dock_shortcut_tooltips(&self, input: &rufin_core::settings::shortcuts::InputSettings) {
+        use crate::shell::shell::shortcuts::shortcut_tooltip;
+        use rufin_core::settings::shortcuts::ShortcutAction;
+        let controls = &self.views.player_controls;
+        for (button, action) in [
+            (&controls.library_queue_button, ShortcutAction::ToggleQueue),
+            (&controls.queue_button, ShortcutAction::ToggleQueue),
+            (&controls.dock_eq_button, ShortcutAction::ToggleDockEqualizer),
+            (&controls.dock_monitor_button, ShortcutAction::ToggleDockMonitor),
+        ] {
+            button.set_tooltip_text(Some(&shortcut_tooltip(input, action)));
+        }
+    }
+
     fn toggle_dock_panel(&self, equalizer: bool) {
         let player = &self.views.player_controls;
         let visible = player.dock_visible.get();
@@ -4384,9 +4411,9 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         });
 
     let weak = Rc::downgrade(&shell.player_ui);
-    shell.player_ui.views.player_controls.library_queue_button.connect_clicked(move |button| {
+    shell.player_ui.views.player_controls.library_queue_button.connect_clicked(move |_| {
         if let Some(player) = weak.upgrade() {
-            player.toggle_library_queue(button);
+            player.toggle_queue_shortcut();
         }
     });
 
@@ -4399,7 +4426,7 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         .connect_clicked(move |_| {
             // This button now belongs exclusively to the fullscreen player's queue.
             if queue_shell.player_ui.fullscreen_player_visible() {
-                queue_shell.player_ui.toggle_fullscreen_queue();
+                queue_shell.player_ui.toggle_queue_shortcut();
             }
         });
 

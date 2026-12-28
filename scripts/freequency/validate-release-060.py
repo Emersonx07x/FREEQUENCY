@@ -1358,8 +1358,8 @@ for token in (
     "left_tools.append(&dock_monitor_button)",
     "now_playing_wall.prepend(&left_tools)",
     "player.library_queue_button.set_visible(!self.fullscreen_player_visible()",
-    "player.toggle_library_queue(button)",
-    "queue_shell.player_ui.toggle_fullscreen_queue()",
+    "player.toggle_queue_shortcut()",
+    "queue_shell.player_ui.toggle_queue_shortcut()",
 ):
     assert token in bottom, token
 for token in (
@@ -1533,3 +1533,27 @@ assert ".title(tr(action.title()))" in read("crates/ui/src/preferences/preferenc
 assert "freequency_shortcut_titles_are_localized_in_pt_br" in shortcut_definitions
 assert "run_filter rufin-core freequency_shortcut_titles_" in test_runner
 print(f"PASS: all {len(shortcut_titles)} shortcut titles marked for extraction and translated in PT-BR, including optional actions (source checks only).")
+
+# Keyboard Shortcuts 2.0: reuse actual surface actions and stored keys.
+shortcut_actions = read("crates/ui/src/shell/shell/actions.rs")
+for variant, action_id in (
+    ("ToggleRightSidebar", "toggle-right-sidebar"),
+    ("ToggleDockEqualizer", "toggle-dock-equalizer"),
+    ("ToggleDockMonitor", "toggle-dock-monitor"),
+):
+    row = next(line for line in shortcut_rows if line.strip().startswith(variant + " ="))
+    assert f'"{action_id}"' in row
+    assert 'Desktop, global: false, other: "", mac: "";' in row
+    assert f'add_window_action(shell, "{action_id}"' in shortcut_actions
+assert 'move || shell.player_ui.toggle_queue_shortcut()' in shortcut_actions
+assert 'move || shell.toggle_right_panel()' in shortcut_actions
+assert "self.toggle_library_queue(&self.views.player_controls.library_queue_button)" in right_panel
+assert "self.toggle_fullscreen_queue();" in right_panel
+assert "fn toggle_dock_panel_shortcut" in bottom
+assert "button.is_mapped() && button.is_sensitive()" in bottom
+assert "refresh_dock_shortcut_tooltips(input)" in read("crates/ui/src/shell/shell/shortcuts.rs")
+assert artist_navigation.count(".with_tab_cycle(artist_tab_cycle(self, &current_route))") == 3
+assert "artist_next_tab_route(&tracks)" in artist_navigation
+assert "freequency_shortcut_dock_actions_are_optional_and_preserve_queue_binding" in shortcut_definitions
+assert "run_filter rufin-core freequency_shortcut_dock_" in test_runner
+print("PASS: contextual queue shortcut, optional independent dock/sidebar commands, live keyboard labels and artist tab cycling (source checks only).")

@@ -499,8 +499,12 @@ impl Shell {
     }
 
     pub(crate) fn cycle_current_route_tabs(&self) {
-        if let Some(entry) = self.route_viewport.mounted_route.borrow().as_ref() {
-            entry.view.cycle_tabs();
+        // Cycling artist tabs can navigate to an entirely new mounted route.
+        // Release the viewport borrow before calling that route's command.
+        let view = self.route_viewport.mounted_route.borrow()
+            .as_ref().map(|entry| entry.view.clone());
+        if let Some(view) = view {
+            view.cycle_tabs();
         }
     }
 

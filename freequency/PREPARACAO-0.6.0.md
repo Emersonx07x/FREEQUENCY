@@ -270,3 +270,35 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   compilado e confere a localização em todos os grupos, além do teste de
   conflito/chaves padrão. Validação nativa/visual e geração integral do
   POT pelo xtask ainda pendentes.
+
+## Checkpoint 14 — Keyboard Shortcuts 2.0 (requisito permanente aprovado)
+
+- Toda funcionalidade nova deve avaliar necessidade, escopo contextual,
+  suporte por teclado, conflito, personalização, descrição localizada,
+  ajuda/tooltips e regressões. Não publicar ação para módulo inexistente.
+  Priorizar comandos úteis; demais opcionais sem padrão. Não atribuir
+  novas combinações que possam sobrescrever as personalizações.
+- Reutiliza `toggle-queue` (Alt+Shift+Q por padrão no Windows, mesma
+  identidade e preferências) para abrir/fechar a fila flutuante na
+  biblioteca e fila do fullscreen no modo Em execução. Clientes web e
+  Android mantêm suas apresentações da fila. Painel direito passa a
+  ter ação GTK própria, opcional e separada da fila.
+- Três ações Desktop configuráveis sem tecla padrão: painel direito,
+  equalizador do dock e monitoramento de áudio; os últimos dois usam
+  o controle existente somente quando disponível/mapeado. Não ativa
+  painel invisível em mini-player/layout incompatível.
+- Tooltips da fila, dos dois controles dock e recolhimento/reabertura
+  direito passam a refletir os atalhos configurados via aplicação já
+  existente de preferências. A ajuda continua mostrando só os
+  comandos que têm tecla atribuída; preferências mostram os opcionais.
+- Ctrl+Tab (ou a tecla personalizada de Próxima aba) alterna entre
+  Discografia e Músicas na rota do artista e do artista do álbum,
+  inclusive a partir das subseções. Solta a referência emprestada da
+  rota antes de navegar, preserva as outras superfícies existentes.
+- Testes de teclas padrão, personalização, navegação de artista e
+  localização ampliados no gate Windows; sem execução nativa aqui.
+- Próximos incrementos: reconhecimento musical e Quick Panel com
+  suporte restrito às plataformas funcionais; avaliação por estrelas,
+  tradução/Artist Motion, controles contextuais dos editores e tooltip
+  dos demais botões. Módulos futuros recebem atalhos na implementação.
+  Não são declarados concluídos nesta etapa.

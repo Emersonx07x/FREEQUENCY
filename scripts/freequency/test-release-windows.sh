@@ -26,6 +26,7 @@ run_filter() {
 run_filter rufin-core every_setting_is_a_choice_or_state
 run_filter rufin-core freequency_connect_shortcuts_
 run_filter rufin-core freequency_shortcut_titles_
+run_filter rufin-core freequency_shortcut_dock_
 run_filter rufin-core every_default_parses_and_no_two_actions_share_a_default
 run_filter ui freequency_panel_edge_
 run_filter ui freequency_brand_hover_

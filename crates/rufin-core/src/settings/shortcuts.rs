@@ -187,6 +187,9 @@ shortcut_actions! {
     ImportPlaylist = "import-playlist", msgid("Import playlist"), Playlists, Everywhere, global: false, other: "", mac: "";
     ToggleLeftSidebar = "toggle-left-sidebar", msgid("Sidebar"), View, SidePanels, global: false, other: "F9", mac: "Ctrl+Primary+s";
     ToggleQueue = "toggle-queue", msgid("Queue panel"), View, SidePanels, global: false, other: "Alt+Shift+q", mac: "Primary+Alt+u";
+    ToggleRightSidebar = "toggle-right-sidebar", msgid("Show/hide right sidebar"), View, Desktop, global: false, other: "", mac: "";
+    ToggleDockEqualizer = "toggle-dock-equalizer", msgid("Show/hide equalizer"), View, Desktop, global: false, other: "", mac: "";
+    ToggleDockMonitor = "toggle-dock-monitor", msgid("Show/hide audio monitoring"), View, Desktop, global: false, other: "", mac: "";
     ShowLyricsPanel = "show-lyrics-panel", msgid("Lyrics panel"), View, SidePanels, global: false, other: "", mac: "";
     ShowVisualizerPanel = "show-visualizer-panel", msgid("Visualizer panel"), View, SidePanels, global: false, other: "", mac: "";
     ShowVisualizerLyricsPanel = "show-visualizer-lyrics-panel", msgid("Lyrics and visualizer panel"), View, SidePanels, global: false, other: "", mac: "";
@@ -1268,6 +1271,29 @@ mod tests {
                 );
             }
         });
+    }
+
+    #[test]
+    fn freequency_shortcut_dock_actions_are_optional_and_preserve_queue_binding() {
+        use ShortcutAction::*;
+        for platform in [KeyPlatform::Other, KeyPlatform::Mac] {
+            let mut input = InputSettings::default();
+            let queue = input.key(ToggleQueue, platform, false).expect("existing queue key");
+            assert_eq!(queue, ToggleQueue.default_key(platform).unwrap());
+            for action in [ToggleRightSidebar, ToggleDockEqualizer, ToggleDockMonitor] {
+                assert_eq!(action.place(), ShortcutPlace::Desktop);
+                assert!(!action.can_be_global());
+                assert!(input.key(action, platform, false).is_none());
+            }
+            let custom = KeyCombo::parse("Alt+Shift+e").unwrap();
+            input.set_key(ToggleDockEqualizer, Some(&custom), platform, false);
+            assert_eq!(input.action_for(&custom, platform, false), Some(ToggleDockEqualizer));
+            assert_eq!(input.key(ToggleQueue, platform, false), Some(queue));
+            let replacement = KeyCombo::parse("Alt+Shift+d").unwrap();
+            input.set_key(ToggleQueue, Some(&replacement), platform, false);
+            assert_eq!(input.action_for(&replacement, platform, false), Some(ToggleQueue));
+            assert_eq!(input.key(ToggleDockEqualizer, platform, false), Some(custom));
+        }
     }
 
     #[test]
