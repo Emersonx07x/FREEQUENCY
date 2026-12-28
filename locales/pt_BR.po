@@ -8583,3 +8583,21 @@ msgstr "Mostrar/ocultar monitoramento de áudio"
 
 msgid "Show/hide equalizer"
 msgstr "Mostrar/ocultar equalizador"
+
+msgid "Import original lyrics"
+msgstr "Importar letra original"
+
+msgid "Import translation"
+msgstr "Importar tradução"
+
+msgid "Translation language (e.g. pt)"
+msgstr "Idioma da tradução (ex.: pt)"
+
+msgid "Translation"
+msgstr "Tradução"
+
+msgid "Import lyrics from file"
+msgstr "Importar letras de arquivo"
+
+msgid "Both lyric fields must contain supported plain or line-timed lyrics. Existing rich lyrics cannot be overwritten here."
+msgstr "Os dois campos precisam conter letras em texto simples ou sincronizadas por linha. Letras com formatação avançada não podem ser sobrescritas aqui."

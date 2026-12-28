@@ -278,6 +278,9 @@ impl MetadataEditor {
     pub async fn prepare_save(&self) -> Result<MetadataSaveSummary, SourceMetadataError> {
         let runtime = self.source.shared.runtime.clone();
         super::on_runtime(runtime, async {
+            if let Some(lyrics) = &self.state().lyrics {
+                lyrics.validate_bilingual()?;
+            }
             self.stage_changes().await?;
             let tracks = if let Some(scope) = &self.batch {
                 scope.changed_count() as u64
@@ -305,6 +308,9 @@ impl MetadataEditor {
     pub async fn save(self: Arc<Self>) -> Result<Arc<Self>, SourceMetadataError> {
         let runtime = self.source.shared.runtime.clone();
         super::on_runtime(runtime, async {
+            if let Some(lyrics) = &self.state().lyrics {
+                lyrics.validate_bilingual()?;
+            }
             if let Some(scope) = &self.batch {
                 scope.batch.stage(&self, scope).await?;
                 let result = scope.batch.save(&scope.indices).await;

@@ -643,13 +643,44 @@ impl FileEditSession {
             .await.map_err(failure)?
     }
 
+    /// Read only local documents for the paired editor, independently of network preferences.
+    pub async fn bilingual_editor_documents(
+        &self,
+        language: String,
+    ) -> Result<(Option<String>, Option<lyrics::LyricsBundle>), Error> {
+        let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
+        let FileLocation::Native(audio) = &file.location else {
+            return Err(Error::Unavailable);
+        };
+        let audio = audio.clone();
+        tokio::task::spawn_blocking(move || {
+            let snapshot = read_bilingual_sidecar_native(&audio)?;
+            if let Some(text) = &snapshot {
+                let bundle = lyrics::parse_local_bilingual_ttml(lyrics::LyricsOrigin::Local, text)
+                    .ok_or(Error::Conflict)?;
+                return Ok((snapshot, Some(bundle)));
+            }
+            let input = lyrics::LocalLyricsInput {
+                audio_path: audio,
+                title: String::new(),
+                cue_track: false,
+            };
+            let bundle = lyrics::local_file_lyrics_with_translation(&input, Some(&language), || {
+                tags::read_embedded_lyrics(&input.audio_path)
+                    .ok().flatten()
+                    .and_then(|text| lyrics::lyrics_from_edited_text(&text))
+            });
+            Ok((snapshot, bundle))
+        }).await.map_err(failure)?
+    }
+
     /// Save only the reserved bilingual sidecar. The caller supplies the exact snapshot it
     /// loaded, and refreshes the current lyrics projection after a successful save.
     pub async fn save_bilingual_sidecar(
         &self,
         bundle: &lyrics::LyricsBundle,
         expected: Option<String>,
-    ) -> Result<String, Error> {
+    ) -> Result<(String, Option<String>), Error> {
         let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
         let FileLocation::Native(audio) = &file.location else {
             return Err(Error::Unavailable);
@@ -659,10 +690,11 @@ impl FileEditSession {
         }
         let audio = audio.clone();
         let text = lyrics::local_bilingual_ttml(bundle).ok_or(Error::Unavailable)?;
-        tokio::task::spawn_blocking(move || {
+        let text = tokio::task::spawn_blocking(move || {
             write_bilingual_sidecar_native(&audio, &text, expected.as_deref())?;
-            Ok(text)
-        }).await.map_err(failure)?
+            Ok::<_, Error>(text)
+        }).await.map_err(failure)??;
+        Ok((text, file.revision().await?))
     }
 
     pub fn media_uri(&self) -> &str {

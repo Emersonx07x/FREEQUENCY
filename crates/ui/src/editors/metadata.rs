@@ -582,7 +582,7 @@ fn refresh_save_state(editor: &Editor) {
     let editable = !editor.busy.get() && state.committed.is_none();
     editor
         .save
-        .set_sensitive(editable && !editor.artwork.pending() && state.has_changes);
+        .set_sensitive(editable && !editor.artwork.pending() && editor.lyrics.valid() && state.has_changes);
     editor
         .lookup
         .set_sensitive(editable && state.external_lookup_allowed);

@@ -389,6 +389,12 @@ impl MetadataBatch {
         let changed = self.records.lock().changed_in(selected).collect::<Vec<_>>();
         let mut failures = Vec::new();
         let mut groups = HashMap::<_, Vec<usize>>::new();
+        // Preflight every selected bilingual draft before any metadata writes.
+        for &index in &changed {
+            if let Some(lyrics) = &self.read(index).await?.state.lyrics {
+                lyrics.validate_bilingual()?;
+            }
+        }
         for index in changed {
             let id = if let Some(scope) = &self.scope {
                 scope

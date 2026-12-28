@@ -8089,3 +8089,21 @@ msgstr ""
 
 msgid "Show/hide equalizer"
 msgstr ""
+
+msgid "Import original lyrics"
+msgstr ""
+
+msgid "Import translation"
+msgstr ""
+
+msgid "Translation language (e.g. pt)"
+msgstr ""
+
+msgid "Translation"
+msgstr ""
+
+msgid "Import lyrics from file"
+msgstr ""
+
+msgid "Both lyric fields must contain supported plain or line-timed lyrics. Existing rich lyrics cannot be overwritten here."
+msgstr ""

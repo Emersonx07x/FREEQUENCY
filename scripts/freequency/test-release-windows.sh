@@ -31,6 +31,7 @@ run_filter ui bottom_player_actions_
 run_filter ui freequency_dock_
 run_filter lyrics freequency_local_lyrics_
 run_filter sources freequency_local_lyrics_
+run_filter rufin-core freequency_local_lyrics_editor_
 run_filter rufin-core freequency_local_lyrics_
 run_filter rufin-core freequency_appearance_state_preserves_existing_choices_and_artwork_paths
 run_filter rufin-core category_preferences_round_trip_and_reset_without_album_tags

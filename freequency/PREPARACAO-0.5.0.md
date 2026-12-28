@@ -179,3 +179,33 @@ o workflow continua manual e condicionado às regressões.
   editor, depois implementar escrita/leitura de tags com cópias de
   trabalho e verificações de conservação dos metadados.
 - Sem compilação GitHub até aprovação expressa após consolidação.
+
+## Checkpoint 8 — editor local com original e tradução independentes
+
+- Editor de metadados de faixa local nativa individual: abas Original e
+  Tradução, idioma identificado e importação TXT/LRC UTF-8 separada,
+  limitada a 2 MiB por arquivo e validada antes de substituir o campo.
+  Não é necessário buscar uma tradução na internet. O idioma inicial
+  segue a preferência configurada ou um idioma local existente.
+- O editor lê o par reservado ou os documentos locais existentes,
+  inclusive a letra original incorporada e a tradução lateral. Não
+  dispara busca automática quando já há letra local; uma busca manual
+  preenche somente o original. Abrir e fechar o editor não altera a
+  letra. Outros idiomas existentes são preservados na ordem original.
+- Com tradução presente, a ação Salvar utiliza o arquivo reservado
+  `Faixa.freequency.ttml` e desativa temporariamente a incorporação mono.
+  A edição de um campo não substitui o outro. Preserva documentos não
+  alterados, verifica perda de dados e recusa edição destrutiva de
+  estruturas avançadas. Uma tradução vazia de um par existente é
+  recusada (não há exclusão implícita de tradução). O arquivo de áudio
+  não é modificado por esta operação de letras.
+- Validação leve ao digitar, verificação do par completo antes de
+  qualquer alteração de metadados, preflight de lote e nova conferência
+  durante escrita. O editor publica a projeção atualizada após salvar.
+  Dois testes Rust adicionais preparam a verificação de preservação
+  dos demais idiomas, tempos e rejeição de entradas inválidas.
+- Validadores estáticos e sintaxe dos scripts aprovados. Compilação
+  Rust/GTK, testes nativos de interação e gravação FLAC/MP3 pendentes.
+  A seguir: incorporação bilíngue nas tags FLAC/MP3, leitura e proteção
+  dos campos existentes, em cópias de trabalho. Sem push ou build
+  GitHub antes de aprovação expressa após consolidação da versão.

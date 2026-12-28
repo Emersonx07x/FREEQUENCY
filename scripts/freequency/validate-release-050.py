@@ -1154,3 +1154,26 @@ for name in ("bilingual_ttml_round_trips_independent_times_and_text", "bilingual
     assert "fn freequency_local_lyrics_" + name in paired
 assert "fn freequency_local_lyrics_bilingual_sidecar_write_is_conflict_checked_and_leaves_audio_untouched" in native_metadata
 print("PASS: versioned loss-checked bilingual TTML, independent timestamps, valid-pair priority, bounded/conflict-checked atomic sidecar writes and mono downgrade prevention. Native tests and editor/tag integration pending.")
+
+# Desktop bilingual editing is independent, local-first, and loss checked at save.
+editor_lyrics = read("crates/rufin-core/src/metadata/lyrics.rs")
+desktop_lyrics = read("crates/ui/src/editors/metadata/lyrics.rs")
+assert "pub async fn bilingual_lyrics_settings" in editor_lyrics
+assert "pub fn set_bilingual_lyrics" in editor_lyrics
+assert "bilingual_editor_documents" in native_metadata
+assert "file.take(limit as u64 + 1)" in editor_lyrics
+assert "resolve_original_lyrics" in desktop_lyrics
+assert 'tabs.add_titled(&original_page, Some("original")' in desktop_lyrics
+assert 'tabs.add_titled(&translation_page, Some("translation")' in desktop_lyrics
+assert "set_bilingual_lyrics(original, translation," in desktop_lyrics
+assert "if can_search && !local" in desktop_lyrics
+assert "pane.embed.set_sensitive(!paired)" in desktop_lyrics
+assert "draft.bundle(&edit.text)?" in editor_lyrics
+assert "files.save_bilingual_sidecar(&bundle, draft.expected.clone())" in editor_lyrics
+assert "owner.lyrics_edited" in editor_lyrics
+assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/batch.rs")
+assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/editor.rs")
+assert "run_filter rufin-core freequency_local_lyrics_editor_" in test_runner
+assert "freequency_local_lyrics_editor_preserves_independent_documents" in editor_lyrics
+assert "freequency_local_lyrics_editor_refuses_blank_invalid_and_lossy_drafts" in editor_lyrics
+print("PASS: independent desktop lyric fields and bounded import, local-first loading, original-only online selection, staged bilingual validation and sidecar publication. Rust/GTK tests pending.")
