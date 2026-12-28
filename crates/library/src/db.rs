@@ -617,6 +617,10 @@ impl Catalog {
         .await;
         let (opened, resolve) = match opened {
             Err(error) if path.exists() && !error.is_store_unavailable() => {
+                // Do not discard unknown data unless a consistent recovery copy exists.
+                // An unreadable database is left untouched if SQLite cannot snapshot it.
+                let backup = Self::backup_before_recovery(path).await?;
+                tracing::warn!(?backup, "preserved Store before recovery");
                 tracing::warn!(%error, "rebuilding the Store from the columns this version knows");
                 image::remove(path);
                 if let Err(error) = crate::migration::current::recover_columns(path).await {
@@ -634,6 +638,43 @@ impl Catalog {
             crate::catalog::albums::resolve_all(&opened).await?;
         }
         Ok(opened)
+    }
+
+    async fn backup_before_recovery(path: &Path) -> LibraryResult<PathBuf> {
+        // Reserve a fresh directory atomically, never overwrite an earlier backup.
+        let directory = (0_u64..).find_map(|index| {
+            let mut name = path.as_os_str().to_os_string();
+            name.push(format!(".recovery-{index}"));
+            let directory = PathBuf::from(name);
+            match std::fs::create_dir(&directory) {
+                Ok(()) => Some(Ok(directory)),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
+            }
+        }).expect("recovery directory search exhausted")?;
+        let backup = directory.join("library.sqlite3");
+        let destination = backup.to_str().ok_or_else(|| {
+            LibraryError::Migration("recovery backup path is not valid UTF-8".into())
+        })?;
+        let mut reader = SqliteConnection::connect_with(&base_options(path).read_only(true)).await?;
+        crate::lyrics_tokenizer::register(&mut reader).await?;
+        // SQLite produces a consistent snapshot including committed WAL contents.
+        sqlx::query("VACUUM INTO ?1")
+            .bind(destination)
+            .execute(&mut reader)
+            .await?;
+        reader.close().await?;
+        let mut check = SqliteConnection::connect_with(&base_options(&backup).read_only(true)).await?;
+        crate::lyrics_tokenizer::register(&mut check).await?;
+        let results: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+            .fetch_all(&mut check)
+            .await?;
+        check.close().await?;
+        if results.len() != 1 || results[0] != "ok" {
+            return Err(LibraryError::Migration("recovery backup failed integrity check".into()));
+        }
+        std::fs::File::open(&backup)?.sync_all()?;
+        Ok(backup)
     }
 
     async fn version(path: &Path) -> LibraryResult<i64> {
@@ -1138,6 +1179,24 @@ mod tests {
             .expect("preserved future data");
         assert_eq!(value, "preserve");
         assert_eq!(schema::pragma(&mut reader, "user_version").await.unwrap(), schema::STORE_VERSION + 1);
+    }
+
+    #[tokio::test]
+    async fn recovery_backup_preserves_unknown_data_without_overwriting() {
+        let directory = tempfile::tempdir().expect("temporary Store directory");
+        let path = directory.path().join("library.sqlite3");
+        let mut writer = open_writer(&path).await.unwrap();
+        sqlx::raw_sql("CREATE TABLE unknown_data(value TEXT); INSERT INTO unknown_data VALUES ('original');")
+            .execute(&mut writer).await.unwrap();
+        let first = Catalog::backup_before_recovery(&path).await.unwrap();
+        sqlx::query("UPDATE unknown_data SET value='changed'")
+            .execute(&mut writer).await.unwrap();
+        let second = Catalog::backup_before_recovery(&path).await.unwrap();
+        assert_ne!(first, second);
+        let mut reader = SqliteConnection::connect_with(&base_options(&first).read_only(true)).await.unwrap();
+        let value: String = sqlx::query_scalar("SELECT value FROM unknown_data")
+            .fetch_one(&mut reader).await.unwrap();
+        assert_eq!(value, "original");
     }
 
     async fn catalog() -> (tempfile::TempDir, Catalog) {
