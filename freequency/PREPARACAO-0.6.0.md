@@ -460,9 +460,8 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   sua configuração e mostra o estado configurado, sem afirmar conexão
   IPC. Os três atalhos remotos continuam independentes e fixáveis;
   Conectar permanece disponível mesmo quando todos estão fixados.
-- Este dispositivo abre o mesmo seletor de saída física da barra, quando
-  seu botão está mapeado e habilitado; não cria enumeração paralela. O
-  acesso fica indisponível quando a saída local está inacessível. Abrir
+- A proposta inicial de acesso à saída física pelo menu Conectar foi
+  substituída pela decisão aprovada no checkpoint 21 (abaixo). Abrir
   Conectar não inicia descoberta de dispositivos nem requisição Last.fm.
 - Temporizador: minutos, quantidade de faixas e terminar a faixa ao
   expirar são lembrados separadamente na sessão, inclusive após
@@ -474,3 +473,15 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   bit-perfect; Smart Quick Settings e Smart Extras restantes.
 - Validação estática aprovada; adicionado filtro de regressão Rust.
   Validação Windows/GTK ainda necessária; sem compilação, push ou CI.
+
+## Checkpoint 21 — Separação entre conectividade e saída física
+
+- Removido o atalho redundante Este dispositivo do menu Conectar,
+  conforme aprovação do usuário. A escolha da saída física continua
+  pelo botão dedicado da barra de reprodução e seus acessos contextuais
+  preexistentes, sem alterações na seleção ou no backend de áudio.
+- Conectar mantém Last.fm, Discord, Sala, Controlador e transmissão
+  para outros dispositivos (incluindo os três atalhos fixáveis).
+- Validação estática inclui a ausência do proxy de saída física e a
+  manutenção do callback original na barra. Homologação Windows pendente;
+  sem compilação, CI, push ou publicação.

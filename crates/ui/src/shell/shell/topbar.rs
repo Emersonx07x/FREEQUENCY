@@ -37,7 +37,6 @@ pub(crate) struct Topbar {
     connect_hosts: [gtk::Box; 3],
     lastfm_row: adw::ActionRow,
     discord_row: adw::ActionRow,
-    local_device_row: adw::ActionRow,
     effective_shortcuts: std::cell::Cell<Option<ConnectShortcuts>>,
     pub casting_host: gtk::Box,
     mini_title: adw::WindowTitle,
@@ -201,7 +200,6 @@ impl Topbar {
             list.append(&row);
             row
         };
-        let local_device_row = integration_row("Este dispositivo", "rufin-audio-headphones-symbolic");
         let lastfm_row = integration_row("Last.fm", "app.rufin.rufin.external.lastfm");
         let discord_row = integration_row("Discord", "");
         connect_popover.set_child(Some(&list));
@@ -234,7 +232,6 @@ impl Topbar {
             connect_hosts,
             lastfm_row,
             discord_row,
-            local_device_row,
             effective_shortcuts: std::cell::Cell::new(None),
             casting_host,
             mini_title,
@@ -333,7 +330,7 @@ impl Topbar {
             self.connect_rows[index].set_visible(!pinned);
         }
         self.pinned_targets.set_visible(previous_pinned.is_some());
-        // Integrations and local output remain accessible even when all
+        // Integrations remain accessible even when all
         // three remote shortcuts are individually pinned.
         self.connect_menu.set_visible(true);
         self.refresh_connect_indicator();
@@ -422,29 +419,6 @@ impl Topbar {
             if let Some(menu) = menu.upgrade() { menu.popdown(); }
             if let Some(shell) = weak.upgrade() {
                 crate::preferences::preferences::present_discord_preferences(&shell);
-            }
-        });
-        // Open the same physical output selector as the dock, never discover
-        // devices just for displaying the connectivity menu.
-        let output = &shell.player_ui.views.player_controls.local_output_button;
-        let button = output.downgrade();
-        let menu = self.connect_menu.downgrade();
-        self.local_device_row.connect_activated(move |_| {
-            if let Some(menu) = menu.upgrade() { menu.popdown(); }
-            if let Some(button) = button.upgrade() {
-                gtk::glib::idle_add_local_once(move || {
-                    if button.is_mapped() && button.is_sensitive() { button.emit_clicked(); }
-                });
-            }
-        });
-        let button = output.downgrade();
-        self.local_device_row.connect_map(move |row| {
-            if let Some(button) = button.upgrade() {
-                row.set_activatable(button.is_mapped() && button.is_sensitive());
-                let description = button.tooltip_text();
-                row.set_subtitle(&gtk::glib::markup_escape_text(
-                    description.as_deref().unwrap_or("Saída de áudio local"),
-                ));
             }
         });
     }

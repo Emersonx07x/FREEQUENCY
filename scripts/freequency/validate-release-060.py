@@ -1681,8 +1681,7 @@ print("PASS: shared two-column budget, borrowed queue and output hosts, scoped n
 # Checkpoint 20: the group remains accessible with all remote shortcuts pinned.
 assert "lastfm_button" not in meter_bar
 for token in ("present_lastfm_preferences", "present_discord_preferences",
-              "owner.status_changes()", "persistence.changes()",
-              "button.is_mapped() && button.is_sensitive()", "button.emit_clicked()"):
+              "owner.status_changes()", "persistence.changes()"):
     assert token in shortcut, token
 timer = read("crates/ui/src/player/sleep_timer.rs")
 assert "run_filter ui freequency_sleep_timer_" in test_runner
@@ -1691,3 +1690,11 @@ for token in ("draft: Cell<TimerDraft>", "Self::custom_changed",
               "freequency_sleep_timer_session_drafts_keep_independent_units"):
     assert token in timer, token
 print("PASS: connectivity access and independent sleep timer session drafts; Windows verification pending.")
+
+# Checkpoint 21: keep physical output in the playback dock, never proxy it through Connect.
+assert "local_device_row" not in topbar
+assert "local_output_button" not in topbar
+assert "present_local_output_popover" not in topbar
+assert "local_output_button.connect_clicked" in meter_bar
+assert "present_local_output_popover(button, &app)" in meter_bar
+print("PASS: physical audio output remains a dedicated playback control; remote casting and integrations remain in Connect.")

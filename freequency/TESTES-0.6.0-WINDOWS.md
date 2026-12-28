@@ -291,12 +291,17 @@ pendentes nesta etapa.
 - [ ] Discord: verificar presença desativada, ativada e ID ausente;
   abrir configuração e alterar valor. Não interpretar preferência como
   confirmação da conexão com o Discord.
-- [ ] Este dispositivo: conferir seleção física pelo mesmo painel do
-  dock, fechamento correto do menu e indisponibilidade durante cast ou
-  quando o controle de saída estiver oculto. Alterar saída e reabrir.
 - [ ] Temporizador: editar 47 minutos, habilitar terminar faixa, mudar
   para 5 faixas e voltar. Conferir valores próprios, iniciar/cancelar,
   alternar modos durante execução, estender, mudar faixa e reproduzir
   sem timer. Reiniciar confirma que a memória é apenas da sessão.
 - [ ] Executar filtro freequency_sleep_timer_. As próximas fases ainda
   implementarão o menu Extras e a persistência de presets.
+
+## Checkpoint 21 — Separação entre conectividade e saída física
+
+- [ ] Conectar não contém o atalho de saída física; verificar Last.fm,
+  Discord, Sala, Controlador, transmissão e atalhos fixados.
+- [ ] Botão dedicado da barra abre/fecha o seletor físico como antes,
+  com alinhamento e os demais painéis preservados. Alterar saída e
+  reabrir; conferir indisponibilidade durante transmissão e retorno.
