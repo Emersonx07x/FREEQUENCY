@@ -1048,15 +1048,25 @@ pub(crate) fn replace(
         .map_err(write_error)?
         .into_temp_path();
     let target = target.to_str().ok_or(SourceMetadataError::Unavailable)?;
-    winsafe::ReplaceFile(
+    let result = winsafe::ReplaceFile(
         target,
         replacement
             .to_str()
             .ok_or(SourceMetadataError::Unavailable)?,
         Some(backup.to_str().ok_or(SourceMetadataError::Unavailable)?),
         winsafe::co::REPLACEFILE::default(),
-    )
-    .map_err(write_error)?;
+    );
+    if let Err(error) = result {
+        // ReplaceFile can fail after moving the original to the backup name.
+        // Never let TempPath's destructor delete that recovery candidate.
+        let recovery = backup.keep().map_err(|keep_error| {
+            write_error(format!("Metadata replacement failed: {error}; could not retain recovery backup: {keep_error}"))
+        })?;
+        return Err(write_error(format!(
+            "Metadata replacement failed: {error}; recovery candidate retained at {}",
+            recovery.display()
+        )));
+    }
     *replacement = backup;
     Ok(())
 }
