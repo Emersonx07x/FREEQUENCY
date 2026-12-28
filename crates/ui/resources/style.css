@@ -5281,7 +5281,7 @@ row .plugin-lines text { background: transparent; }
 
 
 /* FREEQUENCY 0.2: the Last.fm icon uses its original color; muted when offline. */
-.freequency-lastfm.connected { color: #d51007; }
+.freequency-lastfm.connected image:first-child { color: #d51007; }
 .freequency-lastfm.disconnected image { opacity: 0.45; }
 .freequency-lastfm.disabled image { opacity: 0.65; }
 .freequency-lastfm.needs-attention { background: alpha(#e6aa43, 0.14); }

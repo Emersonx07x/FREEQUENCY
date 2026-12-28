@@ -83,6 +83,7 @@ run_filter rufin-core freequency_modules_
 run_filter rufin-core freequency_scrobbling_status_
 run_filter ui freequency_cache_
 run_filter ui freequency_peak_meter_
+run_filter ui freequency_sleep_timer_
 run_filter windows-updater freequency_update_release_
 run_filter windows-updater freequency_update_cache_
 run_filter windows-updater installed_layout_requires_the_canonical_root_and_uninstaller

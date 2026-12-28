@@ -451,3 +451,26 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   pendentes. Em especial, a atuação do GTK sobre âncoras ao redor dos
   limites, os popovers simultâneos, a rolagem e o foco precisam ser
   verificados no instalador real. Sem compilação, CI, push ou publicação.
+
+## Checkpoint 20 — Smart Connectivity e Smart Sleep Timer (fase 1)
+
+- Last.fm deixa a barra inferior e integra o menu Conectar; continua
+  usando o serviço, credenciais e observador existentes, com acesso
+  direto à sua página de preferências. O Discord tem acesso direto à
+  sua configuração e mostra o estado configurado, sem afirmar conexão
+  IPC. Os três atalhos remotos continuam independentes e fixáveis;
+  Conectar permanece disponível mesmo quando todos estão fixados.
+- Este dispositivo abre o mesmo seletor de saída física da barra, quando
+  seu botão está mapeado e habilitado; não cria enumeração paralela. O
+  acesso fica indisponível quando a saída local está inacessível. Abrir
+  Conectar não inicia descoberta de dispositivos nem requisição Last.fm.
+- Temporizador: minutos, quantidade de faixas e terminar a faixa ao
+  expirar são lembrados separadamente na sessão, inclusive após
+  cancelar. As atualizações da UI são protegidas do sinal de edição.
+  Mantidos o backend de temporização e a atualização de contador.
+- Ainda não concluído: acesso pelo menu Extras, exibir lua só durante
+  temporizador ativo, presets personalizados persistentes, memória
+  entre reinicializações e aviso/redução gradual opcional com proteção
+  bit-perfect; Smart Quick Settings e Smart Extras restantes.
+- Validação estática aprovada; adicionado filtro de regressão Rust.
+  Validação Windows/GTK ainda necessária; sem compilação, push ou CI.

@@ -99,6 +99,10 @@ pub(crate) fn present_lastfm_preferences(shell: &Rc<Shell>) {
     shell.preferences.integration.replace(Some("lastfm".to_string()));
     present_preferences_dialog_with_page(shell, PreferencesPageKind::Integrations, false, false);
 }
+pub(crate) fn present_discord_preferences(shell: &Rc<Shell>) {
+    shell.preferences.integration.replace(Some("discord".to_string()));
+    present_preferences_dialog_with_page(shell, PreferencesPageKind::Integrations, false, false);
+}
 pub fn present_library_preferences_dialog(shell: &Rc<Shell>) {
     present_preferences_dialog_with_page(shell, PreferencesPageKind::Library, false, false);
 }

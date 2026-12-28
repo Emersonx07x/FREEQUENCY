@@ -629,7 +629,7 @@ for token in (
     'self.controller.upcast_ref()', 'self.casting_host.upcast_ref()', 'self.rooms.upcast_ref()',
     'host.append(widget)', 'host.reorder_child_after(widget, previous_pinned)',
     'self.connect_rows[index].set_visible(!pinned)',
-    'self.connect_menu.set_visible(effective.has_grouped())',
+    'self.connect_menu.set_visible(true)',
     'self.navigation.set_visible(true)', 'self.forward.set_visible(library && !mini)',
     'controller::bind_popover(&shell, &self.controller)',
     'rooms::bind_popover(shell, &self.rooms)',
@@ -846,10 +846,10 @@ assert "self.status_changes.send_replace(())" in scrobbling_retry
 assert "self.state.replace_held(held.into_iter().collect())" in scrobbling_retry
 assert "state.hold((target.service.clone(), target.account_id.clone()))" in scrobbling_retry
 meter_bar = read("crates/ui/src/player/bottom.rs")
-shortcut = meter_bar.split("fn connect_lastfm_shortcut(", 1)[1].split("pub(crate) fn connect_player_controls", 1)[0]
+shortcut = topbar.split("fn bind_connect_integrations(", 1)[1].split("/// Puts the fullscreen player", 1)[0]
 assert "follow_while_mapped(" in shortcut and "owner.status_changes()" in shortcut
 assert "timeout_add" not in shortcut
-meter = meter_bar.split("fn connect_freequency_peak_meter(", 1)[1].split("fn connect_lastfm_shortcut(", 1)[0]
+meter = meter_bar.split("fn connect_freequency_peak_meter(", 1)[1].split("pub(crate) fn connect_player_controls", 1)[0]
 assert "peak_meter_wanted(visible, state)" in meter
 assert "subscription.set_measurement(true, false)" in meter
 assert "stop_inactive();" in meter and "previous.remove()" in meter
@@ -1677,3 +1677,17 @@ for token in (
 assert "player.prepare_dock_extras();" in read("crates/ui/src/player/playback_settings.rs")
 assert "run_filter ui freequency_dock_" in test_runner
 print("PASS: shared two-column budget, borrowed queue and output hosts, scoped nonmodal dismissal, sidebar layout exemptions and settings coexistence hooks; native GTK/Rust pending.")
+
+# Checkpoint 20: the group remains accessible with all remote shortcuts pinned.
+assert "lastfm_button" not in meter_bar
+for token in ("present_lastfm_preferences", "present_discord_preferences",
+              "owner.status_changes()", "persistence.changes()",
+              "button.is_mapped() && button.is_sensitive()", "button.emit_clicked()"):
+    assert token in shortcut, token
+timer = read("crates/ui/src/player/sleep_timer.rs")
+assert "run_filter ui freequency_sleep_timer_" in test_runner
+for token in ("draft: Cell<TimerDraft>", "Self::custom_changed",
+              "self.draft.get().value(tracks)", "if self.updating.get()",
+              "freequency_sleep_timer_session_drafts_keep_independent_units"):
+    assert token in timer, token
+print("PASS: connectivity access and independent sleep timer session drafts; Windows verification pending.")

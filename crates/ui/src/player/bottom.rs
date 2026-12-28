@@ -309,7 +309,6 @@ pub struct PlayerControls {
     pub duration: gtk::Label,
     pub actions: gtk::Overlay,
     pub action_buttons: gtk::Box,
-    pub lastfm_button: gtk::MenuButton,
     pub mute_button: gtk::Button,
     pub mute_icon: gtk::Image,
     pub mute_icon_state: Rc<Cell<VolumeIcon>>,
@@ -722,17 +721,6 @@ pub fn build_bottom_player(
         output_button,
         output_icon,
     } = build_player_action_controls(&builder, resource);
-    let lastfm_button = gtk::MenuButton::builder()
-        .icon_name("app.rufin.rufin.external.lastfm")
-        .tooltip_text("Last.fm")
-        .build();
-    lastfm_button.add_css_class("flat");
-    lastfm_button.add_css_class("freequency-lastfm");
-    lastfm_button.set_size_request(BOTTOM_PLAYER_ACTION_BUTTON_SIZE, BOTTOM_PLAYER_ACTION_BUTTON_SIZE);
-    lastfm_button.set_valign(gtk::Align::Center);
-    lastfm_button.update_property(&[gtk::accessible::Property::Label("Last.fm")]);
-    action_buttons.prepend(&lastfm_button);
-
     let left_slot = bottom_player_allocated_slot(&now_playing_wall, 1, 1);
     left_slot.set_hexpand(true);
     left_slot.set_halign(gtk::Align::Fill);
@@ -923,7 +911,6 @@ pub fn build_bottom_player(
         duration,
         actions,
         action_buttons,
-        lastfm_button,
         mute_button,
         mute_icon,
         mute_icon_state,
@@ -4870,83 +4857,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     *controls.dock_meter_sync.borrow_mut() = Some(sync);
 }
 
-fn connect_lastfm_shortcut(shell: &Rc<Shell>) {
-    let button = &shell.player_ui.views.player_controls.lastfm_button;
-    let popover = gtk::Popover::new();
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-    content.set_margin_top(12);
-    content.set_margin_bottom(12);
-    content.set_margin_start(12);
-    content.set_margin_end(12);
-    let title = gtk::Label::new(Some("Last.fm"));
-    title.add_css_class("heading");
-    title.set_xalign(0.0);
-    let status = gtk::Label::new(None);
-    status.set_wrap(true);
-    status.set_xalign(0.0);
-    status.set_max_width_chars(28);
-    let settings = gtk::Button::with_label("Configurar Last.fm");
-    content.append(&title);
-    content.append(&status);
-    content.append(&settings);
-    popover.set_child(Some(&content));
-    button.set_popover(Some(&popover));
-
-    let weak = Rc::downgrade(shell);
-    let weak_popover = popover.downgrade();
-    settings.connect_clicked(move |_| {
-        if let Some(popover) = weak_popover.upgrade() { popover.popdown(); }
-        if let Some(shell) = weak.upgrade() {
-            crate::preferences::preferences::present_lastfm_preferences(&shell);
-        }
-    });
-
-    // The actual saved account and switch state, not an assertion that a scrobble was sent.
-    let refresh = |shell: &Shell, button: &gtk::MenuButton, status: &gtk::Label| {
-        let account = shell.products.scrobbling.preferences().lastfm;
-        let (message, opacity, class) = if account.connected && account.enabled {
-            (format!("{} · Scrobbling ativado", account.username), 1.0, "connected")
-        } else if account.connected {
-            (format!("{} · Scrobbling desativado", account.username), 0.65, "disabled")
-        } else if account.saved {
-            ("Reconecte sua conta Last.fm".to_string(), 0.8, "needs-attention")
-        } else {
-            ("Conta não conectada".to_string(), 0.45, "disconnected")
-        };
-        status.set_text(&message);
-        button.set_tooltip_text(Some(&format!("Last.fm — {message}")));
-        button.set_opacity(opacity);
-        for state in ["connected", "disabled", "needs-attention", "disconnected"] {
-            if state == class { button.add_css_class(state); } else { button.remove_css_class(state); }
-        }
-    };
-    refresh(shell.as_ref(), button, &status);
-    let (weak, button_weak, label_weak) = (Rc::downgrade(shell), button.downgrade(), status.downgrade());
-    // Follow committed account changes and credential failures only while the
-    // button is mapped. There is no periodic refresh or new network request.
-    let owner = shell.products.scrobbling.clone();
-    crate::widgets::settings::follow_while_mapped(
-        button,
-        move || owner.status_changes(),
-        move |_| {
-            if let (Some(shell), Some(button), Some(label)) =
-                (weak.upgrade(), button_weak.upgrade(), label_weak.upgrade())
-            {
-                refresh(shell.as_ref(), &button, &label);
-            }
-        },
-    );
-    let (weak, button_weak, label_weak) = (Rc::downgrade(shell), button.downgrade(), status.downgrade());
-    popover.connect_map(move |_| {
-        if let (Some(shell), Some(button), Some(label)) =
-            (weak.upgrade(), button_weak.upgrade(), label_weak.upgrade()) {
-            refresh(shell.as_ref(), &button, &label);
-        }
-    });
-}
-
 pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
-    connect_lastfm_shortcut(shell);
     let weak = Rc::downgrade(&shell.player_ui);
     let outside = gtk::GestureClick::new();
     outside.set_button(0);

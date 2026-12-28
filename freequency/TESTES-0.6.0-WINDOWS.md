@@ -281,3 +281,22 @@ pendentes nesta etapa.
   fecha apenas fila/saída. Mini/fullscreen e outros pacotes não usam
   essa política. Verificar diálogo de reset EQ, menus de contexto e
   popovers internos. Executar filtro freequency_dock_.
+
+## Checkpoint 20 — Conectividade e temporizador (fase 1)
+
+- [ ] Conectar: Last.fm saiu da barra inferior; abre diretamente suas
+  preferências. Conferir conexão, ativado/desativado, credencial inválida
+  e menus em mini/fullscreen. Fixar os três atalhos remotos não oculta
+  Conectar. Não iniciar pesquisa de dispositivos ao abrir o menu.
+- [ ] Discord: verificar presença desativada, ativada e ID ausente;
+  abrir configuração e alterar valor. Não interpretar preferência como
+  confirmação da conexão com o Discord.
+- [ ] Este dispositivo: conferir seleção física pelo mesmo painel do
+  dock, fechamento correto do menu e indisponibilidade durante cast ou
+  quando o controle de saída estiver oculto. Alterar saída e reabrir.
+- [ ] Temporizador: editar 47 minutos, habilitar terminar faixa, mudar
+  para 5 faixas e voltar. Conferir valores próprios, iniciar/cancelar,
+  alternar modos durante execução, estender, mudar faixa e reproduzir
+  sem timer. Reiniciar confirma que a memória é apenas da sessão.
+- [ ] Executar filtro freequency_sleep_timer_. As próximas fases ainda
+  implementarão o menu Extras e a persistência de presets.

@@ -19,6 +19,32 @@ use crate::widgets::localization::{bind_widget_accessible_label, bind_widget_too
 const DEFAULT_MINUTES: u32 = 30;
 const DEFAULT_TRACKS: u32 = 1;
 
+/// Separate session drafts: switching units never overwrites the other value.
+#[derive(Clone, Copy)]
+struct TimerDraft {
+    minutes: u32,
+    tracks: u32,
+    finish_track: bool,
+}
+
+impl Default for TimerDraft {
+    fn default() -> Self {
+        Self { minutes: DEFAULT_MINUTES, tracks: DEFAULT_TRACKS, finish_track: false }
+    }
+}
+
+impl TimerDraft {
+    fn remember(&mut self, choice: SleepTimerChoice) {
+        match choice {
+            SleepTimerChoice::Minutes { minutes } => self.minutes = minutes,
+            SleepTimerChoice::Tracks { tracks } => self.tracks = tracks,
+        }
+    }
+    fn value(self, tracks: bool) -> u32 {
+        if tracks { self.tracks } else { self.minutes }
+    }
+}
+
 pub struct SleepTimerControl {
     button: gtk::MenuButton,
     label: gtk::Label,
@@ -35,6 +61,7 @@ pub struct SleepTimerControl {
     custom_row: adw::ActionRow,
     finish_track: adw::SwitchRow,
     timer: Cell<Option<SleepTimerView>>,
+    draft: Cell<TimerDraft>,
     /// The room the bar leaves beside its actions, for the time left beside the moon.
     spare: Cell<i32>,
     updating: Cell<bool>,
@@ -99,6 +126,7 @@ impl SleepTimerControl {
             custom_row: custom_row.clone(),
             finish_track: finish_track.clone(),
             timer: Cell::new(None),
+            draft: Cell::new(TimerDraft::default()),
             spare: Cell::new(0),
             updating: Cell::new(false),
             tick: RefCell::new(None),
@@ -122,7 +150,7 @@ impl SleepTimerControl {
         off.connect_clicked(move |_| off_action());
         let start_action = on(Self::start_custom);
         start.connect_clicked(move |_| start_action());
-        let value_action = on(Self::highlight_preset);
+        let value_action = on(Self::custom_changed);
         custom.connect_value_changed(move |_| value_action());
         let mode_action = on(Self::show_mode);
         mode.connect_active_name_notify(move |_| mode_action());
@@ -151,6 +179,12 @@ impl SleepTimerControl {
     }
 
     fn start(&self, choice: SleepTimerChoice) {
+        let mut draft = self.draft.get();
+        draft.remember(choice);
+        if matches!(choice, SleepTimerChoice::Minutes { .. }) {
+            draft.finish_track = self.finish_track.is_active();
+        }
+        self.draft.set(draft);
         self.button.popdown();
         self.send(SleepTimerRequest::Start {
             choice,
@@ -172,6 +206,9 @@ impl SleepTimerControl {
         if self.updating.get() {
             return;
         }
+        let mut draft = self.draft.get();
+        draft.finish_track = self.finish_track.is_active();
+        self.draft.set(draft);
         if let Some(SleepTimerView {
             choice: SleepTimerChoice::Minutes { .. },
             ..
@@ -241,12 +278,11 @@ impl SleepTimerControl {
             self.preset_buttons.borrow_mut().push((value, button));
             column += width;
         }
-        // The running timer's value, or the default of its kind.
+        // The running timer's value, or the independent session draft.
         let value = match self.timer.get().map(|timer| timer.choice) {
             Some(SleepTimerChoice::Minutes { minutes }) if !tracks => minutes,
             Some(SleepTimerChoice::Tracks { tracks: count }) if tracks => count,
-            _ if tracks => DEFAULT_TRACKS,
-            _ => DEFAULT_MINUTES,
+            _ => self.draft.get().value(tracks),
         };
         self.updating.set(true);
         self.custom.adjustment().set_upper(f64::from(if tracks {
@@ -258,7 +294,28 @@ impl SleepTimerControl {
         self.custom_row
             .set_title(&tr(if tracks { "Tracks" } else { "Minutes" }));
         self.finish_track.set_visible(!tracks);
+        if !tracks {
+            let finish = self.timer.get()
+                .filter(|timer| matches!(timer.choice, SleepTimerChoice::Minutes { .. }))
+                .map_or(self.draft.get().finish_track, |timer| timer.finish_track);
+            self.finish_track.set_active(finish);
+        }
         self.updating.set(false);
+        self.highlight_preset();
+    }
+
+    fn custom_changed(&self) {
+        if self.updating.get() {
+            return;
+        }
+        let value = self.custom.value().round().max(1.0) as u32;
+        let mut draft = self.draft.get();
+        draft.remember(if counts_tracks(&self.mode) {
+            SleepTimerChoice::Tracks { tracks: value }
+        } else {
+            SleepTimerChoice::Minutes { minutes: value }
+        });
+        self.draft.set(draft);
         self.highlight_preset();
     }
 
@@ -300,7 +357,15 @@ impl SleepTimerControl {
         self.title.set_visible(timer.is_none());
         self.updating.set(true);
         if let Some(timer) = timer {
-            self.finish_track.set_active(timer.finish_track);
+            let mut draft = self.draft.get();
+            if changed {
+                draft.remember(timer.choice);
+            }
+            if matches!(timer.choice, SleepTimerChoice::Minutes { .. }) {
+                draft.finish_track = timer.finish_track;
+                self.finish_track.set_active(timer.finish_track);
+            }
+            self.draft.set(draft);
         }
         self.updating.set(false);
         if changed {
@@ -364,5 +429,21 @@ impl Drop for SleepTimerControl {
         if let Some(source) = self.tick.take() {
             source.remove();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freequency_sleep_timer_session_drafts_keep_independent_units() {
+        let mut draft = TimerDraft::default();
+        assert_eq!((draft.value(false), draft.value(true)), (30, 1));
+        draft.remember(SleepTimerChoice::Minutes { minutes: 47 });
+        draft.finish_track = true;
+        draft.remember(SleepTimerChoice::Tracks { tracks: 5 });
+        assert_eq!((draft.value(false), draft.value(true)), (47, 5));
+        assert!(draft.finish_track);
     }
 }
