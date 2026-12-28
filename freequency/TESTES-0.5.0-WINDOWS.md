@@ -134,3 +134,35 @@ Commits: d2b9fb1, 0cf3d7b, d947df2, 93b2f03, e05b303. Implementações iniciais,
 - [ ] Credenciais: confirmar armazenamento nativo padrão, migração com leitura de confirmação, falha de leitura/gravação, ausência de exclusão prematura e fallback em memória. Arquivo Base64 não é criptografado; revisar consentimento e exclusão de backups comuns.
 - [ ] Atualizador: confirmar bloqueio na detecção, preparação e execução, inclusive chamada direta; manter desativado até confiança do publicador e recuperação homologadas.
 - [ ] Executar regressões no commit consolidado somente após autorização de compilação.
+
+
+## Checkpoint 05 — critérios de aceite SP-05 (pendentes)
+
+Executar somente no candidato consolidado, após autorização de build. Estes
+critérios descrevem o comportamento aprovado, não uma implementação confirmada.
+
+- [ ] SP05-01: registrar altura e posição vertical da barra, progresso, espectro,
+  capa e controles com ambos os módulos fechados. Abrir EQ, dB e ambos no modo
+  compacto; comparar na mesma janela e escala DPI. Nenhum deslocamento vertical
+  ou mudança de altura; expansão exclusivamente horizontal.
+- [ ] SP05-02: seta do dB à esquerda e do EQ à direita; seta para cima expande
+  o respectivo painel acima da barra, seta para baixo retorna ao compacto.
+  O botão próprio abre/fecha o módulo, sem confundir expansão com fechamento.
+- [ ] SP05-03: alternar os dois módulos em ordens diferentes, inclusive com
+  ambos expandidos quando houver espaço. Verificar ausência de clipping,
+  sobreposição indevida, alteração da margem inferior ou perda de acesso.
+- [ ] SP05-04: repetir com laterais abertas, recolhidas e assimétricas, larguras
+  1280/1920/2560/3440/7680 quando disponíveis e escalas 100/125/150/200%.
+  Registrar resolução efetiva e escala; preservar o núcleo e restaurar
+  preferências ao recuperar espaço. Não redimensionar laterais automaticamente.
+- [ ] SP05-05: alternar fullscreen, mini-player, maximização e restauração;
+  verificar que layouts especiais mantêm seu comportamento próprio.
+- [ ] SP05-06: durante as transições, manter reprodução, volume, ganhos,
+  presets, estado de bypass e medição estéreo; não duplicar medidor ou motor.
+  Verificar pausa, silêncio, retomada e janela minimizada.
+- [ ] SP05-07: navegar por teclado, conferir foco, rótulos acessíveis e
+  redução de movimento; repetir com fila, saída de áudio e Extras, conforme
+  disponibilidade dos respectivos painéis no candidato.
+
+Registrar por caso: commit, resolução/DPI, estado inicial e final, resultado
+e evidência de falha. Casos indisponíveis ficam pendentes, não aprovados.
