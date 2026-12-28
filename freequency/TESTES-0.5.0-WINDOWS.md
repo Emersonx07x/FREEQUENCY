@@ -123,3 +123,14 @@ a versão anterior durante validação.
 - [ ] Registrar evidência por commit e AUD-ID; aprovação documental não equivale a aprovação de build, release ou testes Windows.
 
 Autorização do Checkpoint 01: somente alterações documentais na branch de desenvolvimento, sem disparar compilação ou publicar release. A autorização de build permanece separada.
+
+## Checkpoint 02 — regressões de segurança (pendentes)
+
+Commits: d2b9fb1, 0cf3d7b, d947df2, 93b2f03, e05b303. Implementações iniciais, não homologadas.
+
+- [ ] Banco com schema futuro: recusar abertura sem descartar dados.
+- [ ] Recuperação: snapshot consistente com WAL, integridade, backups distintos; falha por disco cheio/permissão deve impedir reconstrução. Validar também banco corrompido e caminhos Windows.
+- [ ] Metadados: em falha de ReplaceFile, verificar original e candidato de recuperação; não presumir que candidato contém dados válidos. Testar FLAC/MP3, capas, letras, áudio e tags em cópias descartáveis.
+- [ ] Credenciais: confirmar armazenamento nativo padrão, migração com leitura de confirmação, falha de leitura/gravação, ausência de exclusão prematura e fallback em memória. Arquivo Base64 não é criptografado; revisar consentimento e exclusão de backups comuns.
+- [ ] Atualizador: confirmar bloqueio na detecção, preparação e execução, inclusive chamada direta; manter desativado até confiança do publicador e recuperação homologadas.
+- [ ] Executar regressões no commit consolidado somente após autorização de compilação.
