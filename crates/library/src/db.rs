@@ -673,7 +673,8 @@ impl Catalog {
         if results.len() != 1 || results[0] != "ok" {
             return Err(LibraryError::Migration("recovery backup failed integrity check".into()));
         }
-        std::fs::File::open(&backup)?.sync_all()?;
+        // Windows FlushFileBuffers requires a handle with write access.
+        std::fs::OpenOptions::new().write(true).open(&backup)?.sync_all()?;
         Ok(backup)
     }
 
