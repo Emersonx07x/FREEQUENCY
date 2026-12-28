@@ -91,3 +91,28 @@ o workflow continua manual e condicionado às regressões.
 - Próximo: tooltip de letras sincronizadas no hover da régua, sem buscar
   letras pela rede durante a interação. Depois concluir os recursos aprovados
   da 0.5.0, sem compilação intermediária.
+
+## Checkpoint 5 — letras na barra de progresso
+
+- O balão de tempo já existente ganha a frase original sincronizada no
+  desktop Windows flutuante (régua ou waveform); a posição é a do ponteiro,
+  com o offset de letras vigente, não a posição atual de reprodução.
+- Usa apenas o documento já carregado e validado pela identidade da mídia.
+  Antes da primeira frase, após um fim explícito, em intervalos vazios e
+  com letras sem timestamps/indisponíveis, permanece o tempo. Se a letra
+  ainda não estiver carregada, o usuário pode abrir o painel de letras
+  pelo fluxo existente; não há nova busca por hover nem novo timer.
+- Duas linhas com reticências, âncora limitada à largura da régua para
+  preservar os painéis laterais. O valor real do seek continua sob o mouse;
+  nenhuma alteração no instante de reprodução, no mecanismo de seek,
+  nas prévias de vídeo (prioridade quando disponíveis), rádio ou mini-player.
+- Reutiliza o mesmo popover, que fecha ao sair, soltar/cancelar o arraste,
+  trocar faixa/documento/offset, mudar o host da régua, desabilitar seek,
+  minimizar ou desmapear. A aparência e os limites físicos em diferentes
+  escalas ainda necessitam de reteste GTK/Windows.
+- Dois casos Rust no filtro `freequency_dock_` para tempo, lacunas e
+  limites de âncora; os testes nativos ainda não foram executados.
+- Próximo: reconstruir a importação bilíngue já aprovada (original e
+  tradução independentes, prioridade local, gravação direta em áudio
+  adiada para 0.5.1). Ao consolidar a versão, aguardar aprovação expressa
+  do usuário antes de qualquer operação que acione compilação no GitHub.

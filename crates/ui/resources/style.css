@@ -2714,6 +2714,11 @@ popover.player-slider-preview label {
   font-size: 10.5pt;
 }
 
+popover.player-slider-preview label.freequency-seek-lyrics {
+  font-size: 10pt;
+  padding-top: 2px;
+}
+
 .volume-slider-slot:dir(ltr) {
   margin-left: -5px;
 }

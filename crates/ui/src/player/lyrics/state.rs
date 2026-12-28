@@ -151,6 +151,9 @@ impl PlayerUi {
             CurrentLyrics::Cleared => (None, false),
         };
         let changed = lyrics.apply_projection(projection);
+        if changed {
+            self.dismiss_seek_hover();
+        }
         self.render_lyrics_panel();
         if let Some(media_id) = media_id
             && let Some(dialog) = lyrics.search_dialog.borrow().as_ref()
@@ -300,6 +303,7 @@ impl PlayerUi {
         let changed = lyrics.offset_millis.replace(offset_millis) != offset_millis;
         drop(lyrics);
         if changed {
+            self.dismiss_seek_hover();
             self.refresh_lyrics_highlight();
         }
     }
@@ -312,6 +316,7 @@ impl PlayerUi {
         drop(lyrics);
         self.update_lyrics_offset_controls();
         if changed {
+            self.dismiss_seek_hover();
             self.refresh_lyrics_highlight();
         }
     }

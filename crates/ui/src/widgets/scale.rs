@@ -40,6 +40,19 @@ pub fn install_pointer_value_bubble(
     label: gtk::Label,
     value_at: impl Fn(&gtk::Widget, f64, f64) -> Option<(String, f64)> + 'static,
 ) {
+    install_pointer_value_bubble_at(widget, bubble, label, move |widget, x, y| {
+        value_at(widget, x, y).map(|(value, track_center_y)| (value, track_center_y, x))
+    });
+}
+
+/// A caller may position its preview within a smaller horizontal envelope without changing
+/// the actual value under the pointer (for example, a longer lyric inside the desktop dock).
+pub fn install_pointer_value_bubble_at(
+    widget: &impl IsA<gtk::Widget>,
+    bubble: gtk::Popover,
+    label: gtk::Label,
+    value_at: impl Fn(&gtk::Widget, f64, f64) -> Option<(String, f64, f64)> + 'static,
+) {
     bubble.set_parent(widget);
     let motion = gtk::EventControllerMotion::new();
     // Observe motion before the slider's gesture consumes it during a drag.
@@ -55,17 +68,19 @@ pub fn install_pointer_value_bubble(
         let dragged = motion
             .current_event_state()
             .contains(gtk::gdk::ModifierType::BUTTON1_MASK);
-        let Some((value, track_center_y)) =
+        let Some((value, track_center_y, anchor_x)) =
             ((dragged || widget.contains(x, y)).then(|| value_at(&widget, x, y))).flatten()
         else {
             preview.popdown();
             return;
         };
-        label.set_text(&value);
+        if label.text().as_str() != value {
+            label.set_text(&value);
+        }
         // Leave 6px above the 12px thumb, independent of the host's padding and height, and
         // stay above the widget: the pointer on it is never under the bubble.
         preview.set_pointing_to(Some(&gtk::gdk::Rectangle::new(
-            x.round() as i32,
+            anchor_x.round() as i32,
             (track_center_y - 12.0).min(0.0).round() as i32,
             1,
             1,

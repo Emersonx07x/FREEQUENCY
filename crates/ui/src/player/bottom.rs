@@ -10,7 +10,7 @@ use crate::widgets::{
     layout::{AllocationOwner, allocation_owner},
     localization::{bind_widget_accessible_label, bind_widget_tooltip},
     scale::{
-        install_pointer_value_bubble, install_scale_fill_updates, install_value_bubble_dismissal,
+        install_pointer_value_bubble_at, install_scale_fill_updates, install_value_bubble_dismissal,
         point_value_bubble_at_slider, scale_value_at,
     },
     swipe::{SWIPE_ACTION_DISTANCE, SwipeAxis, install_touch_swipe},
@@ -225,6 +225,7 @@ pub struct PlayerControls {
     pub progress_stack: gtk::Stack,
     pub progress: gtk::Scale,
     pub waveform: WaveformSeekBar,
+    seek_hover: SeekHover,
     pub waveform_key: RefCell<Option<CurrentMediaId>>,
     pub waveform_peaks: RefCell<Option<Arc<Vec<f64>>>>,
     pub duration: gtk::Label,
@@ -282,7 +283,15 @@ pub struct TransportControls {
     pub progress_stack: gtk::Stack,
     pub progress: gtk::Scale,
     pub waveform: WaveformSeekBar,
+    seek_hover: SeekHover,
     pub duration: gtk::Label,
+}
+
+struct SeekHover {
+    popover: gtk::Popover,
+    frame: gtk::Picture,
+    time: gtk::Label,
+    lyrics: gtk::Label,
 }
 
 pub struct PlayerActionControls {
@@ -606,6 +615,7 @@ pub fn build_bottom_player(
         progress_stack,
         progress,
         waveform,
+        seek_hover,
         duration,
     } = build_transport_controls(&builder, resource);
 
@@ -801,6 +811,7 @@ pub fn build_bottom_player(
         progress_stack,
         progress,
         waveform,
+        seek_hover,
         waveform_key: RefCell::new(None),
         waveform_peaks: RefCell::new(None),
         duration,
@@ -955,6 +966,7 @@ pub fn build_transport_controls(builder: &gtk::Builder, resource: &str) -> Trans
         seek_preview: gtk::Popover,
         seek_preview_frame: gtk::Picture,
         seek_preview_time: gtk::Label,
+        seek_preview_lyrics: gtk::Label,
     });
     transport.set_width_request(BOTTOM_PLAYER_TRANSPORT_WIDTH);
     transport_buttons.set_size_request(
@@ -1055,18 +1067,64 @@ pub fn build_transport_controls(builder: &gtk::Builder, resource: &str) -> Trans
     progress_stack.add_named(&progress, Some("scale"));
     progress_stack.add_named(waveform.widget(), Some("waveform"));
     progress_stack.set_visible_child(&progress);
-    let weak_scale = progress.downgrade();
     install_scale_fill_updates(&progress);
     // The wheel does nothing on the seek bar: GtkRange would seek to the current second.
     let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
     wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
     wheel.connect_scroll(|_, _, _| glib::Propagation::Stop);
     progress.add_controller(wheel);
-    install_pointer_value_bubble(
-        &progress_stack,
-        seek_preview,
-        seek_preview_time,
+
+    TransportControls {
+        root: transport,
+        buttons: transport_buttons,
+        mix_button,
+        previous_button,
+        play_button,
+        play_icon,
+        play_ring,
+        next_button,
+        shuffle_button,
+        repeat_button,
+        dj_button,
+        progress_row,
+        elapsed,
+        progress_stack,
+        progress,
+        waveform,
+        seek_hover: SeekHover {
+            popover: seek_preview,
+            frame: seek_preview_frame,
+            time: seek_preview_time,
+            lyrics: seek_preview_lyrics,
+        },
+        duration,
+    }
+}
+
+/// Constrain the preview to the available seek row without moving the seek target itself.
+fn dock_seek_preview_anchor(x: f64, row_width: f64, preview_width: f64) -> f64 {
+    let half = ((preview_width + 24.0) / 2.0).min(row_width / 2.0).max(0.0);
+    x.clamp(half, (row_width - half).max(half))
+}
+
+fn dock_seek_lyric(lines: &[rufin_core::lyrics::LyricsLine], position: i128) -> Option<&str> {
+    let index = rufin_core::lyrics::sung_lyrics_line_index(lines, position)?;
+    lines.get(index).map(|line| line.text.trim()).filter(|text| !text.is_empty())
+}
+
+fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
+    let controls = &player.views.player_controls;
+    let hover = &controls.seek_hover;
+    let weak_scale = controls.progress.downgrade();
+    let weak_player = Rc::downgrade(player);
+    let frame = hover.frame.clone();
+    let lyric = hover.lyrics.clone();
+    install_pointer_value_bubble_at(
+        &controls.progress_stack,
+        hover.popover.clone(),
+        hover.time.clone(),
         move |widget, x, y| {
+            let player = weak_player.upgrade()?;
             let stack = widget.downcast_ref::<gtk::Stack>()?;
             let scale = weak_scale.upgrade()?;
             let child = stack.visible_child().filter(|child| child.is_sensitive())?;
@@ -1086,33 +1144,48 @@ pub fn build_transport_controls(builder: &gtk::Builder, resource: &str) -> Trans
             };
             let center = child
                 .compute_point(stack, &gtk::graphene::Point::new(point.x(), track_center_y))?;
-            crate::video::show_seek_frame(&seek_preview_frame, (seconds * 1_000.0) as u64);
+            let millis = (seconds * 1_000.0).round() as u64;
+            crate::video::show_seek_frame(&frame, millis);
+            let controls = &player.views.player_controls;
+            let dock = controls.bar.has_css_class("freequency-desktop-dock")
+                && !player.fullscreen_player_visible()
+                && !controls.live_stream.get()
+                && !frame.is_visible();
+            // Reuse the current ready document, which identity-checks against the current
+            // media. No search, I/O, lyric seek, or additional playback clock on hover.
+            let document = dock.then(|| player.visible_lyrics()).flatten();
+            let line = document.as_ref().and_then(|document| {
+                dock_seek_lyric(&document.lines, player.lyrics_position_millis(millis))
+            });
+            if let Some(line) = line
+                && lyric.text().as_str() != line
+            {
+                lyric.set_text(line);
+            }
+            if lyric.is_visible() != line.is_some() {
+                lyric.set_visible(line.is_some());
+            }
+            // Video frame previews retain their existing placement. A lyric bubble stays
+            // inside the progress row, even with both side panels open.
+            let anchor = if line.is_some() {
+                let (_, natural, _, _) = lyric.measure(gtk::Orientation::Horizontal, -1);
+                dock_seek_preview_anchor(x, f64::from(stack.width()), f64::from(natural))
+            } else {
+                x
+            };
             Some((
                 format_duration(seconds.round() as u32),
                 f64::from(center.y()),
+                anchor,
             ))
         },
     );
-
-    TransportControls {
-        root: transport,
-        buttons: transport_buttons,
-        mix_button,
-        previous_button,
-        play_button,
-        play_icon,
-        play_ring,
-        next_button,
-        shuffle_button,
-        repeat_button,
-        dj_button,
-        progress_row,
-        elapsed,
-        progress_stack,
-        progress,
-        waveform,
-        duration,
-    }
+    let weak = Rc::downgrade(player);
+    controls.progress_stack.connect_unmap(move |_| {
+        if let Some(player) = weak.upgrade() {
+            player.dismiss_seek_hover();
+        }
+    });
 }
 
 pub fn build_player_action_controls(
@@ -1659,6 +1732,9 @@ impl crate::player::PlayerUi {
         controls.progress.set_range(0.0, max);
         let can_seek = ruled.is_none()
             && player.is_some_and(|player| player.transport.can_seek && duration_seconds > 0);
+        if !can_seek && controls.progress.is_sensitive() {
+            self.dismiss_seek_hover();
+        }
         controls.progress.set_sensitive(can_seek);
         controls.waveform.widget().set_sensitive(can_seek);
         controls
@@ -1854,7 +1930,23 @@ impl crate::player::PlayerUi {
         }
     }
 
+    pub(crate) fn dismiss_seek_hover(&self) {
+        let hover = &self.views.player_controls.seek_hover;
+        if hover.popover.is_visible() {
+            hover.popover.popdown();
+        }
+        if hover.lyrics.is_visible() {
+            hover.lyrics.set_visible(false);
+        }
+        if !hover.lyrics.text().is_empty() {
+            hover.lyrics.set_text("");
+        }
+    }
+
     pub fn maybe_clear_player_seek_preview(&self, player: &PlaybackView, track_changed: bool) {
+        if track_changed || player.transport.current.is_none() || !player.transport.can_seek {
+            self.dismiss_seek_hover();
+        }
         let Some(target_seconds) = self.seek_preview_seconds() else {
             return;
         };
@@ -2507,6 +2599,9 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
                 let weak = weak.clone();
                 toplevel.connect_notify_local(Some("state"), move |_, _| {
                     if let Some(player) = weak.upgrade() {
+                        if !super::widget_can_render(&player.views.player_controls.progress_stack) {
+                            player.dismiss_seek_hover();
+                        }
                         player.sync_visualizer_state();
                         if let Some(shell) = player.shell() {
                             shell.artwork.refresh_animation_visibility();
@@ -3098,6 +3193,7 @@ impl crate::player::PlayerUi {
         if player.progress_row.parent().as_ref() == Some(host) {
             return;
         }
+        self.dismiss_seek_hover();
         if player.progress_row.parent().as_ref() == Some(player.edge.upcast_ref()) {
             player.edge.remove_overlay(&player.progress_row);
         } else {
@@ -3328,6 +3424,39 @@ mod tests {
             assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Tall), 0);
             assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Short), 0);
         }
+    }
+
+    #[test]
+    fn freequency_dock_seek_lyrics_respect_timing_and_blank_gaps() {
+        use rufin_core::lyrics::LyricsLine;
+        let line = |text: &str, start_millis, end_millis| LyricsLine {
+            text: text.to_owned(),
+            start_millis,
+            end_millis,
+            cue_lines: Vec::new(),
+        };
+        let lines = vec![
+            line("First test line", Some(1_000), Some(2_000)),
+            line("Second test line", Some(3_000), None),
+            line("", Some(4_000), None),
+            line("Third test line", Some(5_000), None),
+        ];
+        assert_eq!(super::dock_seek_lyric(&lines, 999), None);
+        assert_eq!(super::dock_seek_lyric(&lines, 1_000), Some("First test line"));
+        assert_eq!(super::dock_seek_lyric(&lines, 2_000), None);
+        assert_eq!(super::dock_seek_lyric(&lines, 3_500), Some("Second test line"));
+        assert_eq!(super::dock_seek_lyric(&lines, 4_500), None);
+        assert_eq!(super::dock_seek_lyric(&lines, 5_000), Some("Third test line"));
+        assert_eq!(super::dock_seek_lyric(&lines, -100), None);
+        assert_eq!(super::dock_seek_lyric(&[line("Untimed", None, None)], 8_000), None);
+    }
+
+    #[test]
+    fn freequency_dock_seek_preview_anchor_is_bounded() {
+        assert_eq!(super::dock_seek_preview_anchor(0.0, 900.0, 300.0), 162.0);
+        assert_eq!(super::dock_seek_preview_anchor(900.0, 900.0, 300.0), 738.0);
+        assert_eq!(super::dock_seek_preview_anchor(450.0, 900.0, 300.0), 450.0);
+        assert_eq!(super::dock_seek_preview_anchor(5.0, 100.0, 300.0), 50.0);
     }
 
     #[test]
@@ -3622,9 +3751,11 @@ fn watch_seek_release(shell: &Rc<crate::player::PlayerUi>, widget: &gtk::Widget)
                 if shell.controls.seek_pointer_active.replace(false) {
                     commit_player_seek_preview_now(&shell);
                 }
+                shell.dismiss_seek_hover();
             }
             gtk::gdk::EventType::TouchCancel | gtk::gdk::EventType::GrabBroken => {
                 shell.clear_player_seek_preview();
+                shell.dismiss_seek_hover();
             }
             _ => {}
         }
@@ -3638,6 +3769,7 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
         return;
     };
     connect_bottom_player_scale(shell);
+    connect_seek_hover(shell);
     let fullscreen = &shell.views.fullscreen_player;
     for (label, binding) in [
         (&fullscreen.artist, &fullscreen.artist_links),

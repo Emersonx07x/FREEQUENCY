@@ -275,6 +275,18 @@
             <style><class name="tabular-numeric"/></style>
           </object>
         </child>
+        <child>
+          <object class="GtkLabel" id="seek_preview_lyrics">
+            <property name="visible">false</property>
+            <property name="wrap">true</property>
+            <property name="wrap-mode">word-char</property>
+            <property name="max-width-chars">36</property>
+            <property name="lines">2</property>
+            <property name="ellipsize">end</property>
+            <property name="justify">center</property>
+            <style><class name="freequency-seek-lyrics"/></style>
+          </object>
+        </child>
       </object>
     </property>
   </object>

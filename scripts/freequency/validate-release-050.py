@@ -1050,3 +1050,31 @@ assert "visualizer_bar_levels(levels, columns, false)" in viz
 assert ".clamp(1, 160)" in viz
 assert "fn freequency_dock_spectrum_bounds_nodes_and_handles_silence()" in viz
 print("PASS: thin real spectrum across the desktop dock, bounded drawing, shared observer/clock, inactive lifecycle, reduced-motion and high-contrast fallback. Native rendering and performance pending.")
+
+# The existing time preview gets a synchronized line, never a second seek path.
+scale = read("crates/ui/src/widgets/scale.rs")
+lyrics_state = read("crates/ui/src/player/lyrics/state.rs")
+hover = bottom.split("fn connect_seek_hover(", 1)[1].split("pub fn build_player_action_controls(", 1)[0]
+assert "install_pointer_value_bubble_at(" in hover
+assert "scale_value_at(&scale" in hover and "waveform_fraction_for_x(" in hover
+assert "player.visible_lyrics()" in hover and "player.lyrics_position_millis(millis)" in hover
+assert 'has_css_class("freequency-desktop-dock")' in hover
+assert "!controls.live_stream.get()" in hover and "!frame.is_visible()" in hover
+assert "sung_lyrics_line_index(lines, position)" in bottom
+assert "dock_seek_preview_anchor(x," in hover
+assert not re.search(r"\b(?:load|search|seek_seconds|preview_player_seek|timeout_add_local)\s*\(", hover)
+assert "lyric.set_text(line);" in hover and "set_markup" not in hover
+assert "connect_unmap" in hover and "dismiss_seek_hover()" in hover
+assert "if track_changed || player.transport.current.is_none() || !player.transport.can_seek" in bottom
+assert "self.dismiss_seek_hover();" in lyrics_state
+assert "anchor_x.round() as i32" in scale
+assert "value_at(widget, x, y).map(|(value, track_center_y)| (value, track_center_y, x))" in scale
+assert "fn freequency_dock_seek_lyrics_respect_timing_and_blank_gaps()" in bottom
+assert "fn freequency_dock_seek_preview_anchor_is_bounded()" in bottom
+lyric_label = bottom_ui.find(".//object[@id='seek_preview_lyrics']")
+assert lyric_label is not None
+assert lyric_label.find("./property[@name='visible']").text == "false"
+assert lyric_label.find("./property[@name='lines']").text == "2"
+assert lyric_label.find("./property[@name='ellipsize']").text == "end"
+assert len(bottom_ui.findall(".//object[@id='seek_preview']")) == 1
+print("PASS: one time/lyric hover bubble, current-media timing and offset, bounded anchor, no hover lookup/seek/timer, dismissal on discontinuities and preserved video fallback. Native GTK interaction pending.")
