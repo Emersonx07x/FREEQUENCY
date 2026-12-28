@@ -339,6 +339,7 @@ impl Shell {
             || previous.appearance.freequency_artist_motion_images != current.appearance.freequency_artist_motion_images
         {
             self.artwork.refresh_animation_policy();
+            self.player_ui.sync_visualizer_state();
             self.player_ui.reload_freequency_artist();
             self.refresh_mounted_catalog();
         }

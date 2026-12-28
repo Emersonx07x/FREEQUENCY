@@ -1635,11 +1635,13 @@ impl crate::player::PlayerUi {
         // Update CSS once per quantized palette/profile, never from animation frames.
         shell.appearance.set_freequency_accent(colors, intensity, high_contrast);
         shell.refresh_brand_glow();
+        self.sync_dock_spectrum_visibility();
         // Visualizers with custom colours still use their own configured palette.
         for area in [
             &self.views.visualizer.fullscreen_area,
             &self.views.visualizer.bar_area,
             &self.views.visualizer.sidebar_area,
+            &self.views.visualizer.dock_area,
         ] {
             area.set_base_color(colors.map(|(accent, _)| accent));
         }

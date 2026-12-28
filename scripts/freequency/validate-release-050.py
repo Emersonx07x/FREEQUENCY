@@ -1027,3 +1027,26 @@ assert "EqEdit::Layout" not in eq
 for msg in ("Audio monitoring", "Show/hide audio monitoring", "Show/hide equalizer"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: independent bounded dock panels, one real peak meter, lazy shared EQ editing logic, mapped/renderable subscription lifecycle and PT-BR labels. Native interaction pending.")
+
+# One real spectrum stream, rendered as an inexpensive additional desktop surface.
+viz = read("crates/ui/src/player/visualizer.rs")
+assert "pub dock_area: Visualizer" in viz
+assert "dock_area.imp().dock_strip.set(true);" in viz
+assert "dock_area.set_height_request(12);" in viz
+assert "dock_area.set_can_target(false);" in viz
+assert "dock_area.set_accessible_role(gtk::AccessibleRole::Presentation);" in viz
+assert "surface.append(dock_spectrum);" in bottom and "surface.append(&layers);" in bottom
+assert "build_bottom_player(&visualizer.bar_area, &visualizer.dock_area)" in read("crates/ui/src/shell/shell/build.rs")
+assert "self.sync_dock_spectrum_visibility();" in dock
+assert "decorative_motion_reduced()" in viz.split("fn sync_dock_spectrum_visibility", 1)[1].split("pub fn sync_visualizer_state", 1)[0]
+assert "is_high_contrast()" in viz.split("fn sync_dock_spectrum_visibility", 1)[1].split("pub fn sync_visualizer_state", 1)[0]
+assert "fullscreen_visible || sidebar_visible || dock_visible" in viz
+assert viz.count("observe_visualizer()") == 1
+assert viz.count("host.add_tick_callback(") == 1
+assert "visualizer_fps(preferences.visualizer.fps_limit)" in viz
+assert "(changed || stale) && super::widget_can_render(&dock_area)" in viz
+assert "self.views.visualizer.dock_area.queue_draw();" in viz
+assert "visualizer_bar_levels(levels, columns, false)" in viz
+assert ".clamp(1, 160)" in viz
+assert "fn freequency_dock_spectrum_bounds_nodes_and_handles_silence()" in viz
+print("PASS: thin real spectrum across the desktop dock, bounded drawing, shared observer/clock, inactive lifecycle, reduced-motion and high-contrast fallback. Native rendering and performance pending.")

@@ -556,7 +556,10 @@ pub fn set_waveform_source(context: &gtk::cairo::Context, color: &gtk::gdk::RGBA
     );
 }
 
-pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -> PlayerControls {
+pub fn build_bottom_player(
+    visualizer: &crate::player::visualizer::Visualizer,
+    dock_spectrum: &crate::player::visualizer::Visualizer,
+) -> PlayerControls {
     let resource = "player/bottom.ui";
     let builder = crate::ui_resource::builder(resource);
     crate::objects!(builder, resource, {
@@ -730,7 +733,10 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
     layers.set_measure_overlay(visualizer, false);
     layers.add_overlay(&root);
     layers.set_measure_overlay(&root, true);
-    edge.set_child(Some(&layers));
+    let surface = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    surface.append(dock_spectrum);
+    surface.append(&layers);
+    edge.set_child(Some(&surface));
     let allocation_root = allocation_owner(&edge, |_, _| {});
 
     PlayerControls {
@@ -2531,7 +2537,11 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
                 }
             }
         });
-        for area in [&shell.views.visualizer.fullscreen_area, &shell.views.visualizer.sidebar_area] {
+        for area in [
+            &shell.views.visualizer.fullscreen_area,
+            &shell.views.visualizer.sidebar_area,
+            &shell.views.visualizer.dock_area,
+        ] {
             let weak = Rc::downgrade(shell);
             let sync = move |_: &super::visualizer::Visualizer| {
                 if let Some(player) = weak.upgrade() {
@@ -2909,6 +2919,7 @@ impl crate::player::PlayerUi {
         player.waveform.widget().set_width_request(progress_width);
         player.waveform.widget().set_content_width(progress_width);
         self.show_bottom_player_live();
+        self.sync_dock_spectrum_visibility();
     }
 
     pub(super) fn refresh_dock_equalizer(&self) {

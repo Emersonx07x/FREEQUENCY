@@ -259,7 +259,7 @@ pub async fn build(
     let fullscreen_player = build_fullscreen_player(&visualizer, &settings);
     topbar.host_player_buttons(&fullscreen_player.topbar);
     fullscreen_player.flight.attach(&app_root_overlay);
-    let player_controls = build_bottom_player(&visualizer.bar_area);
+    let player_controls = build_bottom_player(&visualizer.bar_area, &visualizer.dock_area);
     topbar.casting_host.append(&player_controls.output_button);
 
     content_row.append(&content_chrome.root);

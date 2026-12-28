@@ -69,3 +69,25 @@ o workflow continua manual e condicionado às regressões.
 - Rótulos localizados em PT-BR. Valores de dimensão e acabamento são iniciais,
   sem verificação visual: permanecem pendentes o ajuste fino do medidor,
   os testes de interação/DPI, espectro superior e tooltip de letras.
+
+## Checkpoint 4 — espectro fino da Playback Bar 2.0
+
+- Faixa superior de 12 px lógicos, com recuo lateral de 16 px e espaço de
+  2 px até a barra. Acompanha a largura total do dock, recolhido ou expandido,
+  sem interceptar cliques. Até 160 colunas simples, com cor adaptativa e
+  altura baseada nos níveis reais do espectro; silêncio sem barras falsas.
+- Reaproveita o único observador de espectro e o mesmo tick do visualizador,
+  respeitando o FPS configurado e o limite do perfil. Sem segunda análise,
+  relógio, reflexão, sombras nem picos persistentes no dock. A medição
+  continua somente quando há superfície renderizável e reprodução/ buffering
+  segundo o ciclo de vida já existente; a faixa fica vazia na pausa.
+- Decisão inicial de implementação: ocultar a faixa no modo de movimento
+  reduzido (inclusive perfil Econômico), alto contraste e layouts especiais,
+  preservando o visualizador das demais telas e o comportamento dos controles.
+  Nenhuma nova preferência ou dependência foi criada.
+- Teste Rust dedicado para limites, silêncio e dados inválidos no filtro
+  `freequency_dock_`; validação estática amplia a cobertura do ciclo de vida.
+  Aparência, DPI, áudio real, CPU/GPU e testes nativos continuam pendentes.
+- Próximo: tooltip de letras sincronizadas no hover da régua, sem buscar
+  letras pela rede durante a interação. Depois concluir os recursos aprovados
+  da 0.5.0, sem compilação intermediária.

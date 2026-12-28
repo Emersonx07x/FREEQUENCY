@@ -1247,6 +1247,7 @@ fn performance_profile_controls(shell: &Rc<Shell>, row: &adw::ComboRow) {
             |settings| &mut settings.application.freequency_performance_profile,
         ) {
             show(row, profile);
+            shell.player_ui.sync_visualizer_state();
             if old_motion != settings.application.decorative_motion_reduced() {
                 shell.appearance.apply(&settings);
                 shell.artwork.refresh_animation_policy();
@@ -1327,6 +1328,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         move |settings| {
             motion_shell.appearance.apply(settings);
             motion_shell.artwork.refresh_animation_policy();
+            motion_shell.player_ui.sync_visualizer_state();
             motion_shell.player_ui.reload_freequency_artist();
             motion_shell.refresh_mounted_catalog();
         },
