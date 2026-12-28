@@ -269,6 +269,11 @@ struct GitHubAsset {
 
 #[cfg(target_os = "windows")]
 fn launch_installer(installer: &Path, relaunch: bool, result: &Path) -> Result<(), UpdateError> {
+    // Defense in depth: even a future caller bypassing InstalledUpdater must
+    // not launch an installer while publisher trust remains unestablished.
+    if !FREEQUENCY_NATIVE_UPDATES_ENABLED {
+        return Err(UpdateError::UntrustedAsset);
+    }
     let mut command = Command::new(installer);
     command
         .current_dir(installer.parent().expect("download directory"))
@@ -867,6 +872,11 @@ mod tests {
         assert!(!updater.supports_automatic_updates());
         assert!(updater.prepare("1.2.3").is_err());
         assert!(updater.install_ready(true).is_err());
+        assert!(updater.install_ready(false).is_err());
+        assert!(matches!(
+            launch_installer(&cache_dir.join("installer.exe"), false, &cache_dir.join("result.json")),
+            Err(UpdateError::UntrustedAsset)
+        ));
         assert!(updater.ready_version().is_none());
         assert!(!cache_dir.exists());
     }
