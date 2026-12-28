@@ -2779,8 +2779,13 @@ impl crate::player::PlayerUi {
         player.dock_monitor.set_visible(panels.monitor);
         player.dock_equalizer.set_visible(panels.equalizer);
         self.refresh_dock_equalizer();
-        player.edge.set_margin_start(start + margin);
-        player.edge.set_margin_end(end + margin);
+        // The overlay's allocation, rather than an invisible full-window
+        // surface, limits hit testing to the floating controls.
+        let overlay = adaptive && dock;
+        player.root.set_margin_start(if overlay { start + margin } else { 0 });
+        player.root.set_margin_end(if overlay { end + margin } else { 0 });
+        player.edge.set_margin_start(if overlay { 0 } else { start + margin });
+        player.edge.set_margin_end(if overlay { 0 } else { end + margin });
         player.edge.set_margin_bottom(if floating {
             FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
         } else {
@@ -3081,6 +3086,9 @@ impl crate::player::PlayerUi {
         player.waveform.widget().set_content_width(progress_width);
         self.show_bottom_player_live();
         self.sync_dock_spectrum_visibility();
+        if let Some(shell) = self.shell() {
+            shell.sync_library_dock_layer(overlay);
+        }
     }
 
     pub(super) fn refresh_dock_equalizer(&self) {

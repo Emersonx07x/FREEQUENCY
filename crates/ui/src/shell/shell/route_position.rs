@@ -1,4 +1,7 @@
-use std::collections::{HashMap, VecDeque};
+use std::{
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
 
 use gtk::prelude::*;
 
@@ -109,6 +112,7 @@ mod surface_imp {
 
     #[derive(Default)]
     pub struct RouteSurface {
+        pub(super) boundary: RefCell<Option<std::rc::Rc<crate::library::route_layout::RouteBoundary>>>,
         pub(super) adjustment: RefCell<Option<gtk::Adjustment>>,
         pub(super) target: Cell<Option<super::RoutePosition>>,
         pub(super) items: RefCell<Option<super::NativeListScroll>>,
@@ -124,6 +128,7 @@ mod surface_imp {
 
     impl ObjectImpl for RouteSurface {
         fn dispose(&self) {
+            self.boundary.take();
             self.adjustment.take();
             self.target.take();
             self.items.take();
@@ -153,6 +158,9 @@ mod surface_imp {
             let Some(child) = self.obj().first_child() else {
                 return;
             };
+            if let Some(boundary) = self.boundary.borrow().as_ref() {
+                boundary.set_viewport_height(height);
+            }
             child.allocate(width, height, baseline, None);
 
             if width <= 1 || height <= 1 {
@@ -200,7 +208,7 @@ gtk::glib::wrapper! {
 }
 
 pub(super) fn mount_route_surface(
-    child: &impl IsA<gtk::Widget>,
+    boundary: Rc<crate::library::route_layout::RouteBoundary>,
     adjustment: Option<&gtk::Adjustment>,
     target: Option<RoutePosition>,
     items: Option<NativeListScroll>,
@@ -209,6 +217,7 @@ pub(super) fn mount_route_surface(
     use gtk::subclass::prelude::ObjectSubclassIsExt;
 
     let owner: RouteSurface = gtk::glib::Object::new();
+    let child = &boundary.scroller;
     owner.set_hexpand(child.hexpands());
     owner.set_vexpand(child.vexpands());
     owner.set_halign(child.halign());
@@ -219,7 +228,17 @@ pub(super) fn mount_route_surface(
     owner.imp().items.replace(items);
     owner.imp().allocated.replace(Some(Box::new(allocated)));
     child.set_parent(&owner);
+    owner.imp().boundary.replace(Some(boundary));
     owner
+}
+
+impl RouteSurface {
+    pub(super) fn set_dock_clearance(&self, clearance: i32) {
+        use gtk::subclass::prelude::ObjectSubclassIsExt;
+        if let Some(boundary) = self.imp().boundary.borrow().as_ref() {
+            boundary.set_dock_clearance(clearance);
+        }
+    }
 }
 
 #[cfg(test)]

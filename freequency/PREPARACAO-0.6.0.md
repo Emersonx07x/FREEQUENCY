@@ -341,3 +341,24 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   EQ/dB abrem/fecham e setas externas simétricas expandem/recolhem.
   Implementar incrementalmente, com atalhos quando adequados, sem
   modificar os demais marcos aprovados.
+
+## Checkpoint 16 — Floating Dock 2.0 (biblioteca até a margem inferior)
+
+- Aprovado pelo usuário: dock sobre a biblioteca, como na segunda prévia,
+  com laterais ocupando a altura útil completa e área navegável atrás
+  do player; manter mínimo de margem, sombra e centralização adaptativa.
+- O dock Windows flutuante reaproveita a mesma árvore de controles, alternando
+  entre o rodapé reservado e uma camada não medida acima da biblioteca e
+  abaixo das notificações. As margens delimitam o próprio widget do dock,
+  sem superfície interativa invisível nos espaços laterais.
+- A reserva de rolagem no limite externo da rota acompanha a altura
+  alocada do dock + 8 px, inclusive espectro e expansão. Não insere
+  registros falsos no modelo nem manipula os ajustes de listas nativas.
+  O espaço extra desaparece no modo reservado; utiliza callback coalescido
+  fora da alocação. As notificações acompanham a altura necessária.
+- Em janela estreita que não comporta o dock flutuante, mini-player,
+  fullscreen e outros pacotes, permanece o rodapé reservado. A escolha
+  evita ampliar o escopo desta etapa e preserva controles legados.
+- Validação GTK/Windows pendente, em particular rolagem aninhada, acesso
+  à última linha por mouse/teclado, foco, hit testing, menus e transições.
+  Sem disparar CI, publicar ou gerar instalador nesta etapa.

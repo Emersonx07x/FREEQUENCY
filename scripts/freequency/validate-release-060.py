@@ -987,7 +987,28 @@ assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
 assert "let dock = floating && installer;" in dock
 assert 'package == "Windows installer"' in dock
 assert "freequency_dock_margin(available_width - panels.width(), base_margin, installer)" in dock
-assert "player.edge.set_margin_start(start + margin);" in dock and "player.edge.set_margin_end(end + margin);" in dock
+assert "let overlay = adaptive && dock;" in dock
+assert "player.root.set_margin_start(if overlay { start + margin } else { 0 });" in dock
+assert "player.root.set_margin_end(if overlay { end + margin } else { 0 });" in dock
+assert "player.edge.set_margin_start(if overlay { 0 } else { start + margin });" in dock
+assert "player.edge.set_margin_end(if overlay { 0 } else { end + margin });" in dock
+assert "shell.sync_library_dock_layer(overlay);" in dock
+dock_shell = read("crates/ui/src/shell/shell/layout.rs").split("pub(crate) fn sync_library_dock_layer", 1)[1].split("/// Narrow windows", 1)[0]
+assert "layer.add_overlay(root);" in dock_shell and "layer.set_measure_overlay(root, false);" in dock_shell
+assert "self.chrome.app_root.remove(root);" in dock_shell and "self.chrome.app_root.append(root);" in dock_shell
+assert "layer.remove_overlay(root);" in dock_shell and "root.height().max(0) + 8" in dock_shell
+dock_build = read("crates/ui/src/shell/shell/build.rs")
+assert "library_dock_layer.set_child(Some(&app_root));" in dock_build
+assert "app_root_overlay.set_child(Some(&library_dock_layer));" in dock_build
+assert "shell.update_library_dock_clearance();" in dock_build
+route_layout = read("crates/ui/src/library/route_layout.rs")
+assert "boundary.tail.set_height_request(clearance);" in route_layout
+assert "boundary.tail.set_visible(clearance > 0);" in route_layout
+assert "original.max(viewport)" in route_layout
+assert "gtk::glib::idle_add_local_once" in route_layout
+assert "fn freequency_dock_route_tail_preserves_the_full_viewport_and_restores_height()" in route_layout
+assert "surface.set_dock_clearance(self.route_viewport.dock_clearance.get());" in read("crates/ui/src/shell/shell/route.rs")
+print("PASS: library floating dock overlay topology, dynamic scroll tail and reserved legacy row. Native scrolling and hit testing pending.")
 assert dock.index("player.dock_width.set(width);") < dock.index("self.sync_bottom_player_rating();")
 assert "bottom_player_side_width(controls.dock_width.get()) >= 330" in bottom
 assert "bottom_player_side_width(player.dock_width.get()) - bottom_player_action_min_width(actions)" in bottom

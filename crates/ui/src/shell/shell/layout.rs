@@ -863,6 +863,44 @@ impl Shell {
         library_player_insets(window_width, left_width, main_width)
     }
 
+    /// Move the existing player, not its state, between the reserved legacy row
+    /// and the library overlay. Only its actual bounds intercept library input.
+    pub(crate) fn sync_library_dock_layer(&self, floating: bool) {
+        let root = &self.player_ui.views.player_controls.root;
+        let layer = &self.chrome.library_dock_layer;
+        let in_overlay = root.parent().as_ref() == Some(layer.upcast_ref());
+        if floating != in_overlay {
+            if floating {
+                self.chrome.app_root.remove(root);
+                root.set_valign(gtk::Align::End);
+                root.set_vexpand(false);
+                layer.add_overlay(root);
+                layer.set_measure_overlay(root, false);
+            } else {
+                layer.remove_overlay(root);
+                root.set_valign(gtk::Align::End);
+                root.set_vexpand(!self.chrome.app_content_overlay.is_visible());
+                self.chrome.app_root.append(root);
+            }
+        }
+        if !floating {
+            self.update_library_dock_clearance();
+        }
+    }
+
+    /// Follow the actual allocated height, including the spectrum, theme and
+    /// expansion. This also responds to a reduced-motion/high-contrast switch.
+    pub(super) fn update_library_dock_clearance(&self) {
+        let root = &self.player_ui.views.player_controls.root;
+        let floating = root.parent().as_ref() == Some(self.chrome.library_dock_layer.upcast_ref());
+        let clearance = if floating { root.height().max(0) + 8 } else { 0 };
+        self.route_viewport.set_dock_clearance(clearance);
+        let notice_margin = 109.max(clearance);
+        if self.chrome.dock_notice.margin_bottom() != notice_margin {
+            self.chrome.dock_notice.set_margin_bottom(notice_margin);
+        }
+    }
+
     /// Narrow windows fold the top bar; windows too small for pages show only the mini player.
     fn apply_window_size(self: &Rc<Self>, width: i32, height: i32, library_insets: (i32, i32)) {
         let mini = crate::player::MiniPlayer::for_content(width, height);

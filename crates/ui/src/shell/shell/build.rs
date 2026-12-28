@@ -301,6 +301,14 @@ pub async fn build(
             .then(|| gtk::gdk::Rectangle::new(0, fullscreen_slide_offset.get(), width, height))
     });
 
+    // The library can paint behind the dock without putting the dock above
+    // notices, artwork flights or other window-level overlays.
+    let library_dock_layer = gtk::Overlay::new();
+    library_dock_layer.set_hexpand(true);
+    library_dock_layer.set_vexpand(true);
+    app_root_overlay.set_child(None::<&gtk::Widget>);
+    library_dock_layer.set_child(Some(&app_root));
+    app_root_overlay.set_child(Some(&library_dock_layer));
     app_root.append(&player_controls.root);
 
     let chrome = WindowChrome {
@@ -310,6 +318,9 @@ pub async fn build(
         panel_controls,
         root_stack,
         app_root_overlay,
+        app_root,
+        library_dock_layer,
+        dock_notice: notice.clone(),
         app_content_overlay,
         app_content_stack,
         startup_loading_host,
@@ -427,6 +438,13 @@ pub async fn build(
             layout_state,
             navigation_view,
             route_viewport,
+        }
+    });
+
+    let weak = Rc::downgrade(&shell);
+    shell.player_ui.views.player_controls.root.set_after_allocate_callback(move || {
+        if let Some(shell) = weak.upgrade() {
+            shell.update_library_dock_clearance();
         }
     });
 

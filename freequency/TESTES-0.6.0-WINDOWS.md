@@ -195,3 +195,20 @@ pendentes nesta etapa.
 - [ ] Verificar fullscreen Capa, mini-player, alto contraste, perfil econômico,
   rádio e janela ultrawide; não alterar o layout de clientes não Windows.
 - [ ] Executar filtro freequency_dock_ no gate existente e homologar GTK.
+
+## Checkpoint 16 — Floating Dock 2.0
+
+- [ ] Dock flutuante compacto: biblioteca e laterais chegam à margem inferior;
+  clicar, arrastar e rolar à esquerda/direita do dock sem bloqueio invisível.
+- [ ] Nas rotas de artistas, álbuns, faixas, playlists, pesquisa e detalhes,
+  rolar até o fim, inclusive quando há poucas linhas; último item acessível
+  acima do dock. Verificar roda, touchpad, barra de rolagem e teclado.
+- [ ] Abrir/fechar EQ e dB, alternar redução de movimento/alto contraste e
+  confirmar que o espaço final acompanha a altura sem reconstruir a rota.
+- [ ] Abrir fila e demais menus ancorados, notificações e capa ampliada,
+  verificar que não são cortados, sobrepostos incorretamente ou bloqueados.
+- [ ] Recolher/redimensionar laterais, mudar dimensões da janela, alternar
+  modo Capa e mini-player: rodapé reservado e posição de rolagem restaurados.
+- [ ] Testar retorno do foco/arraste/seleção após alternar a topologia;
+  conferir também navegação curta e telas com cabeçalhos grandes.
+- [ ] Rodar filtro freequency_dock_ e comparar uso de recursos com 0.5.0.

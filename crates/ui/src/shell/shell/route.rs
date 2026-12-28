@@ -183,6 +183,7 @@ pub(crate) struct RouteViewport {
     fade: gtk::Picture,
     fading: RefCell<Option<adw::TimedAnimation>>,
     mounted_route: RefCell<Option<MountedRouteEntry>>,
+    dock_clearance: Cell<i32>,
     position_memory: RefCell<RoutePositionMemory>,
     catalog: RefCell<Option<Rc<crate::library::CatalogUi>>>,
     order_read_generation: Cell<u64>,
@@ -201,6 +202,14 @@ struct MountedRouteEntry {
 }
 
 impl RouteViewport {
+    pub(super) fn set_dock_clearance(&self, clearance: i32) {
+        if self.dock_clearance.replace(clearance) != clearance {
+            if let Some(route) = self.mounted_route.borrow().as_ref() {
+                route.surface.set_dock_clearance(clearance);
+            }
+        }
+    }
+
     /// The launch shows the shapes of `route`'s page at once: there is no page before it to
     /// keep.
     pub(super) fn show_loading_now(&self, route: &Route) {
@@ -250,6 +259,7 @@ impl RouteViewport {
             fade,
             fading: RefCell::new(None),
             mounted_route: RefCell::new(None),
+            dock_clearance: Cell::new(0),
             position_memory: RefCell::new(RoutePositionMemory::default()),
             catalog: RefCell::new(None),
             order_read_generation: Cell::new(0),
@@ -846,12 +856,13 @@ impl Shell {
         let boundary = route_boundary(widget);
         let ready_view = view.clone();
         let surface = mount_route_surface(
-            &boundary,
+            boundary,
             scroll_adjustment.as_ref(),
             restore_position,
             view.item_scroll(),
             move || ready_view.resume_initial_demand(),
         );
+        surface.set_dock_clearance(self.route_viewport.dock_clearance.get());
         self.route_viewport.route_host.add_child(&surface);
         let displaced = self
             .route_viewport
