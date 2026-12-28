@@ -61,16 +61,31 @@ impl PanelControls {
         &self.right_header
     }
 
-    pub(super) fn left_frame(&self, sidebar: &gtk::Overlay) -> gtk::Box {
-        let frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        frame.set_overflow(gtk::Overflow::Hidden);
-        let header = header(&self.left_header, "freequency-left-panel-header");
-        // Same trailing gutter as the navigation's full and compact surfaces.
-        header.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH);
-        frame.append(&header);
+    /// Both sidebar shapes are already laid out during the morph. Reserve the
+    /// same amount of space *inside* each existing surface and draw one shared
+    /// control above them, rather than giving the header its own background.
+    pub(super) fn attach_left(
+        &self,
+        sidebar: &gtk::Overlay,
+        expanded: &gtk::Box,
+        compact: &gtk::Box,
+    ) {
+        for shape in [expanded, compact] {
+            let inset = gtk::Box::new(gtk::Orientation::Vertical, 0);
+            inset.set_height_request(32);
+            inset.set_can_target(false);
+            inset.set_accessible_role(gtk::AccessibleRole::Presentation);
+            shape.prepend(&inset);
+        }
         sidebar.set_vexpand(true);
-        frame.append(sidebar);
-        frame
+        sidebar.set_overflow(gtk::Overflow::Hidden);
+        self.left_header.set_valign(gtk::Align::Start);
+        self.left_header.set_margin_top(1);
+        // Keep the button inside the surface, excluding the resize gutter.
+        self.left_header.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH);
+        sidebar.add_overlay(&self.left_header);
+        sidebar.set_measure_overlay(&self.left_header, false);
+        sidebar.set_clip_overlay(&self.left_header, true);
     }
 
     pub(super) fn bind(&self, shell: &Rc<Shell>) {
@@ -185,20 +200,6 @@ fn header_button(align: gtk::Align, icon: &str) -> gtk::Button {
         .height_request(30)
         .css_classes(["flat", "freequency-panel-toggle"])
         .build()
-}
-
-fn header(button: &gtk::Button, class: &str) -> gtk::Overlay {
-    let row = gtk::Overlay::new();
-    row.add_css_class(class);
-    row.add_css_class("freequency-panel-header");
-    // Do not increase the sidebar's minimum horizontal size during a width animation.
-    let base = gtk::Box::new(gtk::Orientation::Horizontal, 0);
-    base.set_height_request(32);
-    row.set_child(Some(&base));
-    row.add_overlay(button);
-    row.set_measure_overlay(button, false);
-    row.set_clip_overlay(button, true);
-    row
 }
 
 fn edge_tab(align: gtk::Align, icon: &str) -> gtk::Button {

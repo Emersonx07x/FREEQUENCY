@@ -5389,15 +5389,8 @@ menubutton.freequency-connect-menu.accent > button image {
   color: var(--accent-color);
 }
 
-/* FREEQUENCY panel controls: left header, right module-integrated header,
- * and small overlay tabs with no measured width when a panel is hidden. */
-.freequency-panel-header {
-  border-radius: var(--radius);
-  color: var(--window-fg-color);
-}
-.freequency-left-panel-header {
-  background: var(--shell-sidebar-bg-color);
-}
+/* FREEQUENCY panel controls: integrated sidebar headers and small edge
+ * overlay tabs with no measured width when a panel is hidden. */
 .freequency-module-header {
   min-height: 32px;
   padding: 0 4px;

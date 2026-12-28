@@ -277,7 +277,8 @@ pub async fn build(
     let morph = super::sidebar_morph::SidebarMorph::new();
     sidebar_layers.add_overlay(&morph);
     sidebar_layers.set_clip_overlay(&morph, true);
-    split_view.set_sidebar(Some(&panel_controls.left_frame(&sidebar_layers)));
+    panel_controls.attach_left(&sidebar_layers, &normal_nav_panel, &compact_nav_slot);
+    split_view.set_sidebar(Some(&sidebar_layers));
     app_content_overlay.add_overlay(&fullscreen_player.root);
     app_content_overlay.set_measure_overlay(&fullscreen_player.root, false);
     app_content_overlay.set_clip_overlay(&fullscreen_player.root, true);

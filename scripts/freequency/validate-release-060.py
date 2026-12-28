@@ -677,7 +677,24 @@ for token in (
 ):
     assert token in panel_controls, token
 build = read("crates/ui/src/shell/shell/build.rs")
-assert "panel_controls.left_frame(&sidebar_layers)" in build
+assert "panel_controls.attach_left(&sidebar_layers, &normal_nav_panel, &compact_nav_slot)" in build
+assert "split_view.set_sidebar(Some(&sidebar_layers))" in build
+for token in (
+    "for shape in [expanded, compact]",
+    "inset.set_height_request(32)",
+    "inset.set_can_target(false)",
+    "inset.set_accessible_role(gtk::AccessibleRole::Presentation)",
+    "shape.prepend(&inset)",
+    "sidebar.add_overlay(&self.left_header)",
+    "sidebar.set_measure_overlay(&self.left_header, false)",
+    "sidebar.set_clip_overlay(&self.left_header, true)",
+    "self.left_header.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH)",
+    "if mode == ResolvedLeftSidebarMode::Compact",
+):
+    assert token in panel_controls, token
+assert "fn left_frame(" not in panel_controls
+assert ".freequency-left-panel-header" not in css
+assert ".freequency-panel-header {" not in css
 assert "shell.chrome.panel_controls.bind(&shell)" in build
 layout = read("crates/ui/src/shell/shell/layout.rs")
 assert "self.chrome.panel_controls.sync(" in layout
@@ -695,7 +712,7 @@ for key in (
 ):
     assert pt[(None, key)][1]
 assert "run_filter ui freequency_panel_edge_" in read("scripts/freequency/test-release-windows.sh")
-print("PASS: sidebar headers, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
+print("PASS: integrated left sidebar control, no separate header background, equal internal insets for morph, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
 
 # Album Experience, first increment: static wiring, not rendered UI/playback.
 album_detail = read("crates/ui/src/library/album_detail_view.rs")
