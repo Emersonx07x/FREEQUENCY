@@ -129,3 +129,13 @@ pendentes nesta etapa.
   acabamento. Testar larguras pequenas, ultrawide e escala DPI 100–200%.
 - [ ] Verificar ação Reproduzir, Criar mix, favorito, menu, contagens,
   discografia e faixas. Outros cabeçalhos e reprodução não mudam.
+
+## Artist Experience — checkpoint 10 (abas)
+
+- [ ] Abrir artista e artista do álbum: Discografia selecionada e cabeçalho aprovado.
+- [ ] Músicas: abrir lista completa, buscar, filtrar, ordenar, selecionar e reproduzir.
+- [ ] Retornar à Discografia e testar Voltar/Avançar sem perder identidade do artista.
+- [ ] Abrir contadores de álbuns/faixas e subseções de favoritas/outras; voltar à visão principal pelas abas.
+- [ ] Rolar ambas as páginas: abas visíveis, sem dupla rolagem nem corte horizontal.
+- [ ] Redimensionar, recolher laterais, testar teclado, foco, alto contraste e perfil econômico.
+- [ ] Rodar `freequency_artist_navigation_` no pacote `ui` e gate completo.

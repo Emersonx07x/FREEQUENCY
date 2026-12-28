@@ -1459,3 +1459,19 @@ for message in ("Classic", "Cinematic", "Adaptive metallic", "Artist page header
                 "Changes the backdrop without changing the artist portrait."):
     assert pt[(None, message)][1]
 print("PASS: artist header styles, choice persistence, static backdrop reuse, performance/contrast fallbacks and localized controls (source checks only).")
+
+artist_navigation = read("crates/ui/src/library/artist.rs")
+for token in (
+    "fn artist_navigation_route(",
+    "fn artist_navigation_tab(",
+    "gtk::AccessibleRole::TabList",
+    "gtk::accessible::State::Selected(Some(selected))",
+    "artist_navigation_page(self, &current_route, releases.widget())",
+    "header.scrolling_page(&root, tracks.scroll_parts())",
+    "freequency_artist_navigation_preserves_identity_and_subroutes",
+):
+    assert token in artist_navigation, token
+assert artist_navigation.count("let current_route = read.view.route().clone();") == 3
+assert "run_filter ui freequency_artist_navigation_" in test_runner
+assert pt[(None, "Songs")][1] == ["Músicas"]
+print("PASS: artist navigation reuses committed routes and scroll surfaces (source checks only).")

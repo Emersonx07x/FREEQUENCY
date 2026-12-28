@@ -40,6 +40,99 @@ fn artist_tracks_route(artist: String, album_artist: bool) -> Route {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ArtistNavigationTab {
+    Discography,
+    Songs,
+}
+
+fn artist_navigation_tab(route: &Route) -> Option<ArtistNavigationTab> {
+    match route {
+        Route::ArtistDetail(_)
+        | Route::AlbumArtistDetail(_)
+        | Route::ArtistDiscography(_)
+        | Route::AlbumArtistDiscography(_) => {
+            Some(ArtistNavigationTab::Discography)
+        }
+        Route::ArtistTracks(_)
+        | Route::AlbumArtistTracks(_)
+        | Route::ArtistFavoriteTracks(_)
+        | Route::AlbumArtistFavoriteTracks(_)
+        | Route::ArtistOtherTracks(_)
+        | Route::AlbumArtistOtherTracks(_) => {
+            Some(ArtistNavigationTab::Songs)
+        }
+        _ => None,
+    }
+}
+
+// Reuse the two primary artist routes, even when leaving a count-pill or track
+// subsection. Keep artist and album-artist identities separate.
+fn artist_navigation_route(current: &Route, tab: ArtistNavigationTab) -> Option<Route> {
+    let (artist, album_artist) = match current {
+        Route::ArtistDetail(uri)
+        | Route::ArtistDiscography(uri)
+        | Route::ArtistTracks(uri)
+        | Route::ArtistFavoriteTracks(uri)
+        | Route::ArtistOtherTracks(uri) => (uri, false),
+        Route::AlbumArtistDetail(uri)
+        | Route::AlbumArtistDiscography(uri)
+        | Route::AlbumArtistTracks(uri)
+        | Route::AlbumArtistFavoriteTracks(uri)
+        | Route::AlbumArtistOtherTracks(uri) => (uri, true),
+        _ => return None,
+    };
+    let target = match tab {
+        ArtistNavigationTab::Discography if album_artist => Route::AlbumArtistDetail(artist.clone()),
+        ArtistNavigationTab::Discography => Route::ArtistDetail(artist.clone()),
+        ArtistNavigationTab::Songs => artist_tracks_route(artist.clone(), album_artist),
+    };
+    (target != *current).then_some(target)
+}
+
+/// Mount navigation outside the existing scroll surface so it stays reachable
+/// without a second scroller or preloading another artist projection.
+fn artist_navigation_page(
+    shell: &Rc<CatalogUi>,
+    current: &Route,
+    content: gtk::Widget,
+) -> gtk::Widget {
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    root.set_vexpand(true);
+    root.set_hexpand(true);
+    let tabs = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    tabs.set_accessible_role(gtk::AccessibleRole::TabList);
+    tabs.set_margin_top(8);
+    for (tab, label) in [
+        (ArtistNavigationTab::Discography, msgid("Discography")),
+        (ArtistNavigationTab::Songs, msgid("Songs")),
+    ] {
+        let button = gtk::Button::with_label(&tr(label));
+        button.set_accessible_role(gtk::AccessibleRole::Tab);
+        let selected = artist_navigation_tab(current) == Some(tab);
+        button.update_state(&[gtk::accessible::State::Selected(Some(selected))]);
+        button.add_css_class("pill");
+        if selected {
+            button.add_css_class("suggested-action");
+        } else {
+            button.add_css_class("flat");
+        }
+        if let Some(target) = artist_navigation_route(current, tab) {
+            let shell = Rc::downgrade(shell);
+            button.connect_clicked(move |_| {
+                if let Some(shell) = shell.upgrade() {
+                    shell.open_route(target.clone());
+                }
+            });
+        }
+        tabs.append(&button);
+    }
+    root.append(&super::collections::library_route_inset(tabs.upcast()));
+    content.set_vexpand(true);
+    root.append(&content);
+    root.upcast()
+}
+
 /// An artist page's track section: its heading, then the toolbar when it has one, over a list
 /// at most four rows tall.
 fn artist_track_section(
@@ -101,6 +194,7 @@ impl CatalogUi {
                 msgid("No music from this artist yet"),
             ));
         };
+        let current_route = read.view.route().clone();
         let page = Rc::new(std::cell::OnceCell::new());
         let header = artist_detail_header_restored(
             self,
@@ -238,7 +332,10 @@ impl CatalogUi {
                 reads.resume(&shell.settings.current.borrow());
             })
         };
-        MountedRoute::new(releases.widget(), resume)
+        MountedRoute::new(
+            artist_navigation_page(self, &current_route, releases.widget()),
+            resume,
+        )
             .with_rows(&releases.sparse)
             .with_rows(&favorite_model)
             .with_rows(&other_model)
@@ -302,6 +399,7 @@ impl CatalogUi {
                 msgid("No albums from this artist yet"),
             ));
         };
+        let current_route = read.view.route().clone();
         let releases = Rc::new(ArtistReleaseProjections::new(
             self,
             ArtistReleaseRoutePreamble {
@@ -371,7 +469,10 @@ impl CatalogUi {
                 reads.refresh();
             }) as Rc<dyn Fn()>
         };
-        MountedRoute::new(releases.widget(), resume)
+        MountedRoute::new(
+            artist_navigation_page(self, &current_route, releases.widget()),
+            resume,
+        )
             .with_rows(&releases.sparse)
             .with_item_scroll({
                 let releases = Rc::downgrade(&releases);
@@ -400,6 +501,7 @@ impl CatalogUi {
         album_artist: bool,
         section: Option<ArtistTrackSection>,
     ) -> MountedRoute {
+        let current_route = read.view.route().clone();
         let key = LibraryListKey::ArtistTracks;
         let context = match (section, album_artist) {
             (Some(ArtistTrackSection::Favorites), true) => "album-artist-favorite-tracks",
@@ -434,7 +536,14 @@ impl CatalogUi {
                 reads.resume(&shell.settings.current.borrow());
             })
         };
-        MountedRoute::new(header.scrolling_page(&root, tracks.scroll_parts()), resume)
+        MountedRoute::new(
+            artist_navigation_page(
+                self,
+                &current_route,
+                header.scrolling_page(&root, tracks.scroll_parts()),
+            ),
+            resume,
+        )
             .with_rows(&rows)
             .with_catalog_refresh(Rc::new(move || reads.refresh()))
             .with_search(tracks.search())
@@ -665,3 +774,46 @@ fn artist_count_button(icon_name: &str, text: &str) -> (gtk::Button, gtk::Label)
 }
 
 use crate::menus::media_menus::CollectionPlay;
+
+#[cfg(test)]
+mod navigation_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_artist_navigation_preserves_identity_and_subroutes() {
+        use ArtistNavigationTab::{Discography, Songs};
+        for (overview, albums, tracks, favorites, other) in [
+            (
+                Route::ArtistDetail("artist:one".into()),
+                Route::ArtistDiscography("artist:one".into()),
+                Route::ArtistTracks("artist:one".into()),
+                Route::ArtistFavoriteTracks("artist:one".into()),
+                Route::ArtistOtherTracks("artist:one".into()),
+            ),
+            (
+                Route::AlbumArtistDetail("artist:one".into()),
+                Route::AlbumArtistDiscography("artist:one".into()),
+                Route::AlbumArtistTracks("artist:one".into()),
+                Route::AlbumArtistFavoriteTracks("artist:one".into()),
+                Route::AlbumArtistOtherTracks("artist:one".into()),
+            ),
+        ] {
+            assert_eq!(artist_navigation_tab(&overview), Some(Discography));
+            assert_eq!(artist_navigation_route(&overview, Discography), None);
+            assert_eq!(artist_navigation_route(&overview, Songs), Some(tracks.clone()));
+            assert_eq!(artist_navigation_tab(&albums), Some(Discography));
+            assert_eq!(artist_navigation_route(&albums, Discography), Some(overview.clone()));
+            assert_eq!(artist_navigation_route(&albums, Songs), Some(tracks.clone()));
+            assert_eq!(artist_navigation_tab(&tracks), Some(Songs));
+            assert_eq!(artist_navigation_route(&tracks, Songs), None);
+            assert_eq!(artist_navigation_route(&tracks, Discography), Some(overview.clone()));
+            for section in [favorites, other] {
+                assert_eq!(artist_navigation_tab(&section), Some(Songs));
+                assert_eq!(artist_navigation_route(&section, Songs), Some(tracks.clone()));
+                assert_eq!(artist_navigation_route(&section, Discography), Some(overview.clone()));
+            }
+        }
+        assert_eq!(artist_navigation_tab(&Route::Albums), None);
+        assert_eq!(artist_navigation_route(&Route::Albums, Songs), None);
+    }
+}

@@ -8619,3 +8619,6 @@ msgstr "Cabeçalho da página do artista"
 
 msgid "Changes the backdrop without changing the artist portrait."
 msgstr "Altera o fundo sem modificar a imagem do artista."
+
+msgid "Songs"
+msgstr "Músicas"

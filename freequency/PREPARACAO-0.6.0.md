@@ -200,3 +200,20 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   independente e Artist Media Manager ainda pendentes; manter os acessos
   atuais enquanto são desenvolvidos. Validação visual, Rust e Windows
   pendente, sem ganho de desempenho medido.
+
+## Checkpoint 10 — Artist Experience: navegação Discografia/Músicas
+
+- Duas abas reais em uma faixa fixa acima da superfície de rolagem,
+  reutilizando as rotas de artista e artista do álbum. Discografia abre
+  a visão principal com cabeçalho, favoritos, lançamentos e outras
+  faixas; Músicas abre a lista de faixas existente com suas opções.
+- Contadores e subpáginas anteriores continuam funcionando. Da
+  discografia exclusiva, clicar Discografia volta à visão principal;
+  de favoritas/outras, clicar Músicas volta à lista completa.
+- Destaque acompanha a rota montada, sem carregamento simultâneo
+  dos dois conteúdos. Mantém histórico, busca, filtros, projeções,
+  navegação por item e rolagem existentes. Sem novo armazenamento.
+- Ações do cabeçalho permanecem no lugar original; a faixa de abas
+  fica acessível durante a rolagem. Não há memória opcional de aba,
+  Galeria, Estatísticas ou Sobre nesta etapa. Teste de rotas incluído
+  no gate Windows; Rust e interação visual ainda precisam de validação.

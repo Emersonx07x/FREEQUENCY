@@ -64,6 +64,7 @@ run_filter rufin-core lastfm_requires_a_result_for_every_submitted_listen
 run_filter ui normalizes_names_without_guessing_codecs_or_quality
 run_filter ui artist_ambience_is_bounded_and_handles_missing_artwork
 run_filter ui freequency_artist_header_
+run_filter ui freequency_artist_navigation_
 run_filter rufin-core freequency_artist_header_
 run_filter ui lyric_deadline_
 run_filter ui lyrics_finish_line

@@ -8125,3 +8125,6 @@ msgstr ""
 
 msgid "Changes the backdrop without changing the artist portrait."
 msgstr ""
+
+msgid "Songs"
+msgstr ""
