@@ -1200,13 +1200,15 @@ impl FileEditSession {
             }
             None => Ok(()),
         };
-        // The files hold these ratings now, and the publication above shows them.
-        let publication = publication.and(
-            catalog
+        // Retain rating overrides if publication fails: the catalog may still
+        // expose the old tags even though the files have been written.
+        let publication = match publication {
+            Ok(()) => catalog
                 .ratings_written(&rated)
                 .await
                 .map_err(|error| Error::SavedRefreshFailed(error.to_string())),
-        );
+            Err(error) => Err(error),
+        };
         if mapped
             && saved
             && let Some((source, _)) = &store
