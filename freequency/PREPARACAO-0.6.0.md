@@ -302,3 +302,42 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   tradução/Artist Motion, controles contextuais dos editores e tooltip
   dos demais botões. Módulos futuros recebem atalhos na implementação.
   Não são declarados concluídos nesta etapa.
+
+## Checkpoint 15 — área útil e densidade adaptativa da barra de reprodução
+
+- A barra da biblioteca do instalador Windows usa o intervalo central
+  calculado pelo shell, incluindo largura efetiva da lateral esquerda,
+  separadores e largura central durante redimensionamento ou animação.
+  A margem esquerda e direita são independentes; o limite de 1200 px
+  do núcleo flutuante e as larguras de instrumentos continuam iguais.
+  Fullscreen, mini-player e outros pacotes conservam a política anterior.
+  Não cria temporizador, outra árvore de layout nem preferências.
+- A redução do espaço é atendida primeiro pelo núcleo conforme orçamento
+  existente. Se não comportar os dois instrumentos, mantém o pedido
+  e prioriza o último solicitado quando couber; restaura os pedidos ao
+  ampliar, sem modificar EQ nem volume. Reutiliza a fila, o espectro,
+  a barra de progresso, os controles e seus atalhos.
+- Política interna de quatro densidades: Completo (desktop mínimo + 120),
+  Equilibrado (desktop mínimo), Compacto (>= 600) e Essencial (< 600)
+  conforme largura do núcleo após reservas. Espaçamento da identidade
+  10/8/6/4 px; Essencial omite somente a linha de álbum, não a identificação
+  da estação ao vivo. A escolha é temporária e se restaura ao ampliar.
+  Os dois modos estreitos ainda usam a apresentação compacta preexistente;
+  acabamento flutuante estreito e comportamento dos instrumentos em
+  compacto/expandido serão refinados nos próximos incrementos.
+- O viewport acompanha as prévias de arraste/frames já existentes, sem
+  usar a alocação atrasada do rodapé como entrada. Não acrescenta animação
+  própria. As larguras de corte são valores técnicos iniciais, sujeitos
+  à homologação visual e a diferentes escalas DPI.
+- Duas regressões Rust novas sob o filtro existente freequency_dock_,
+  verificações de fonte e simulação aritmética independente.
+  Cargo/Rust/GTK/Windows indisponíveis neste ambiente: a aparência,
+  clipping, foco, menus, drag/drop e desempenho real ainda não foram
+  homologados. Sem novo push ou compilação GitHub.
+- Escopo aprovado recuperado da conversa de interface, ainda pendente:
+  Adaptive Quad Dock, Smart Connectivity, Smart Sleep Timer,
+  Smart Quick Settings, Smart Extras, Adaptive Shortcuts, Adaptive Rating
+  e integração/otimização; scroll de volume somente sobre a barra, botões
+  EQ/dB abrem/fecham e setas externas simétricas expandem/recolhem.
+  Implementar incrementalmente, com atalhos quando adequados, sem
+  modificar os demais marcos aprovados.

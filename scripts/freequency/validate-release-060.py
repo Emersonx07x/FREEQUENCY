@@ -979,15 +979,15 @@ assert "shell.sync_refined_progress_style();" in read("crates/ui/src/player/full
 assert (ROOT / "freequency/design/playback-bar-2.0-recolhida-expandida-referencia.png").is_file()
 print("PASS: 0.6.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
 
-# Desktop dock geometry is decided from the window once; content uses the
-# resulting dock width, not the full window or the previous GTK allocation.
+# Desktop dock geometry uses the current central pane interval, while
+# fullscreen/mini and other packages retain the whole window.
 dock = bottom.split("pub fn apply_bottom_player_layout", 1)[1].split("fn controls_extras", 1)[0]
 assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
 assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
 assert "let dock = floating && installer;" in dock
 assert 'package == "Windows installer"' in dock
-assert "freequency_dock_margin(window_width - panels.width(), base_margin, installer)" in dock
-assert "player.edge.set_margin_start(margin);" in dock and "player.edge.set_margin_end(margin);" in dock
+assert "freequency_dock_margin(available_width - panels.width(), base_margin, installer)" in dock
+assert "player.edge.set_margin_start(start + margin);" in dock and "player.edge.set_margin_end(end + margin);" in dock
 assert dock.index("player.dock_width.set(width);") < dock.index("self.sync_bottom_player_rating();")
 assert "bottom_player_side_width(controls.dock_width.get()) >= 330" in bottom
 assert "bottom_player_side_width(player.dock_width.get()) - bottom_player_action_min_width(actions)" in bottom
@@ -1017,7 +1017,7 @@ print("PASS: centered desktop dock, independent single seek row, real dock width
 # Expansion respects the core width and reuses the existing audio state.
 assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
 assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
-assert "let width = window_width - 2 * margin - panels.width();" in dock
+assert "let width = available_width - 2 * margin - panels.width();" in dock
 assert "player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
 assert "player.dock_visible.set(panels);" in dock
 assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(&shell, close)")
@@ -1557,3 +1557,21 @@ assert "artist_next_tab_route(&tracks)" in artist_navigation
 assert "freequency_shortcut_dock_actions_are_optional_and_preserve_queue_binding" in shortcut_definitions
 assert "run_filter rufin-core freequency_shortcut_dock_" in test_runner
 print("PASS: contextual queue shortcut, optional independent dock/sidebar commands, live keyboard labels and artist tab cycling (source checks only).")
+
+# Checkpoint 15: only the normal Windows library uses the real shell interval.
+# Width and sidebar preview changes trigger the same existing layout path.
+dock_shell = read("crates/ui/src/shell/shell/layout.rs")
+assert "let library_insets = self.apply_resolved_layout_for_allocation(resolved, width);" in dock_shell
+assert "library_player_insets(window_width, left_width, main_width)" in dock_shell
+assert "controls.library_insets.replace(library_insets) != library_insets" in dock_shell
+assert "if width_changed || insets_changed {" in dock_shell
+assert "let adaptive = installer && !fullscreen && mini == super::MiniPlayer::Off;" in dock
+assert "let (start, end) = if adaptive { player.library_insets.get() } else { (0, 0) };" in dock
+assert "let available_width = (window_width - start - end).max(1);" in dock
+assert "available_width, dock, player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "let density = adaptive.then(|| DockDensity::for_core(width));" in dock
+assert "if player.dock_density.replace(density) != density" in dock
+assert "density.shows_album(live)" in bottom
+assert "fn freequency_dock_density_and_panels_restore_when_room_returns()" in bottom
+assert "fn freequency_dock_viewport_tracks_resolved_and_moving_sidebars()" in dock_shell
+print("PASS: library dock follows animated and dragged central pane, restores requested instruments, and uses progressive identity density; special layouts preserved (source checks only).")

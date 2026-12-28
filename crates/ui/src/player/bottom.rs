@@ -156,11 +156,51 @@ impl DockPanels {
     }
 }
 
+/// Density is an internal presentation policy, not a separate preference or
+/// layout tree. The existing desktop and compact transport hosts are reused.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum DockDensity {
+    Complete,
+    Balanced,
+    Compact,
+    Essential,
+}
+
+impl DockDensity {
+    fn for_core(width: i32) -> Self {
+        if width >= BOTTOM_PLAYER_NARROW_WIDTH + 120 {
+            Self::Complete
+        } else if width >= BOTTOM_PLAYER_NARROW_WIDTH {
+            Self::Balanced
+        } else if width >= 600 {
+            Self::Compact
+        } else {
+            Self::Essential
+        }
+    }
+
+    fn identity_spacing(self) -> i32 {
+        match self {
+            Self::Complete => BOTTOM_PLAYER_NOW_PLAYING_SPACING,
+            Self::Balanced => 8,
+            Self::Compact => 6,
+            Self::Essential => 4,
+        }
+    }
+
+    fn shows_album(self, live: bool) -> bool {
+        live || self != Self::Essential
+    }
+}
+
 pub struct PlayerControls {
     pub root: AllocationOwner,
     pub width: Cell<i32>,
-    /// Width inside the window's floating margins, not the whole window.
+    /// Logical start/end reservations computed from the current shell panes.
+    pub(crate) library_insets: Cell<(i32, i32)>,
+    /// Width of the core after both sidebar and floating dock reservations.
     dock_width: Cell<i32>,
+    dock_density: Cell<Option<DockDensity>>,
     dock_core: gtk::Box,
     dock_monitor: gtk::Overlay,
     dock_monitor_body: gtk::Box,
@@ -763,7 +803,9 @@ pub fn build_bottom_player(
     PlayerControls {
         root: allocation_root,
         width: Cell::new(0),
+        library_insets: Cell::new((0, 0)),
         dock_width: Cell::new(0),
+        dock_density: Cell::new(None),
         dock_core,
         dock_monitor,
         dock_monitor_body,
@@ -1875,7 +1917,8 @@ impl crate::player::PlayerUi {
             .set_visible(!controls.artist.text().is_empty());
         controls
             .album_fade
-            .set_visible(!controls.album.text().is_empty());
+            .set_visible(!controls.album.text().is_empty()
+                && controls.dock_density.get().is_none_or(|density| density.shows_album(live)));
     }
 
     fn apply_bottom_now_playing(self: &Rc<Self>, presentation: &NowPlayingPresentation) {
@@ -2691,28 +2734,29 @@ impl crate::player::PlayerUi {
         if window_width <= 0 {
             return;
         }
-        // Keep the original flush bar in compact/mini and cover-focused modes.
-        // Account for the insets before deciding how the desktop controls fit.
-        let base_margin = floating_player_margin(
-            window_width,
-            self.fullscreen_player_visible(),
-            self.mini.get(),
-        );
+        let fullscreen = self.fullscreen_player_visible();
+        let mini = self.mini.get();
         let installer = self.shell().is_some_and(|shell| {
             shell.products.diagnostics.build().package == "Windows installer"
         });
+        // Only the library's Windows installer dock follows the central pane.
+        // The mini player and cover-focused fullscreen keep the full window.
+        let adaptive = installer && !fullscreen && mini == super::MiniPlayer::Off;
+        let (start, end) = if adaptive { player.library_insets.get() } else { (0, 0) };
+        let available_width = (window_width - start - end).max(1);
+        let base_margin = floating_player_margin(available_width, fullscreen, mini);
         let floating = base_margin != 0;
         let dock = floating && installer;
         let panels = freequency_dock_panels(
-            window_width, dock, player.dock_requested.get(), player.dock_prefer_eq.get(),
+            available_width, dock, player.dock_requested.get(), player.dock_prefer_eq.get(),
         );
         let available = freequency_dock_panels(
-            window_width, dock, DockPanels { monitor: true, equalizer: false }, false,
+            available_width, dock, DockPanels { monitor: true, equalizer: false }, false,
         ).monitor;
         let eq_available = freequency_dock_panels(
-            window_width, dock, DockPanels { monitor: false, equalizer: true }, true,
+            available_width, dock, DockPanels { monitor: false, equalizer: true }, true,
         ).equalizer;
-        let margin = freequency_dock_margin(window_width - panels.width(), base_margin, installer);
+        let margin = freequency_dock_margin(available_width - panels.width(), base_margin, installer);
         player.dock_visible.set(panels);
         player.dock_monitor_button.set_visible(available);
         player.dock_eq_button.set_visible(eq_available);
@@ -2735,8 +2779,8 @@ impl crate::player::PlayerUi {
         player.dock_monitor.set_visible(panels.monitor);
         player.dock_equalizer.set_visible(panels.equalizer);
         self.refresh_dock_equalizer();
-        player.edge.set_margin_start(margin);
-        player.edge.set_margin_end(margin);
+        player.edge.set_margin_start(start + margin);
+        player.edge.set_margin_end(end + margin);
         player.edge.set_margin_bottom(if floating {
             FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
         } else {
@@ -2753,8 +2797,14 @@ impl crate::player::PlayerUi {
             player.bar.remove_css_class("freequency-desktop-dock");
         }
         self.sync_refined_progress_style();
-        let width = window_width - 2 * margin - panels.width();
+        let width = available_width - 2 * margin - panels.width();
         player.dock_width.set(width);
+        let density = adaptive.then(|| DockDensity::for_core(width));
+        if player.dock_density.replace(density) != density {
+            player.now_playing.set_spacing(density.map_or(
+                BOTTOM_PLAYER_NOW_PLAYING_SPACING, DockDensity::identity_spacing,
+            ));
+        }
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);
         let desktop = layout == BottomPlayerLayout::Desktop;
@@ -3563,6 +3613,37 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn freequency_dock_density_and_panels_restore_when_room_returns() {
+        use super::{DockDensity, DockPanels, BOTTOM_PLAYER_NARROW_WIDTH,
+            FREEQUENCY_FLOATING_PLAYER_MARGIN, FREEQUENCY_DOCK_EQ_WIDTH};
+        use crate::player::MiniPlayer;
+        let requested = DockPanels { monitor: true, equalizer: true };
+        let geometry = |available: i32| {
+            let margin = super::floating_player_margin(available, false, MiniPlayer::Off);
+            let panels = super::freequency_dock_panels(available, margin != 0, requested, true);
+            let margin = super::freequency_dock_margin(available - panels.width(), margin, true);
+            let core = available - 2 * margin - panels.width();
+            assert!(core <= available && core > 0);
+            (DockDensity::for_core(core), panels)
+        };
+        let full = 1200 + requested.width() + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN;
+        assert_eq!(geometry(full), (DockDensity::Complete, requested));
+        let balanced = BOTTOM_PLAYER_NARROW_WIDTH + requested.width()
+            + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN;
+        assert_eq!(geometry(balanced), (DockDensity::Balanced, requested));
+        let (density, panels) = geometry(BOTTOM_PLAYER_NARROW_WIDTH
+            + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN + FREEQUENCY_DOCK_EQ_WIDTH);
+        assert_eq!(density, DockDensity::Balanced);
+        assert_eq!(panels, DockPanels { monitor: false, equalizer: true });
+        assert_eq!(geometry(700), (DockDensity::Compact, DockPanels::default()));
+        assert_eq!(geometry(450), (DockDensity::Essential, DockPanels::default()));
+        assert_eq!(geometry(full), (DockDensity::Complete, requested));
+        assert!(!DockDensity::Essential.shows_album(false));
+        assert!(DockDensity::Essential.shows_album(true));
+        assert!(DockDensity::Compact.shows_album(false));
     }
 
     #[test]

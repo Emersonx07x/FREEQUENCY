@@ -278,6 +278,18 @@ fn panes_width(window_width: i32) -> i32 {
     (window_width - 2 * SHELL_GUTTER_WIDTH).max(MIN_USEFUL_MAIN_WIDTH)
 }
 
+/// The library dock lives below the whole shell, but its usable interval is
+/// the central pane. Use the same widths (including animated/drag previews)
+/// as the pane positions, not the previous GTK allocation.
+fn library_player_insets(window_width: i32, left_width: i32, main_width: i32) -> (i32, i32) {
+    let window_width = window_width.max(1);
+    let left_separator = if left_width > 0 { LEFT_PANE_SEPARATOR_WIDTH } else { 0 };
+    let start = (SHELL_GUTTER_WIDTH + left_width.max(0) + left_separator)
+        .min(window_width - 1);
+    let end = (window_width - start - main_width.max(1)).max(0);
+    (start, end)
+}
+
 fn configured_sidebar_width(mode: LeftSidebarMode, preferred_width: i32) -> i32 {
     match mode {
         LeftSidebarMode::Full => preferred_width,
@@ -560,8 +572,8 @@ impl Shell {
             left_drag_preview,
             right_drag_width,
         );
-        self.apply_resolved_layout_for_allocation(resolved, width);
-        self.apply_window_size(width, height);
+        let library_insets = self.apply_resolved_layout_for_allocation(resolved, width);
+        self.apply_window_size(width, height, library_insets);
     }
 
     /// The widths to lay the sidebars out with now. A sidebar that was toggled moves to its
@@ -667,7 +679,7 @@ impl Shell {
         self: &Rc<Self>,
         resolved: ResolvedLayout,
         window_width: i32,
-    ) {
+    ) -> (i32, i32) {
         let (left_width, main_width, right_shown) = self.sidebar_widths(&resolved, window_width);
         let startup_loading = !self.startup.route_revealed.get();
         let previous_left = self.left_sidebar_mode();
@@ -848,10 +860,11 @@ impl Shell {
         if previous_left != resolved.left_sidebar || right_visibility_changed {
             debug!(?resolved, "resolved layout changed");
         }
+        library_player_insets(window_width, left_width, main_width)
     }
 
     /// Narrow windows fold the top bar; windows too small for pages show only the mini player.
-    fn apply_window_size(self: &Rc<Self>, width: i32, height: i32) {
+    fn apply_window_size(self: &Rc<Self>, width: i32, height: i32, library_insets: (i32, i32)) {
         let mini = crate::player::MiniPlayer::for_content(width, height);
         let narrow = width < crate::player::bottom::BOTTOM_PLAYER_NARROW_WIDTH;
         set_widget_visible(
@@ -877,9 +890,11 @@ impl Shell {
             &self.player_ui.views.fullscreen_player.playback_targets_host,
             connect_shortcuts,
         );
-        // Pass the window width, rather than the old bar allocation: the bottom player accounts
-        // for its floating insets when deciding which controls fit.
-        let width_changed = self.player_ui.views.player_controls.width.replace(width) != width;
+        // Keep the full window width for fullscreen/mini and the central pane
+        // interval for the library dock. A sidebar drag can change only the latter.
+        let controls = &self.player_ui.views.player_controls;
+        let width_changed = controls.width.replace(width) != width;
+        let insets_changed = controls.library_insets.replace(library_insets) != library_insets;
         if mini != crate::player::MiniPlayer::Off
             && self.player_ui.mini.get() == crate::player::MiniPlayer::Off
         {
@@ -892,7 +907,7 @@ impl Shell {
             });
         }
         self.player_ui.apply_mini_player(mini);
-        if width_changed {
+        if width_changed || insets_changed {
             self.player_ui.apply_bottom_player_layout();
         }
     }
@@ -1340,6 +1355,29 @@ pub(super) fn connect_shell_layout(shell: &Rc<Shell>) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn freequency_dock_viewport_tracks_resolved_and_moving_sidebars() {
+        let width = 1920;
+        let settings = LayoutSettings::default();
+        for window_width in [450, 768, 1280, 1920, 3440, 7680] {
+            let resolved = resolve_layout(&settings, window_width);
+            let (start, end) = library_player_insets(
+                window_width, resolved.left_sidebar_width, resolved.main_width,
+            );
+            assert!(start >= 0 && end >= 0 && start + end < window_width);
+            if resolved.main_width <= window_width - start {
+                assert_eq!(window_width - start - end, resolved.main_width);
+            }
+        }
+        // An unchanged window can gain room by reducing either sidebar.
+        assert_eq!(library_player_insets(width, 240, 1160), (256, 504));
+        assert_eq!(library_player_insets(width, 72, 1328), (88, 504));
+        assert_eq!(library_player_insets(width, 72, 1528), (88, 304));
+        // Hidden left sidebar must not reserve its overlay's preferred width.
+        assert_eq!(library_player_insets(width, 0, 1904), (8, 8));
+        assert_eq!(library_player_insets(1, 0, 450), (0, 0));
+    }
+
     use rufin_core::settings::{LayoutSettings, LeftSidebarMode, RightSidebarMode};
 
     use super::*;

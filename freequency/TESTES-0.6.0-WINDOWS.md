@@ -177,3 +177,21 @@ pendentes nesta etapa.
 - [ ] Ctrl+Tab no artista e artista do álbum, alterna Discografia/Músicas, inclusive subseções; testar Voltar/Avançar.
 - [ ] Pesquisa/Favoritos continuam alternando abas; edição de texto e teclas existentes intactas.
 - [ ] Confirmar restauração de configurações antigas e atalhos personalizados; rodar filtros de regressão.
+
+## Checkpoint 15 — viewport e densidade do dock
+
+- [ ] Na mesma janela, arrastar cada lateral independentemente e em sequência,
+  recolher/reabrir esquerda e direita; centro do dock acompanha o intervalo
+  útil, sem invadir laterais nem reservar largura do overlay oculto.
+- [ ] Testar as quatro densidades e transições nos limiares em 100%, 125%,
+  150% e 200% DPI; conferir capa, título, artista, menu, fila, transporte,
+  volume e progresso. No Essencial, ocultação da linha do álbum não afeta
+  a estação ao vivo; reabrir espaço restaura a linha.
+- [ ] Abrir dB e EQ, reduzir largura até caber apenas um e depois nenhum;
+  aumentar e confirmar restauração e prioridade do último pedido, sem
+  alteração em ganho, saída ou reprodução.
+- [ ] Testar fila flutuante, tooltip de letras, arraste para fila, foco,
+  menus/volume durante redimensionamento; comparar fluidez e carga com 0.5.0.
+- [ ] Verificar fullscreen Capa, mini-player, alto contraste, perfil econômico,
+  rádio e janela ultrawide; não alterar o layout de clientes não Windows.
+- [ ] Executar filtro freequency_dock_ no gate existente e homologar GTK.
