@@ -218,6 +218,8 @@ pub struct PlayerControls {
     pub repeat_button: gtk::Button,
     pub dj_button: gtk::Button,
     pub queue_button: gtk::Button,
+    /// Library queue access, independent of the fullscreen player controls.
+    pub(super) library_queue_button: gtk::Button,
     pub favorite_button: gtk::Button,
     pub rating: RatingControl,
     pub progress_row: gtk::Box,
@@ -688,7 +690,16 @@ pub fn build_bottom_player(
     dock_monitor_button.set_visible(false);
     bind_widget_tooltip(&dock_monitor_button, msgid("Show/hide audio monitoring"));
     bind_widget_accessible_label(&dock_monitor_button, msgid("Show/hide audio monitoring"));
-    now_playing_wall.prepend(&dock_monitor_button);
+    let library_queue_button = fullscreen_queue_button("Queue");
+    library_queue_button.add_css_class("freequency-dock-toggle");
+    library_queue_button.set_size_request(BOTTOM_PLAYER_ACTION_BUTTON_SIZE, BOTTOM_PLAYER_ACTION_BUTTON_SIZE);
+    library_queue_button.set_visible(false);
+    // Keep Queue and monitoring in one narrow column, even with the monitor expanded.
+    let left_tools = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    left_tools.set_valign(gtk::Align::Center);
+    left_tools.append(&library_queue_button);
+    left_tools.append(&dock_monitor_button);
+    now_playing_wall.prepend(&left_tools);
     let dock_eq_button = gtk::Button::from_icon_name("rufin-sliders-vertical-symbolic");
     dock_eq_button.add_css_class("flat");
     dock_eq_button.add_css_class("freequency-dock-toggle");
@@ -804,6 +815,7 @@ pub fn build_bottom_player(
         repeat_button,
         dj_button,
         queue_button,
+        library_queue_button,
         favorite_button,
         rating,
         progress_row,
@@ -2769,6 +2781,10 @@ impl crate::player::PlayerUi {
         let seat = desktop && player_open;
         player.now_playing.set_visible(!seat);
         player.view_seat.set_visible(seat);
+        // The library retains a direct queue action in desktop and compact layouts.
+        // Mini and fullscreen keep their existing controls.
+        player.library_queue_button.set_visible(!self.fullscreen_player_visible()
+            && self.mini.get() == super::MiniPlayer::Off);
         self.views
             .fullscreen_player
             .host_toggles(seat.then_some(&player.view_seat));
@@ -3554,7 +3570,8 @@ mod tests {
     fn desktop_player_preserves_now_playing_identity_width() {
         let fixed_now_playing_width = super::BOTTOM_PLAYER_HORIZONTAL_PADDING
             + super::BOTTOM_PLAYER_COVER_SIZE
-            + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING;
+            + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING
+            + super::BOTTOM_PLAYER_ACTION_BUTTON_SIZE;
         let identity_width = super::bottom_player_side_width(super::BOTTOM_PLAYER_NARROW_WIDTH)
             - fixed_now_playing_width;
 
@@ -4365,6 +4382,13 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         .connect_clicked(move |button| {
             crate::shell::player::mix::present_mix_popover(button, &mix_shell)
         });
+
+    let weak = Rc::downgrade(&shell.player_ui);
+    shell.player_ui.views.player_controls.library_queue_button.connect_clicked(move |button| {
+        if let Some(player) = weak.upgrade() {
+            player.toggle_library_queue(button);
+        }
+    });
 
     let queue_shell = Rc::clone(shell);
     shell

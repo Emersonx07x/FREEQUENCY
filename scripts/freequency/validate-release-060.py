@@ -1332,3 +1332,37 @@ assert 'parent.orientation() == gtk::Orientation::Horizontal' in queue_panel
 assert "run_filter ui freequency_panel_edge_" in test_runner
 assert ".freequency-right-panel-header" not in css
 print("PASS: single module-integrated collapse action, responsive existing lyrics controls, empty/combined fallback, original fullscreen path and existing edge gate (source checks only).")
+
+# Library queue floating access: use the same sidebar QueuePanel and preserve the
+# stored pin preference/default until a native test confirms the new access.
+for token in (
+    'let library_queue_button = fullscreen_queue_button("Queue")',
+    "left_tools.append(&library_queue_button)",
+    "left_tools.append(&dock_monitor_button)",
+    "now_playing_wall.prepend(&left_tools)",
+    "player.library_queue_button.set_visible(!self.fullscreen_player_visible()",
+    "player.toggle_library_queue(button)",
+    "queue_shell.player_ui.toggle_fullscreen_queue()",
+):
+    assert token in bottom, token
+for token in (
+    "pinned && !floating",
+    "settings.queue_visible = sidebar_queue_visible(",
+    "panel.modules[SidebarPanel::Queue.index()].set_child(gtk::Widget::NONE)",
+    "host.append(&panel.queue.root)",
+    "floating.host.remove(&panel.queue.root)",
+    "panel.modules[SidebarPanel::Queue.index()].set_child(Some(&panel.queue.root))",
+    "player.set_sidebar_queue_visible(pin.is_active())",
+    "shell.set_right_sidebar_visible(true)",
+    "popover.connect_closed(restore.clone())",
+    "popover.connect_unmap(restore)",
+    "player.restore_library_queue(&popover)",
+    "if !popover.is_mapped()",
+    "panel.floating_queue.borrow().is_some() || !panel.root.is_mapped()",
+    "freequency_panel_edge_floating_queue_does_not_change_pinning",
+):
+    assert token in right_panel, token
+assert right_panel.count("QueuePanel::new(true)") == 1
+assert "queue_visible: true" in read("crates/rufin-core/src/settings/right_panel.rs")
+assert pt[(None, "Show in right sidebar")][1]
+print("PASS: library queue button, borrowed sidebar panel, temporary pin suppression, explicit pin action, close/unmap recovery and existing fullscreen/default preference (source checks only).")
