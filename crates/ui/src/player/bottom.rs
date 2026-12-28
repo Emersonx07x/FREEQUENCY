@@ -3534,6 +3534,32 @@ mod tests {
     }
 
     #[test]
+    fn freequency_dock_asymmetric_sidebars_preserve_core_budget() {
+        use super::{DockPanels, FREEQUENCY_FLOATING_PLAYER_MARGIN, BOTTOM_PLAYER_NARROW_WIDTH};
+        let requested = DockPanels { monitor: true, equalizer: true };
+        for total in [1280, 1920, 2560, 3440, 7680] {
+            for (left, right) in [(0, 0), (72, 420), (280, 520), (520, 280)] {
+                let width = total - left - right;
+                let base = super::floating_player_margin(width, false, crate::player::MiniPlayer::Off);
+                let panels = super::freequency_dock_panels(width, base != 0, requested, true);
+                let margin = super::freequency_dock_margin(width - panels.width(), base, true);
+                let start = left + margin;
+                let end = right + margin;
+                let core = total - start - end - panels.width();
+                assert_eq!(start - end, left - right);
+                assert!(core > 0);
+                if base != 0 {
+                    assert!(margin >= FREEQUENCY_FLOATING_PLAYER_MARGIN);
+                    assert!(core >= BOTTOM_PLAYER_NARROW_WIDTH);
+                    assert!(core <= super::FREEQUENCY_DOCK_MAX_WIDTH);
+                } else {
+                    assert_eq!(panels, DockPanels::default());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn freequency_dock_special_layouts_keep_zero_margin() {
         use crate::player::MiniPlayer;
         for width in [320, 940, 1200, 1920, 3440, 7680] {
