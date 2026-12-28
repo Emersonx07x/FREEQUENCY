@@ -132,6 +132,19 @@ struct Runner {
     statuses: tokio::sync::watch::Sender<Vec<ModuleStatus>>,
 }
 
+impl Drop for Runner {
+    fn drop(&mut self) {
+        // Abort handles do not cancel their tasks when dropped. Explicitly
+        // stop the remaining feature followers when the supervisor exits.
+        for (feature, task) in self.running.get_mut() {
+            if let Some(task) = task.take() {
+                task.abort();
+                feature.stopped();
+            }
+        }
+    }
+}
+
 impl Runner {
     /// Decides again for the features `concerned` names, and starts those `restart` names
     /// again.
