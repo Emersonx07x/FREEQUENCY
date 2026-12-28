@@ -11,3 +11,5 @@ The phonelink icon comes from [Valent (CC0-1.0)](https://github.com/andyholmes/v
 Most icons either come directly from the [GNOME Icon Development Kit (CC0-1.0)](https://gitlab.gnome.org/Teams/Design/icon-development-kit/-/tree/156946fbae49beff62bd6ac1503f11c5cc6dc548/icons), or are modified slightly.
 
 The FREEQUENCY left-sidebar collapse icon is a horizontal mirror of the existing right-sidebar collapse icon.
+
+The four `freequency-panel-*-symbolic.svg` icons are original FREEQUENCY geometric sidebar controls; the existing Rufin icons remain unchanged for other clients.

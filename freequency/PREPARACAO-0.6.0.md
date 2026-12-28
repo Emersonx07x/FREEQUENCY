@@ -217,3 +217,23 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   fica acessível durante a rolagem. Não há memória opcional de aba,
   Galeria, Estatísticas ou Sobre nesta etapa. Teste de rotas incluído
   no gate Windows; Rust e interação visual ainda precisam de validação.
+
+## Checkpoint 11 — acabamento dos controles de recolhimento
+
+- Quatro ícones vetoriais originais com barra lateral e seta direcional,
+  espelhados e invertidos conforme a ação real: recolher ou reabrir.
+  Mantém ciclo esquerdo expandido → compacto → oculto; botões de
+  reabertura continuam nos overlays de borda sem ocupar coluna.
+- Alvo de 32×32 px no GTK, cantos de 8 px, contorno discreto e
+  destaque adaptativo no hover. Inset interno esquerdo de 34 px
+  acomoda o botão sem criar painel separado. Sem alteração nos handlers.
+- O controle direito tem fundo fixo escuro com 85% de opacidade,
+  ícone branco, borda branca translúcida; no hover, fundo mais opaco
+  e borda com cor de destaque. Alto contraste: fundo opaco e borda
+  branca. Foco visível independente da imagem. Mesmo controle acompanha
+  o primeiro módulo real, não depende da mídia do artista.
+- Sem blur, decodificação, temporizador ou animação adicional.
+  Mantém ícones originais Rufin para outros clientes. Recursos novos
+  verificados no gate de regressão e contraste teórico no validador.
+- Validação de renderização GTK/Windows e clique com foto/vídeo,
+  perfil econômico e painel estreito pendente.

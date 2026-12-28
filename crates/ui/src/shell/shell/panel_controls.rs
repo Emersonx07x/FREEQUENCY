@@ -25,13 +25,14 @@ impl PanelControls {
         right_split: &gtk::Paned,
         right_slot: &gtk::ScrolledWindow,
     ) -> Self {
-        let left_header = header_button(gtk::Align::Start, "rufin-sidebar-collapse-left-symbolic");
-        let right_header = header_button(gtk::Align::End, "rufin-sidebar-collapse-right-symbolic");
+        let left_header = header_button(gtk::Align::Start, "freequency-panel-collapse-left-symbolic");
+        let right_header = header_button(gtk::Align::End, "freequency-panel-collapse-right-symbolic");
+        right_header.add_css_class("freequency-panel-over-art");
         set_label(&left_header, &tr("Collapse left sidebar"));
         set_label(&right_header, &tr("Hide right sidebar"));
 
-        let left_tab = edge_tab(gtk::Align::Start, "rufin-go-next-symbolic");
-        let right_tab = edge_tab(gtk::Align::End, "rufin-go-previous-symbolic");
+        let left_tab = edge_tab(gtk::Align::Start, "freequency-panel-expand-left-symbolic");
+        let right_tab = edge_tab(gtk::Align::End, "freequency-panel-expand-right-symbolic");
         set_label(&left_tab, &tr("Show left sidebar"));
         set_label(&right_tab, &tr("Show right sidebar"));
         for tab in [&left_tab, &right_tab] {
@@ -72,7 +73,7 @@ impl PanelControls {
     ) {
         for shape in [expanded, compact] {
             let inset = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            inset.set_height_request(32);
+            inset.set_height_request(34);
             inset.set_can_target(false);
             inset.set_accessible_role(gtk::AccessibleRole::Presentation);
             shape.prepend(&inset);
@@ -196,9 +197,9 @@ fn header_button(align: gtk::Align, icon: &str) -> gtk::Button {
         .icon_name(icon)
         .halign(align)
         .valign(gtk::Align::Center)
-        .width_request(30)
-        .height_request(30)
-        .css_classes(["flat", "freequency-panel-toggle"])
+        .width_request(32)
+        .height_request(32)
+        .css_classes(["freequency-panel-toggle"])
         .build()
 }
 
@@ -207,8 +208,8 @@ fn edge_tab(align: gtk::Align, icon: &str) -> gtk::Button {
         .icon_name(icon)
         .halign(align)
         .valign(gtk::Align::Center)
-        .width_request(30)
-        .height_request(36)
+        .width_request(32)
+        .height_request(32)
         .visible(false)
         .css_classes(["freequency-panel-edge-tab"])
         .build();

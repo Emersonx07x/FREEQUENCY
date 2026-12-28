@@ -139,3 +139,12 @@ pendentes nesta etapa.
 - [ ] Rolar ambas as páginas: abas visíveis, sem dupla rolagem nem corte horizontal.
 - [ ] Redimensionar, recolher laterais, testar teclado, foco, alto contraste e perfil econômico.
 - [ ] Rodar `freequency_artist_navigation_` no pacote `ui` e gate completo.
+
+## Checkpoint 11 — controles laterais
+
+- [ ] Lado esquerdo: expandido → compacto → oculto → reabrir; ícone indica ação correta e logo não é coberto.
+- [ ] Lado direito: fechar/reabrir; ícone e fundo visíveis sobre foto clara, escura, Artist Motion e sem foto.
+- [ ] Reordenar módulos, ocultar letras e testar fila/visualizador/área vazia; apenas uma ação de recolher.
+- [ ] Teclado, foco, alto contraste, temas claro/escuro, perfil econômico e redimensionamento.
+- [ ] Confirmar ausência de recorte e sobreposição dos controles de letras em largura estreita e de novo painel superior.
+- [ ] Rodar `freequency_panel_edge_`, incluindo a verificação dos ícones compilados.

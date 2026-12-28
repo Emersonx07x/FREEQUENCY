@@ -5411,9 +5411,10 @@ menubutton.freequency-connect-menu.accent > button image {
   padding: 0;
   border-radius: 7px;
 }
+/* 30px content + 1px border on each side = 32px click target.
+ * Keep the same geometry for both collapse and edge reopen controls. */
 .freequency-module-header button.freequency-panel-toggle {
   margin-left: 3px;
-  border-left: 1px solid var(--shell-separator-color);
 }
 button.freequency-panel-toggle,
 button.freequency-panel-edge-tab {
@@ -5421,27 +5422,51 @@ button.freequency-panel-edge-tab {
   min-height: 30px;
   padding: 0;
   color: var(--window-fg-color);
-  border-radius: 7px;
-}
-button.freequency-panel-edge-tab {
-  min-height: 36px;
-  background: var(--shell-content-bg-color);
-  border: 1px solid color-mix(in srgb, var(--window-fg-color) 16%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--shell-content-bg-color) 92%, var(--window-fg-color));
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 18%, transparent);
   box-shadow: none;
+  transition: none;
 }
 button.freequency-panel-edge-left {
-  border-radius: 0 9px 9px 0;
+  border-radius: 0 8px 8px 0;
 }
 button.freequency-panel-edge-right {
-  border-radius: 9px 0 0 9px;
+  border-radius: 8px 0 0 8px;
 }
 button.freequency-panel-toggle:hover,
 button.freequency-panel-edge-tab:hover {
-  color: var(--accent-color);
+  color: var(--window-fg-color);
   background: color-mix(in srgb, var(--accent-bg-color) 16%, var(--shell-content-bg-color));
+  border-color: var(--accent-color);
+}
+/* This single control moves with the first visible right-side module.
+ * Its contrast must not depend on the artist photo/video or theme. */
+button.freequency-panel-toggle.freequency-panel-over-art {
+  color: #ffffff;
+  background: rgba(16, 16, 16, 0.85);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+button.freequency-panel-toggle.freequency-panel-over-art:hover {
+  color: #ffffff;
+  background: rgba(16, 16, 16, 0.95);
+  border-color: var(--accent-color);
 }
 button.freequency-panel-toggle:focus-visible,
 button.freequency-panel-edge-tab:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: -2px;
+}
+button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
+  outline-color: #ffffff;
+}
+@media (prefers-contrast: more) {
+  button.freequency-panel-toggle,
+  button.freequency-panel-edge-tab {
+    border-color: currentColor;
+  }
+  button.freequency-panel-toggle.freequency-panel-over-art {
+    background: #101010;
+    border-color: #ffffff;
+  }
 }

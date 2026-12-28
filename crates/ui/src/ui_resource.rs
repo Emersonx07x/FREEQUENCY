@@ -86,6 +86,18 @@ where
 #[cfg(test)]
 mod tests {
     #[test]
+    fn freequency_panel_edge_icons_are_compiled_resources() {
+        crate::register_resources().expect("resource registration");
+        for action in ["collapse", "expand"] {
+            for side in ["left", "right"] {
+                let path = format!("/app/rufin/rufin/icons/hicolor/scalable/actions/freequency-panel-{action}-{side}-symbolic.svg");
+                gtk::gio::resources_lookup_data(&path, gtk::gio::ResourceLookupFlags::NONE)
+                    .unwrap_or_else(|error| panic!("missing panel icon {path}: {error}"));
+            }
+        }
+    }
+
+    #[test]
     fn representative_rufin_icons_are_compiled_resources() {
         crate::register_resources().expect("resource registration");
         for relative_path in [

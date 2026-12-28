@@ -681,7 +681,7 @@ assert "panel_controls.attach_left(&sidebar_layers, &normal_nav_panel, &compact_
 assert "split_view.set_sidebar(Some(&sidebar_layers))" in build
 for token in (
     "for shape in [expanded, compact]",
-    "inset.set_height_request(32)",
+    "inset.set_height_request(34)",
     "inset.set_can_target(false)",
     "inset.set_accessible_role(gtk::AccessibleRole::Presentation)",
     "shape.prepend(&inset)",
@@ -1475,3 +1475,22 @@ assert artist_navigation.count("let current_route = read.view.route().clone();")
 assert "run_filter ui freequency_artist_navigation_" in test_runner
 assert pt[(None, "Songs")][1] == ["Músicas"]
 print("PASS: artist navigation reuses committed routes and scroll surfaces (source checks only).")
+
+
+# Shared sidebar control styling, original symbolic icons and over-art contrast.
+for action in ("collapse", "expand"):
+    for side in ("left", "right"):
+        name = f"freequency-panel-{action}-{side}-symbolic"
+        svg = ET.fromstring(read(f"resources/icons/hicolor/scalable/actions/{name}.svg"))
+        assert svg.attrib["viewBox"] == "0 0 16 16"
+        assert name in panel_controls
+assert 'right_header.add_css_class("freequency-panel-over-art")' in panel_controls
+assert panel_controls.count(".width_request(32)") == 2
+assert panel_controls.count(".height_request(32)") == 2
+assert "rgba(16, 16, 16, 0.85)" in css
+assert "rgba(255, 255, 255, 0.24)" in css
+assert "freequency-panel-toggle.freequency-panel-over-art:focus-visible" in css
+assert "freequency_panel_edge_icons_are_compiled_resources" in read("crates/ui/src/ui_resource.rs")
+# Worst-case white artwork under the 85%-opaque dark background.
+assert (luminance("#ffffff") + 0.05) / (luminance("#343434") + 0.05) > 7
+print("PASS: sidebar control icons, static dimensions, photo-safe contrast, focus and existing resource test gate (source checks only).")
