@@ -27,3 +27,19 @@ acrescenta critérios da Music Experience, não substitui os anteriores.
 Os próximos checkpoints expandirão esta checklist à medida que o código
 for preparado. Todos os testes interativos e compilação Rust permanecem
 pendentes nesta etapa.
+
+## Adaptive Library Grid — checkpoint 2
+
+- [ ] Nos cartões de álbuns, artistas e demais coleções, alternar, adicionar,
+  remover e reordenar os campos disponíveis. Confirmar a ordem, os valores
+  corretos, links de navegação, capa/título fixos e foco quando aplicável.
+- [ ] Alterar campos enquanto cartões estão pendentes e rolar rapidamente;
+  nenhum campo vazio permanente, vínculo antigo ou placeholder residual.
+- [ ] Na página de artista, testar hover apenas sobre cartões carregados,
+  com hover habilitado/desabilitado, tema adaptativo e alto contraste.
+  Verificar última linha incompleta, navegação, menu e reprodução.
+- [ ] Testar remoção rápida de dois chips, seguida de pesquisa/ordenamento;
+  registrar possíveis inconsistências para a próxima auditoria de filtros.
+- [ ] Verificar o novo teste de reordenação no filtro existente
+  `freequency_library_grid_`; não confundir teste da lógica de identidade
+  com comprovação de foco e renderização GTK.

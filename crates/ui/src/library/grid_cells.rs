@@ -1168,24 +1168,48 @@ impl CollectionGridCardCell {
         {
             return;
         }
-        for field in self.fields.take() {
-            self.card.remove(&field.widget);
-        }
-        let next = fields
-            .iter()
-            .copied()
-            .map(|field| CollectionGridFieldCell::new(shell, field))
-            .collect::<Vec<_>>();
-        if !self.ready.get() {
-            for field in &next {
-                field.widget.add_css_class("collection-grid-text-skeleton");
+        // Keep existing labels and their detail-link bindings attached when only
+        // the visible fields or their order change. The cover and title never move.
+        let mut previous = self.fields.take();
+        let mut next = Vec::with_capacity(fields.len());
+        for field in fields.iter().copied() {
+            if let Some(cell) = take_grid_field(&mut previous, field, |cell| cell.field) {
+                next.push(cell);
+            } else {
+                let cell = CollectionGridFieldCell::new(shell, field);
+                if !self.ready.get() {
+                    crate::widgets::view_model::set_text_placeholder(
+                        &cell.widget,
+                        "collection-grid-text-skeleton",
+                        true,
+                    );
+                }
+                self.card.append(&cell.widget);
+                next.push(cell);
             }
         }
+        for removed in previous {
+            self.card.remove(&removed.widget);
+        }
+        let mut after = self.card.imp().title_row.get().upcast::<gtk::Widget>();
         for field in &next {
-            self.card.append(&field.widget);
+            if field.widget.prev_sibling().as_ref() != Some(&after) {
+                self.card.reorder_child_after(&field.widget, Some(&after));
+            }
+            after = field.widget.clone();
         }
         self.fields.replace(next);
     }
+}
+
+/// Take each retained field once, even if a caller supplies a duplicate.
+fn take_grid_field<T>(
+    previous: &mut Vec<T>,
+    field: LibraryField,
+    key: impl Fn(&T) -> LibraryField,
+) -> Option<T> {
+    let index = previous.iter().position(|cell| key(cell) == field)?;
+    Some(previous.remove(index))
 }
 
 struct CollectionGridFieldCell {
@@ -1231,6 +1255,28 @@ impl CollectionGridFieldCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_library_grid_reorders_retained_fields_without_recreating_them() {
+        use LibraryField::{AlbumArtist, Genre, PlayCount, Year};
+
+        let mut previous = vec![(AlbumArtist, 1), (Year, 2), (Genre, 3)];
+        let desired = [Year, PlayCount, AlbumArtist];
+        let next: Vec<_> = desired
+            .into_iter()
+            .map(|field| {
+                take_grid_field(&mut previous, field, |cell| cell.0).unwrap_or((field, 4))
+            })
+            .collect();
+        assert_eq!(next, [(Year, 2), (PlayCount, 4), (AlbumArtist, 1)]);
+        assert_eq!(previous, [(Genre, 3)]);
+        assert_eq!(
+            take_grid_field(&mut previous, Genre, |cell| cell.0),
+            Some((Genre, 3))
+        );
+        assert_eq!(take_grid_field(&mut previous, Genre, |cell| cell.0), None);
+        assert!(previous.is_empty());
+    }
 
     #[test]
     fn freequency_library_grid_respects_all_existing_density_preferences() {

@@ -1107,6 +1107,7 @@ fn artist_route_list(
                         let cell = AlbumGridCell::new(&bind_shell, &bind_fields.borrow());
                         cell.enable_card_activation();
                         let widget = cell.widget();
+                        widget.add_css_class("artist-grid-card");
                         let wrapper = cards::collection_grid_card_inset(
                             &widget,
                             COLLECTION_GRID_MIN_CARD_WIDTH,

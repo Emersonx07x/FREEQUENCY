@@ -1180,7 +1180,8 @@ flowbox.album-grid > flowboxchild:focus-visible:not(:selected) {
 
 /* Adaptive Library Grid: scope the tint to realized, interactive GridView slots.
    The existing accent and selection outlines stay semantic; the artwork is untouched.
-   Flowboxes and grouped artist rows retain their existing behavior for now. */
+   Flowboxes retain their existing behavior. Grouped artist cards use hover
+   only, since the containing row is not an individual card selection. */
 gridview.album-grid > child:selected:not(.collection-grid-empty) {
   background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
 }
@@ -1193,7 +1194,17 @@ gridview.album-grid.display-no-hover > child:hover:not(:selected) {
 gridview.album-grid.display-no-hover > child:selected:hover:not(.collection-grid-empty) {
   background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
 }
+/* Only populated cards in the grouped artist grid: no row-wide selection tint. */
+.album-grid .artist-grid-card {
+  border-radius: 12px;
+}
+.album-grid:not(.display-no-hover) .artist-grid-card:hover:not(.row-pending):not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
 @media (prefers-contrast: more) {
+  .album-grid:not(.display-no-hover) .artist-grid-card:hover:not(.row-pending):not(:disabled) {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
   gridview.album-grid > child:selected:not(.collection-grid-empty),
   gridview.album-grid.display-no-hover > child:selected:hover:not(.collection-grid-empty) {
     background-color: transparent;

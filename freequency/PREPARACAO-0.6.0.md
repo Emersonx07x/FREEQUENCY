@@ -64,3 +64,27 @@ exige regressões do mesmo commit antes de gerar o instalador.
 
 Não equivale a uma entrega concluída. Critérios de aceite visual e
 funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
+
+## Checkpoint 2 — consistência dos cartões e reaproveitamento
+
+- Altera somente a camada de apresentação GTK da biblioteca. Na troca de
+  campos exibidos, conserva os widgets e vínculos existentes quando seus
+  campos permanecem, cria apenas os novos e remove os ausentes. Reordena
+  in-place após a linha fixa de título; capa, ações, seleção e dados
+  continuam sob os modelos existentes. Aplica a rotina comum de placeholder
+  aos campos novos de cartões ainda não carregados.
+- O realce adaptativo do hover alcança os cartões de álbuns agrupados na
+  página do artista, respeitando a preferência de hover, alto contraste e
+  os estados pendente/desativado. Não adiciona seleção fictícia à linha
+  agrupada nem mexe nos flowboxes.
+- Filtros auditados: já utilizam os chips e o modelo de leitura com
+  cancelamento e geração de requisições. A alteração de estado durante
+  leituras concorrentes merece investigação própria (não foi modificada);
+  evitar introduzir um segundo conjunto de filtros ou mudar a semântica
+  de pesquisa e seleção sem teste integrado.
+- Novo caso de regressão sob o filtro existente
+  `freequency_library_grid_`: reordenação, inserção, remoção e consumo
+  único de um campo preservado. Sem novo seletor de compilação.
+- Ainda requer verificação Rust e visual no Windows, inclusive foco,
+  links, reciclagem, placeholders e mudança de campos em tempo real.
+  Nenhuma medição de desempenho foi efetuada.

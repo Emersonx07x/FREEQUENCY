@@ -1247,3 +1247,18 @@ assert "run_filter ui freequency_library_grid_" in test_runner
 assert "run_filter ui collection_grid_columns_follow_the_shared_card_width_band" in test_runner
 assert "\n  push:" not in regressions
 print("PASS: adaptive collection grid tint, existing hover preference, preserved focus and density regression coverage (source checks only).")
+
+# Music Experience checkpoint 2: reuse attached fields, scope grouped hover to real cards.
+field_update = grid_cells.split("pub fn replace_fields(", 1)[1].split("fn take_grid_field", 1)[0]
+assert "let mut previous = self.fields.take()" in field_update
+assert "take_grid_field(&mut previous, field" in field_update
+assert "self.card.remove(&removed.widget)" in field_update
+assert "self.card.reorder_child_after(&field.widget, Some(&after))" in field_update
+assert "set_text_placeholder" in field_update
+assert "freequency_library_grid_reorders_retained_fields_without_recreating_them" in grid_cells
+artist_grid = read("crates/ui/src/library/artist_releases.rs")
+assert 'widget.add_css_class("artist-grid-card")' in artist_grid
+assert 'slot.widget.add_css_class("row-pending")' in artist_grid
+assert 'slot.widget.remove_css_class("row-pending")' in artist_grid
+assert ".album-grid:not(.display-no-hover) .artist-grid-card:hover:not(.row-pending):not(:disabled)" in css
+print("PASS: keyed field reuse, pending-field placeholder path, grouped artist hover and existing regression gate (source checks only).")
