@@ -8622,3 +8622,138 @@ msgstr "Altera o fundo sem modificar a imagem do artista."
 
 msgid "Songs"
 msgstr "Músicas"
+
+msgid "Adaptive crossfade"
+msgstr "Transição cruzada adaptativa"
+
+msgid "Add a mix to queue"
+msgstr "Adicionar um mix à fila"
+
+msgid "Add selection to playlist"
+msgstr "Adicionar seleção à playlist"
+
+msgid "Add selection to queue"
+msgstr "Adicionar seleção à fila"
+
+msgid "Close window"
+msgstr "Fechar janela"
+
+msgid "Crossfade off"
+msgstr "Desativar transição cruzada"
+
+msgid "Download selection"
+msgstr "Baixar seleção"
+
+msgid "Edit selection's metadata"
+msgstr "Editar metadados da seleção"
+
+msgid "Favorite playing track"
+msgstr "Alternar favorito da faixa em execução"
+
+msgid "Fixed crossfade"
+msgstr "Transição cruzada fixa"
+
+msgid "Fullscreen window"
+msgstr "Janela em tela cheia"
+
+msgid "Import playlist"
+msgstr "Importar playlist"
+
+msgid "Lyrics and visualizer panel"
+msgstr "Painel de letras e visualizador"
+
+msgid "Lyrics panel"
+msgstr "Painel de letras"
+
+msgid "Main menu"
+msgstr "Menu principal"
+
+msgid "Move playlist entry down"
+msgstr "Mover item da playlist para baixo"
+
+msgid "Move playlist entry to bottom"
+msgstr "Mover item da playlist para o fim"
+
+msgid "Move playlist entry to top"
+msgstr "Mover item da playlist para o início"
+
+msgid "Move playlist entry up"
+msgstr "Mover item da playlist para cima"
+
+msgid "New playlist folder"
+msgstr "Nova pasta de playlists"
+
+msgid "New smart playlist"
+msgstr "Nova playlist inteligente"
+
+msgid "Next audio output"
+msgstr "Próxima saída de áudio"
+
+msgid "Next layout"
+msgstr "Próximo layout"
+
+msgid "Next library"
+msgstr "Próxima biblioteca"
+
+msgid "Next tab"
+msgstr "Próxima aba"
+
+msgid "Next track"
+msgstr "Próxima faixa"
+
+msgid "Now playing"
+msgstr "Em execução"
+
+msgid "Play a mix"
+msgstr "Reproduzir um mix"
+
+msgid "Play a mix next"
+msgstr "Reproduzir um mix a seguir"
+
+msgid "Play selection next"
+msgstr "Reproduzir seleção a seguir"
+
+msgid "Previous audio output"
+msgstr "Saída de áudio anterior"
+
+msgid "Previous track"
+msgstr "Faixa anterior"
+
+msgid "Queue panel"
+msgstr "Painel da fila"
+
+msgid "Refresh library"
+msgstr "Atualizar biblioteca"
+
+msgid "Remove selection"
+msgstr "Remover seleção"
+
+msgid "Search everything"
+msgstr "Pesquisar em toda a biblioteca"
+
+msgid "Search this page"
+msgstr "Pesquisar nesta página"
+
+msgid "Seek backward"
+msgstr "Retroceder na faixa"
+
+msgid "Seek forward"
+msgstr "Avançar na faixa"
+
+msgid "Sidebar"
+msgstr "Barra lateral"
+
+msgid "Troubleshooting"
+msgstr "Solução de problemas"
+
+msgid "Visualizer panel"
+msgstr "Painel do visualizador"
+
+msgid "Volume down"
+msgstr "Diminuir volume"
+
+msgid "Volume up"
+msgstr "Aumentar volume"
+
+msgid "What's new"
+msgstr "Novidades"

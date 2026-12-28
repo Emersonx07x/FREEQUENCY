@@ -158,3 +158,12 @@ pendentes nesta etapa.
 - [ ] Tab/Enter: contorno de foco continua visível e ação de reconhecimento funciona.
 - [ ] Reconhecimento ativo/cancelado/concluído: indicador compacto continua correto.
 - [ ] Rodar `freequency_brand_hover_` no gate Windows.
+
+## Checkpoint 13 — atalhos em PT-BR
+
+- [ ] Abrir janela de atalhos com idioma Português (Brasil), conferir todos os grupos das capturas.
+- [ ] Pesquisar "Próxima faixa", "Saída de áudio", "Painel da fila" e "Solução de problemas".
+- [ ] Preferências de teclado: conferir também ações opcionais sem tecla atribuída.
+- [ ] Alterar um atalho e verificar a mesma descrição na ajuda, inclusive após reiniciar.
+- [ ] Idioma inglês: descrições originais; atalhos inalterados nos dois idiomas.
+- [ ] Rodar `freequency_shortcut_titles_`, teste de chaves padrão e `msgfmt --check --check-format`.

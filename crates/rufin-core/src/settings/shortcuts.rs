@@ -91,7 +91,7 @@ impl ShortcutGroup {
 }
 
 macro_rules! shortcut_actions {
-    ($( $variant:ident = $id:literal, $title:literal, $group:ident, $place:ident, global: $global:literal,
+    ($( $variant:ident = $id:literal, $title:expr, $group:ident, $place:ident, global: $global:literal,
         other: $other:literal, mac: $mac:literal; )*) => {
         /// Something a key can do.
         #[cfg_attr(feature = "bindings", derive(uniffi::Enum))]
@@ -111,7 +111,7 @@ macro_rules! shortcut_actions {
             }
 
             pub fn title(self) -> &'static str {
-                match self { $( Self::$variant => msgid($title), )* }
+                match self { $( Self::$variant => $title, )* }
             }
 
             pub fn group(self) -> ShortcutGroup {
@@ -139,68 +139,69 @@ macro_rules! shortcut_actions {
     };
 }
 
+// Keep msgid calls at the call site so the gettext token extractor sees every title.
 shortcut_actions! {
-    PlayPause = "play-pause", "Play/Pause", Playback, Everywhere, global: true, other: "space", mac: "space";
-    NextTrack = "next-track", "Next track", Playback, Everywhere, global: true, other: "Primary+Right", mac: "Primary+Right";
-    PreviousTrack = "previous-track", "Previous track", Playback, Everywhere, global: true, other: "Primary+Left", mac: "Primary+Left";
-    SeekForward = "seek-forward", "Seek forward", Playback, Everywhere, global: true, other: "Shift+Right", mac: "Primary+Alt+Right";
-    SeekBackward = "seek-backward", "Seek backward", Playback, Everywhere, global: true, other: "Shift+Left", mac: "Primary+Alt+Left";
-    VolumeUp = "volume-up", "Volume up", Playback, Everywhere, global: true, other: "Primary+Up", mac: "Primary+Up";
-    VolumeDown = "volume-down", "Volume down", Playback, Everywhere, global: true, other: "Primary+Down", mac: "Primary+Down";
-    Mute = "mute", "Mute", Playback, Everywhere, global: true, other: "Primary+m", mac: "Primary+Alt+Down";
-    ToggleShuffle = "toggle-shuffle", "Shuffle", Playback, Everywhere, global: true, other: "Primary+s", mac: "Alt+s";
-    CycleRepeat = "cycle-repeat", "Repeat", Playback, Everywhere, global: true, other: "Primary+r", mac: "Alt+r";
-    ToggleFavorite = "toggle-favorite", "Favorite playing track", Playback, Everywhere, global: true, other: "Alt+Shift+b", mac: "Alt+Shift+b";
-    ToggleAutoDj = "toggle-auto-dj", "Auto DJ", Playback, Everywhere, global: true, other: "", mac: "";
-    CrossfadeOff = "crossfade-off", "Crossfade off", Playback, Everywhere, global: false, other: "", mac: "";
-    CrossfadeFixed = "crossfade-fixed", "Fixed crossfade", Playback, Everywhere, global: false, other: "", mac: "";
-    CrossfadeAdaptive = "crossfade-adaptive", "Adaptive crossfade", Playback, Everywhere, global: false, other: "", mac: "";
-    PreviousAudioOutput = "previous-audio-output", "Previous audio output", Playback, Everywhere, global: true, other: "Primary+Shift+Up", mac: "Primary+Alt+Shift+Up";
-    NextAudioOutput = "next-audio-output", "Next audio output", Playback, Everywhere, global: true, other: "Primary+Shift+Down", mac: "Primary+Alt+Shift+Down";
-    SelectionPlayNext = "selection-play-next", "Play selection next", QueueAndSelection, Everywhere, global: false, other: "Primary+Return", mac: "Primary+Return";
-    SelectionPlayLater = "selection-play-later", "Add selection to queue", QueueAndSelection, Everywhere, global: false, other: "Primary+Shift+Return", mac: "Primary+Shift+Return";
-    SelectionEditMetadata = "selection-edit-metadata", "Edit selection's metadata", QueueAndSelection, Everywhere, global: false, other: "Alt+Return", mac: "Primary+i";
-    SelectionAddToPlaylist = "selection-add-to-playlist", "Add selection to playlist", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    SelectionDownload = "selection-download", "Download selection", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    SelectionRemove = "selection-remove", "Remove selection", QueueAndSelection, Everywhere, global: false, other: "Delete", mac: "BackSpace";
-    ClearQueue = "clear-queue", "Clear queue", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    PlayMix = "play-mix", "Play a mix", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    PlayMixNext = "play-mix-next", "Play a mix next", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    PlayMixLater = "play-mix-later", "Add a mix to queue", QueueAndSelection, Everywhere, global: false, other: "", mac: "";
-    PlaylistMoveUp = "playlist-move-up", "Move playlist entry up", QueueAndSelection, Everywhere, global: false, other: "Alt+Up", mac: "Alt+Up";
-    PlaylistMoveDown = "playlist-move-down", "Move playlist entry down", QueueAndSelection, Everywhere, global: false, other: "Alt+Down", mac: "Alt+Down";
-    PlaylistMoveStart = "playlist-move-start", "Move playlist entry to top", QueueAndSelection, Everywhere, global: false, other: "Alt+Home", mac: "Alt+Home";
-    PlaylistMoveEnd = "playlist-move-end", "Move playlist entry to bottom", QueueAndSelection, Everywhere, global: false, other: "Alt+End", mac: "Alt+End";
-    NavigateSearch = "navigate-search", "Search everything", Navigation, Everywhere, global: false, other: "Primary+k", mac: "Primary+k";
-    FocusSearch = "focus-search", "Search this page", Navigation, Everywhere, global: false, other: "Primary+f", mac: "Primary+f";
-    GoBack = "go-back", "Back", Navigation, Everywhere, global: false, other: "Alt+Left", mac: "Primary+bracketleft";
-    GoForward = "go-forward", "Forward", Navigation, Everywhere, global: false, other: "Alt+Right", mac: "Primary+bracketright";
-    RefreshLibrary = "refresh-library", "Refresh library", Navigation, Everywhere, global: false, other: "F5", mac: "Primary+r";
-    CycleTabs = "cycle-tabs", "Next tab", Navigation, Everywhere, global: false, other: "Primary+Tab", mac: "Ctrl+Tab";
-    NextSource = "next-source", "Next library", Navigation, Everywhere, global: false, other: "Primary+Alt+Tab", mac: "Primary+Alt+Tab";
-    ListeningOverview = "listening-overview", "Listening overview", Navigation, Everywhere, global: false, other: "", mac: "";
-    ShowReleaseNotes = "show-release-notes", "What's new", Navigation, Everywhere, global: false, other: "", mac: "";
-    NewPlaylist = "new-playlist", "New playlist", Playlists, Everywhere, global: false, other: "Primary+n", mac: "Primary+n";
-    NewSmartPlaylist = "new-smart-playlist", "New smart playlist", Playlists, Everywhere, global: false, other: "", mac: "";
-    NewPlaylistFolder = "new-playlist-folder", "New playlist folder", Playlists, Everywhere, global: false, other: "", mac: "";
-    ImportPlaylist = "import-playlist", "Import playlist", Playlists, Everywhere, global: false, other: "", mac: "";
-    ToggleLeftSidebar = "toggle-left-sidebar", "Sidebar", View, SidePanels, global: false, other: "F9", mac: "Ctrl+Primary+s";
-    ToggleQueue = "toggle-queue", "Queue panel", View, SidePanels, global: false, other: "Alt+Shift+q", mac: "Primary+Alt+u";
-    ShowLyricsPanel = "show-lyrics-panel", "Lyrics panel", View, SidePanels, global: false, other: "", mac: "";
-    ShowVisualizerPanel = "show-visualizer-panel", "Visualizer panel", View, SidePanels, global: false, other: "", mac: "";
-    ShowVisualizerLyricsPanel = "show-visualizer-lyrics-panel", "Lyrics and visualizer panel", View, SidePanels, global: false, other: "", mac: "";
-    ToggleLyrics = "toggle-lyrics", "Lyrics", View, Everywhere, global: false, other: "", mac: "";
-    CycleLayout = "cycle-layout", "Next layout", View, Everywhere, global: false, other: "", mac: "";
-    ToggleFullscreenPlayer = "toggle-fullscreen-player", "Now playing", View, Everywhere, global: false, other: "Primary+Shift+f", mac: "Primary+Shift+f";
-    ToggleFullscreen = "toggle-fullscreen", "Fullscreen window", View, Desktop, global: false, other: "F11", mac: "Ctrl+Primary+f";
-    TogglePrivateMode = "toggle-private-mode", "Private mode", View, Everywhere, global: false, other: "", mac: "";
-    ToggleOffline = "toggle-offline", "Offline", View, Everywhere, global: false, other: "", mac: "";
-    Preferences = "preferences", "Preferences", App, Everywhere, global: false, other: "Primary+comma", mac: "Primary+comma";
-    ShowShortcuts = "show-shortcuts", "Keyboard shortcuts", App, Desktop, global: false, other: "Primary+question", mac: "Primary+slash";
-    ShowPrimaryMenu = "show-primary-menu", "Main menu", App, Desktop, global: false, other: "F10", mac: "";
-    Troubleshooting = "troubleshooting", "Troubleshooting", App, Everywhere, global: false, other: "Primary+Shift+i", mac: "Primary+Alt+i";
-    CloseWindow = "close-window", "Close window", App, Desktop, global: false, other: "Primary+w", mac: "Primary+w";
-    Quit = "quit", "Quit", App, Desktop, global: false, other: "Primary+q", mac: "Primary+q";
+    PlayPause = "play-pause", msgid("Play/Pause"), Playback, Everywhere, global: true, other: "space", mac: "space";
+    NextTrack = "next-track", msgid("Next track"), Playback, Everywhere, global: true, other: "Primary+Right", mac: "Primary+Right";
+    PreviousTrack = "previous-track", msgid("Previous track"), Playback, Everywhere, global: true, other: "Primary+Left", mac: "Primary+Left";
+    SeekForward = "seek-forward", msgid("Seek forward"), Playback, Everywhere, global: true, other: "Shift+Right", mac: "Primary+Alt+Right";
+    SeekBackward = "seek-backward", msgid("Seek backward"), Playback, Everywhere, global: true, other: "Shift+Left", mac: "Primary+Alt+Left";
+    VolumeUp = "volume-up", msgid("Volume up"), Playback, Everywhere, global: true, other: "Primary+Up", mac: "Primary+Up";
+    VolumeDown = "volume-down", msgid("Volume down"), Playback, Everywhere, global: true, other: "Primary+Down", mac: "Primary+Down";
+    Mute = "mute", msgid("Mute"), Playback, Everywhere, global: true, other: "Primary+m", mac: "Primary+Alt+Down";
+    ToggleShuffle = "toggle-shuffle", msgid("Shuffle"), Playback, Everywhere, global: true, other: "Primary+s", mac: "Alt+s";
+    CycleRepeat = "cycle-repeat", msgid("Repeat"), Playback, Everywhere, global: true, other: "Primary+r", mac: "Alt+r";
+    ToggleFavorite = "toggle-favorite", msgid("Favorite playing track"), Playback, Everywhere, global: true, other: "Alt+Shift+b", mac: "Alt+Shift+b";
+    ToggleAutoDj = "toggle-auto-dj", msgid("Auto DJ"), Playback, Everywhere, global: true, other: "", mac: "";
+    CrossfadeOff = "crossfade-off", msgid("Crossfade off"), Playback, Everywhere, global: false, other: "", mac: "";
+    CrossfadeFixed = "crossfade-fixed", msgid("Fixed crossfade"), Playback, Everywhere, global: false, other: "", mac: "";
+    CrossfadeAdaptive = "crossfade-adaptive", msgid("Adaptive crossfade"), Playback, Everywhere, global: false, other: "", mac: "";
+    PreviousAudioOutput = "previous-audio-output", msgid("Previous audio output"), Playback, Everywhere, global: true, other: "Primary+Shift+Up", mac: "Primary+Alt+Shift+Up";
+    NextAudioOutput = "next-audio-output", msgid("Next audio output"), Playback, Everywhere, global: true, other: "Primary+Shift+Down", mac: "Primary+Alt+Shift+Down";
+    SelectionPlayNext = "selection-play-next", msgid("Play selection next"), QueueAndSelection, Everywhere, global: false, other: "Primary+Return", mac: "Primary+Return";
+    SelectionPlayLater = "selection-play-later", msgid("Add selection to queue"), QueueAndSelection, Everywhere, global: false, other: "Primary+Shift+Return", mac: "Primary+Shift+Return";
+    SelectionEditMetadata = "selection-edit-metadata", msgid("Edit selection's metadata"), QueueAndSelection, Everywhere, global: false, other: "Alt+Return", mac: "Primary+i";
+    SelectionAddToPlaylist = "selection-add-to-playlist", msgid("Add selection to playlist"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    SelectionDownload = "selection-download", msgid("Download selection"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    SelectionRemove = "selection-remove", msgid("Remove selection"), QueueAndSelection, Everywhere, global: false, other: "Delete", mac: "BackSpace";
+    ClearQueue = "clear-queue", msgid("Clear queue"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    PlayMix = "play-mix", msgid("Play a mix"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    PlayMixNext = "play-mix-next", msgid("Play a mix next"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    PlayMixLater = "play-mix-later", msgid("Add a mix to queue"), QueueAndSelection, Everywhere, global: false, other: "", mac: "";
+    PlaylistMoveUp = "playlist-move-up", msgid("Move playlist entry up"), QueueAndSelection, Everywhere, global: false, other: "Alt+Up", mac: "Alt+Up";
+    PlaylistMoveDown = "playlist-move-down", msgid("Move playlist entry down"), QueueAndSelection, Everywhere, global: false, other: "Alt+Down", mac: "Alt+Down";
+    PlaylistMoveStart = "playlist-move-start", msgid("Move playlist entry to top"), QueueAndSelection, Everywhere, global: false, other: "Alt+Home", mac: "Alt+Home";
+    PlaylistMoveEnd = "playlist-move-end", msgid("Move playlist entry to bottom"), QueueAndSelection, Everywhere, global: false, other: "Alt+End", mac: "Alt+End";
+    NavigateSearch = "navigate-search", msgid("Search everything"), Navigation, Everywhere, global: false, other: "Primary+k", mac: "Primary+k";
+    FocusSearch = "focus-search", msgid("Search this page"), Navigation, Everywhere, global: false, other: "Primary+f", mac: "Primary+f";
+    GoBack = "go-back", msgid("Back"), Navigation, Everywhere, global: false, other: "Alt+Left", mac: "Primary+bracketleft";
+    GoForward = "go-forward", msgid("Forward"), Navigation, Everywhere, global: false, other: "Alt+Right", mac: "Primary+bracketright";
+    RefreshLibrary = "refresh-library", msgid("Refresh library"), Navigation, Everywhere, global: false, other: "F5", mac: "Primary+r";
+    CycleTabs = "cycle-tabs", msgid("Next tab"), Navigation, Everywhere, global: false, other: "Primary+Tab", mac: "Ctrl+Tab";
+    NextSource = "next-source", msgid("Next library"), Navigation, Everywhere, global: false, other: "Primary+Alt+Tab", mac: "Primary+Alt+Tab";
+    ListeningOverview = "listening-overview", msgid("Listening overview"), Navigation, Everywhere, global: false, other: "", mac: "";
+    ShowReleaseNotes = "show-release-notes", msgid("What's new"), Navigation, Everywhere, global: false, other: "", mac: "";
+    NewPlaylist = "new-playlist", msgid("New playlist"), Playlists, Everywhere, global: false, other: "Primary+n", mac: "Primary+n";
+    NewSmartPlaylist = "new-smart-playlist", msgid("New smart playlist"), Playlists, Everywhere, global: false, other: "", mac: "";
+    NewPlaylistFolder = "new-playlist-folder", msgid("New playlist folder"), Playlists, Everywhere, global: false, other: "", mac: "";
+    ImportPlaylist = "import-playlist", msgid("Import playlist"), Playlists, Everywhere, global: false, other: "", mac: "";
+    ToggleLeftSidebar = "toggle-left-sidebar", msgid("Sidebar"), View, SidePanels, global: false, other: "F9", mac: "Ctrl+Primary+s";
+    ToggleQueue = "toggle-queue", msgid("Queue panel"), View, SidePanels, global: false, other: "Alt+Shift+q", mac: "Primary+Alt+u";
+    ShowLyricsPanel = "show-lyrics-panel", msgid("Lyrics panel"), View, SidePanels, global: false, other: "", mac: "";
+    ShowVisualizerPanel = "show-visualizer-panel", msgid("Visualizer panel"), View, SidePanels, global: false, other: "", mac: "";
+    ShowVisualizerLyricsPanel = "show-visualizer-lyrics-panel", msgid("Lyrics and visualizer panel"), View, SidePanels, global: false, other: "", mac: "";
+    ToggleLyrics = "toggle-lyrics", msgid("Lyrics"), View, Everywhere, global: false, other: "", mac: "";
+    CycleLayout = "cycle-layout", msgid("Next layout"), View, Everywhere, global: false, other: "", mac: "";
+    ToggleFullscreenPlayer = "toggle-fullscreen-player", msgid("Now playing"), View, Everywhere, global: false, other: "Primary+Shift+f", mac: "Primary+Shift+f";
+    ToggleFullscreen = "toggle-fullscreen", msgid("Fullscreen window"), View, Desktop, global: false, other: "F11", mac: "Ctrl+Primary+f";
+    TogglePrivateMode = "toggle-private-mode", msgid("Private mode"), View, Everywhere, global: false, other: "", mac: "";
+    ToggleOffline = "toggle-offline", msgid("Offline"), View, Everywhere, global: false, other: "", mac: "";
+    Preferences = "preferences", msgid("Preferences"), App, Everywhere, global: false, other: "Primary+comma", mac: "Primary+comma";
+    ShowShortcuts = "show-shortcuts", msgid("Keyboard shortcuts"), App, Desktop, global: false, other: "Primary+question", mac: "Primary+slash";
+    ShowPrimaryMenu = "show-primary-menu", msgid("Main menu"), App, Desktop, global: false, other: "F10", mac: "";
+    Troubleshooting = "troubleshooting", msgid("Troubleshooting"), App, Everywhere, global: false, other: "Primary+Shift+i", mac: "Primary+Alt+i";
+    CloseWindow = "close-window", msgid("Close window"), App, Desktop, global: false, other: "Primary+w", mac: "Primary+w";
+    Quit = "quit", msgid("Quit"), App, Desktop, global: false, other: "Primary+q", mac: "Primary+q";
 }
 
 /// A row of ten keys: a modifier with the digits 1 to 0.
@@ -1236,6 +1237,38 @@ impl SettingsOwner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The Windows CI installs msgfmt and builds the actual catalog. Test
+    // the same lookups used by the shortcut help and keyboard preferences.
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn freequency_shortcut_titles_are_localized_in_pt_br() {
+        let language = localization::language("pt_BR")
+            .expect("compiled Brazilian Portuguese catalog");
+        localization::with_language(Some(language), || {
+            use ShortcutAction::*;
+            for (action, expected) in [
+                (NextTrack, "Próxima faixa"),
+                (SelectionPlayNext, "Reproduzir seleção a seguir"),
+                (NavigateSearch, "Pesquisar em toda a biblioteca"),
+                (NewSmartPlaylist, "Nova playlist inteligente"),
+                (ToggleFullscreenPlayer, "Em execução"),
+                (Troubleshooting, "Solução de problemas"),
+            ] {
+                assert_eq!(localization::tr(action.title()), expected);
+            }
+            for &action in ShortcutAction::ALL {
+                if matches!(action, ToggleAutoDj | ToggleOffline) {
+                    continue;
+                }
+                assert_ne!(
+                    localization::tr(action.title()),
+                    action.title(),
+                    "untranslated shortcut: {action:?}"
+                );
+            }
+        });
+    }
 
     #[test]
     fn every_default_parses_and_no_two_actions_share_a_default() {

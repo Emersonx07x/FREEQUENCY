@@ -1515,3 +1515,21 @@ assert "(strength * 1.12).min(1.0)" in brand_glow
 assert "freequency_brand_hover_strength_is_bounded_and_reversible" in brand_glow
 assert "run_filter ui freequency_brand_hover_" in test_runner
 print("PASS: transparent scorpion hit targets, art-only hover, bounded existing silhouette illumination, keyboard focus and neon setting (source checks only).")
+
+# All registered shortcut labels must be visible to gettext extraction,
+# including optional actions that have no default accelerator.
+shortcut_definitions = read("crates/rufin-core/src/settings/shortcuts.rs")
+shortcut_action_block = shortcut_definitions.split("shortcut_actions! {", 1)[1].split("\n}", 1)[0]
+shortcut_rows = [line for line in shortcut_action_block.splitlines() if "global:" in line]
+shortcut_titles = re.findall(r'^\s*\w+ = "[^"]+", msgid\("([^"]+)"\), \w+, \w+, global:', shortcut_action_block, re.M)
+assert len(shortcut_rows) == len(shortcut_titles) and len(shortcut_titles) > 0
+for title in shortcut_titles:
+    assert (None, title) in template, f"missing shortcut template entry: {title}"
+    assert pt[(None, title)][1][0], f"missing PT-BR shortcut: {title}"
+    if title not in ("Auto DJ", "Offline"):
+        assert pt[(None, title)][1] != [title], f"English shortcut: {title}"
+assert "section.add(item(&tr(action.title()), &accelerator))" in read("crates/ui/src/shell/shell/actions.rs")
+assert ".title(tr(action.title()))" in read("crates/ui/src/preferences/preferences/keyboard.rs")
+assert "freequency_shortcut_titles_are_localized_in_pt_br" in shortcut_definitions
+assert "run_filter rufin-core freequency_shortcut_titles_" in test_runner
+print(f"PASS: all {len(shortcut_titles)} shortcut titles marked for extraction and translated in PT-BR, including optional actions (source checks only).")

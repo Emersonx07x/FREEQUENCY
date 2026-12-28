@@ -254,3 +254,19 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
 - Nenhuma nova animação, aquisição de textura, timer ou alteração na
   geometria da barra lateral. Teste de limite/reversibilidade no gate;
   validação de CSS estática e teste visual GTK/Windows pendentes.
+
+## Checkpoint 13 — localização dos atalhos de teclado
+
+- Corrigida causa das descrições em inglês: os títulos das ações eram
+  literais passados à macro, invisíveis ao extrator gettext. Agora
+  as chamadas `msgid` ficam no ponto de declaração de cada ação.
+- 61 ações cobertas e 45 mensagens ausentes adicionadas ao template
+  e ao catálogo PT-BR, incluindo ações sem atalho padrão. A janela
+  de ajuda e preferências de teclado reutilizam a mesma tradução.
+- Preservados identificadores, grupos, escopos, atalhos de Windows/macOS,
+  configuração global e personalizações. Teclas como Ctrl, Alt, Shift,
+  F11 e Delete são nomes de teclas, não descrições de ações.
+- Validador verifica todos os títulos; regressão Windows usa catálogo
+  compilado e confere a localização em todos os grupos, além do teste de
+  conflito/chaves padrão. Validação nativa/visual e geração integral do
+  POT pelo xtask ainda pendentes.

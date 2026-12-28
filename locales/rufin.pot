@@ -8128,3 +8128,138 @@ msgstr ""
 
 msgid "Songs"
 msgstr ""
+
+msgid "Adaptive crossfade"
+msgstr ""
+
+msgid "Add a mix to queue"
+msgstr ""
+
+msgid "Add selection to playlist"
+msgstr ""
+
+msgid "Add selection to queue"
+msgstr ""
+
+msgid "Close window"
+msgstr ""
+
+msgid "Crossfade off"
+msgstr ""
+
+msgid "Download selection"
+msgstr ""
+
+msgid "Edit selection's metadata"
+msgstr ""
+
+msgid "Favorite playing track"
+msgstr ""
+
+msgid "Fixed crossfade"
+msgstr ""
+
+msgid "Fullscreen window"
+msgstr ""
+
+msgid "Import playlist"
+msgstr ""
+
+msgid "Lyrics and visualizer panel"
+msgstr ""
+
+msgid "Lyrics panel"
+msgstr ""
+
+msgid "Main menu"
+msgstr ""
+
+msgid "Move playlist entry down"
+msgstr ""
+
+msgid "Move playlist entry to bottom"
+msgstr ""
+
+msgid "Move playlist entry to top"
+msgstr ""
+
+msgid "Move playlist entry up"
+msgstr ""
+
+msgid "New playlist folder"
+msgstr ""
+
+msgid "New smart playlist"
+msgstr ""
+
+msgid "Next audio output"
+msgstr ""
+
+msgid "Next layout"
+msgstr ""
+
+msgid "Next library"
+msgstr ""
+
+msgid "Next tab"
+msgstr ""
+
+msgid "Next track"
+msgstr ""
+
+msgid "Now playing"
+msgstr ""
+
+msgid "Play a mix"
+msgstr ""
+
+msgid "Play a mix next"
+msgstr ""
+
+msgid "Play selection next"
+msgstr ""
+
+msgid "Previous audio output"
+msgstr ""
+
+msgid "Previous track"
+msgstr ""
+
+msgid "Queue panel"
+msgstr ""
+
+msgid "Refresh library"
+msgstr ""
+
+msgid "Remove selection"
+msgstr ""
+
+msgid "Search everything"
+msgstr ""
+
+msgid "Search this page"
+msgstr ""
+
+msgid "Seek backward"
+msgstr ""
+
+msgid "Seek forward"
+msgstr ""
+
+msgid "Sidebar"
+msgstr ""
+
+msgid "Troubleshooting"
+msgstr ""
+
+msgid "Visualizer panel"
+msgstr ""
+
+msgid "Volume down"
+msgstr ""
+
+msgid "Volume up"
+msgstr ""
+
+msgid "What's new"
+msgstr ""
