@@ -392,3 +392,28 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   coluna, conflitos e posicionamento conjunto ficam no Adaptive Quad Dock.
   Validação de fonte concluída; Rust/GTK e homologação Windows pendentes.
   Não iniciar CI nem publicar sem aprovação expressa.
+
+## Checkpoint 18 — Adaptive Quad Dock: âncoras e botões dos instrumentos (fase 1)
+
+- No dock de desktop Windows, os controles Fila/dB formam uma coluna
+  à esquerda; Saída de áudio/EQ formam a coluna simétrica à direita.
+  O seletor físico original é reutilizado; fullscreen, mini e a barra
+  legada preservam seus caminhos.
+- A disponibilidade dos botões dB/EQ deixa de depender da largura dos
+  slots compactos. Se um slot não cabe, o instrumento aberto usa a
+  apresentação flutuante temporariamente e volta à modalidade solicitada
+  quando o espaço retorna. A preferência não muda por redimensionamento.
+  A seta de retorno fica desabilitada se o compacto não cabe, mas o
+  botão principal continua fechando o painel.
+- dB/EQ expandidos são ancorados às bordas físicas esquerda/direita
+  do dock alocado e acima do espectro, em vez de centralizados sobre
+  os botões. A atualização acompanha a alocação real da barra, sem
+  temporizador novo ou duplicação de instrumentos.
+- Mantém-se a fila e o seletor de saídas com o comportamento existente.
+  Próxima fase: aplicar a política às quatro superfícies, empilhamento
+  por coluna, distribuição quando a altura não comporta os quatro,
+  fechamento ao clicar fora e comportamento do menu Extras.
+- Validação estática do projeto passou; acrescentados dois testes Rust
+  para o orçamento de largura, preferência e coordenadas. Rust/GTK e
+  Windows indisponíveis nesta sessão: testes nativos e verificação da
+  geometria visual ainda pendentes. Sem CI, push ou instalador.

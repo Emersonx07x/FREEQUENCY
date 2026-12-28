@@ -1039,7 +1039,7 @@ print("PASS: centered desktop dock, independent single seek row, real dock width
 assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
 assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
 assert "let width = available_width - 2 * margin - compact_panels.width();" in dock
-assert "player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "player.dock_expanded_requested.get(), player.dock_prefer_eq.get()" in dock
 assert "player.dock_visible.set(panels);" in dock
 assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
@@ -1070,8 +1070,8 @@ assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
 assert "self.refresh_dock_equalizer();" in read("crates/ui/src/player/visualizer.rs")
 assert "self.status.set_visible(!self.compact.get() || !available || !classic);" in eq
 assert "EqEdit::Layout" not in eq
-assert "let expanded = panels.intersection(player.dock_expanded_requested.get());" in dock
-assert "let compact_panels = panels.without(expanded);" in dock
+assert "let (compact_panels, expanded) = freequency_dock_presentations(" in dock
+assert "requested.without(compact)" in bottom
 assert "header.append(&dock_monitor_expand);" in bottom_builder
 assert bottom_builder.index("header.append(&dock_monitor_expand);") < bottom_builder.index("header.append(&monitor_title);")
 assert "header.append(&close);" in eq
@@ -1611,10 +1611,29 @@ assert "if width_changed || insets_changed {" in dock_shell
 assert "let adaptive = installer && !fullscreen && mini == super::MiniPlayer::Off;" in dock
 assert "let (start, end) = if adaptive { player.library_insets.get() } else { (0, 0) };" in dock
 assert "let available_width = (window_width - start - end).max(1);" in dock
-assert "available_width, dock, player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "available_width, dock, player.dock_requested.get()," in dock
+assert "player.dock_expanded_requested.get(), player.dock_prefer_eq.get()" in dock
 assert "let density = adaptive.then(|| DockDensity::for_core(width));" in dock
 assert "if player.dock_density.replace(density) != density" in dock
 assert "density.shows_album(live)" in bottom
 assert "fn freequency_dock_density_and_panels_restore_when_room_returns()" in bottom
 assert "fn freequency_dock_viewport_tracks_resolved_and_moving_sidebars()" in dock_shell
 print("PASS: library dock follows animated and dragged central pane, restores requested instruments, and uses progressive identity density; special layouts preserved (source checks only).")
+
+
+# Checkpoint 18: keep symmetric dock controls accessible and anchor to real dock geometry.
+for token in (
+    "fn freequency_dock_presentations(",
+    "player.dock_monitor_button.set_visible(dock);",
+    "player.dock_eq_button.set_visible(dock);",
+    "player.dock_right_tools.prepend(&player.local_output_button);",
+    "player.bar.compute_bounds(&parent)",
+    "player.root.compute_bounds(&parent)",
+    "popover.set_pointing_to(Some(&rect));",
+    "fn freequency_dock_floating_fallback_preserves_buttons_and_preference()",
+    "fn freequency_dock_popup_centers_follow_allocated_edges()",
+):
+    assert token in bottom, token
+assert "shell.player_ui.sync_dock_instrument_anchors();" in read("crates/ui/src/shell/shell/build.rs")
+assert "run_filter ui freequency_dock_" in test_runner
+print("PASS: dock-based instrument anchoring, symmetric controls and floating fallback wired; compiled regressions and GTK geometry pending.")

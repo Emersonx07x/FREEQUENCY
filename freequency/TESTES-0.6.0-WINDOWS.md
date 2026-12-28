@@ -235,3 +235,24 @@ pendentes nesta etapa.
   reposicionar durante mudança de altura, sem prolongar a duração.
 - [ ] Executar filtro freequency_dock_, testes do medidor/EQ e traduções
   (msgfmt); validar renderização/posicionamento real e desempenho.
+
+## Checkpoint 18 — Adaptive Quad Dock: fase 1
+
+- [ ] Dock de desktop: fila/dB à esquerda; fones/EQ à direita, em
+  colunas simétricas. Verificar ícones, contraste, foco e área clicável.
+- [ ] Abrir dB e EQ e expandir ambos; confirmar bordas dos popovers
+  alinhadas aos limites físicos da barra e acima do espectro.
+- [ ] Arrastar as duas barras laterais; abrir/recolher cada uma; testar
+  desktop comum, ultrawide e escalas DPI 100%, 125%, 150%. Nenhuma
+  superfície deve ficar na posição anterior ao redimensionamento.
+- [ ] Com largura insuficiente para os slots compactos mas suficiente
+  para o dock, ambos os botões devem permanecer acessíveis. O painel
+  temporariamente flutuante deverá restaurar o compacto quando couber;
+  botão fecha; seta de retorno desabilitada até caber.
+- [ ] Verificar os estados lembrados após fechar/reabrir, Escape,
+  reset/cancelamento EQ e passagem para mini/fullscreen. Confirmar
+  ausência de popovers órfãos, de corte de controles e de regressão
+  na seleção física de saída ou medidor existente.
+- [ ] Executar testes com filtro freequency_dock_ (inclui novos casos
+  de fallback e alinhamento). A fase 2 ainda tratará a interação
+  simultânea de fila, saída, dB e EQ.

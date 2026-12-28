@@ -444,6 +444,7 @@ pub async fn build(
     shell.player_ui.views.player_controls.root.set_after_allocate_callback(move || {
         if let Some(shell) = weak.upgrade() {
             shell.update_library_dock_clearance();
+            shell.player_ui.sync_dock_instrument_anchors();
         }
     });
 
