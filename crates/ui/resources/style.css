@@ -3693,6 +3693,14 @@ entry.lyrics-offset-value.flat:focus-within {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.20);
 }
 
+/* Independent, full-width seek row of the desktop dock. The legacy progress
+   row stays in its original transport/edge host. */
+.freequency-desktop-dock > .player-progress-row {
+  margin-top: 0;
+  padding-top: 2px;
+  border-top: 1px solid var(--shell-separator-color);
+}
+
 /* The desktop local-device selector is separate from the casting button. */
 .freequency-local-output-button {
   border-radius: 8px;

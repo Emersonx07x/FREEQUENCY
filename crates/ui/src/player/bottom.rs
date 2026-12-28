@@ -29,6 +29,10 @@ use std::{
 };
 pub const BOTTOM_PLAYER_HEIGHT: i32 = 90;
 const FREEQUENCY_FLOATING_PLAYER_HEIGHT: i32 = 100;
+// A compact desktop dock must not stretch across an ultrawide screen.
+// Reserve two rows without shrinking cover artwork or the transport buttons.
+const FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200;
+const FREEQUENCY_DOCK_HEIGHT: i32 = 120;
 const FREEQUENCY_FLOATING_PLAYER_MARGIN: i32 = 14;
 const FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN: i32 = 10;
 pub const BOTTOM_PLAYER_COVER_START_INSET: i32 = 12;
@@ -139,6 +143,8 @@ pub enum BottomPlayerActions {
 pub struct PlayerControls {
     pub root: AllocationOwner,
     pub width: Cell<i32>,
+    /// Width inside the window's floating margins, not the whole window.
+    dock_width: Cell<i32>,
     /// The bar's own controls, over the backdrop: what the fullscreen player's idle fade dims.
     pub bar: gtk::Box,
     /// The fullscreen player's background behind the bar.
@@ -618,9 +624,15 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
 
     transport_slot.append(&transport);
 
-    root.append(&left_slot);
-    root.append(&transport_slot);
-    root.append(&right_slot);
+    // The legacy layouts keep progress inside transport. The desktop dock can
+    // move the very same progress row below this full-width control row.
+    let controls_row = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    controls_row.set_hexpand(true);
+    controls_row.set_vexpand(true);
+    controls_row.append(&left_slot);
+    controls_row.append(&transport_slot);
+    controls_row.append(&right_slot);
+    root.append(&controls_row);
     // Bottom-player topology follows the real allocation. Applying it during GTK's tentative
     // height-for-width measurement lets a provisional width and the allocated width alternate,
     // continuously invalidating the shell layout.
@@ -643,6 +655,7 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
     PlayerControls {
         root: allocation_root,
         width: Cell::new(0),
+        dock_width: Cell::new(0),
         bar: root.clone(),
         backdrop,
         edge,
@@ -1257,6 +1270,16 @@ fn floating_player_margin(
         FREEQUENCY_FLOATING_PLAYER_MARGIN
     } else {
         0
+    }
+}
+
+/// Return the base floating margin for other packages and special layouts;
+/// otherwise center a dock no wider than the compact desktop design.
+fn freequency_dock_margin(window_width: i32, base_margin: i32, installer: bool) -> i32 {
+    if base_margin == 0 || !installer {
+        base_margin
+    } else {
+        base_margin.max((window_width.saturating_sub(FREEQUENCY_DOCK_MAX_WIDTH) + 1) / 2)
     }
 }
 
@@ -2420,12 +2443,17 @@ impl crate::player::PlayerUi {
         }
         // Keep the original flush bar in compact/mini and cover-focused modes.
         // Account for the insets before deciding how the desktop controls fit.
-        let margin = floating_player_margin(
+        let base_margin = floating_player_margin(
             window_width,
             self.fullscreen_player_visible(),
             self.mini.get(),
         );
-        let floating = margin != 0;
+        let installer = self.shell().is_some_and(|shell| {
+            shell.products.diagnostics.build().package == "Windows installer"
+        });
+        let floating = base_margin != 0;
+        let dock = floating && installer;
+        let margin = freequency_dock_margin(window_width, base_margin, installer);
         player.edge.set_margin_start(margin);
         player.edge.set_margin_end(margin);
         player.edge.set_margin_bottom(if floating {
@@ -2438,8 +2466,14 @@ impl crate::player::PlayerUi {
         } else {
             player.bar.remove_css_class("freequency-floating-player");
         }
+        if dock {
+            player.bar.add_css_class("freequency-desktop-dock");
+        } else {
+            player.bar.remove_css_class("freequency-desktop-dock");
+        }
         self.sync_refined_progress_style();
         let width = window_width - 2 * margin;
+        player.dock_width.set(width);
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);
         let desktop = layout == BottomPlayerLayout::Desktop;
@@ -2447,6 +2481,8 @@ impl crate::player::PlayerUi {
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
             BOTTOM_PLAYER_STRIP_HEIGHT
+        } else if dock {
+            FREEQUENCY_DOCK_HEIGHT
         } else if floating {
             FREEQUENCY_FLOATING_PLAYER_HEIGHT
         } else {
@@ -2629,7 +2665,7 @@ impl crate::player::PlayerUi {
             }
         }
 
-        self.place_bottom_player_progress(compact);
+        self.place_bottom_player_progress(compact, dock);
         // The seek bar's row keeps its buttons: the seek bar and its times give way to them.
         let seek_bar = !controls || {
             let down = 6 - up as i32;
@@ -2659,21 +2695,26 @@ impl crate::player::PlayerUi {
                 .reorder_child_after(&player.progress_row, None::<&gtk::Widget>);
         } else if !compact {
             player.progress_row.remove_css_class("above-controls");
-            player
-                .transport
-                .reorder_child_after(&player.progress_row, Some(&player.transport_buttons));
+            if !dock {
+                player
+                    .transport
+                    .reorder_child_after(&player.progress_row, Some(&player.transport_buttons));
+            }
         }
         self.show_bottom_player_seekbar();
         player.actions.set_visible(desktop);
-        // The desktop row sizes its seek bar from the window. The controls layout and the strip
-        // stretch it across the transport's width, between the times and the buttons beside it.
-        player.progress_row.set_halign(if desktop || !seek_bar {
+        // The dock stretches the seek row across its own width. The legacy desktop
+        // transport keeps its centered rail; the other layouts preserve their hosts.
+        player.progress_row.set_halign(if dock {
+            gtk::Align::Fill
+        } else if desktop || !seek_bar {
             gtk::Align::Center
         } else {
             gtk::Align::Fill
         });
-        player.progress_stack.set_hexpand(!desktop);
-        let progress_width = if desktop {
+        player.progress_row.set_hexpand(dock);
+        player.progress_stack.set_hexpand(dock || !desktop);
+        let progress_width = if desktop && !dock {
             // Keep the action surface inside its equal side allocation. The progress row yields
             // when necessary so the two side slots remain the same width around the transport.
             centered_progress_width(
@@ -2833,9 +2874,10 @@ impl crate::player::PlayerUi {
         }
     }
 
-    /// The compact layout moves the seek bar out from under its buttons to the bar's top edge,
-    /// thin, full width and without the times.
-    fn place_bottom_player_progress(&self, compact: bool) {
+    /// Reuse one seek row (including its popover, labels and waveform) in all
+    /// layouts. The desktop dock has a separate row; compact uses the edge;
+    /// special/legacy layouts keep the row in the transport.
+    fn place_bottom_player_progress(&self, compact: bool, dock: bool) {
         let player = &self.views.player_controls;
         player.elapsed.set_visible(!compact);
         player.duration.set_visible(!compact);
@@ -2846,17 +2888,29 @@ impl crate::player::PlayerUi {
         } else {
             gtk::Align::Center
         });
-        let on_edge = player.progress_row.parent().as_ref() == Some(player.edge.upcast_ref());
-        if on_edge == compact {
+        let host: &gtk::Widget = if compact {
+            player.edge.upcast_ref()
+        } else if dock {
+            player.bar.upcast_ref()
+        } else {
+            player.transport.upcast_ref()
+        };
+        if player.progress_row.parent().as_ref() == Some(host) {
             return;
         }
+        if player.progress_row.parent().as_ref() == Some(player.edge.upcast_ref()) {
+            player.edge.remove_overlay(&player.progress_row);
+        } else {
+            remove_from_parent(&player.progress_row);
+        }
+        player.progress_row.remove_css_class("edge");
+        player.progress_row.remove_css_class("above-controls");
         if compact {
-            player.transport.remove(&player.progress_row);
             player.progress_row.add_css_class("edge");
             player.edge.add_overlay(&player.progress_row);
+        } else if dock {
+            player.bar.append(&player.progress_row);
         } else {
-            player.edge.remove_overlay(&player.progress_row);
-            player.progress_row.remove_css_class("edge");
             player.transport.append(&player.progress_row);
         }
     }
@@ -2979,7 +3033,7 @@ impl crate::player::PlayerUi {
         );
         controls.format_badge.set_visible(
             identity && !controls.live_stream.get() && !controls.format_badge.text().is_empty()
-                && bottom_player_side_width(controls.width.get()) >= 330,
+                && bottom_player_side_width(controls.dock_width.get()) >= 330,
         );
         if identity {
             controls.favorite_button.set_visible(true);
@@ -3021,7 +3075,7 @@ impl crate::player::PlayerUi {
             .queue_button
             .set_visible(matches!(actions, BottomPlayerActions::Queue));
         player.sleep_timer.set_spare_width(
-            bottom_player_side_width(player.width.get()) - bottom_player_action_min_width(actions),
+            bottom_player_side_width(player.dock_width.get()) - bottom_player_action_min_width(actions),
         );
     }
 }
@@ -3073,6 +3127,56 @@ mod tests {
             assert_eq!(super::floating_player_margin(width, true, MiniPlayer::Off), 0);
             assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Tall), 0);
             assert_eq!(super::floating_player_margin(width, false, MiniPlayer::Short), 0);
+        }
+    }
+
+    #[test]
+    fn freequency_dock_centers_without_breaking_the_desktop_width_budget() {
+        use crate::player::MiniPlayer;
+        let threshold =
+            super::BOTTOM_PLAYER_NARROW_WIDTH + 2 * super::FREEQUENCY_FLOATING_PLAYER_MARGIN;
+        for width in 320..=7680 {
+            let base = super::floating_player_margin(width, false, MiniPlayer::Off);
+            let margin = super::freequency_dock_margin(width, base, true);
+            assert_eq!(super::freequency_dock_margin(width, base, false), base);
+            if width < threshold {
+                assert_eq!(margin, 0);
+                continue;
+            }
+            let dock_width = width - 2 * margin;
+            assert!(margin >= super::FREEQUENCY_FLOATING_PLAYER_MARGIN);
+            assert!(dock_width <= super::FREEQUENCY_DOCK_MAX_WIDTH);
+            assert!(dock_width >= super::BOTTOM_PLAYER_NARROW_WIDTH);
+            assert_eq!(
+                super::bottom_player_layout(dock_width, false, MiniPlayer::Off),
+                super::BottomPlayerLayout::Desktop,
+            );
+            assert!(
+                super::bottom_player_action_min_width(super::bottom_player_actions(dock_width))
+                    <= super::bottom_player_side_width(dock_width)
+            );
+            assert!(
+                super::bottom_player_side_width(dock_width)
+                    >= super::BOTTOM_PLAYER_IDENTITY_MIN_WIDTH
+                        + super::BOTTOM_PLAYER_HORIZONTAL_PADDING
+                        + super::BOTTOM_PLAYER_COVER_SIZE
+                        + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING
+            );
+        }
+    }
+
+    #[test]
+    fn freequency_dock_special_layouts_keep_zero_margin() {
+        use crate::player::MiniPlayer;
+        for width in [320, 940, 1200, 1920, 3440, 7680] {
+            for (fullscreen, mini) in [
+                (true, MiniPlayer::Off),
+                (false, MiniPlayer::Tall),
+                (false, MiniPlayer::Short),
+            ] {
+                let base = super::floating_player_margin(width, fullscreen, mini);
+                assert_eq!(super::freequency_dock_margin(width, base, true), 0);
+            }
         }
     }
 

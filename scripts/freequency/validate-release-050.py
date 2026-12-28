@@ -958,3 +958,38 @@ assert "self.sync_refined_progress_style();" in bottom
 assert "shell.sync_refined_progress_style();" in read("crates/ui/src/player/fullscreen.rs")
 assert (ROOT / "freequency/design/playback-bar-2.0-recolhida-expandida-referencia.png").is_file()
 print("PASS: 0.5.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
+
+# Desktop dock geometry is decided from the window once; content uses the
+# resulting dock width, not the full window or the previous GTK allocation.
+dock = bottom.split("pub fn apply_bottom_player_layout", 1)[1].split("fn controls_extras", 1)[0]
+assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
+assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
+assert "let dock = floating && installer;" in dock
+assert 'package == "Windows installer"' in dock
+assert "freequency_dock_margin(window_width, base_margin, installer)" in dock
+assert "player.edge.set_margin_start(margin);" in dock and "player.edge.set_margin_end(margin);" in dock
+assert dock.index("player.dock_width.set(width);") < dock.index("self.sync_bottom_player_rating();")
+assert "bottom_player_side_width(controls.dock_width.get()) >= 330" in bottom
+assert "bottom_player_side_width(player.dock_width.get()) - bottom_player_action_min_width(actions)" in bottom
+assert "self.place_bottom_player_progress(compact, dock);" in dock
+assert "player.progress_stack.set_hexpand(dock || !desktop);" in dock
+assert "let progress_width = if desktop && !dock" in dock
+hosts = bottom.split("fn place_bottom_player_progress(", 1)[1].split("fn show_bottom_player_seekbar", 1)[0]
+assert "if player.progress_row.parent().as_ref() == Some(host)" in hosts
+assert "player.bar.append(&player.progress_row)" in hosts
+assert "player.edge.add_overlay(&player.progress_row)" in hosts
+assert "player.transport.append(&player.progress_row)" in hosts
+assert "player.edge.remove_overlay(&player.progress_row)" in hosts
+bottom_ui = ET.fromstring(read("crates/ui/resources/player/bottom.ui"))
+assert bottom_ui.find("./object[@id='root']/property[@name='orientation']").text == "vertical"
+assert len(bottom_ui.findall(".//object[@id='progress_row']")) == 1
+assert len(bottom_ui.findall(".//object[@id='progress']")) == 1
+assert "controls_row.append(&left_slot);" in bottom
+assert "controls_row.append(&transport_slot);" in bottom
+assert "controls_row.append(&right_slot);" in bottom
+assert "root.append(&controls_row);" in bottom
+assert ".freequency-desktop-dock > .player-progress-row {" in css
+assert "run_filter ui freequency_dock_" in test_runner
+assert "fn freequency_dock_centers_without_breaking_the_desktop_width_budget()" in bottom
+assert "fn freequency_dock_special_layouts_keep_zero_margin()" in bottom
+print("PASS: centered desktop dock, independent single seek row, real dock width for timer/format, legacy hosts and dedicated regression filter. Native GTK layout pending.")
