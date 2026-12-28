@@ -298,6 +298,22 @@ impl EditSession {
             &result,
             Ok(()) | Err(SourceMetadataError::PartiallySaved { .. })
         );
+        // Local artwork may have been requested again while the file was being
+        // written. Invalidate that binding once more after a successful save.
+        if saved && matches!(&self.destination, EditDestination::Files(_)) {
+            if let Some(previous) = previous_artwork {
+                let refreshed_since = Instant::now();
+                match Self::invalidate_artwork(owner, previous).await {
+                    Ok(_) => Self::artwork_saved(owner, self.source.as_ref(), refreshed_since),
+                    Err(error) => {
+                        if result.is_ok() {
+                            return Err(SourceMetadataError::SavedRefreshFailed(error));
+                        }
+                        tracing::warn!(%error, "artwork cache refresh failed after partial save");
+                    }
+                }
+            }
+        }
         if saved && invalidated {
             Self::artwork_saved(owner, self.source.as_ref(), since);
         }
