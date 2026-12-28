@@ -159,6 +159,7 @@ impl DockPanels {
 pub struct PlayerControls {
     pub root: AllocationOwner,
     pub width: Cell<i32>,
+    pub sidebar_insets: Cell<(i32, i32)>,
     /// Width inside the window's floating margins, not the whole window.
     dock_width: Cell<i32>,
     dock_core: gtk::Box,
@@ -752,6 +753,7 @@ pub fn build_bottom_player(
     PlayerControls {
         root: allocation_root,
         width: Cell::new(0),
+        sidebar_insets: Cell::new((0, 0)),
         dock_width: Cell::new(0),
         dock_core,
         dock_monitor,
@@ -2675,20 +2677,29 @@ impl crate::player::PlayerUi {
     /// Arranges the bar for its size, the fullscreen player and the mini player.
     pub fn apply_bottom_player_layout(&self) {
         let player = &self.views.player_controls;
-        let window_width = player.width.get();
-        if window_width <= 0 {
+        let total_width = player.width.get();
+        if total_width <= 0 {
             return;
         }
         // Keep the original flush bar in compact/mini and cover-focused modes.
         // Account for the insets before deciding how the desktop controls fit.
+        let installer = self.shell().is_some_and(|shell| {
+            shell.products.diagnostics.build().package == "Windows installer"
+        });
+        let (left, right) = if installer
+            && !self.fullscreen_player_visible()
+            && self.mini.get() == super::MiniPlayer::Off
+        {
+            player.sidebar_insets.get()
+        } else {
+            (0, 0)
+        };
+        let window_width = (total_width - left - right).max(1);
         let base_margin = floating_player_margin(
             window_width,
             self.fullscreen_player_visible(),
             self.mini.get(),
         );
-        let installer = self.shell().is_some_and(|shell| {
-            shell.products.diagnostics.build().package == "Windows installer"
-        });
         let floating = base_margin != 0;
         let dock = floating && installer;
         let panels = freequency_dock_panels(
@@ -2723,8 +2734,8 @@ impl crate::player::PlayerUi {
         player.dock_monitor.set_visible(panels.monitor);
         player.dock_equalizer.set_visible(panels.equalizer);
         self.refresh_dock_equalizer();
-        player.edge.set_margin_start(margin);
-        player.edge.set_margin_end(margin);
+        player.edge.set_margin_start(left + margin);
+        player.edge.set_margin_end(right + margin);
         player.edge.set_margin_bottom(if floating {
             FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
         } else {

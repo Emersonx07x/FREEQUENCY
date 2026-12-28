@@ -879,7 +879,14 @@ impl Shell {
         );
         // Pass the window width, rather than the old bar allocation: the bottom player accounts
         // for its floating insets when deciding which controls fit.
-        let width_changed = self.player_ui.views.player_controls.width.replace(width) != width;
+        let player = &self.player_ui.views.player_controls;
+        let insets = self.layout_state.shown.get().map_or((0, 0), |shown| {
+            let left = shown.left_width.clamp(0, width.max(0));
+            let right = (width - left - shown.main_width).clamp(0, (width - left).max(0));
+            (left, right)
+        });
+        let insets_changed = player.sidebar_insets.replace(insets) != insets;
+        let width_changed = player.width.replace(width) != width || insets_changed;
         if mini != crate::player::MiniPlayer::Off
             && self.player_ui.mini.get() == crate::player::MiniPlayer::Off
         {
