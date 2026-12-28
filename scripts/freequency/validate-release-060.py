@@ -986,7 +986,7 @@ assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
 assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
 assert "let dock = floating && installer;" in dock
 assert 'package == "Windows installer"' in dock
-assert "freequency_dock_margin(available_width - panels.width(), base_margin, installer)" in dock
+assert "freequency_dock_margin(available_width - compact_panels.width(), base_margin, installer)" in dock
 assert "let overlay = adaptive && dock;" in dock
 assert "player.root.set_margin_start(if overlay { start + margin } else { 0 });" in dock
 assert "player.root.set_margin_end(if overlay { end + margin } else { 0 });" in dock
@@ -1038,10 +1038,10 @@ print("PASS: centered desktop dock, independent single seek row, real dock width
 # Expansion respects the core width and reuses the existing audio state.
 assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
 assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
-assert "let width = available_width - 2 * margin - panels.width();" in dock
+assert "let width = available_width - 2 * margin - compact_panels.width();" in dock
 assert "player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
 assert "player.dock_visible.set(panels);" in dock
-assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(&shell, close)")
+assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
 assert "root.append(&dock_monitor);" in bottom and "root.append(&dock_equalizer);" in bottom
 # The monitor heading must not shadow the track label returned to playback code.
@@ -1060,7 +1060,7 @@ assert "meter.set_visible(expanded || inline);" in meter
 assert "meter.set_visible(false);" in meter
 assert "if inline { 36 } else { 0 }" in meter
 assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
-assert "QuickEditor::build(shell, close, None, &more)" in eq
+assert "QuickEditor::build(shell, expand, None, &more)" in eq
 assert "configure(&more, shell);" in eq
 assert "let compact = scroller.is_none();" in eq
 assert "if compact { 52 } else { 105 }" in eq
@@ -1068,9 +1068,31 @@ assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
 suspend = eq.split("fn suspend(&self)", 1)[1].split("fn subscribe", 1)[0]
 assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
 assert "self.refresh_dock_equalizer();" in read("crates/ui/src/player/visualizer.rs")
-assert "self.status.set_visible(!self.compact || !available || !classic);" in eq
+assert "self.status.set_visible(!self.compact.get() || !available || !classic);" in eq
 assert "EqEdit::Layout" not in eq
-for msg in ("Audio monitoring", "Show/hide audio monitoring", "Show/hide equalizer"):
+assert "let expanded = panels.intersection(player.dock_expanded_requested.get());" in dock
+assert "let compact_panels = panels.without(expanded);" in dock
+assert "header.append(&dock_monitor_expand);" in bottom_builder
+assert bottom_builder.index("header.append(&dock_monitor_expand);") < bottom_builder.index("header.append(&monitor_title);")
+assert "header.append(&close);" in eq
+assert "player.toggle_dock_expansion(equalizer);" in bottom
+assert "fn freequency_dock_instrument_modes_are_independent_and_remembered()" in bottom
+instrument = bottom.split("fn sync_dock_instrument(", 1)[1].split("/// The controls layout", 1)[0]
+for hook in ("slot.remove_overlay(host);", "popover.set_child(Some(host));",
+             "popover.set_child(None::<&gtk::Widget>);", "slot.add_overlay(host);",
+             ".autohide(false)", "slot.set_visible(compact);", "popup.take()"):
+    assert hook in instrument, hook
+assert "player.dock_expanded_requested.set(requested.with(equalizer, !requested.contains(equalizer)));" in bottom
+assert "fader.scale.set_height_request(if expanded { 105 } else { 52 });" in eq
+assert "preset_row.set_visible(expanded);" in eq and "footer.set_visible(expanded);" in eq
+assert "self.control_feedback.set_dock_clearance(clearance);" in read("crates/ui/src/shell/shell/layout.rs")
+assert "overlay.height() - self.bottom.get()" in read("crates/ui/src/widgets/feedback.rs")
+assert "fn fit_dock_popovers" in bottom
+assert 'popover.has_css_class("freequency-dock-dialog-suspended")' in instrument
+assert 'popover.add_css_class("freequency-dock-dialog-suspended")' in read("crates/ui/src/widgets/popup.rs")
+for msg in ("Audio monitoring", "Show/hide audio monitoring", "Show/hide equalizer",
+            "Expand audio monitoring", "Return audio monitoring to compact mode",
+            "Expand equalizer", "Return equalizer to compact mode"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: independent bounded dock panels, one real peak meter, lazy shared EQ editing logic, mapped/renderable subscription lifecycle and PT-BR labels. Native interaction pending.")
 

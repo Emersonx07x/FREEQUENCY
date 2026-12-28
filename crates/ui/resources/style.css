@@ -3761,6 +3761,30 @@ entry.lyrics-offset-value.flat:focus-within {
 .freequency-dock-eq .freequency-quick-eq-bands { padding: 2px 1px; }
 .freequency-dock-eq .quick-eq-frequency { font-size: 8pt; }
 .freequency-dock-eq button.quick-eq-power { min-width: 42px; }
+/* The same instruments can leave their compact slots without duplicating
+   their audio state. Floating surfaces retain the theme and tactile controls. */
+.freequency-dock-instrument-popover > contents {
+  padding: 8px;
+  border: 1px solid var(--shell-separator-color);
+  border-radius: 14px;
+  background: var(--shell-frame-bg-color);
+}
+.freequency-dock-instrument-expanded .freequency-dock-monitor {
+  border-right: 0;
+  padding: 8px;
+}
+.freequency-dock-instrument-expanded .freequency-peak-meter {
+  font-size: 13px;
+}
+.freequency-dock-instrument-expanded .freequency-peak-meter progressbar trough,
+.freequency-dock-instrument-expanded .freequency-peak-meter progressbar progress {
+  min-height: 13px;
+}
+.freequency-quick-eq.freequency-dock-eq.freequency-dock-instrument-expanded {
+  border-left: 0;
+  padding: 8px;
+}
+
 
 /* The desktop local-device selector is separate from the casting button. */
 .freequency-local-output-button {

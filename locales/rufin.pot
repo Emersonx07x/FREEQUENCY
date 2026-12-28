@@ -8263,3 +8263,15 @@ msgstr ""
 
 msgid "What's new"
 msgstr ""
+
+msgid "Expand audio monitoring"
+msgstr ""
+
+msgid "Return audio monitoring to compact mode"
+msgstr ""
+
+msgid "Expand equalizer"
+msgstr ""
+
+msgid "Return equalizer to compact mode"
+msgstr ""

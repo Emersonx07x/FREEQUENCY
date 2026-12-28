@@ -212,3 +212,26 @@ pendentes nesta etapa.
 - [ ] Testar retorno do foco/arraste/seleção após alternar a topologia;
   conferir também navegação curta e telas com cabeçalhos grandes.
 - [ ] Rodar filtro freequency_dock_ e comparar uso de recursos com 0.5.0.
+
+## Checkpoint 17 — instrumentos dB/EQ: modos independentes
+
+- [ ] Botão dB/EQ abre/fecha o instrumento correspondente; seta dB à
+  esquerda e seta EQ à direita. Clicar, Enter e Espaço alternam modo,
+  nunca desligam o instrumento. Seta para baixo retorna ao compacto.
+- [ ] Expandir cada instrumento: apenas uma apresentação, popover acima
+  da barra, núcleo central aproveita a largura liberada; fechar pelo
+  botão correspondente e reabrir no último modo usado.
+- [ ] Expandir ambos, alternar ambos e redimensionar lateral/janela;
+  quando a largura deixa de permitir, fechar temporariamente e restaurar
+  o modo pedido. Confirmar que os popovers não ficam órfãos.
+- [ ] EQ: faders maiores/valores, selecionar preset, ganho, reset com
+  confirmação/cancelamento, More e retorno ao compacto; mesma saída,
+  continuidade de valores e sem assinatura esquecida.
+- [ ] Medidor L/R e dBFS: valores compactos/expandidos consistentes com
+  o sinal; silêncio, pausa, minimizar, mudar faixa/saída, retornar.
+- [ ] Encolher altura, verificar rolagem e botões; alternar fullscreen,
+  mini-player, fechar janela e reabrir; foco/atalhos sem travamentos.
+- [ ] Notificação deve aparecer acima do dock compacto/aberto e
+  reposicionar durante mudança de altura, sem prolongar a duração.
+- [ ] Executar filtro freequency_dock_, testes do medidor/EQ e traduções
+  (msgfmt); validar renderização/posicionamento real e desempenho.

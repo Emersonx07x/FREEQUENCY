@@ -895,10 +895,7 @@ impl Shell {
         let floating = root.parent().as_ref() == Some(self.chrome.library_dock_layer.upcast_ref());
         let clearance = if floating { root.height().max(0) + 8 } else { 0 };
         self.route_viewport.set_dock_clearance(clearance);
-        let notice_margin = 109.max(clearance);
-        if self.chrome.dock_notice.margin_bottom() != notice_margin {
-            self.chrome.dock_notice.set_margin_bottom(notice_margin);
-        }
+        self.control_feedback.set_dock_clearance(clearance);
     }
 
     /// Narrow windows fold the top bar; windows too small for pages show only the mini player.
@@ -948,6 +945,7 @@ impl Shell {
         if width_changed || insets_changed {
             self.player_ui.apply_bottom_player_layout();
         }
+        self.player_ui.fit_dock_popovers(height);
     }
 
     fn apply_fullscreen_topology(&self, app_active: bool) {

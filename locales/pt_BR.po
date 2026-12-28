@@ -8757,3 +8757,15 @@ msgstr "Aumentar volume"
 
 msgid "What's new"
 msgstr "Novidades"
+
+msgid "Expand audio monitoring"
+msgstr "Expandir monitoramento de áudio"
+
+msgid "Return audio monitoring to compact mode"
+msgstr "Recolher monitoramento de áudio"
+
+msgid "Expand equalizer"
+msgstr "Expandir equalizador"
+
+msgid "Return equalizer to compact mode"
+msgstr "Recolher equalizador"

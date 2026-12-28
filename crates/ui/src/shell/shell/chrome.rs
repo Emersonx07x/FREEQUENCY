@@ -17,7 +17,6 @@ pub(crate) struct WindowChrome {
     pub(crate) app_root_overlay: gtk::Overlay,
     pub(super) app_root: gtk::Box,
     pub(super) library_dock_layer: gtk::Overlay,
-    pub(super) dock_notice: gtk::Box,
     pub(crate) app_content_overlay: gtk::Overlay,
     pub(crate) app_content_stack: gtk::Stack,
     pub(super) startup_loading_host: gtk::Box,

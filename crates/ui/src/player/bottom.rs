@@ -150,6 +150,32 @@ struct DockPanels {
 }
 
 impl DockPanels {
+    fn with(self, equalizer: bool, enabled: bool) -> Self {
+        if equalizer {
+            Self { equalizer: enabled, ..self }
+        } else {
+            Self { monitor: enabled, ..self }
+        }
+    }
+
+    fn contains(self, equalizer: bool) -> bool {
+        if equalizer { self.equalizer } else { self.monitor }
+    }
+
+    fn intersection(self, other: Self) -> Self {
+        Self {
+            monitor: self.monitor && other.monitor,
+            equalizer: self.equalizer && other.equalizer,
+        }
+    }
+
+    fn without(self, other: Self) -> Self {
+        Self {
+            monitor: self.monitor && !other.monitor,
+            equalizer: self.equalizer && !other.equalizer,
+        }
+    }
+
     fn width(self) -> i32 {
         (if self.monitor { FREEQUENCY_DOCK_MONITOR_WIDTH } else { 0 })
             + if self.equalizer { FREEQUENCY_DOCK_EQ_WIDTH } else { 0 }
@@ -205,10 +231,16 @@ pub struct PlayerControls {
     dock_monitor: gtk::Overlay,
     dock_monitor_body: gtk::Box,
     dock_monitor_button: gtk::Button,
-    dock_monitor_close: gtk::Button,
+    dock_monitor_expand: gtk::Button,
+    dock_monitor_host: gtk::ScrolledWindow,
     dock_equalizer: gtk::Overlay,
     dock_eq_host: gtk::ScrolledWindow,
     dock_eq_button: gtk::Button,
+    dock_eq_expand: gtk::Button,
+    dock_expanded_requested: Cell<DockPanels>,
+    dock_expanded_visible: Cell<DockPanels>,
+    dock_popovers: [RefCell<Option<gtk::Popover>>; 2],
+    dock_eq_presentation: RefCell<Option<Rc<dyn Fn(bool)>>>,
     dock_requested: Cell<DockPanels>,
     dock_visible: Cell<DockPanels>,
     dock_prefer_eq: Cell<bool>,
@@ -757,9 +789,9 @@ pub fn build_bottom_player(
     monitor_title.add_css_class("heading");
     monitor_title.set_xalign(0.0);
     monitor_title.set_hexpand(true);
-    let dock_monitor_close = dock_close_button();
+    let dock_monitor_expand = dock_expand_button(false);
+    header.append(&dock_monitor_expand);
     header.append(&monitor_title);
-    header.append(&dock_monitor_close);
     dock_monitor_content.append(&header);
     let dock_monitor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
     dock_monitor_body.set_vexpand(true);
@@ -771,6 +803,7 @@ pub fn build_bottom_player(
     dock_monitor.set_hexpand(false);
     dock_monitor.set_visible(false);
     let dock_eq_host = dock_panel_scroller();
+    let dock_eq_expand = dock_expand_button(true);
     let dock_equalizer = bottom_player_allocated_slot(&dock_eq_host, FREEQUENCY_DOCK_EQ_WIDTH, 1);
     dock_equalizer.set_hexpand(false);
     dock_equalizer.set_visible(false);
@@ -810,10 +843,16 @@ pub fn build_bottom_player(
         dock_monitor,
         dock_monitor_body,
         dock_monitor_button,
-        dock_monitor_close,
+        dock_monitor_expand,
+        dock_monitor_host: monitor_scroll,
         dock_equalizer,
         dock_eq_host,
         dock_eq_button,
+        dock_eq_expand,
+        dock_expanded_requested: Cell::new(DockPanels::default()),
+        dock_expanded_visible: Cell::new(DockPanels::default()),
+        dock_popovers: [RefCell::new(None), RefCell::new(None)],
+        dock_eq_presentation: RefCell::new(None),
         dock_requested: Cell::new(DockPanels::default()),
         dock_visible: Cell::new(DockPanels::default()),
         dock_prefer_eq: Cell::new(false),
@@ -1540,13 +1579,29 @@ fn dock_panel_scroller() -> gtk::ScrolledWindow {
         .build()
 }
 
-fn dock_close_button() -> gtk::Button {
+fn dock_expand_button(equalizer: bool) -> gtk::Button {
     let button = gtk::Button::from_icon_name("rufin-go-up-symbolic");
     button.add_css_class("flat");
     button.add_css_class("circular");
-    bind_widget_tooltip(&button, msgid("Close"));
-    bind_widget_accessible_label(&button, msgid("Close"));
+    sync_dock_expand_button(&button, equalizer, false);
     button
+}
+
+fn sync_dock_expand_button(button: &gtk::Button, equalizer: bool, expanded: bool) {
+    let icon = if expanded { "rufin-go-down-symbolic" } else { "rufin-go-up-symbolic" };
+    let label = match (equalizer, expanded) {
+        (false, false) => tr(msgid("Expand audio monitoring")),
+        (false, true) => tr(msgid("Return audio monitoring to compact mode")),
+        (true, false) => tr(msgid("Expand equalizer")),
+        (true, true) => tr(msgid("Return equalizer to compact mode")),
+    };
+    if button.icon_name().as_deref() != Some(icon) {
+        button.set_icon_name(icon);
+    }
+    if button.tooltip_text().as_deref() != Some(label.as_str()) {
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
+    }
 }
 
 pub fn bottom_player_layout(
@@ -2704,6 +2759,20 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
     }
 }
 
+impl Drop for PlayerControls {
+    fn drop(&mut self) {
+        for popup in &mut self.dock_popovers {
+            if let Some(popover) = popup.get_mut().take() {
+                popover.popdown();
+                popover.set_child(None::<&gtk::Widget>);
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
+            }
+        }
+    }
+}
+
 impl PlayerControls {
     /// Close and Lyrics stand in the place of what is playing.
     pub(crate) fn view_seat_shown(&self) -> bool {
@@ -2756,28 +2825,29 @@ impl crate::player::PlayerUi {
         let eq_available = freequency_dock_panels(
             available_width, dock, DockPanels { monitor: false, equalizer: true }, true,
         ).equalizer;
-        let margin = freequency_dock_margin(available_width - panels.width(), base_margin, installer);
+        // Keep expansion preference independent of the open/closed request.
+        // Expanded panels float above the bar; only compact panels reserve width.
+        let expanded = panels.intersection(player.dock_expanded_requested.get());
+        let compact_panels = panels.without(expanded);
+        let margin = freequency_dock_margin(available_width - compact_panels.width(), base_margin, installer);
         player.dock_visible.set(panels);
+        player.dock_expanded_visible.set(expanded);
         player.dock_monitor_button.set_visible(available);
         player.dock_eq_button.set_visible(eq_available);
         set_active(&player.dock_monitor_button, panels.monitor);
         set_active(&player.dock_eq_button, panels.equalizer);
         if panels.equalizer && player.dock_eq_host.child().is_none() {
             if let Some(shell) = self.shell() {
-                let close = dock_close_button();
-                let weak = player.dock_eq_button.downgrade();
-                close.connect_clicked(move |_| {
-                    if let Some(button) = weak.upgrade() {
-                        button.emit_clicked();
-                    }
-                });
-                let (editor, refresh) = super::quick_equalizer::dock_editor(&shell, close);
+                let (editor, refresh, presentation) = super::quick_equalizer::dock_editor(
+                    &shell, player.dock_eq_expand.clone(),
+                );
                 player.dock_eq_host.set_child(Some(&editor));
                 *player.dock_eq_refresh.borrow_mut() = Some(refresh);
+                *player.dock_eq_presentation.borrow_mut() = Some(presentation);
             }
         }
-        player.dock_monitor.set_visible(panels.monitor);
-        player.dock_equalizer.set_visible(panels.equalizer);
+        self.sync_dock_instrument(false, compact_panels.monitor, expanded.monitor);
+        self.sync_dock_instrument(true, compact_panels.equalizer, expanded.equalizer);
         self.refresh_dock_equalizer();
         // The overlay's allocation, rather than an invisible full-window
         // surface, limits hit testing to the floating controls.
@@ -2802,7 +2872,7 @@ impl crate::player::PlayerUi {
             player.bar.remove_css_class("freequency-desktop-dock");
         }
         self.sync_refined_progress_style();
-        let width = available_width - 2 * margin - panels.width();
+        let width = available_width - 2 * margin - compact_panels.width();
         player.dock_width.set(width);
         let density = adaptive.then(|| DockDensity::for_core(width));
         if player.dock_density.replace(density) != density {
@@ -2817,7 +2887,7 @@ impl crate::player::PlayerUi {
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
             BOTTOM_PLAYER_STRIP_HEIGHT
-        } else if dock && panels.width() > 0 {
+        } else if dock && compact_panels.width() > 0 {
             FREEQUENCY_DOCK_EXPANDED_HEIGHT
         } else if dock {
             FREEQUENCY_DOCK_HEIGHT
@@ -3127,15 +3197,145 @@ impl crate::player::PlayerUi {
     fn toggle_dock_panel(&self, equalizer: bool) {
         let player = &self.views.player_controls;
         let visible = player.dock_visible.get();
-        let mut requested = player.dock_requested.get();
-        if equalizer {
-            requested.equalizer = !visible.equalizer;
-        } else {
-            requested.monitor = !visible.monitor;
-        }
+        let requested = player.dock_requested.get().with(equalizer, !visible.contains(equalizer));
         player.dock_prefer_eq.set(equalizer);
         player.dock_requested.set(requested);
         self.apply_bottom_player_layout();
+    }
+
+    fn toggle_dock_expansion(&self, equalizer: bool) {
+        let player = &self.views.player_controls;
+        let visible = player.dock_visible.get();
+        if !visible.contains(equalizer) {
+            return;
+        }
+        let requested = player.dock_expanded_requested.get();
+        player.dock_expanded_requested.set(requested.with(equalizer, !requested.contains(equalizer)));
+        self.apply_bottom_player_layout();
+    }
+
+    /// Borrow the existing scroller into a nonmodal floating panel. There is
+    /// never a second meter/editor, nor a compact copy behind the expansion.
+    fn sync_dock_instrument(&self, equalizer: bool, compact: bool, expanded: bool) {
+        let player = &self.views.player_controls;
+        let (slot, host, anchor, arrow, popup, width, height) = if equalizer {
+            (&player.dock_equalizer, &player.dock_eq_host, &player.dock_eq_button,
+                &player.dock_eq_expand, &player.dock_popovers[1], 440, 260)
+        } else {
+            (&player.dock_monitor, &player.dock_monitor_host, &player.dock_monitor_button,
+                &player.dock_monitor_expand, &player.dock_popovers[0], 300, 150)
+        };
+        let was_expanded = popup.borrow().is_some();
+        sync_dock_expand_button(arrow, equalizer, expanded);
+        if expanded != was_expanded {
+            if expanded {
+                host.set_visible(false);
+                slot.remove_overlay(host);
+                host.set_min_content_width(width);
+                let room = self.shell().map_or(height, |shell| {
+                    (shell.chrome.window.height() - player.root.height() - 28).max(1)
+                });
+                host.set_min_content_height(height.min(room));
+                host.set_max_content_height(room);
+                host.set_propagate_natural_height(true);
+                host.add_css_class("freequency-dock-instrument-expanded");
+                if equalizer {
+                    if let Some(presentation) = player.dock_eq_presentation.borrow().as_ref() {
+                        presentation(true);
+                    }
+                }
+                let popover = gtk::Popover::builder()
+                    .autohide(false)
+                    .has_arrow(false)
+                    .position(gtk::PositionType::Top)
+                    .css_classes(["freequency-dock-instrument-popover"])
+                    .build();
+                popover.set_parent(anchor);
+                popover.set_child(Some(host));
+                *popup.borrow_mut() = Some(popover.clone());
+                host.set_visible(true);
+                // An unexpected dismissal returns to the compact state. Intentional
+                // detach takes the stored popup first, so its close signal is stale.
+                if let Some(shell) = self.shell() {
+                    let weak = Rc::downgrade(&shell.player_ui);
+                    popover.connect_closed(move |popover| {
+                        if popover.has_css_class("freequency-dock-dialog-suspended") {
+                            return;
+                        }
+                        let weak = weak.clone();
+                        let dismissed = popover.clone();
+                        glib::idle_add_local_once(move || {
+                            let Some(player) = weak.upgrade() else { return };
+                            let controls = &player.views.player_controls;
+                            let index = if equalizer { 1 } else { 0 };
+                            let current = controls.dock_popovers[index].borrow().as_ref()
+                                .is_some_and(|p| *p == dismissed);
+                            if current {
+                                player.toggle_dock_expansion(equalizer);
+                            }
+                        });
+                    });
+                    let weak = Rc::downgrade(&shell.player_ui);
+                    // Wait for the compact slot's removal and the new dock bounds.
+                    glib::idle_add_local_once(move || {
+                        let Some(player) = weak.upgrade() else { return };
+                        let controls = &player.views.player_controls;
+                        let index = if equalizer { 1 } else { 0 };
+                        let current = controls.dock_popovers[index].borrow().as_ref()
+                            .is_some_and(|p| *p == popover);
+                        if current && popover.parent().is_some_and(|anchor| anchor.is_mapped()) {
+                            popover.popup();
+                        } else if current {
+                            player.toggle_dock_expansion(equalizer);
+                        }
+                    });
+                }
+            } else if let Some(popover) = popup.take() {
+                // Stop the one mapped surface before reattaching it to its slot.
+                host.set_visible(false);
+                popover.popdown();
+                popover.set_child(None::<&gtk::Widget>);
+                if popover.parent().is_some() {
+                    popover.unparent();
+                }
+                host.set_min_content_width(-1);
+                host.set_min_content_height(-1);
+                host.set_max_content_height(-1);
+                host.set_propagate_natural_height(false);
+                host.remove_css_class("freequency-dock-instrument-expanded");
+                if equalizer {
+                    if let Some(presentation) = player.dock_eq_presentation.borrow().as_ref() {
+                        presentation(false);
+                    }
+                }
+                slot.add_overlay(host);
+                slot.set_measure_overlay(host, false);
+                slot.set_clip_overlay(host, true);
+                host.set_visible(true);
+            }
+        }
+        slot.set_visible(compact);
+    }
+
+    /// Height-only window resizes also constrain the floating editors, leaving
+    /// their scrollbars accessible instead of forcing the main window larger.
+    pub(crate) fn fit_dock_popovers(&self, window_height: i32) {
+        let player = &self.views.player_controls;
+        let room = (window_height - player.root.height() - 28).max(1);
+        for (index, host, preferred) in [
+            (0, &player.dock_monitor_host, 150),
+            (1, &player.dock_eq_host, 260),
+        ] {
+            if player.dock_popovers[index].borrow().is_none() {
+                continue;
+            }
+            let minimum = preferred.min(room);
+            if host.min_content_height() != minimum || host.max_content_height() != room {
+                host.set_min_content_height(-1);
+                host.set_max_content_height(room);
+                host.set_min_content_height(minimum);
+            }
+        }
     }
 
     /// The controls layout's buttons beside its five: the order they go up to the button row in,
@@ -3593,6 +3793,27 @@ mod tests {
                         + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING
             );
         }
+    }
+
+    #[test]
+    fn freequency_dock_instrument_modes_are_independent_and_remembered() {
+        use super::DockPanels;
+        let none = DockPanels::default();
+        let both = none.with(false, true).with(true, true);
+        let requested_modes = none.with(false, true);
+        let expanded = both.intersection(requested_modes);
+        let compact = both.without(expanded);
+        assert!(expanded.contains(false));
+        assert!(!expanded.contains(true));
+        assert!(compact.contains(true));
+        assert!(!compact.contains(false));
+        let closed = both.with(false, false);
+        assert_eq!(closed.intersection(requested_modes), none);
+        // Reopening restores the mode, and a temporarily unavailable
+        // instrument cannot reserve either presentation's physical space.
+        assert_eq!(closed.with(false, true).intersection(requested_modes), expanded);
+        assert_eq!(none.intersection(requested_modes), none);
+        assert_eq!(both.without(both), none);
     }
 
     #[test]
@@ -4150,8 +4371,10 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let left = gtk::ProgressBar::new();
     let right = gtk::ProgressBar::new();
     let label = gtk::Label::new(Some("— dBFS"));
+    let left_value = gtk::Label::new(Some("— dBFS"));
+    let right_value = gtk::Label::new(Some("— dBFS"));
     label.set_single_line_mode(true);
-    for (channel, bar) in [("L", &left), ("R", &right)] {
+    for (channel, bar, value) in [("L", &left, &left_value), ("R", &right, &right_value)] {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
         let channel = gtk::Label::new(Some(channel));
         channel.add_css_class("freequency-peak-channel");
@@ -4160,12 +4383,17 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         bar.set_valign(gtk::Align::Center);
         row.append(&channel);
         row.append(bar);
+        value.set_width_chars(10);
+        value.set_xalign(1.0);
+        value.set_visible(false);
+        row.append(value);
         meter.append(&row);
     }
     meter.append(&label);
 
     let weak_player = Rc::downgrade(&shell.player_ui);
     let weak_meter = meter.downgrade();
+    let weak_values = [left_value.downgrade(), right_value.downgrade()];
     let sync: Rc<dyn Fn()> = Rc::new(move || {
         let (Some(player), Some(meter)) = (weak_player.upgrade(), weak_meter.upgrade()) else { return };
         let controls = &player.views.player_controls;
@@ -4194,6 +4422,9 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
                 controls.volume_slot.set_clip_overlay(&meter, true);
             }
         }
+        for value in weak_values.iter().filter_map(|value| value.upgrade()) {
+            value.set_visible(controls.dock_expanded_visible.get().monitor);
+        }
         meter.set_visible(expanded || inline);
         meter.set_valign(if expanded { gtk::Align::Center } else { gtk::Align::End });
         controls.volume.set_margin_bottom(if inline { 36 } else { 0 });
@@ -4205,8 +4436,10 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let owner = shell.products.playback.clone();
     let weak_player = Rc::downgrade(&shell.player_ui);
     let weak_meter = meter.downgrade();
+    let weak_window = shell.chrome.window.downgrade();
     let active = Rc::new(move || {
-        let visible = weak_meter.upgrade().is_some_and(|meter| super::widget_can_render(&meter));
+        let visible = weak_window.upgrade().is_some_and(|window| super::widget_can_render(&window))
+            && weak_meter.upgrade().is_some_and(|meter| super::widget_can_render(&meter));
         let state = weak_player.upgrade().and_then(|player|
             player.selected_playback().map(|p| p.transport.effective_state()));
         peak_meter_wanted(visible, state)
@@ -4214,6 +4447,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let weak_left = left.downgrade();
     let weak_right = right.downgrade();
     let weak_label = label.downgrade();
+    let weak_values = [left_value.downgrade(), right_value.downgrade()];
     let reset = Rc::new(move || {
         for bar in [weak_left.upgrade(), weak_right.upgrade()].into_iter().flatten() {
             bar.set_fraction(0.0);
@@ -4222,6 +4456,9 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         }
         if let Some(label) = weak_label.upgrade() {
             label.set_text("— dBFS");
+        }
+        for value in weak_values.iter().filter_map(|value| value.upgrade()) {
+            value.set_text("— dBFS");
         }
     });
     let (weak_left, weak_right, weak_label) = (left.downgrade(), right.downgrade(), label.downgrade());
@@ -4237,6 +4474,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         })
     };
     let stop_inactive = Rc::clone(&stop);
+    let weak_values = [left_value.downgrade(), right_value.downgrade()];
     let refresh: Rc<dyn Fn()> = Rc::new(move || {
         if !active() {
             stop_inactive();
@@ -4252,6 +4490,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         let reset = Rc::clone(&reset);
         let weak_task = Rc::downgrade(&task);
         let (left, right, label) = (weak_left.clone(), weak_right.clone(), weak_label.clone());
+        let values = weak_values.clone();
         let source = glib::timeout_add_local(Duration::from_millis(150), move || {
             let _keep_measurement = &subscription;
             let Some(task) = weak_task.upgrade() else {
@@ -4274,6 +4513,9 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             for (i, bar) in [&left, &right].into_iter().enumerate() {
                 let db = peak_values.get(i).copied().filter(|v| v.is_finite());
                 bar.set_fraction(db.map_or(0., |v| ((v + 60.) / 60.).clamp(0., 1.)));
+                if let Some(value) = values[i].upgrade().filter(|value| value.is_visible()) {
+                    value.set_text(&db.map_or_else(|| "— dBFS".to_owned(), |v| format!("{v:.1} dBFS")));
+                }
                 if db.is_some_and(|v| v >= 0.) {
                     bar.add_css_class("clip");
                 } else {
@@ -4383,12 +4625,22 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
     for (equalizer, button) in [
         (false, &controls.dock_monitor_button),
         (true, &controls.dock_eq_button),
-        (false, &controls.dock_monitor_close),
     ] {
         let weak = Rc::downgrade(&shell.player_ui);
         button.connect_clicked(move |_| {
             if let Some(player) = weak.upgrade() {
                 player.toggle_dock_panel(equalizer);
+            }
+        });
+    }
+    for (equalizer, button) in [
+        (false, &controls.dock_monitor_expand),
+        (true, &controls.dock_eq_expand),
+    ] {
+        let weak = Rc::downgrade(&shell.player_ui);
+        button.connect_clicked(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.toggle_dock_expansion(equalizer);
             }
         });
     }

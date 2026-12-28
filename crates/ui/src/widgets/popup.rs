@@ -21,11 +21,22 @@ pub fn hide_popover_while_open(dialog: &impl IsA<adw::Dialog>, parent: &impl IsA
     else {
         return;
     };
+    // A floating dock editor is borrowed from its compact slot. Hiding
+    // it for a confirmation dialog is not a request to return to compact.
+    let dock_instrument = popover.has_css_class("freequency-dock-instrument-popover");
+    if dock_instrument {
+        popover.add_css_class("freequency-dock-dialog-suspended");
+    }
     popover.popdown();
     let popover = popover.downgrade();
     dialog.connect_closed(move |_| {
         if let Some(popover) = popover.upgrade() {
-            popover.popup();
+            if dock_instrument {
+                popover.remove_css_class("freequency-dock-dialog-suspended");
+            }
+            if popover.parent().is_some() {
+                popover.popup();
+            }
         }
     });
 }

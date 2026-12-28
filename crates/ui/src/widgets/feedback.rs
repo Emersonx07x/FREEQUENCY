@@ -98,7 +98,8 @@ pub struct ControlFeedbackState {
     close: glib::WeakRef<gtk::Button>,
     progress: glib::WeakRef<gtk::ProgressBar>,
     /// The notice box's distance from the overlay's bottom edge.
-    bottom: i32,
+    bottom: Cell<i32>,
+    default_bottom: i32,
     settings: Rc<SettingsState>,
 }
 
@@ -147,7 +148,8 @@ impl ControlFeedbackState {
             button: widgets.button.downgrade(),
             close: widgets.close.downgrade(),
             progress: widgets.progress.downgrade(),
-            bottom,
+            bottom: Cell::new(bottom),
+            default_bottom: bottom,
             settings,
         });
         let weak = Rc::downgrade(&state);
@@ -314,16 +316,32 @@ impl ControlFeedbackState {
         }
         progress.set_visible(notice.progress.is_some());
         card.set_cursor_from_name(notice.open.is_some().then_some("pointer"));
+        self.position_popover(&popover);
+        popover.popup();
+    }
+
+    fn position_popover(&self, popover: &gtk::Popover) {
         let Some(overlay) = popover.parent() else {
             return;
         };
         popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(
             overlay.width() / 2,
-            overlay.height() - self.bottom,
+            (overlay.height() - self.bottom.get()).max(0),
             1,
             1,
         )));
-        popover.popup();
+    }
+
+    /// The notice is a popover, not the original XML overlay box. Update
+    /// its actual anchor without rebuilding the notification or its timeout.
+    pub(crate) fn set_dock_clearance(&self, clearance: i32) {
+        let bottom = self.default_bottom.max(clearance);
+        if self.bottom.replace(bottom) != bottom {
+            if let Some(popover) = self.popover.upgrade().filter(|popover| popover.is_visible()) {
+                self.position_popover(&popover);
+                popover.present();
+            }
+        }
     }
 
     /// Shows work in progress under `key` until its result replaces it.

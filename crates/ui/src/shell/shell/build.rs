@@ -320,7 +320,6 @@ pub async fn build(
         app_root_overlay,
         app_root,
         library_dock_layer,
-        dock_notice: notice.clone(),
         app_content_overlay,
         app_content_stack,
         startup_loading_host,

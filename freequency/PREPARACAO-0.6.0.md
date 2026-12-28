@@ -362,3 +362,33 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
 - Validação GTK/Windows pendente, em particular rolagem aninhada, acesso
   à última linha por mouse/teclado, foco, hit testing, menus e transições.
   Sem disparar CI, publicar ou gerar instalador nesta etapa.
+
+## Checkpoint 17 — instrumentos dB/EQ: abrir, expandir e recolher
+
+- Os botões próprios na barra alternam instrumento aberto/fechado;
+  a seta à esquerda do monitoramento e à direita do equalizador alterna
+  compacto/expandido, com seta para baixo no expandido. Acessíveis por
+  Tab/Enter/Espaço, tooltips e nomes acessíveis em PT-BR. Os atalhos de
+  alternância já existentes continuam aproveitados.
+- O modo expandido é um popover não modal acima do botão correspondente;
+  o instrumento compacto deixa de ocupar largura. A única instância da
+  sua área rolável é transferida entre os dois hosts, mantendo o mesmo
+  medidor, faders e perfil da saída. Estado aberto e modo são independentes,
+  lembrados em memória durante a sessão, inclusive quando a largura deixa
+  de permitir o instrumento. Sem nova preferência persistente.
+- Monitor ampliado mostra leituras dBFS de L/R a partir da mesma amostra
+  e do mesmo timer; EQ ampliado mostra faders maiores, valores, presets,
+  ganho de saída e reset da projeção já existente. More mantém acesso ao
+  editor completo, e não introduz outra engine de áudio. Ciclo map/unmap e
+  janela principal renderizável controlam assinatura e medição.
+- Espaço vertical dos popovers acompanha a altura da janela; setas de
+  retorno e botão próprio fecham/recolhem sem alteração em volume ou EQ.
+  A confirmação de reset pode suspender o popover e voltar ao modo expandido.
+- Correção de integração do checkpoint 16: a notificação real é um
+  popover; atualiza-se sua âncora (não a margem da caixa XML destacada)
+  conforme a altura do dock, sem reiniciar a duração da notificação.
+- Nesta etapa mantém-se o orçamento conservador de disponibilidade dos
+  instrumentos compactos. A organização dos quatro popovers em dupla
+  coluna, conflitos e posicionamento conjunto ficam no Adaptive Quad Dock.
+  Validação de fonte concluída; Rust/GTK e homologação Windows pendentes.
+  Não iniciar CI nem publicar sem aprovação expressa.
