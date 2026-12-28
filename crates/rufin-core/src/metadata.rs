@@ -304,7 +304,10 @@ impl EditSession {
             if let Some(previous) = previous_artwork {
                 let refreshed_since = Instant::now();
                 match Self::invalidate_artwork(owner, previous).await {
-                    Ok(_) => Self::artwork_saved(owner, self.source.as_ref(), refreshed_since),
+                    Ok(_) => {
+                        Self::artwork_saved(owner, self.source.as_ref(), refreshed_since);
+                        invalidated = false;
+                    }
                     Err(error) => {
                         if result.is_ok() {
                             return Err(SourceMetadataError::SavedRefreshFailed(error));
