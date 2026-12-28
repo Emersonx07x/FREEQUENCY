@@ -561,6 +561,18 @@ impl Catalog {
         catalog: &Path,
     ) -> LibraryResult<Self> {
         let held = hold(path).await?;
+        // Never salvage a newer schema into an older one: unknown columns and
+        // tables would be discarded by recover_columns.
+        if path.exists() {
+            if let Ok(version) = Self::version(path).await {
+                if version > schema::STORE_VERSION {
+                    return Err(LibraryError::Migration(format!(
+                        "library schema {version} is newer than supported schema {}; use a compatible version",
+                        schema::STORE_VERSION
+                    )));
+                }
+            }
+        }
         // A Store without a version is new, or holds an import that stopped and rolled back.
         let current = path.exists()
             && Self::version(path)
@@ -1096,6 +1108,37 @@ mod tests {
     use super::*;
     use sqlx::Row;
     use tokio::time::{Instant, sleep, timeout};
+
+    #[tokio::test]
+    async fn installation_refuses_newer_schema_without_rebuilding() {
+        let directory = tempfile::tempdir().expect("temporary Store directory");
+        let path = directory.path().join("library.sqlite3");
+        let mut writer = open_writer(&path).await.expect("open Store");
+        sqlx::raw_sql(&format!(
+            "CREATE TABLE future_data(value TEXT); INSERT INTO future_data VALUES ('preserve'); PRAGMA user_version={};",
+            schema::STORE_VERSION + 1
+        ))
+        .execute(&mut writer)
+        .await
+        .expect("create newer schema");
+        writer.close().await.expect("close Store");
+        let result = Catalog::open_installation(
+            &path,
+            &directory.path().join("released.sqlite3"),
+            &directory.path().join("catalog.sqlite3"),
+        )
+        .await;
+        assert!(matches!(result, Err(LibraryError::Migration(_))));
+        let mut reader = SqliteConnection::connect_with(&base_options(&path).read_only(true))
+            .await
+            .expect("reopen original");
+        let value: String = sqlx::query_scalar("SELECT value FROM future_data")
+            .fetch_one(&mut reader)
+            .await
+            .expect("preserved future data");
+        assert_eq!(value, "preserve");
+        assert_eq!(schema::pragma(&mut reader, "user_version").await.unwrap(), schema::STORE_VERSION + 1);
+    }
 
     async fn catalog() -> (tempfile::TempDir, Catalog) {
         let directory = tempfile::tempdir().expect("temporary Store directory");
