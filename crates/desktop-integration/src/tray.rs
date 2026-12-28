@@ -775,7 +775,7 @@ mod native {
         #[allow(unsafe_code)]
         pub fn double_click_interval() -> std::time::Duration {
             // SAFETY: the Win32 call only reads the user's mouse setting.
-            let millis = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDoubleClickTime() };
+            let millis = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() };
             std::time::Duration::from_millis(u64::from(millis))
         }
 

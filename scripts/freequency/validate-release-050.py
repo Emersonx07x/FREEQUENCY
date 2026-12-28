@@ -389,6 +389,9 @@ assert 'self.desktop.media_controls.set_taskbar_hidden(hidden);' in tray_lifecyc
 assert 'desktop_integration::TrayIntent::PrimaryDouble' in tray_lifecycle
 assert 'clicks.double();' in tray_lifecycle and 'clicks.take_due(Instant::now())' in tray_lifecycle
 assert 'TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }' in tray_native
+assert "windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime()" in tray_native
+assert '"Win32_UI_Input_KeyboardAndMouse"' in read("crates/desktop-integration/Cargo.toml")
+assert "WindowsAndMessaging::GetDoubleClickTime" not in tray_native
 assert 'self.taskbar.DeleteTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
 assert 'self.taskbar.AddTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
 for label, translation in {
