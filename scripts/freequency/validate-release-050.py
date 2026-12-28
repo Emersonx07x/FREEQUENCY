@@ -1167,7 +1167,7 @@ assert 'tabs.add_titled(&original_page, Some("original")' in desktop_lyrics
 assert 'tabs.add_titled(&translation_page, Some("translation")' in desktop_lyrics
 assert "set_bilingual_lyrics(original, translation," in desktop_lyrics
 assert "if can_search && !local" in desktop_lyrics
-assert "pane.embed.set_sensitive(!paired)" in desktop_lyrics
+assert "pane.embed.set_sensitive(!paired || can_embed_pair)" in desktop_lyrics
 assert "draft.bundle(&edit.text)?" in editor_lyrics
 assert "files.save_bilingual_sidecar(&bundle, draft.expected.clone())" in editor_lyrics
 assert "owner.lyrics_edited" in editor_lyrics
@@ -1177,3 +1177,32 @@ assert "run_filter rufin-core freequency_local_lyrics_editor_" in test_runner
 assert "freequency_local_lyrics_editor_preserves_independent_documents" in editor_lyrics
 assert "freequency_local_lyrics_editor_refuses_blank_invalid_and_lossy_drafts" in editor_lyrics
 print("PASS: independent desktop lyric fields and bounded import, local-first loading, original-only online selection, staged bilingual validation and sidecar publication. Rust/GTK tests pending.")
+
+# FLAC/MP3 private field, surgical metadata-copy writer, and safe UI integration.
+embedded = read("crates/sources/src/file/metadata/bilingual.rs")
+assert 'const KEY: &str = "FREEQUENCY_BILINGUAL_LYRICS"' in embedded
+assert 'FileType::Flac => flac_header' in embedded and 'FileType::Mpeg => mp3_header' in embedded
+assert "frame[8] != 0 || frame[9] != 0" in embedded
+assert "magic[5] != 0" in embedded
+assert "if seen_comment" in embedded and "snapshot.is_some()" in embedded
+assert "if before.as_deref() != expected" in embedded
+assert "io::copy(&mut original, temp.as_file_mut())" in embedded
+assert "super::replace(&mut replacement, path)" in embedded
+assert "snapshot(temp.path())?.as_deref() != Some(text)" in embedded
+assert "super::read_embedded_lyrics(temp.path())?" in embedded
+assert "parsed != expected_bundle" in embedded
+assert "TagUpdate::BilingualLyrics" in read("crates/sources/src/file/metadata.rs")
+assert "bilingual_raw_values(&after) != Some(&before)" in read("crates/sources/src/file/metadata.rs")
+assert "if replaces_lyrics && bilingual_raw_values(&file).is_some()" in read("crates/sources/src/file/metadata.rs")
+assert "pub async fn save_bilingual_embedded(" in native_metadata
+assert "prepared.commit(&|| self.source" in native_metadata
+assert "check_bilingual_embedded_native(&audio)" in native_metadata
+assert "files.save_bilingual_embedded(" in editor_lyrics
+assert "embedded_snapshot.flatten()" in editor_lyrics
+assert "can_embed_pair && pane.mode() == LyricsStorage::Embedded" in desktop_lyrics
+assert "sidecar.or(embedded)" in local_reader
+for suffix in ("flac_preserves_audio_picture_and_other_tags", "mp3_preserves_audio_picture_and_other_tags",
+               "id3v24_exact_pair_and_duplicate_conflict", "reserved_invalid_comment_is_not_overwritten"):
+    assert "fn freequency_local_lyrics_embedded_" + suffix in embedded
+assert "fn freequency_local_lyrics_embedded_pair_precedes_mono_sidecar_but_not_reserved_pair" in paired
+print("PASS: dedicated FLAC/MP3 bilingual tag, bounded surgical working-copy write, legacy protection, exact collision checks, paired precedence, and eligible desktop embed selection. Rust/native tests pending.")

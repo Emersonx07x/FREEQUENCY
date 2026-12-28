@@ -339,8 +339,13 @@ pub(super) fn activate(editor: &Rc<Editor>) {
                     editor.lyrics.present.set(local || settings.text.is_some());
                     editor.lyrics.dirty.set(settings.text.is_some());
                     if pair.has_local_translation {
-                        editor.lyrics.sidecar.set_active(true);
-                        editor.lyrics.embed.set_sensitive(false);
+                        editor.lyrics.embed.set_sensitive(pair.embedded_available);
+                        if !pair.embedded_available {
+                            editor.lyrics.sidecar.set_active(true);
+                            editor.lyrics.message(&localization::tr("Bilingual lyrics will be saved in a separate file; embedding is unavailable for this track."));
+                        } else if pair.embedded_present && settings.text.is_none() {
+                            editor.lyrics.embed.set_active(true);
+                        }
                     }
                 } else if let Some(text) = &settings.text {
                     editor.lyrics.editor.set_content(text, 0);
@@ -447,20 +452,27 @@ fn stage(editor: &Editor) {
     let translation = buffer_text(&pane.translation);
     let settings = pane.bilingual.borrow();
     let paired = settings.as_ref().is_some_and(|pair| pair.has_local_translation || !translation.trim().is_empty());
+    let can_embed_pair = settings.as_ref().is_some_and(|pair| pair.embedded_available);
     pane.updating.set(true);
-    pane.embed.set_sensitive(!paired);
-    if paired {
+    pane.embed.set_sensitive(!paired || can_embed_pair);
+    if paired && !can_embed_pair {
         pane.sidecar.set_active(true);
     }
     pane.updating.set(false);
     let result = if let Some(settings) = settings.as_ref().filter(|_| paired) {
-        editor.model().set_bilingual_lyrics(original, translation, pane.language.text().to_string(), settings)
+        let storage = if can_embed_pair && pane.mode() == LyricsStorage::Embedded {
+            LyricsStorage::Embedded
+        } else {
+            LyricsStorage::Sidecar
+        };
+        editor.model().set_bilingual_lyrics(original, translation, pane.language.text().to_string(), storage, settings)
     } else {
         editor.model().set_lyrics(original, pane.mode());
         Ok(())
     };
     pane.valid.set(result.is_ok());
     match result {
+        Ok(()) if paired && !can_embed_pair => pane.message(&localization::tr("Bilingual lyrics will be saved in a separate file; embedding is unavailable for this track.")),
         Ok(()) => pane.message(""),
         Err(error) => pane.message(&error.to_string()),
     }

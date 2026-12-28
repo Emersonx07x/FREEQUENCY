@@ -311,4 +311,21 @@ mod tests {
         assert_eq!(fallback.documents()[0].lines[0].text, "Existing lyrics");
         assert_eq!(fallback.documents().len(), 1);
     }
+    #[test]
+    fn freequency_local_lyrics_embedded_pair_precedes_mono_sidecar_but_not_reserved_pair() {
+        let directory = tempfile::tempdir().unwrap();
+        let input = LocalLyricsInput {
+            audio_path: directory.path().join("Track.flac"),
+            title: "Track".into(),
+            cue_track: false,
+        };
+        std::fs::write(input.audio_path.with_extension("lrc"), "[00:01.000]Old").unwrap();
+        let embedded = pair();
+        assert_eq!(crate::local_file_lyrics(&input, || Some(embedded.clone())), Some(embedded.clone()));
+        let mut local = pair();
+        local.documents_mut()[1].lines[0].text = "Different".into();
+        std::fs::write(local_bilingual_path(&input).unwrap(), local_bilingual_ttml(&local).unwrap()).unwrap();
+        assert_eq!(crate::local_file_lyrics(&input, || Some(embedded)), Some(local));
+    }
+
 }

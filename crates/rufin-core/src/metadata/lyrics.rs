@@ -16,6 +16,10 @@ pub(super) struct BilingualDraft {
     language: String,
     base: Option<::lyrics::LyricsBundle>,
     expected: Option<String>,
+    #[serde(default)]
+    expected_embedded: Option<String>,
+    #[serde(default)]
+    embedded_allowed: bool,
 }
 
 /// Desktop-only local editor state; no change to the legacy web/mobile record.
@@ -25,8 +29,11 @@ pub struct MetadataBilingualLyrics {
     pub translation: String,
     pub language: String,
     pub has_local_translation: bool,
+    pub embedded_available: bool,
+    pub embedded_present: bool,
     base: Option<::lyrics::LyricsBundle>,
     expected: Option<String>,
+    expected_embedded: Option<String>,
 }
 
 fn invalid_bilingual() -> Error {
@@ -104,6 +111,11 @@ impl BilingualDraft {
 impl LyricsEdit {
     pub(super) fn validate_bilingual(&self) -> Result<(), Error> {
         if let Some(draft) = &self.bilingual {
+            if !matches!(self.storage, LyricsStorage::Sidecar)
+                && !(self.storage == LyricsStorage::Embedded && draft.embedded_allowed && draft.expected.is_none())
+            {
+                return Err(Error::Unavailable);
+            }
             draft.bundle(&self.text)?;
         }
         Ok(())
@@ -139,15 +151,37 @@ impl MetadataEditor {
                         has_local_translation: draft.expected.is_some() || draft.base.as_ref().is_some_and(|bundle| {
                             bundle.documents().iter().any(|doc| doc.role == LyricsRole::Translation)
                         }),
+                        embedded_available: draft.embedded_allowed,
+                        embedded_present: draft.expected_embedded.is_some(),
                         base: draft.base,
                         expected: draft.expected,
+                        expected_embedded: draft.expected_embedded,
                     }));
                 }
             }
             let stored = self.source.shared.settings.load();
             let preferred = &stored.ui.lyrics.preferences.preferred_translation_language;
             let mut language = ::lyrics::local_translation_language(preferred).unwrap_or_else(|| "pt".into());
-            let (expected, base) = files.bilingual_editor_documents(language.clone()).await?;
+            let (expected, mut base) = files.bilingual_editor_documents(language.clone()).await?;
+            // An established paired sidecar remains authoritative. Never remove or hide it
+            // merely because the user changes another metadata field.
+            let embedded_snapshot = if expected.is_none() {
+                files.bilingual_embedded_snapshot().await.ok()
+            } else {
+                None
+            };
+            let embedded_available = embedded_snapshot.is_some();
+            let expected_embedded = embedded_snapshot.flatten();
+            let embedded_present = expected_embedded.is_some();
+            if let Some(text) = &expected_embedded {
+                let exact = ::lyrics::parse_local_bilingual_ttml(::lyrics::LyricsOrigin::Local, text)
+                    .ok_or(Error::Conflict)?;
+                // Tie displayed documents to the same exact snapshot used for saving.
+                // If there was no race, keep additional companion translations we read.
+                if !base.as_ref().is_some_and(|bundle| bundle.documents().starts_with(exact.documents())) {
+                    base = Some(exact);
+                }
+            }
             let docs = base.as_ref().map_or(&[][..], |bundle| bundle.documents());
             let original = docs.iter().find(|doc| doc.role == LyricsRole::Original)
                 .map(|doc| lyrics_to_lrc_text(doc, 0)).unwrap_or_default();
@@ -159,23 +193,32 @@ impl MetadataEditor {
             }
             let translation = translated.map(|doc| lyrics_to_lrc_text(doc, 0)).unwrap_or_default();
             let has_local_translation = expected.is_some() || translated.is_some();
-            Ok(Some(MetadataBilingualLyrics { original, translation, language, has_local_translation, base, expected }))
+            Ok(Some(MetadataBilingualLyrics {
+                original, translation, language, has_local_translation,
+                embedded_available, embedded_present, base, expected, expected_embedded,
+            }))
         }).await
     }
 
     /// Stage even invalid drafts: Save must never fall back to a stale valid draft.
-    pub fn set_bilingual_lyrics(&self, original: String, translation: String, language: String, settings: &MetadataBilingualLyrics) -> Result<(), Error> {
+    pub fn set_bilingual_lyrics(&self, original: String, translation: String, language: String, storage: LyricsStorage, settings: &MetadataBilingualLyrics) -> Result<(), Error> {
         let edit = LyricsEdit {
             text: original,
-            storage: LyricsStorage::Sidecar,
-            bilingual: Some(BilingualDraft { translation, language, base: settings.base.clone(), expected: settings.expected.clone() }),
+            storage,
+            bilingual: Some(BilingualDraft {
+                translation, language, base: settings.base.clone(), expected: settings.expected.clone(),
+                expected_embedded: settings.expected_embedded.clone(),
+                embedded_allowed: settings.embedded_available,
+            }),
         };
         // Avoid parsing and serializing the entire pair on every GTK keystroke.
         // The full loss check runs in prepare_save and again before writing.
         let draft = edit.bilingual.as_ref().expect("bilingual draft");
         let valid = !edit.text.trim().is_empty() && !draft.translation.trim().is_empty()
             && edit.text.len().saturating_add(draft.translation.len()) <= ::lyrics::LOCAL_BILINGUAL_MAX_BYTES
-            && ::lyrics::local_translation_language(&draft.language).is_some();
+            && ::lyrics::local_translation_language(&draft.language).is_some()
+            && (storage == LyricsStorage::Sidecar
+                || (storage == LyricsStorage::Embedded && draft.embedded_allowed && draft.expected.is_none()));
         self.state().lyrics = Some(edit);
         if valid { Ok(()) } else { Err(invalid_bilingual()) }
     }
@@ -383,7 +426,14 @@ impl EditSession {
         if let Some(draft) = &edit.bilingual {
             let bundle = draft.bundle(&edit.text)?;
             let EditDestination::Files(files) = &self.destination else { return Err(Error::Unavailable); };
-            let (text, revision) = files.save_bilingual_sidecar(&bundle, draft.expected.clone()).await?;
+            edit.validate_bilingual()?;
+            let (text, revision) = match edit.storage {
+                LyricsStorage::Sidecar => files.save_bilingual_sidecar(&bundle, draft.expected.clone()).await?,
+                LyricsStorage::Embedded => files.save_bilingual_embedded(
+                    &owner.shared.catalog, &bundle, draft.expected_embedded.clone(),
+                ).await?,
+                _ => return Err(Error::Unavailable),
+            };
             if let Some(source) = &self.source {
                 source.refresh_written_lyrics(&owner.shared.catalog);
             }
@@ -450,12 +500,16 @@ mod tests {
             language: "pt-BR".into(),
             base: None,
             expected: None,
+            expected_embedded: None,
+            embedded_allowed: false,
         }.bundle(original).unwrap();
         let expanded = BilingualDraft {
             translation: "Uno\nDos".into(),
             language: "es".into(),
             base: Some(first.clone()),
             expected: None,
+            expected_embedded: None,
+            embedded_allowed: false,
         }.bundle(original).unwrap();
         assert_eq!(&expanded.documents()[..2], first.documents());
         assert_eq!(expanded.documents()[2].lines[0].start_millis, Some(1000));
@@ -464,6 +518,8 @@ mod tests {
             language: "pt".into(),
             base: Some(expanded.clone()),
             expected: None,
+            expected_embedded: None,
+            embedded_allowed: false,
         }.bundle(original).unwrap();
         assert_eq!(replacement.documents()[0], expanded.documents()[0]);
         assert_eq!(replacement.documents()[2], expanded.documents()[2]);
@@ -478,6 +534,8 @@ mod tests {
             language: "pt".into(),
             base: None,
             expected: None,
+            expected_embedded: None,
+            embedded_allowed: false,
         };
         let mut base = draft.bundle(original).unwrap();
         base.documents_mut()[0].lines[0].end_millis = Some(1500);

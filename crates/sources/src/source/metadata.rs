@@ -282,7 +282,12 @@ impl NativeFile {
             // A legacy one-document write would be hidden by a paired file. Never silently
             // downgrade that track, even if automatic saving or the old editor is enabled.
             tokio::task::spawn_blocking(move || {
-                if read_bilingual_sidecar_native(&audio)?.is_some() {
+                if read_bilingual_sidecar_native(&audio)?.is_some()
+                    || (tags::bilingual_embedded_format(&audio)
+                        && tags::read_embedded_lyrics(&audio).ok().flatten().is_some_and(|text| {
+                            lyrics::parse_local_bilingual_ttml(lyrics::LyricsOrigin::Local, &text).is_some()
+                        }))
+                {
                     Err(Error::Conflict)
                 } else {
                     Ok(())
@@ -694,6 +699,65 @@ impl FileEditSession {
             write_bilingual_sidecar_native(&audio, &text, expected.as_deref())?;
             Ok::<_, Error>(text)
         }).await.map_err(failure)??;
+        Ok((text, file.revision().await?))
+    }
+
+    /// A native FLAC/MP3 can hold a dedicated private bilingual tag. The exact
+    /// snapshot is retained for concurrency checks; an existing paired sidecar wins.
+    pub async fn bilingual_embedded_snapshot(&self) -> Result<Option<String>, Error> {
+        let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
+        let FileLocation::Native(audio) = &file.location else { return Err(Error::Unavailable); };
+        let audio = audio.clone();
+        tokio::task::spawn_blocking(move || {
+            check_bilingual_embedded_native(&audio)?;
+            tags::bilingual_embedded_snapshot(&audio)
+        }).await.map_err(failure)?
+    }
+
+    pub async fn save_bilingual_embedded(
+        &self,
+        catalog: &Catalog,
+        bundle: &lyrics::LyricsBundle,
+        expected: Option<String>,
+    ) -> Result<(String, Option<String>), Error> {
+        let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
+        let FileLocation::Native(audio) = &file.location else { return Err(Error::Unavailable); };
+        let text = lyrics::local_bilingual_ttml(bundle).ok_or(Error::Unavailable)?;
+        let update = TagUpdate::BilingualLyrics { text: text.clone(), expected };
+        let check_sidecar = async || {
+            let audio = audio.clone();
+            tokio::task::spawn_blocking(move || {
+                check_bilingual_embedded_native(&audio)?;
+                if read_bilingual_sidecar_native(&audio)?.is_some() {
+                    return Err(Error::Conflict);
+                }
+                Ok::<_, Error>(())
+            }).await.map_err(failure)?
+        };
+        let save = async || {
+            check_sidecar().await?;
+            let (prepared, _) = file.prepare(None).await?.mutate(update.clone(), None).await?;
+            check_sidecar().await?;
+            prepared.commit(&|| self.source.as_ref().is_some_and(|source| source.is_retired())).await
+        };
+        if let Some(source) = &self.source {
+            source.catalog_operation(catalog, async |observation| {
+                let committed = save().await?;
+                if matches!(source.implementation, Implementation::Local(_) | Implementation::Files(_)) {
+                    committed.write_catalog(source, observation).await?;
+                } else {
+                    let mut bundle = lyrics::lyrics_from_edited_text(&text);
+                    super::cache_native_lyrics(catalog, &self.media_uri, &mut bundle).await
+                        .map_err(|error| Error::SavedRefreshFailed(error.to_string()))?;
+                }
+                Ok::<_, Error>(())
+            }).await?;
+            source.refresh_written_lyrics(catalog);
+        } else {
+            save().await?;
+            file.publish_direct(catalog).await
+                .map_err(|error| Error::SavedRefreshFailed(error.to_string()))?;
+        }
         Ok((text, file.revision().await?))
     }
 
@@ -1515,6 +1579,16 @@ impl Source {
         })
         .await
     }
+}
+
+fn check_bilingual_embedded_native(audio: &Path) -> Result<(), Error> {
+    let regular = std::fs::symlink_metadata(audio).map_err(failure)?.file_type().is_file();
+    let supported = audio.extension().and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("flac") || ext.eq_ignore_ascii_case("mp3"));
+    if !regular || !supported || !tags::bilingual_embedded_format(audio) {
+        return Err(Error::Unavailable);
+    }
+    Ok(())
 }
 
 fn bilingual_native_path(audio: &Path) -> Result<PathBuf, Error> {

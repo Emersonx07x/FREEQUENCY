@@ -209,3 +209,38 @@ o workflow continua manual e condicionado às regressões.
   A seguir: incorporação bilíngue nas tags FLAC/MP3, leitura e proteção
   dos campos existentes, em cópias de trabalho. Sem push ou build
   GitHub antes de aprovação expressa após consolidação da versão.
+
+## Checkpoint 9 — incorporação bilíngue FLAC/MP3
+
+- Campo privado `FREEQUENCY_BILINGUAL_LYRICS`: comentário Vorbis em
+  FLAC e TXXX em ID3v2.3 (UTF-16) ou ID3v2.4 (UTF-8) em MP3.
+  Contém o mesmo perfil TTML local versionado e não substitui LYRICS,
+  USLT, SYLT, capas ou demais metadados. A leitura do campo válido tem
+  prioridade sobre letras mono; um arquivo bilíngue lateral válido
+  continua tendo precedência. Entrada inválida/duplicada não é aceita
+  como par, e o editor não pode substituir esse campo por uma letra mono.
+- Escrita específica por formato, limitada à região de metadados:
+  conserva os demais blocos FLAC/frames ID3 byte a byte (exceto cabeçalhos
+  de tamanho/último bloco e padding necessários), copia o áudio e as
+  tags finais sem recodificar, verifica snapshot exato, tamanho e
+  leitura de volta pelo parser nativo antes de publicar a cópia.
+  Escrita em original usa o mecanismo existente de cópia, sync, revisão
+  e substituição nativa. Metadados comuns subsequentes não podem remover
+  o campo privado silenciosamente.
+- A escolha **Incorporar na faixa** volta a estar disponível no editor
+  bilíngue para uma faixa nativa FLAC/MP3 compatível. Mantém a escolha
+  lateral quando já existe um par lateral, em formatos não suportados
+  ou estruturas que o gravador não consegue tratar sem perda. Não há
+  migração/exclusão automática de arquivos laterais. ID3v2.2, flags
+  especiais/extended headers, FLAC com prefixo ID3, tags ambíguas,
+  arquivos não regulares e limites ultrapassados são recusados.
+  Conteúdo reservado malformado não é substituído.
+- Antes da compilação, cinco testes Rust focados foram adicionados:
+  FLAC/MP3 com fixtures de silêncio gerado localmente e imagens/tags
+  de teste, integridade do áudio e metadados, conflitos, ID3v2.4,
+  campo inválido e precedência. FFprobe confirmou a estrutura e as tags
+  das fixtures. Isso não substitui a execução dos testes Rust.
+- Três validadores estáticos e sintaxe shell aprovados. Toolchain
+  Rust/GTK/Windows não disponível nesta sessão; testes nativos,
+  regressões de integração, revisão de UX e consolidação ainda
+  pendentes. Não foi feito push ou acionado build GitHub.

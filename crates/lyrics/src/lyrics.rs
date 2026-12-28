@@ -1591,7 +1591,8 @@ pub struct LocalLyricsInput {
     pub cue_track: bool,
 }
 
-/// A sidecar beside the audio file wins over embedded lyrics; CUE tracks read sidecars only.
+/// A valid paired file wins, followed by a valid embedded pair, then ordinary sidecar
+/// and mono embedded lyrics. CUE tracks read sidecars only.
 pub fn local_file_lyrics(
     input: &LocalLyricsInput,
     embedded: impl FnOnce() -> Option<Lyrics>,
@@ -1610,7 +1611,11 @@ pub fn local_file_lyrics(
     if input.cue_track {
         return sidecar;
     }
-    sidecar.or_else(embedded)
+    let embedded = embedded();
+    if embedded.as_ref().is_some_and(|bundle| crate::local_bilingual_ttml(bundle).is_some()) {
+        return embedded;
+    }
+    sidecar.or(embedded)
 }
 
 /// File-safe canonical primary language, shared with the bilingual importer.

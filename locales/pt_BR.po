@@ -8601,3 +8601,6 @@ msgstr "Importar letras de arquivo"
 
 msgid "Both lyric fields must contain supported plain or line-timed lyrics. Existing rich lyrics cannot be overwritten here."
 msgstr "Os dois campos precisam conter letras em texto simples ou sincronizadas por linha. Letras com formatação avançada não podem ser sobrescritas aqui."
+
+msgid "Bilingual lyrics will be saved in a separate file; embedding is unavailable for this track."
+msgstr "As letras bilíngues serão salvas em um arquivo separado; a incorporação não está disponível para esta faixa."
