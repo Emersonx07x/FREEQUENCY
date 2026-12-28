@@ -53,7 +53,7 @@
                       </object>
                     </child>
                     <child type="overlay">
-                      <object class="GtkImage">
+                      <object class="GtkImage" id="brand_art">
                         <property name="icon-name">local.freequency.player</property>
                         <property name="pixel-size">144</property>
                         <property name="halign">center</property>

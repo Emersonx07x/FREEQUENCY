@@ -148,3 +148,13 @@ pendentes nesta etapa.
 - [ ] Teclado, foco, alto contraste, temas claro/escuro, perfil econômico e redimensionamento.
 - [ ] Confirmar ausência de recorte e sobreposição dos controles de letras em largura estreita e de novo painel superior.
 - [ ] Rodar `freequency_panel_edge_`, incluindo a verificação dos ícones compilados.
+
+## Checkpoint 12 — hover do escorpião
+
+- [ ] Hover e clique nos dois tamanhos do logo: sem fundo quadrado e sem mudança de tamanho/posição.
+- [ ] Neon ligado (discreto, equilibrado e imersivo): realce segue silhueta e cor do tema.
+- [ ] Neon desligado: apenas brilho discreto, sem halo colorido; alto contraste e perfil econômico.
+- [ ] Sair com ponteiro, recolher/expandir e restaurar sidebar: efeito não fica preso.
+- [ ] Tab/Enter: contorno de foco continua visível e ação de reconhecimento funciona.
+- [ ] Reconhecimento ativo/cancelado/concluído: indicador compacto continua correto.
+- [ ] Rodar `freequency_brand_hover_` no gate Windows.

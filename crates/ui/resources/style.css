@@ -5321,24 +5321,19 @@ row .plugin-lines text { background: transparent; }
 }
 
 /* Recognition actions sit above navigation, never inside the ordered routes.
-   The wide action is transparent so the existing brand art and glow stay. */
+ * Hover/press must not paint their rectangular hit targets. */
+button.freequency-recognition-brand,
+button.freequency-recognition-rail {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  transition: none;
+}
 button.freequency-recognition-brand {
   padding: 0;
   min-width: 0;
   min-height: 0;
-  background: transparent;
-  border: none;
-  box-shadow: none;
   border-radius: 14px;
-}
-button.freequency-recognition-brand:hover,
-button.freequency-recognition-rail:hover {
-  background: color-mix(in srgb, var(--accent-bg-color) 9%, transparent);
-}
-button.freequency-recognition-brand:focus-visible,
-button.freequency-recognition-rail:focus-visible {
-  outline: 2px solid var(--accent-color);
-  outline-offset: -2px;
 }
 button.freequency-recognition-rail {
   min-width: 44px;
@@ -5346,8 +5341,28 @@ button.freequency-recognition-rail {
   padding: 2px;
   border-radius: 10px;
 }
-/* A static icon-shadow follows the alpha silhouette, not a separate ring.
-   The recognition dot is independent of the decorative neon preference. */
+button.freequency-recognition-brand:hover,
+button.freequency-recognition-brand:active,
+button.freequency-recognition-rail:hover,
+button.freequency-recognition-rail:active {
+  background: transparent;
+  box-shadow: none;
+}
+/* Keyboard focus still needs a clearly visible target; ordinary hover
+ * only brightens the art itself. */
+button.freequency-recognition-brand:focus-visible,
+button.freequency-recognition-rail:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: -2px;
+}
+image.freequency-brand.recognition-hover,
+button.freequency-recognition-rail:hover image {
+  filter: brightness(1.07);
+  transition: none;
+}
+/* The wide mark already uses a cached alpha-distance mask. The compact
+ * mark uses a static icon-shadow around its own alpha silhouette. The
+ * recognition dot remains independent of the decorative neon setting. */
 button.freequency-recognition-rail.scorpion-neon:hover image {
   -gtk-icon-shadow: 0 0 2px color-mix(in srgb, var(--accent-color) 65%, transparent);
 }

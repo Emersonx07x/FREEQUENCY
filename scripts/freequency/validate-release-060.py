@@ -1494,3 +1494,24 @@ assert "freequency_panel_edge_icons_are_compiled_resources" in read("crates/ui/s
 # Worst-case white artwork under the 85%-opaque dark background.
 assert (luminance("#ffffff") + 0.05) / (luminance("#343434") + 0.05) > 7
 print("PASS: sidebar control icons, static dimensions, photo-safe contrast, focus and existing resource test gate (source checks only).")
+
+# The mark, not the rectangular button, receives the pointer hover feedback.
+brand_art = navigation_ui.find(".//object[@id='brand_art']")
+assert brand_art.find("property[@name='icon-name']").text == "local.freequency.player"
+assert brand_art.find("property[@name='pixel-size']").text == "144"
+hover_block = css.split("button.freequency-recognition-brand:hover,", 1)[1].split("}", 1)[0]
+assert "background: transparent;" in hover_block
+assert "box-shadow: none;" in hover_block
+assert "button.freequency-recognition-brand:active" in hover_block
+assert "button.freequency-recognition-rail:active" in hover_block
+assert "image.freequency-brand.recognition-hover," in css
+assert "filter: brightness(1.07);" in css
+assert "button.freequency-recognition-brand:focus-visible" in css
+assert 'art.add_css_class("recognition-hover")' in nav
+assert 'art.remove_css_class("recognition-hover")' in nav
+assert "connect_state_flags_changed" in nav
+brand_glow = read("crates/ui/src/shell/shell/brand_glow.rs")
+assert "(strength * 1.12).min(1.0)" in brand_glow
+assert "freequency_brand_hover_strength_is_bounded_and_reversible" in brand_glow
+assert "run_filter ui freequency_brand_hover_" in test_runner
+print("PASS: transparent scorpion hit targets, art-only hover, bounded existing silhouette illumination, keyboard focus and neon setting (source checks only).")

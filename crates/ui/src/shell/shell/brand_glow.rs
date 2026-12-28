@@ -111,6 +111,11 @@ impl Glow {
     }
 }
 
+// Hover only brightens the already enabled contour, within its normal limit.
+fn hover_strength(strength: f64, hovered: bool) -> f64 {
+    if hovered { (strength * 1.12).min(1.0) } else { strength }
+}
+
 pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
     let glow = Glow::load();
     let available = glow.is_some();
@@ -123,7 +128,11 @@ pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
         }
         let animated = settings.appearance.freequency_neon_animated
             && area.settings().is_gtk_enable_animations();
-        let strength = settings.appearance.freequency_intensity.glow_strength();
+        let hovered = shell.navigation_view.recognition_brand_button.state_flags()
+            .contains(gtk::StateFlags::PRELIGHT);
+        let strength = hover_strength(
+            settings.appearance.freequency_intensity.glow_strength(), hovered,
+        );
         drop(settings);
         let phase = animated.then(|| area.frame_clock().map_or(0, |c| c.frame_time())
             as f64 / 1e6 * 1.4);
@@ -190,6 +199,15 @@ pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn freequency_brand_hover_strength_is_bounded_and_reversible() {
+        for base in [0.40, 0.72, 1.0] {
+            let hovered = super::hover_strength(base, true);
+            assert!(hovered >= base && hovered <= 1.0);
+            assert_eq!(super::hover_strength(base, false), base);
+        }
+    }
+
     #[test]
     fn glow_follows_shape_without_filling_logo() {
         let size = 24;

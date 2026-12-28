@@ -82,6 +82,7 @@ pub(crate) struct NavigationWidgets {
     pub(super) left_resize_handle: gtk::Box,
     pub(super) normal_nav_panel: gtk::Box,
     pub(super) brand_neon: gtk::DrawingArea,
+    pub(super) brand_art: gtk::Image,
     pub(super) recognition_brand_button: gtk::Button,
     pub(super) recognition_rail_button: gtk::Button,
     pub(super) recognition_rail_indicator: gtk::Box,
@@ -641,6 +642,28 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
     super::brand_glow::install(shell, &shell.navigation_view.brand_neon);
+    // The wide button overlays the art rather than owning it. Relay only
+    // changes of pointer-hover state to the image and existing glow surface.
+    let brand_art = shell.navigation_view.brand_art.downgrade();
+    let brand_neon = shell.navigation_view.brand_neon.downgrade();
+    shell.navigation_view.recognition_brand_button.connect_state_flags_changed(
+        move |button, previous| {
+            let hover = gtk::StateFlags::PRELIGHT;
+            if !(previous ^ button.state_flags()).intersects(hover) {
+                return;
+            }
+            if let Some(art) = brand_art.upgrade() {
+                if button.state_flags().contains(hover) {
+                    art.add_css_class("recognition-hover");
+                } else {
+                    art.remove_css_class("recognition-hover");
+                }
+            }
+            if let Some(area) = brand_neon.upgrade() {
+                area.queue_draw();
+            }
+        },
+    );
     shell.navigation_view.recognition_rail_indicator.set_visible(false);
     #[cfg(target_os = "windows")]
     {

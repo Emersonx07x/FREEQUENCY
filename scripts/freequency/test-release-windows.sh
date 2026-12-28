@@ -26,6 +26,7 @@ run_filter() {
 run_filter rufin-core every_setting_is_a_choice_or_state
 run_filter rufin-core freequency_connect_shortcuts_
 run_filter ui freequency_panel_edge_
+run_filter ui freequency_brand_hover_
 run_filter ui freequency_album_
 run_filter ui freequency_library_grid_
 run_filter ui collection_grid_columns_follow_the_shared_card_width_band

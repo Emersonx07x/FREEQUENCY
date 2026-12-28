@@ -237,3 +237,20 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   verificados no gate de regressão e contraste teórico no validador.
 - Validação de renderização GTK/Windows e clique com foto/vídeo,
   perfil econômico e painel estreito pendente.
+
+## Checkpoint 12 — hover do emblema FREEQUENCY
+
+- Remove fundo retangular nos estados normal, hover e pressionado dos
+  dois botões de reconhecimento. Preserva área clicável, imagens e
+  dimensões existentes, ações e indicador de reconhecimento ativo.
+- Arte recebe luminosidade estática de 7% durante hover. No modo
+  expandido, a mudança de estado também invalida o desenho existente:
+  aumenta em até 12% a intensidade do neon ativo, limitada ao valor
+  máximo original e usando sua máscara de silhueta já calculada.
+  No compacto, mantém sombra estática da própria transparência.
+- Neon desativado: apenas luminosidade, sem halo colorido. Alto
+  contraste mantém as regras de supressão de neon. Anel de foco
+  do teclado preservado, separado do hover; não surge fundo quadrado.
+- Nenhuma nova animação, aquisição de textura, timer ou alteração na
+  geometria da barra lateral. Teste de limite/reversibilidade no gate;
+  validação de CSS estática e teste visual GTK/Windows pendentes.
