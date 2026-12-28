@@ -136,3 +136,21 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   estáticos e sintaxe shell; requer homologação GTK/Windows,
   em especial larguras pequenas, altura reduzida e rolagem externa,
   vídeo, popovers, foco, editor de sincronização e restauração de layout.
+
+## Checkpoint 7 — filtros e pesquisas concorrentes
+
+- Cada leitura de página conserva as opções solicitadas enquanto está
+  pendente, reutilizando o cancelamento e a geração já existentes.
+  Alterações rápidas de chips, popover, pesquisa, ordenação e atualização
+  não voltam às opções antigas da página exibida. Uma leitura parcial
+  de lançamentos não substitui uma leitura completa ainda pendente.
+- Os chips apresentados, os itens selecionáveis, a reprodução e as
+  listas salvas continuam vinculados à página efetivamente carregada.
+  Em falha ou cancelamento final, as opções pendentes são descartadas.
+  A atualização com filtros diferentes começa no topo, como a pesquisa.
+- Dois testes Rust adicionados ao grupo existente
+  `freequency_library_grid_`: sequência de duas remoções + pesquisa,
+  retorno às opções exibidas sem pendência e precedência da leitura
+  integral. São testes da lógica de composição, não testes GTK.
+- Sem mudanças em banco, preferências, engine de áudio ou branch 0.5.0.
+  Compilação Rust e teste interativo continuam pendentes.

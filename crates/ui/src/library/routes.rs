@@ -102,8 +102,8 @@ impl PageReads {
     fn wanted(&self) -> Option<OpenOptions> {
         self.0
             .rows
-            .view()
-            .map(|view| (self.0.wanted)(view.options()))
+            .requested_options()
+            .map(|options| (self.0.wanted)(&options))
     }
 
     fn applied(&self) -> impl FnOnce(Opened) + 'static {

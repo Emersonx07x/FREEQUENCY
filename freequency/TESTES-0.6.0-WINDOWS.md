@@ -78,3 +78,19 @@ pendentes nesta etapa.
   confirmar letras não sobrepostas pelos controles do cabeçalho.
 - [ ] Confirmar fullscreen, modo Capa, controles da fila fullscreen,
   layouts persistidos, reabertura e regressões da 0.5.0 sem mudanças.
+
+## Adaptive Library Grid — checkpoint 7 (concorrência)
+
+- [ ] Em biblioteca grande, ativar dois filtros disponíveis; remover
+  rapidamente ambos antes de a leitura terminar. Digitar pesquisa ou
+  mudar ordenação entre os cliques: resultado final sem reativar filtros.
+- [ ] Abrir/fechar popover durante leitura, alterar um filtro adicional
+  ou Reset; verificar que gêneros, anos, avaliação e demais filtros não
+  voltam ao estado anterior por resposta atrasada.
+- [ ] Com filtros ativos, provocar atualização da biblioteca enquanto
+  a pesquisa carrega. Verificar resultado final, posição no topo e
+  seleção/reprodução coerentes com os itens efetivamente exibidos.
+- [ ] Alternar categorias de lançamentos e pesquisa na página do artista
+  em sequência; confirmar atualização completa e parcial corretas.
+- [ ] Simular erro de leitura/saída da página antes de conclusão; reabrir
+  e verificar ausência de filtro pendente residual ou resposta órfã.

@@ -445,6 +445,30 @@ impl<T> State<T> {
     }
 }
 
+/// The in-flight request owns its options until the latest read finishes. The
+/// displayed View remains the source of truth for rows, playback and selection.
+struct PendingPageRead {
+    cancel: ReadCancellation,
+    task: tokio::task::AbortHandle,
+    options: OpenOptions,
+    kind: Reread,
+}
+
+fn requested_page_options(
+    pending: Option<&OpenOptions>,
+    shown: impl FnOnce() -> Option<OpenOptions>,
+) -> Option<OpenOptions> {
+    pending.cloned().or_else(shown)
+}
+
+fn page_read_kind(requested: Reread, pending: Option<Reread>) -> Reread {
+    if pending == Some(Reread::Page) {
+        Reread::Page
+    } else {
+        requested
+    }
+}
+
 mod imp {
     use super::*;
     use gio::subclass::prelude::*;
@@ -461,7 +485,7 @@ mod imp {
         pub(super) disc_titles: RefCell<Vec<library::DiscTitle>>,
         pub(super) collection_selection:
             RefCell<Option<crate::widgets::selection::CollectionSelection>>,
-        pub(super) reread: RefCell<Option<(ReadCancellation, tokio::task::AbortHandle)>>,
+        pub(super) reread: RefCell<Option<PendingPageRead>>,
         pub(super) reread_generation: Cell<u64>,
         /// The committed changes its rows show.
         pub(super) shown: rufin_core::shown::ShownChanges,
@@ -498,9 +522,9 @@ mod imp {
             if let Some(demand) = self.demand.borrow_mut().take() {
                 demand.abort();
             }
-            if let Some((cancel, task)) = self.reread.borrow_mut().take() {
-                cancel.cancel();
-                task.abort();
+            if let Some(pending) = self.reread.borrow_mut().take() {
+                pending.cancel.cancel();
+                pending.task.abort();
             }
             self.start.borrow_mut().take();
             self.playing.borrow_mut().take();
@@ -1161,6 +1185,17 @@ impl Rows<Row> {
         })
     }
 
+    /// Options for the next request, not necessarily the options of the rows
+    /// currently displayed. A later search or filter edit must build on these.
+    pub fn requested_options(&self) -> Option<OpenOptions> {
+        use glib::subclass::prelude::ObjectSubclassIsExt;
+        let pending = self.list.imp().reread.borrow();
+        requested_page_options(
+            pending.as_ref().map(|pending| &pending.options),
+            || self.view().map(|view| view.options().clone()),
+        )
+    }
+
     /// Everything the page lists, in the order and filter it shows.
     pub fn whole_selection(&self) -> Option<crate::widgets::selection::TrackSelectionSnapshot> {
         let view = self.view()?;
@@ -1303,9 +1338,12 @@ impl Rows<Row> {
             return;
         };
         let imp = self.list.imp();
-        if let Some((cancel, task)) = imp.reread.borrow_mut().take() {
-            cancel.cancel();
-            task.abort();
+        let pending = imp.reread.borrow_mut().take();
+        // A releases-only request must not replace an unfinished full page read.
+        let read = page_read_kind(read, pending.as_ref().map(|pending| pending.kind));
+        if let Some(pending) = pending {
+            pending.cancel.cancel();
+            pending.task.abort();
         }
         let generation = imp.reread_generation.get().wrapping_add(1);
         imp.reread_generation.set(generation);
@@ -1313,6 +1351,7 @@ impl Rows<Row> {
         let reading = view.owner().reading();
         let task = runtime.spawn({
             let cancel = cancel.clone();
+            let options = options.clone();
             async move {
                 match read {
                     Reread::Page => view.reread(options, window, &cancel).await,
@@ -1320,7 +1359,12 @@ impl Rows<Row> {
                 }
             }
         });
-        imp.reread.replace(Some((cancel, task.abort_handle())));
+        imp.reread.replace(Some(PendingPageRead {
+            cancel,
+            task: task.abort_handle(),
+            options,
+            kind: read,
+        }));
         let list = self.list.downgrade();
         glib::spawn_future_local(async move {
             let result = task.await;
@@ -1348,7 +1392,9 @@ impl Rows<Row> {
     /// search moved since the read it shows.
     pub fn refresh(&self, options: OpenOptions, apply: impl FnOnce(Opened) + 'static) {
         let Some(view) = self.view() else { return };
-        let window = if options.filter == view.options().filter {
+        let window = if options.filter == view.options().filter
+            && options.filters == view.options().filters
+        {
             self.live_window()
         } else {
             library::RouteSeedWindow::top()
@@ -1363,10 +1409,12 @@ impl Rows<Row> {
         apply: impl FnOnce(Opened) + 'static,
     ) {
         let Some(view) = self.view() else { return };
-        if let Some(read) = view.settings_reread(settings) {
+        if let Some(read) = view.settings_reread(settings)
+            && let Some(options) = self.requested_options()
+        {
             self.reread(
                 read,
-                view.options().clone(),
+                options,
                 library::RouteSeedWindow::top(),
                 apply,
             );
@@ -1419,5 +1467,53 @@ impl Rows<Row> {
                 }),
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod freequency_page_read_tests {
+    use super::{OpenOptions, Reread, page_read_kind, requested_page_options};
+    use rufin_core::filters::ListFilter;
+
+    #[test]
+    fn freequency_library_grid_pending_filters_survive_two_removals_and_search() {
+        let mut displayed = OpenOptions::default();
+        displayed.filters.favorites = true;
+        displayed.filters.videos = true;
+        let mut first = requested_page_options(None, || Some(displayed.clone())).unwrap();
+        first.filters = first.filters.without(ListFilter::Favorites);
+        let mut second =
+            requested_page_options(Some(&first), || Some(displayed.clone())).unwrap();
+        second.filters = second.filters.without(ListFilter::Videos);
+        let mut search =
+            requested_page_options(Some(&second), || Some(displayed.clone())).unwrap();
+        search.filter = "search".to_string();
+        assert!(!search.filters.favorites);
+        assert!(!search.filters.videos);
+        assert!(displayed.filters.favorites && displayed.filters.videos);
+        assert!(displayed.filter.is_empty());
+
+        // If the latest read fails or is cancelled, its pending options are
+        // discarded and subsequent edits start from the displayed rows.
+        let fallback = requested_page_options(None, || Some(displayed.clone())).unwrap();
+        assert!(fallback.filters.favorites && fallback.filters.videos);
+        assert!(requested_page_options(None, || None).is_none());
+    }
+
+    #[test]
+    fn freequency_library_grid_pending_full_read_is_not_narrowed_to_releases() {
+        assert_eq!(
+            page_read_kind(Reread::Releases, Some(Reread::Page)),
+            Reread::Page
+        );
+        assert_eq!(
+            page_read_kind(Reread::Page, Some(Reread::Releases)),
+            Reread::Page
+        );
+        assert_eq!(
+            page_read_kind(Reread::Releases, Some(Reread::Releases)),
+            Reread::Releases
+        );
+        assert_eq!(page_read_kind(Reread::Releases, None), Reread::Releases);
     }
 }

@@ -126,6 +126,19 @@ impl ToolbarFilters {
         ))
     }
 
+    /// The desired filter state, including a read not displayed yet. Keep the
+    /// chips and saved list tied to the displayed View until the read succeeds.
+    fn requested(&self) -> Option<(FilterSupport, ListFilters)> {
+        let page = self.page()?;
+        let view = page.rows().view()?;
+        let options = page.rows().requested_options()?;
+        let route = view.route();
+        Some((
+            filter_support(route, options.category),
+            options.filters.offered(route, options.category),
+        ))
+    }
+
     /// The list the page is saved as, where it is one a pin can keep.
     fn saved(&self) -> Option<rufin_core::saved::SavedList> {
         let view = self.page()?.rows().view()?;
@@ -242,7 +255,7 @@ impl ToolbarFilters {
                     return;
                 };
                 chip.add_css_class("leaving");
-                if let Some((_, set)) = filters.shown() {
+                if let Some((_, set)) = filters.requested() {
                     filters.apply(set.without(kind));
                 }
             });
@@ -255,10 +268,12 @@ impl ToolbarFilters {
     fn changer(self: &Rc<Self>, set: &Rc<RefCell<ListFilters>>) -> Change {
         let (weak, set) = (Rc::downgrade(self), Rc::clone(set));
         Rc::new(move |change: &dyn Fn(&mut ListFilters)| {
-            change(&mut set.borrow_mut());
-            let changed = set.borrow().clone();
-            if let Some(filters) = weak.upgrade() {
-                filters.apply(changed);
+            if let Some(filters) = weak.upgrade()
+                && let Some((_, mut wanted)) = filters.requested()
+            {
+                change(&mut wanted);
+                set.replace(wanted.clone());
+                filters.apply(wanted);
             }
         })
     }
@@ -310,7 +325,7 @@ impl ToolbarFilters {
         at: Option<gdk::Rectangle>,
         kind: ListFilter,
     ) {
-        let (_, set) = self.shown().unwrap_or_default();
+        let (_, set) = self.requested().unwrap_or_default();
         let popover = gtk::Popover::new();
         let content: gtk::Widget = match kind {
             ListFilter::Favorites | ListFilter::Downloaded | ListFilter::Videos => return,
@@ -414,7 +429,7 @@ impl ToolbarFilters {
 
     /// Opens every filter the page offers over `parent`, the toolbar's button.
     fn present(self: &Rc<Self>, parent: &gtk::Widget) {
-        let (support, set) = self.shown().unwrap_or_default();
+        let (support, set) = self.requested().unwrap_or_default();
         let builder = crate::ui_resource::builder(RESOURCE);
         let stack: gtk::Stack = object(&builder, RESOURCE, "filters");
         let favorites: adw::SwitchRow = object(&builder, RESOURCE, "favorites");

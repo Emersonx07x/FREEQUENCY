@@ -1383,3 +1383,28 @@ assert right_panel.count("QueuePanel::new(true)") == 1
 assert "queue_visible: true" in read("crates/rufin-core/src/settings/right_panel.rs")
 assert pt[(None, "Show in right sidebar")][1]
 print("PASS: library queue button, borrowed sidebar panel, temporary pin suppression, explicit pin action, close/unmap recovery and existing fullscreen/default preference (source checks only).")
+
+# Pending options belong to the existing generation/cancellation lifecycle;
+# the displayed View remains authoritative for selection and playback.
+view_model = read("crates/ui/src/widgets/view_model.rs")
+page_routes = read("crates/ui/src/library/routes.rs")
+toolbar_filters = read("crates/ui/src/library/filters.rs")
+for token in (
+    "struct PendingPageRead",
+    "requested_page_options(",
+    "pending.as_ref().map(|pending| &pending.options)",
+    "page_read_kind(read, pending.as_ref().map(|pending| pending.kind))",
+    "pending.cancel.cancel()",
+    "pending.task.abort()",
+    "imp.reread.replace(Some(PendingPageRead",
+    "options.filters == view.options().filters",
+    "freequency_library_grid_pending_filters_survive_two_removals_and_search",
+    "freequency_library_grid_pending_full_read_is_not_narrowed_to_releases",
+):
+    assert token in view_model, token
+assert view_model.index("if list.imp().reread_generation.get() != generation") < view_model.index("list.imp().reread.borrow_mut().take()")
+assert ".requested_options()" in page_routes
+assert "filters.requested()" in toolbar_filters
+assert "let (support, set) = self.shown().unwrap_or_default();" in toolbar_filters
+assert "run_filter ui freequency_library_grid_" in test_runner
+print("PASS: pending page options, cancellation generation, cumulative filter edits, displayed view isolation and existing regression gate (source checks only).")
