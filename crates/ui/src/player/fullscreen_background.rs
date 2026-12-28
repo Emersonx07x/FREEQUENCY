@@ -298,12 +298,14 @@ impl FullscreenBackground {
                 .start_time
                 .get()
                 .is_some_and(|start| start.elapsed() < TRANSITION);
-            if fading {
+            let animate = self.settings().is_gtk_enable_animations()
+                && super::widget_can_render(self);
+            if fading && animate {
                 // A cover that comes during a crossfade, such as the full one after its
                 // preview, is what it fades to; the one leaving goes on leaving.
                 imp.target_color.set(color);
                 *imp.current_texture.borrow_mut() = bg_texture;
-            } else if imp.current_texture.borrow().is_none() || color_distance < 0.03 {
+            } else if !animate || imp.current_texture.borrow().is_none() || color_distance < 0.03 {
                 // The first cover, or the same one again, shows at once.
                 imp.previous_color.set(color);
                 imp.current_color.set(color);
@@ -311,6 +313,9 @@ impl FullscreenBackground {
                 *imp.current_texture.borrow_mut() = bg_texture;
                 imp.previous_texture.borrow_mut().take();
                 imp.start_time.set(None);
+                if let Some(tick) = imp.tick_id.borrow_mut().take() {
+                    tick.remove();
+                }
             } else {
                 imp.previous_color.set(self.shown_color());
                 *imp.previous_texture.borrow_mut() = imp.current_texture.borrow().clone();
