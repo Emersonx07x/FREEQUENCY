@@ -116,3 +116,33 @@ o workflow continua manual e condicionado às regressões.
   tradução independentes, prioridade local, gravação direta em áudio
   adiada para 0.5.1). Ao consolidar a versão, aguardar aprovação expressa
   do usuário antes de qualquer operação que acione compilação no GitHub.
+
+## Checkpoint 6 — leitura bilíngue e prioridade local
+
+- A leitura de reprodução reconhece `Faixa.translation.pt.lrc` (idioma
+  selecionado, código primário normalizado; por exemplo pt-BR/por → pt).
+  Procura pelo nome do arquivo antes do título, em até quatro caminhos
+  explícitos, com limite de 2 MiB e UTF-8. CUE usa apenas o título da faixa.
+  Não percorre a pasta inteira; a busca de companion só ocorre quando
+  tradução está habilitada. Um documento bilíngue local válido tem
+  prioridade sobre o companion.
+- Original e tradução permanecem documentos separados. A tradução em
+  texto simples herda tempos de linhas apenas quando a quantidade de
+  linhas não vazias coincide; LRC com tempos próprios ou parciais conserva
+  a sincronização. Nenhum tempo é inventado para contagens incompatíveis.
+- Com tradução habilitada, a letra local original não é substituída pela
+  preferência por karaoke/resultado externo. Se o idioma solicitado
+  estiver localmente disponível, não há necessidade de consulta externa.
+  Quando ausente, cache/fonte/provedor podem fornecer apenas a tradução
+  desse idioma. A combinação fica na projeção atual, com origem local,
+  sem gravação automática em arquivo ou cache externo combinado.
+  Modo privado, supressão de busca e demais regras existentes mantidos.
+- A leitura normal de letras, quando a tradução está desativada, e as
+  regras de karaoke sem tradução permanecem inalteradas.
+- Quatro testes Rust novos em dois filtros `freequency_local_lyrics_`
+  (crates lyrics e rufin-core); três validadores estáticos e sintaxe shell
+  passaram. Testes Rust/nativos ainda não executados.
+- Próximo: editor com campos independentes e gravação local bilíngue
+  atômica em `Faixa.freequency.ttml`, preservando as tags e arquivos
+  originais; incorporação direta em FLAC/MP3 fica para 0.5.1.
+  A compilação no GitHub continua bloqueada até autorização expressa.

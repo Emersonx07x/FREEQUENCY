@@ -1078,3 +1078,43 @@ assert lyric_label.find("./property[@name='lines']").text == "2"
 assert lyric_label.find("./property[@name='ellipsize']").text == "end"
 assert len(bottom_ui.findall(".//object[@id='seek_preview']")) == 1
 print("PASS: one time/lyric hover bubble, current-media timing and offset, bounded anchor, no hover lookup/seek/timer, dismissal on discontinuities and preserved video fallback. Native GTK interaction pending.")
+
+# Local bilingual reading: explicit language companion and no automatic overwrite.
+lyrics_code = read("crates/lyrics/src/lyrics.rs")
+lyrics_core = read("crates/rufin-core/src/lyrics/mod.rs")
+source_code = read("crates/sources/src/source.rs")
+local_translation = lyrics_code.split("pub fn local_file_lyrics_with_translation(", 1)[1].split("pub fn lyrics_from_edited_text", 1)[0]
+assert "local_file_lyrics(input, embedded)?" in local_translation
+assert "local_translation_candidates(input, &language)" in local_translation
+assert 'format!("{base}.translation.{language}.{extension}")' in local_translation
+assert "read_text_file_bounded(path, LOCAL_LYRICS_MAX_BYTES)" in local_translation
+assert "read_dir" not in local_translation
+assert "(!input.cue_track)" in local_translation
+assert "language.and_then(local_translation_language)" in local_translation
+translation_document = lyrics_code.split("pub fn local_translation_document(", 1)[1].split("pub fn local_file_lyrics_with_translation(", 1)[0]
+assert "translation.role = LyricsRole::Translation" in translation_document
+assert "line.start_millis.is_none()" in translation_document
+assert "count == original_lines.clone().count()" in translation_document
+assert "translated.start_millis = source.start_millis" in translation_document
+assert "translated.end_millis = source.end_millis" in translation_document
+assert "local_file_lyrics_with_translation(&input, translation_language.as_deref()" in source_code
+assert "request.plan.translations().wanted().then(|| request.plan.preferred_translation_language())" in lyrics_core
+protected = lyrics_core.split("fn protected_local_lyrics", 1)[1].split("fn prefer_fallback", 1)[0]
+assert "bundle.origin == LyricsOrigin::Local" in protected
+assert "bundle.has_preferred_translation(&selection)" in protected
+assert "combined.documents_mut().push(translation.clone());" in protected
+assert "let mut combined = local.clone();" in protected
+resolve = lyrics_core.split("async fn resolve_candidate(", 1)[1].split("async fn cache_and_accept", 1)[0]
+merge = resolve.split("if let Some(local) = protected_local_lyrics", 1)[1].split("if document.is_instrumental()", 1)[0]
+assert "self.accept_bundle(request.id, Arc::new(combined), true, false)" in merge
+assert "cache_and_accept" not in merge and "queue_lyrics_write" not in merge
+cached = lyrics_core.split("async fn resolve_cached_candidate(", 1)[1].split("async fn resolve_source_candidate(", 1)[0]
+assert "protected_local_lyrics(fallback.document.as_ref()" in cached
+assert "self.resolve_candidate(request, fallback, document).await" in cached
+assert "run_filter lyrics freequency_local_lyrics_" in test_runner
+assert "run_filter rufin-core freequency_local_lyrics_" in test_runner
+for name in ("translation_inherits_only_matching_plain_lines", "named_translation_preserves_original_and_cue_isolation"):
+    assert "fn freequency_local_lyrics_" + name in lyrics_code
+for name in ("preferred_translation_wins_even_in_karaoke", "missing_translation_is_supplemented_without_replacing_original"):
+    assert "fn freequency_local_lyrics_" + name in lyrics_core
+print("PASS: local bilingual document reading, bounded explicit sidecars, independent timing, local-first even in karaoke, cache/provider supplementation without rewriting original. Rust/native tests pending.")

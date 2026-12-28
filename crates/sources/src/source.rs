@@ -72,6 +72,7 @@ pub async fn read_local_lyrics(
     media_uri: &str,
     playable: Option<&library::Playable>,
     title: Option<&str>,
+    translation_language: Option<&str>,
 ) -> SourceResult<Option<lyrics::LyricsBundle>> {
     let local_path = |uri: &str| {
         library::cue_media_parts(uri).map_or_else(
@@ -127,8 +128,9 @@ pub async fn read_local_lyrics(
         title,
         cue_track,
     };
+    let translation_language = translation_language.map(str::to_owned);
     tokio::task::spawn_blocking(move || {
-        lyrics::local_file_lyrics(&input, || {
+        lyrics::local_file_lyrics_with_translation(&input, translation_language.as_deref(), || {
             crate::file::metadata::read_embedded_lyrics(&input.audio_path)
                 .ok()
                 .flatten()
@@ -2120,7 +2122,7 @@ impl Source {
                         .await
                         .map(|text| text.and_then(native_text));
                 }
-                read_local_lyrics(catalog, media_uri, None, None).await
+                read_local_lyrics(catalog, media_uri, None, None, None).await
             }
             Implementation::JellyfinEmby(source) => {
                 source.lyrics(&self.track_object_id(media_uri)?).await

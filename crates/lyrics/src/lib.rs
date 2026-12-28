@@ -40,7 +40,8 @@ pub use subtitles::{
 pub use dictionary::{JapaneseDictionaryStatus, japanese_dictionary_path, prepare_dictionary};
 pub use lyrics::{
     LYRICS_SIDECAR_EXTENSIONS, LocalLyricsInput, LyricsLookup, LyricsPlan, cached_lyrics_allowed,
-    external_best_lyrics, is_lyrics_sidecar, local_file_lyrics, local_sidecar_candidates,
+    external_best_lyrics, is_lyrics_sidecar, local_file_lyrics, local_file_lyrics_with_translation,
+    local_sidecar_candidates, local_translation_document, local_translation_language,
     lyrics_from_edited_text, lyrics_from_provided, lyrics_from_search_result, lyrics_sidecar_names,
     lyrics_time_text, lyrics_to_lrc_text, lyrics_with_displayable_content, parse_lyrics_time,
     save_current_lyrics, search_lyrics, shift_lrc_text_timestamps, untimed_lyrics_lines,
