@@ -660,13 +660,21 @@ impl SystemKeyringBackend {
     /// Moves a secret saved under the ID releases up to 0.18 had. macOS refuses an app with a
     /// new identifier the old items, so there the secret is entered again or restored.
     fn take_previous(&self, key: &SecretKey) -> SecretResult<Option<String>> {
-        let previous = self.entry(PREVIOUS_APP_ID, key)?;
-        let Ok(secret) = previous.get_password() else {
+        if PREVIOUS_APP_ID == APP_ID {
             return Ok(None);
+        }
+        let previous = self.entry(PREVIOUS_APP_ID, key)?;
+        let secret = match previous.get_password() {
+            Ok(secret) => secret,
+            Err(keyring_core::Error::NoEntry) => return Ok(None),
+            Err(error) => return Err(native_credential_error(error)),
         };
-        self.entry(APP_ID, key)?
-            .set_password(&secret)
-            .map_err(native_credential_error)?;
+        let current = self.entry(APP_ID, key)?;
+        current.set_password(&secret).map_err(native_credential_error)?;
+        // Confirm the destination before deleting the only previous copy.
+        if current.get_password().map_err(native_credential_error)? != secret {
+            return Err(SecretError::Backend("credential migration verification failed".into()));
+        }
         let _ = previous.delete_credential();
         Ok(Some(secret))
     }
@@ -692,7 +700,12 @@ impl SecretStore for SystemKeyringBackend {
 
     fn delete_secret(&self, key: &SecretKey) -> SecretResult<()> {
         let _guard = self.operation_lock.lock();
-        let _ = self.entry(PREVIOUS_APP_ID, key)?.delete_credential();
+        if PREVIOUS_APP_ID != APP_ID {
+            match self.entry(PREVIOUS_APP_ID, key)?.delete_credential() {
+                Ok(()) | Err(keyring_core::Error::NoEntry) => {}
+                Err(error) => return Err(native_credential_error(error)),
+            }
+        }
         match self.entry(APP_ID, key)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(error) => Err(native_credential_error(error)),
