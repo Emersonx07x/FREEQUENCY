@@ -122,6 +122,7 @@ pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
             return;
         }
         let animated = settings.appearance.freequency_neon_animated
+            && !settings.application.decorative_motion_reduced()
             && area.settings().is_gtk_enable_animations();
         let strength = settings.appearance.freequency_intensity.glow_strength();
         drop(settings);
@@ -169,7 +170,8 @@ pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
             if let Some(shell) = weak.upgrade() {
                 let settings = shell.settings.current.borrow();
                 let enabled = settings.appearance.freequency_neon
-                    && settings.appearance.freequency_neon_animated;
+                    && settings.appearance.freequency_neon_animated
+                    && !settings.application.decorative_motion_reduced();
                 drop(settings);
                 sync(enabled);
             }
@@ -181,7 +183,8 @@ pub(super) fn install(shell: &Rc<Shell>, area: &gtk::DrawingArea) {
         if let Some(id) = tick.borrow_mut().take() { id.remove(); }
     });
     shell.settings.refresh_while_mapped(area, move |settings| sync(
-        settings.appearance.freequency_neon && settings.appearance.freequency_neon_animated));
+        settings.appearance.freequency_neon && settings.appearance.freequency_neon_animated
+            && !settings.application.decorative_motion_reduced()));
     let animation = Rc::clone(&current);
     area.settings().connect_gtk_enable_animations_notify(move |_| animation());
     adw::StyleManager::default().connect_high_contrast_notify(move |_| current());
