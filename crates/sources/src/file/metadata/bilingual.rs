@@ -1,7 +1,7 @@
 //! Targeted private lyric field edits. Never remap the rest of the tag through a
 //! general-purpose tag serializer. The caller works on a disposable audio copy.
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
@@ -363,7 +363,7 @@ pub(super) fn edit_copy(path: &Path, text: &str, expected: Option<&str>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
+    use std::{fs, io::Cursor};
     use lyrics::{LyricsBundle, LyricsOrigin};
 
     fn pair(translation: &str) -> String {
