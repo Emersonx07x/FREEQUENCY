@@ -759,12 +759,7 @@ pub(crate) async fn save_queue_on(
             "Queue IDs do not match its entries".into(),
         ));
     };
-    if state.order.len() != state.entries.len()
-        || state
-            .order
-            .iter()
-            .any(|index| *index as usize >= state.entries.len())
-    {
+    if !valid_queue_order(&state.order, state.entries.len()) {
         return Err(LibraryError::InvalidRequest(
             "Invalid queue play order".into(),
         ));
@@ -1310,5 +1305,37 @@ impl QueueRow {
             QueueProvenance::Legacy => "legacy",
         }
         .into()
+    }
+}
+
+
+// A play order must be a permutation, not merely a list of in-range indices.
+fn valid_queue_order(order: &[u32], count: usize) -> bool {
+    if order.len() != count {
+        return false;
+    }
+    let mut seen = vec![false; count];
+    order.iter().all(|&index| {
+        match seen.get_mut(index as usize) {
+            Some(slot) if !*slot => {
+                *slot = true;
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
+#[cfg(test)]
+mod freequency_queue_order_tests {
+    use super::valid_queue_order;
+
+    #[test]
+    fn freequency_queue_order_requires_permutation() {
+        assert!(valid_queue_order(&[], 0));
+        assert!(valid_queue_order(&[2, 0, 1], 3));
+        assert!(!valid_queue_order(&[0, 0, 2], 3));
+        assert!(!valid_queue_order(&[0, 1, 3], 3));
+        assert!(!valid_queue_order(&[0, 1], 3));
     }
 }
