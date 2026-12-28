@@ -586,7 +586,7 @@ pub fn build_bottom_player(
         identity_actions,
         format_badge,
         cover,
-        title,
+        title: track_title,
         menu_button,
         video_toggle,
         artist,
@@ -702,12 +702,12 @@ pub fn build_bottom_player(
     let dock_monitor_content = gtk::Box::new(gtk::Orientation::Vertical, 4);
     dock_monitor_content.add_css_class("freequency-dock-monitor");
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
-    let title = gtk::Label::new(Some(&tr(msgid("Audio monitoring"))));
-    title.add_css_class("heading");
-    title.set_xalign(0.0);
-    title.set_hexpand(true);
+    let monitor_title = gtk::Label::new(Some(&tr(msgid("Audio monitoring"))));
+    monitor_title.add_css_class("heading");
+    monitor_title.set_xalign(0.0);
+    monitor_title.set_hexpand(true);
     let dock_monitor_close = dock_close_button();
-    header.append(&title);
+    header.append(&monitor_title);
     header.append(&dock_monitor_close);
     dock_monitor_content.append(&header);
     let dock_monitor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -771,7 +771,7 @@ pub fn build_bottom_player(
         edge,
         layout: Cell::new(BottomPlayerLayout::Desktop),
         cover,
-        title,
+        title: track_title,
         menu_button,
         video_toggle,
         artist,
