@@ -108,3 +108,31 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
 - Validar o carregamento do ícone, dimensões, hover, contraste e
   estados de ciclo de vida no GTK/Windows; não confundir o mockup
   ampliado com captura do aplicativo compilado.
+
+## Checkpoint 4 — cabeçalho adaptativo integrado do painel direito (aprovado)
+
+- Remove a faixa independente de recolhimento. O mesmo botão e a mesma
+  ação existente passam ao cabeçalho do primeiro módulo mostrado,
+  seguindo a ordem e modo combinado já calculados, inclusive fila e
+  visualizador; se todos estiverem desativados, o botão isolado ainda
+  permite recolher. A aba de reabertura na borda, perfil de layout,
+  redimensionamento e atalhos permanecem.
+- Letras: cabeçalho compacto com nome do artista, menu de imagem, busca,
+  edição, menu Mais (reordenar), configurações e recolher (quando
+  primeiro módulo). Não depende da presença de foto/artista; em vídeo ou
+  módulo combinado sem letras, rótulo e botão global permanecem. A
+  prévia de imagem acima e a imagem de fundo continuam independentes.
+- Usa os widgets de busca, edição, configuração e movimentação existentes,
+  não novos manipuladores. A sincronização e salvamento mantêm seus
+  controles contextuais. A partir de largura inferior a 320 px lógicos,
+  a edição migra para Mais, com tratamento de foco; título pode elidir.
+  O reposicionamento acontece só quando cruza o limite e fora da alocação
+  GTK, sem timer contínuo.
+- A interface de fila fullscreen mantém a estrutura original e a pane
+  de letras fullscreen/preview continua com seus controles em overlay.
+  O cabeçalho da fila da biblioteca preserva as abas adaptativas.
+- Registra regressão de destino do botão com módulos ocultos,
+  reordenados, combinados e vazios no filtro existente. Validadores
+  estáticos e sintaxe shell; requer homologação GTK/Windows,
+  em especial larguras pequenas, altura reduzida e rolagem externa,
+  vídeo, popovers, foco, editor de sincronização e restauração de layout.

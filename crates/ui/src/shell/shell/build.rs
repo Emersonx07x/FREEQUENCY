@@ -256,6 +256,7 @@ pub async fn build(
         content_chrome.right_split,
         content_chrome.right_panel_slot,
         content_chrome.right_resize_handle,
+        panel_controls.right_header(),
     );
     let fullscreen_player = build_fullscreen_player(&visualizer, &settings);
     topbar.host_player_buttons(&fullscreen_player.topbar);

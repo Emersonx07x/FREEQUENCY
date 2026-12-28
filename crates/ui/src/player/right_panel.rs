@@ -49,6 +49,12 @@ pub struct RightPanelWidgets {
     pub lyrics_host: gtk::Box,
     pub(super) artist_banner: gtk::Box,
     pub(super) artist_name: gtk::Label,
+    lyrics_header: gtk::Box,
+    lyrics_header_owner: crate::widgets::layout::AllocationOwner,
+    lyrics_header_fallback: gtk::Label,
+    lyrics_more: gtk::MenuButton,
+    lyrics_overflow: gtk::Box,
+    collapse_button: gtk::Button,
     artist_tile: crate::widgets::artwork::ArtworkTile,
     lyrics_layer: gtk::Overlay,
     artist_background: gtk::Picture,
@@ -79,6 +85,7 @@ pub(crate) fn build_right_panel(
     right_split: gtk::Paned,
     right_panel_slot: gtk::ScrolledWindow,
     right_resize_handle: gtk::Box,
+    collapse_button: &gtk::Button,
 ) -> RightPanelWidgets {
     let resource = "player/right_panel.ui";
     crate::widgets::layout::AllocationOwner::static_type();
@@ -127,13 +134,41 @@ pub(crate) fn build_right_panel(
     artist_banner.append(&artist_preview);
     let artist_photo_menu = gtk::MenuButton::builder().icon_name("rufin-image-x-generic-symbolic")
         .tooltip_text("Imagem do artista").has_frame(false).build();
-    let artist_row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    // The header belongs to the module, not the optional portrait. It remains
+    // available without an identified artist, during video and in combined mode.
+    let lyrics_header = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+    lyrics_header.set_hexpand(true);
+    lyrics_header.add_css_class("freequency-module-header");
+    lyrics_header.add_css_class("freequency-lyrics-header");
     artist_name.set_hexpand(true);
     artist_name.set_xalign(0.0);
-    artist_row.append(&artist_name);
-    artist_row.append(&artist_photo_menu);
-    artist_banner.append(&artist_row);
+    artist_name.set_visible(false);
+    let lyrics_header_fallback = gtk::Label::new(Some(&tr("Lyrics")));
+    lyrics_header_fallback.set_xalign(0.0);
+    lyrics_header_fallback.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    lyrics_header_fallback.set_hexpand(true);
+    lyrics_header_fallback.add_css_class("heading");
+    artist_photo_menu.set_visible(false);
+    artist_photo_menu.add_css_class("freequency-header-icon");
+    lyrics_header.append(&artist_name);
+    lyrics_header.append(&lyrics_header_fallback);
+    lyrics_header.append(&artist_photo_menu);
+    let lyrics_header_owner = crate::widgets::layout::allocation_owner(&lyrics_header, |_, _| {});
+    lyrics_host.append(&lyrics_header_owner);
     lyrics_host.append(&artist_banner);
+
+    let lyrics_more = gtk::MenuButton::builder()
+        .icon_name("rufin-view-more-symbolic")
+        .tooltip_text(tr("More"))
+        .has_frame(false)
+        .css_classes(["freequency-header-icon"])
+        .build();
+    lyrics_more.update_property(&[gtk::accessible::Property::Label(&tr("More"))]);
+    let lyrics_overflow = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    lyrics_overflow.add_css_class("freequency-lyrics-overflow");
+    let popup = gtk::Popover::new();
+    popup.set_child(Some(&lyrics_overflow));
+    lyrics_more.set_popover(Some(&popup));
     let (lyrics_layer, artist_background) = artist_lyrics_layer(&lyrics_host);
     // Each module clips its own content. Only the split owns the divider region.
     media_overlay.add_overlay(visualizer_area);
@@ -141,10 +176,16 @@ pub(crate) fn build_right_panel(
     media_overlay.add_overlay(&lyrics_layer);
     let (video_osd, video_fullscreen) = crate::player::video_fullscreen::build_osd(true);
     media_overlay.add_overlay(&video_osd);
+    // No controls hidden under an opaque hover-only overlay: the global
+    // collapse action must always be available when this is the first module.
+    visualizer_controls.remove_css_class("lyrics-controls");
+    visualizer_controls.remove_css_class("lyrics-top-controls");
+    visualizer_controls.add_css_class("freequency-module-header");
     visualizer_module.add_overlay(&visualizer_controls);
     let controls =
         [SidebarPanel::Lyrics, SidebarPanel::Visualizer].map(|panel| (panel, PanelControls::new()));
     visualizer_controls.prepend(&controls[1].1.root);
+    lyrics_overflow.append(&controls[0].1.root);
     let queue = Rc::new(crate::player::queue_panel::QueuePanel::new(true));
     queue.connect();
     queue_region.set_child(Some(&queue.root));
@@ -156,6 +197,8 @@ pub(crate) fn build_right_panel(
         chat_entry,
         chat_send,
     );
+    // Fallback for a visible right sidebar with no enabled modules yet.
+    root.append(collapse_button);
     right_panel_slot.set_child(Some(&root));
     RightPanelWidgets {
         right_split,
@@ -168,6 +211,12 @@ pub(crate) fn build_right_panel(
         lyrics_host,
         artist_banner,
         artist_name,
+        lyrics_header,
+        lyrics_header_owner,
+        lyrics_header_fallback,
+        lyrics_more,
+        lyrics_overflow,
+        collapse_button: collapse_button.clone(),
         artist_tile,
         lyrics_layer,
         artist_background,
@@ -190,10 +239,39 @@ pub(crate) fn build_right_panel(
     }
 }
 
+/// The order already excludes hidden modules and accounts for combined mode.
+fn collapse_header_panel(order: &[SidebarPanel]) -> Option<SidebarPanel> {
+    order.first().copied()
+}
+
 impl RightPanelWidgets {
     pub fn attach_lyrics_pane(&self, pane: &crate::player::lyrics::LyricsPane) {
         self.lyrics_host.append(pane.widget());
-        pane.settings_controls.prepend(&self.controls[0].1.root);
+        pane.mount_sidebar_tools(
+            &self.lyrics_header,
+            &self.artist_photo_menu,
+            &self.lyrics_more,
+            &self.lyrics_overflow,
+            &self.lyrics_header_owner,
+        );
+    }
+
+    /// Keep one action attached to the first actual module in the saved order.
+    /// The full right sidebar may also be empty (all modules disabled).
+    fn place_collapse_button(&self, order: &[SidebarPanel]) {
+        let host = match collapse_header_panel(order) {
+            Some(SidebarPanel::Lyrics) => &self.lyrics_header,
+            Some(SidebarPanel::Queue) => &self.queue.tabs_header,
+            Some(SidebarPanel::Visualizer) => &self.visualizer_controls,
+            None => &self.root,
+        };
+        if self.collapse_button.parent().as_ref() == Some(host.upcast_ref()) {
+            return;
+        }
+        if let Some(previous) = self.collapse_button.parent().and_downcast::<gtk::Box>() {
+            previous.remove(&self.collapse_button);
+        }
+        host.append(&self.collapse_button);
     }
 
     fn rebuild(
@@ -209,6 +287,7 @@ impl RightPanelWidgets {
         );
         let combined = settings.combined;
         if *self.visible_panels.borrow() == order && self.combined.get() == combined {
+            self.place_collapse_button(&order);
             return;
         }
         // Retain the modules and their content while replacing only the split structure.
@@ -276,6 +355,7 @@ impl RightPanelWidgets {
             traversal.reverse();
         }
         let Some(first) = traversal.first() else {
+            self.place_collapse_button(&order);
             self.visible_panels.replace(order);
             return;
         };
@@ -344,6 +424,7 @@ impl RightPanelWidgets {
             remainder.insert(0, *panel);
         }
         self.root.append(&child);
+        self.place_collapse_button(&order);
         self.visible_panels.replace(order);
     }
 }
@@ -370,8 +451,19 @@ impl crate::player::PlayerUi {
         let panel = &self.right_panel;
         let has_image = panel.artist_background.paintable().is_some();
         let video = panel.video.is_visible();
-        panel.artist_banner.set_visible(!panel.artist_name.text().is_empty() && !video);
-        panel.artist_preview.set_visible(has_image && !video && settings.appearance.freequency_artist_above);
+        let lyrics_visible = self.lyrics.panel_visible.get();
+        let show_identity = lyrics_visible && !panel.artist_name.text().is_empty() && !video;
+        panel.artist_name.set_visible(show_identity);
+        panel.artist_photo_menu.set_visible(show_identity);
+        panel.lyrics_header_fallback.set_visible(!show_identity);
+        panel.lyrics_header_fallback.set_text(&tr(if lyrics_visible {
+            "Lyrics"
+        } else {
+            "Visualizer"
+        }));
+        let show_preview = show_identity && has_image && settings.appearance.freequency_artist_above;
+        panel.artist_banner.set_visible(show_preview);
+        panel.artist_preview.set_visible(show_preview);
         panel.artist_background.set_visible(has_image && !video && settings.appearance.freequency_artist_background);
         self.views.fullscreen_player.artist_lyrics_background.set_visible(
             has_image && settings.appearance.freequency_artist_background);
@@ -853,5 +945,41 @@ impl Shell {
         }
         self.player_ui
             .set_right_panel_media_visibility(lyrics_visible, visualizer_visible);
+    }
+}
+
+
+#[cfg(test)]
+mod header_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_panel_edge_integrated_host_follows_visible_module_order() {
+        use SidebarPanel::{Lyrics, Queue, Visualizer};
+        let mut settings = RightPanelSettings::default();
+
+        assert_eq!(
+            collapse_header_panel(&settings.visible_panels(true, false)),
+            Some(Lyrics)
+        );
+        assert_eq!(
+            collapse_header_panel(&settings.visible_panels(false, false)),
+            Some(Queue)
+        );
+        settings.order = vec![Visualizer, Queue, Lyrics];
+        assert_eq!(
+            collapse_header_panel(&settings.visible_panels(true, true)),
+            Some(Visualizer)
+        );
+        settings.queue_visible = false;
+        settings.combined = true;
+        assert_eq!(
+            collapse_header_panel(&settings.visible_panels(false, true)),
+            Some(Lyrics)
+        );
+        assert_eq!(
+            collapse_header_panel(&settings.visible_panels(false, false)),
+            None
+        );
     }
 }

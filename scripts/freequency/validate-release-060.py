@@ -1292,3 +1292,43 @@ assert "state.cancel(&shell)" in recognition_panel and "self.close(shell)" in re
 assert ".freequency-recognition-rail.scorpion-neon.recognition-active image" in css
 assert " -gtk-icon-shadow: 0 0 3px var(--accent-color);" in css
 print("PASS: dedicated compact scorpion PNGs, unchanged rail width, existing neon setting, state-bound recognition indicator and cancellation (source checks only).")
+
+# Approved integrated header: one action reparented by real visible order,
+# not a second collapse system; the edge tab and profile logic are unchanged.
+right_panel = read("crates/ui/src/player/right_panel.rs")
+lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
+queue_panel = read("crates/ui/src/player/queue_panel.rs")
+assert 'right_frame.append(&header(&right_header' not in panel_controls
+assert "panel_controls.right_header()" in build
+for token in (
+    "Some(SidebarPanel::Lyrics) => &self.lyrics_header",
+    "Some(SidebarPanel::Queue) => &self.queue.tabs_header",
+    "Some(SidebarPanel::Visualizer) => &self.visualizer_controls",
+    "None => &self.root",
+    "previous.remove(&self.collapse_button)",
+    "host.append(&self.collapse_button)",
+    "collapse_header_panel(order)",
+    "root.append(collapse_button)",
+    "lyrics_overflow.append(&controls[0].1.root)",
+    "pane.mount_sidebar_tools(",
+    "panel.lyrics_header_fallback.set_visible(!show_identity)",
+    "freequency_panel_edge_integrated_host_follows_visible_module_order",
+):
+    assert token in right_panel, token
+assert right_panel.count("self.place_collapse_button(&order)") == 3
+for token in (
+    "self.root.remove_overlay(&self.top_controls)",
+    "self.top_controls.remove(&self.top_spacer)",
+    "self.settings_controls.prepend(more)",
+    "let narrow = width < 320",
+    "overflow.prepend(&edit)",
+    "tools.insert_child_after(&edit, Some(&search))",
+    "if tight.get() != narrow",
+):
+    assert token in lyrics_view, token
+assert "let tabs_header = if sidebar" in queue_panel
+assert "panel.prepend(&header)" in queue_panel
+assert 'parent.orientation() == gtk::Orientation::Horizontal' in queue_panel
+assert "run_filter ui freequency_panel_edge_" in test_runner
+assert ".freequency-right-panel-header" not in css
+print("PASS: single module-integrated collapse action, responsive existing lyrics controls, empty/combined fallback, original fullscreen path and existing edge gate (source checks only).")

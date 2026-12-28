@@ -40,12 +40,11 @@ impl PanelControls {
             shell_layout.set_clip_overlay(tab, true);
         }
 
-        // The header is outside the scroller so it never disappears on scroll or when
-        // the right panel's lyrics, queue and visualizer modules are rearranged.
+        // The right panel owns the button inside its first visible module.
+        // Keep only the frame here so the edge tab still controls its visibility.
         right_split.set_end_child(None::<&gtk::Widget>);
         let right_frame = gtk::Box::new(gtk::Orientation::Vertical, 4);
         right_frame.set_overflow(gtk::Overflow::Hidden);
-        right_frame.append(&header(&right_header, "freequency-right-panel-header"));
         right_frame.append(right_slot);
         right_split.set_end_child(Some(&right_frame));
 
@@ -56,6 +55,10 @@ impl PanelControls {
             right_tab,
             right_frame,
         }
+    }
+
+    pub(super) fn right_header(&self) -> &gtk::Button {
+        &self.right_header
     }
 
     pub(super) fn left_frame(&self, sidebar: &gtk::Overlay) -> gtk::Box {

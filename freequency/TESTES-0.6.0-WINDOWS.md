@@ -58,3 +58,23 @@ pendentes nesta etapa.
   cancelamento, fuga/fechamento, reabertura e mudança de privacidade.
 - [ ] Com neon desligado, confirmar que o indicador continua legível;
   sem atividade residual ou timer novo quando a consulta termina.
+
+## Cabeçalho adaptativo do painel direito — checkpoint 4
+
+- [ ] Com letras no topo, a faixa independente não existe; foto, título,
+  busca, edição, Mais, configurações e recolhimento alinhados.
+- [ ] Alterar ordem pelo menu Mais; com fila ou visualizador no topo,
+  confirmar que há somente um botão global no cabeçalho correspondente.
+  Testar Chat e Filas, contagem de faixas, seleção e reordenação da fila.
+- [ ] Ocultar letras, fila e visualizador alternadamente; testar combinado,
+  vídeo, ausência de artista e todos os módulos desligados. Recolher e
+  reabrir pela borda, inclusive em layout estreito e sem espaço suficiente.
+- [ ] Entre 250 e 320 px e em DPI 100–200%, arrastar largura em ambos os
+  sentidos; edição disponível em Mais ou cabeçalho, sem duplicatas,
+  foco perdido permanente, clipping ou popover órfão. Verificar
+  altura reduzida e a rolagem do contêiner externo.
+- [ ] Buscar/editar letras, alternar idioma e tradução, ajustar offset,
+  salvar/cancelar sincronização, mudar imagem do artista e Artist Motion;
+  confirmar letras não sobrepostas pelos controles do cabeçalho.
+- [ ] Confirmar fullscreen, modo Capa, controles da fila fullscreen,
+  layouts persistidos, reabertura e regressões da 0.5.0 sem mudanças.

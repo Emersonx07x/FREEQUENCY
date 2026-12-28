@@ -44,6 +44,7 @@ impl QueueTab {
 pub(crate) struct QueuePanel {
     pub root: gtk::Box,
     pub tabs: adw::ToggleGroup,
+    pub(crate) tabs_header: gtk::Box,
     /// The tabs as the resource declares them, which the row's toggles are made from.
     toggles: [adw::Toggle; 3],
     /// Which tabs the row has: Chat comes and goes.
@@ -125,9 +126,18 @@ impl QueuePanel {
             add_to: gtk::Button,
             remove: gtk::Button,
         });
-        if sidebar {
+        let tabs_header = if sidebar {
             panel.add_css_class("sidebar");
-        }
+            let header = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+            header.add_css_class("freequency-module-header");
+            panel.remove(&tabs);
+            header.append(&tabs);
+            panel.prepend(&header);
+            header
+        } else {
+            // The fullscreen queue keeps its original vertical root and tabs.
+            panel.clone()
+        };
         crate::widgets::controls::configure_search_entry(&search);
         // Chat joins the row only in a room.
         tabs.remove(&chat_tab);
@@ -169,6 +179,7 @@ impl QueuePanel {
         let this = Self {
             root: panel,
             tabs,
+            tabs_header,
             toggles: [upnext_tab, chat_tab, queues_tab],
             shown: [true, false, true].map(Cell::new),
             head,
@@ -427,6 +438,9 @@ impl QueuePanel {
                 }
             });
             owner.set_halign(gtk::Align::Fill);
+            if parent.orientation() == gtk::Orientation::Horizontal {
+                owner.set_hexpand(true);
+            }
             parent.prepend(&owner);
         }
         let weak = std::rc::Rc::downgrade(self);

@@ -5389,8 +5389,8 @@ menubutton.freequency-connect-menu.accent > button image {
   color: var(--accent-color);
 }
 
-/* FREEQUENCY panel controls: fixed headers, and small overlay tabs when hidden.
- * Overlay tabs have no measured width; hidden panels give all their room to the page. */
+/* FREEQUENCY panel controls: left header, right module-integrated header,
+ * and small overlay tabs with no measured width when a panel is hidden. */
 .freequency-panel-header {
   border-radius: var(--radius);
   color: var(--window-fg-color);
@@ -5398,8 +5398,29 @@ menubutton.freequency-connect-menu.accent > button image {
 .freequency-left-panel-header {
   background: var(--shell-sidebar-bg-color);
 }
-.freequency-right-panel-header {
-  background: var(--shell-right-sidebar-bg-color);
+.freequency-module-header {
+  min-height: 32px;
+  padding: 0 4px;
+  color: var(--window-fg-color);
+}
+.freequency-lyrics-header {
+  border-bottom: 1px solid var(--shell-separator-color);
+}
+.freequency-lyrics-header .heading {
+  font-weight: 700;
+}
+.freequency-lyrics-tools .icon-button,
+.freequency-lyrics-overflow .icon-button,
+.freequency-module-header .icon-button,
+.freequency-header-icon > button {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 7px;
+}
+.freequency-module-header button.freequency-panel-toggle {
+  margin-left: 3px;
+  border-left: 1px solid var(--shell-separator-color);
 }
 button.freequency-panel-toggle,
 button.freequency-panel-edge-tab {

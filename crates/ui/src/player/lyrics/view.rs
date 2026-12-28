@@ -408,7 +408,8 @@ pub struct LyricsPane {
     layout: crate::widgets::layout::AllocationOwner,
     scroller: gtk::ScrolledWindow,
     controls: gtk::Box,
-    pub(crate) settings_controls: gtk::Box,
+    settings_controls: gtk::Box,
+    top_spacer: gtk::Box,
     body: gtk::Box,
     save_button: gtk::Button,
     clear_auto_search_button: gtk::Button,
@@ -590,6 +591,7 @@ impl LyricsPane {
             body: gtk::Box,
             controls: gtk::Box,
             settings_controls: gtk::Box,
+            top_spacer: gtk::Box,
             save_button: gtk::Button,
             clear_auto_search_button: gtk::Button,
             search_button: gtk::Button,
@@ -630,6 +632,7 @@ impl LyricsPane {
             scroller,
             controls,
             settings_controls,
+            top_spacer,
             body,
             save_button,
             clear_auto_search_button,
@@ -771,6 +774,83 @@ impl LyricsPane {
 
     pub fn widget(&self) -> &gtk::Overlay {
         &self.root
+    }
+
+    /// Only the right sidebar uses fixed tools. Fullscreen and previews keep
+    /// their original hover controls. Move the actual buttons, not copies.
+    pub(crate) fn mount_sidebar_tools(
+        &self,
+        header: &gtk::Box,
+        after: &gtk::MenuButton,
+        more: &gtk::MenuButton,
+        overflow: &gtk::Box,
+        owner: &crate::widgets::layout::AllocationOwner,
+    ) {
+        self.root.remove_overlay(&self.top_controls);
+        self.top_controls.remove(&self.top_spacer);
+        self.top_controls.remove_css_class("lyrics-controls");
+        self.top_controls.remove_css_class("lyrics-top-controls");
+        self.top_controls.add_css_class("freequency-lyrics-tools");
+        self.top_controls.set_hexpand(false);
+        self.top_controls.set_halign(gtk::Align::End);
+        self.top_controls.set_valign(gtk::Align::Center);
+        self.top_controls.set_margin_start(0);
+        self.top_controls.set_margin_end(0);
+        self.settings_controls.prepend(more);
+        header.insert_child_after(&self.top_controls, Some(after));
+
+        // Width transitions move the same edit button into/out of More.
+        // Avoid reparenting a widget from inside GTK's allocation callback.
+        let tight = Rc::new(Cell::new(false));
+        let tools = self.top_controls.downgrade();
+        let search = self.search_button.downgrade();
+        let edit = self.edit_button.downgrade();
+        let overflow = overflow.downgrade();
+        let more = more.downgrade();
+        owner.set_size_callback(move |width, _| {
+            let narrow = width < 320;
+            if tight.replace(narrow) == narrow {
+                return;
+            }
+            let tight = Rc::clone(&tight);
+            let (tools, search, edit, overflow, more) = (
+                tools.clone(),
+                search.clone(),
+                edit.clone(),
+                overflow.clone(),
+                more.clone(),
+            );
+            glib::idle_add_local_once(move || {
+                if tight.get() != narrow {
+                    return;
+                }
+                let (Some(tools), Some(search), Some(edit), Some(overflow), Some(more)) = (
+                    tools.upgrade(),
+                    search.upgrade(),
+                    edit.upgrade(),
+                    overflow.upgrade(),
+                    more.upgrade(),
+                )
+                else {
+                    return;
+                };
+                if narrow && edit.parent().as_ref() == Some(tools.upcast_ref()) {
+                    let focused = edit.has_focus();
+                    tools.remove(&edit);
+                    overflow.prepend(&edit);
+                    if focused {
+                        more.grab_focus();
+                    }
+                } else if !narrow && edit.parent().as_ref() == Some(overflow.upcast_ref()) {
+                    let focused = edit.has_focus();
+                    overflow.remove(&edit);
+                    tools.insert_child_after(&edit, Some(&search));
+                    if focused {
+                        edit.grab_focus();
+                    }
+                }
+            });
+        });
     }
 
     pub fn use_right_panel_scrollbar(&self) {
