@@ -56,6 +56,11 @@ impl LyricsPane {
         });
         let editor = crate::widgets::lyrics_editor::LyricsEditor::new("", 0, Rc::new(|_| {}));
         let translation = crate::widgets::lyrics_editor::LyricsEditor::new("", 0, Rc::new(|_| {}));
+        editor.set_editable(false);
+        translation.set_editable(false);
+        artist.set_sensitive(false);
+        title.set_sensitive(false);
+        storage.set_visible(false);
         let tabs = gtk::Stack::new();
         tabs.set_vexpand(true);
         let switcher = gtk::StackSwitcher::new();
@@ -112,6 +117,9 @@ impl LyricsPane {
             task.abort();
         }
         self.sequence.set(self.sequence.get().wrapping_add(1));
+        if self.settings.borrow().is_none() {
+            self.active.set(false);
+        }
     }
 
     pub(super) fn set_busy(&self, busy: bool) {
@@ -124,6 +132,14 @@ impl LyricsPane {
         self.present.set(false);
         self.editor.set_content("", 0);
         self.translation.set_content("", 0);
+        self.editor.set_editable(false);
+        self.translation.set_editable(false);
+        self.artist.set_sensitive(false);
+        self.title.set_sensitive(false);
+        self.language.set_sensitive(false);
+        self.import_original.set_sensitive(false);
+        self.import_translation.set_sensitive(false);
+        self.storage.set_visible(false);
         self.language.set_text("");
         self.tabs.set_visible_child_name("original");
         self.switcher.set_visible(false);
@@ -199,6 +215,8 @@ pub(super) fn connect(editor: &Rc<Editor>) {
             if let Some(editor) = weak.upgrade()
                 && !editor.lyrics.updating.get() && buffer_is_writable(&editor)
             {
+                // A late import or online result must not overwrite newer manual input.
+                editor.lyrics.cancel();
                 editor.lyrics.present.set(true);
                 stage(&editor);
             }
@@ -211,7 +229,14 @@ pub(super) fn connect(editor: &Rc<Editor>) {
             && editor.lyrics.present.get()
             && buffer_is_writable(&editor)
         {
-            stage(&editor);
+            // Choosing the language alone is not a request to rewrite an existing
+            // original-only lyric. Cancel a pending import if its destination changed.
+            editor.lyrics.cancel();
+            let has_pair = editor.lyrics.bilingual.borrow().as_ref()
+                .is_some_and(|pair| pair.has_local_translation);
+            if has_pair || !buffer_text(&editor.lyrics.translation).trim().is_empty() {
+                stage(&editor);
+            }
         }
     });
     for (button, translated) in [(&editor.lyrics.import_original, false), (&editor.lyrics.import_translation, true)] {
@@ -369,6 +394,7 @@ pub(super) fn activate(editor: &Rc<Editor>) {
                 }
             }
             Err(error) => {
+                editor.lyrics.active.set(false);
                 editor.lyrics.editor.set_editable(false);
                 editor.lyrics.message(&error.to_string());
             }
@@ -378,7 +404,6 @@ pub(super) fn activate(editor: &Rc<Editor>) {
 }
 
 fn search(editor: &Rc<Editor>, delayed: bool) {
-    editor.lyrics.cancel();
     if !editor
         .lyrics
         .settings
@@ -388,6 +413,7 @@ fn search(editor: &Rc<Editor>, delayed: bool) {
     {
         return;
     }
+    editor.lyrics.cancel();
     let sequence = editor.lyrics.sequence.get();
     let artist = editor.lyrics.artist.text().trim().to_string();
     let title = editor.lyrics.title.text().trim().to_string();

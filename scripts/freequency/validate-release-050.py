@@ -1173,7 +1173,8 @@ assert "files.save_bilingual_sidecar(&bundle, draft.expected.clone())" in editor
 assert "owner.lyrics_edited" in editor_lyrics
 assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/batch.rs")
 assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/editor.rs")
-assert "run_filter rufin-core freequency_local_lyrics_editor_" in test_runner
+assert "run_filter rufin-core freequency_local_lyrics_" in test_runner
+assert "run_filter rufin-core freequency_local_lyrics_editor_" not in test_runner
 assert "freequency_local_lyrics_editor_preserves_independent_documents" in editor_lyrics
 assert "freequency_local_lyrics_editor_refuses_blank_invalid_and_lossy_drafts" in editor_lyrics
 print("PASS: independent desktop lyric fields and bounded import, local-first loading, original-only online selection, staged bilingual validation and sidecar publication. Rust/GTK tests pending.")
@@ -1206,3 +1207,23 @@ for suffix in ("flac_preserves_audio_picture_and_other_tags", "mp3_preserves_aud
     assert "fn freequency_local_lyrics_embedded_" + suffix in embedded
 assert "fn freequency_local_lyrics_embedded_pair_precedes_mono_sidecar_but_not_reserved_pair" in paired
 print("PASS: dedicated FLAC/MP3 bilingual tag, bounded surgical working-copy write, legacy protection, exact collision checks, paired precedence, and eligible desktop embed selection. Rust/native tests pending.")
+
+# Pre-build hardening: manual lyric edits invalidate pending async results and initial
+# field state is read-only; language alone never stages an original-only rewrite.
+manual_lyrics = desktop_lyrics.split("for field in [&editor.lyrics.editor, &editor.lyrics.translation]", 1)[1].split("for (button, translated)", 1)[0]
+assert "editor.lyrics.cancel()" in manual_lyrics
+assert "if has_pair || !buffer_text(&editor.lyrics.translation).trim().is_empty()" in manual_lyrics
+assert "editor.set_editable(false)" in desktop_lyrics and "translation.set_editable(false)" in desktop_lyrics
+assert "self.artist.set_sensitive(false)" in desktop_lyrics and "self.title.set_sensitive(false)" in desktop_lyrics
+assert "std::fs::symlink_metadata(&path)" in editor_lyrics
+assert "metadata.len() > limit as u64" in editor_lyrics
+assert "validate_bilingual_storage(draft)?" in editor_lyrics
+assert test_runner.count("run_filter rufin-core freequency_local_lyrics_\n") == 1
+print("PASS: final editor loading/manual-input guards, bounded regular-file import, loss-check preflight and deduplicated regression selector. Native tests pending.")
+
+metadata_ui = read("crates/ui/src/editors/metadata.rs")
+assert "if self.settings.borrow().is_none() {" in desktop_lyrics
+assert "editor.lyrics.active.set(false)" in desktop_lyrics
+assert "self.model.replace(model);\n        self.lyrics.reset();" in metadata_ui
+assert metadata_ui.count("lyrics::activate(&editor)") >= 2
+print("PASS: lyrics editor retry after cancelled save and reset before rebind refresh. Native interaction pending.")

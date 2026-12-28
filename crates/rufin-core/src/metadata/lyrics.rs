@@ -109,13 +109,19 @@ impl BilingualDraft {
 }
 
 impl LyricsEdit {
+    fn validate_bilingual_storage(&self, draft: &BilingualDraft) -> Result<(), Error> {
+        if self.storage == LyricsStorage::Sidecar
+            || (self.storage == LyricsStorage::Embedded && draft.embedded_allowed && draft.expected.is_none())
+        {
+            Ok(())
+        } else {
+            Err(Error::Unavailable)
+        }
+    }
+
     pub(super) fn validate_bilingual(&self) -> Result<(), Error> {
         if let Some(draft) = &self.bilingual {
-            if !matches!(self.storage, LyricsStorage::Sidecar)
-                && !(self.storage == LyricsStorage::Embedded && draft.embedded_allowed && draft.expected.is_none())
-            {
-                return Err(Error::Unavailable);
-            }
+            self.validate_bilingual_storage(draft)?;
             draft.bundle(&self.text)?;
         }
         Ok(())
@@ -236,6 +242,12 @@ impl MetadataEditor {
                 value.eq_ignore_ascii_case("txt") || value.eq_ignore_ascii_case("lrc")
             }) {
                 return Err(invalid_bilingual());
+            }
+            // Check the selected path before opening too: pipes/devices must not
+            // block the import worker, and oversized files need not be opened.
+            let metadata = std::fs::symlink_metadata(&path).map_err(|error| Error::Write(error.to_string()))?;
+            if !metadata.file_type().is_file() || metadata.len() > limit as u64 {
+                return Err(Error::Unavailable);
             }
             let file = std::fs::File::open(path).map_err(|error| Error::Write(error.to_string()))?;
             if !file.metadata().map_err(|error| Error::Write(error.to_string()))?.is_file() {
@@ -424,9 +436,9 @@ impl EditSession {
         edit: &LyricsEdit,
     ) -> Result<Option<String>, Error> {
         if let Some(draft) = &edit.bilingual {
+            edit.validate_bilingual_storage(draft)?;
             let bundle = draft.bundle(&edit.text)?;
             let EditDestination::Files(files) = &self.destination else { return Err(Error::Unavailable); };
-            edit.validate_bilingual()?;
             let (text, revision) = match edit.storage {
                 LyricsStorage::Sidecar => files.save_bilingual_sidecar(&bundle, draft.expected.clone()).await?,
                 LyricsStorage::Embedded => files.save_bilingual_embedded(

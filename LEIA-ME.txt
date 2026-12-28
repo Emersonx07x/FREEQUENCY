@@ -1,13 +1,14 @@
-FREEQUENCY 0.4.0-dev — Desenvolvimento
-====================================
-Nao e uma atualizacao pronta para instalar. A 0.3.1-dev continua como
-base de recuperacao. Nenhuma migracao de biblioteca e necessaria neste
-checkpoint; nao instalar sem os testes e a homologacao Windows.
+FREEQUENCY 0.5.0-dev — Candidato de desenvolvimento
+=================================================
+Este pacote contem codigo-fonte, nao um instalador pronto. A 0.4.0-dev
+e a base interna; a entrega 0.5.0 consolida suas alteracoes e os
+recursos bilingues originalmente previstos para a 0.5.1.
 
-Leia freequency/PREPARACAO-0.4.0.md. As notas de versoes anteriores
-continuam disponiveis para historico, compatibilidade e retestes.
-O workflow Windows da 0.4.0-dev e acionado manualmente, apenas quando
-o lote de desenvolvimento estiver pronto para validacao.
+Leia freequency/CHANGELOG-0.5.0.md e freequency/TESTES-0.5.0-WINDOWS.md.
+As notas anteriores continuam disponiveis para historico e retestes.
+O workflow Windows e manual, exige regressoes do mesmo commit antes
+do instalador e aguarda aprovacao expressa. Nao publique como estavel
+antes de validar a instalacao, a biblioteca e os testes de regressao.
 
 GPL-3.0-or-later; LICENSE original incluida.
 Origem: https://github.com/rufin-app/rufin

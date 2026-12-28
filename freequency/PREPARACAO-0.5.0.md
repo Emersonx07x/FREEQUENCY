@@ -244,3 +244,33 @@ o workflow continua manual e condicionado às regressões.
   Rust/GTK/Windows não disponível nesta sessão; testes nativos,
   regressões de integração, revisão de UX e consolidação ainda
   pendentes. Não foi feito push ou acionado build GitHub.
+
+## Checkpoint 10 — auditoria pré-compilação e congelamento do escopo
+
+- Corrigido risco de respostas atrasadas de busca/importação sobrescreverem
+  entrada manual: edição do buffer revoga a tarefa pendente por sequência;
+  controles ficam não editáveis até carregar a faixa. Cancelar uma confirmação
+  de gravação durante a carga permite reiniciá-la; troca de faixa reseta
+  o editor antes de atualizar páginas e estado do botão Salvar. Mudança de idioma
+  sozinha não gera regravação mono. Importação verifica tipo regular e
+  tamanho antes de abrir, mais limite na leitura. Validação completa
+  continua no preflight e na escrita, sem serialização duplicada no mesmo save.
+- Removido seletor de testes redundante (os do editor já estão contidos em
+  `freequency_local_lyrics_`). 58 seletores em dez pacotes, mais handshake
+  isolado; todos localizados por nome no código-fonte. A execução real do
+  Cargo ainda é obrigatória.
+- Validação independente do formato em cópias das fixtures FLAC/MP3:
+  codificação do campo Vorbis/TXXX por script separado, FFprobe leu o
+  valor Unicode e demais tags/stream de capa preservados, FFmpeg confirmou
+  SHA-256 idêntico do áudio decodificado. Não executa nem comprova o
+  gravador Rust; seus testes de integridade permanecem no gate Windows.
+- Revisados os workflows: exclusivamente dispatch manual/call; instalador
+  depende das regressões; SHA-256 e identidade 0.5.0. Corrigido LEIA-ME
+  desatualizado e sinalizadas as instruções históricas da 0.3.0.
+- Changelog e checklist consolidados: `CHANGELOG-0.5.0.md` e
+  `TESTES-0.5.0-WINDOWS.md`, com P0 de preservação, P1 de integração e P2
+  de desempenho. Não confundir fonte preparada com estabilidade
+  homologada. Sem declarar a causa do atraso do Vinil corrigida,
+  movimentação independente de diálogos modais ou ganho de desempenho.
+- Escopo congelado para o primeiro candidato. A compilação necessita
+  aprovação expressa; não foi feito push, publicação ou build.

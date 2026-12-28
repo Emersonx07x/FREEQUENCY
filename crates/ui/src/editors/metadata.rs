@@ -653,6 +653,9 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
                 Ok(false) => {
                     editor.set_busy(false, &tr("Save"));
                     refresh_save_state(&editor);
+                    if editor.pages.visible_child_name().as_deref() == Some("lyrics") {
+                        lyrics::activate(&editor);
+                    }
                 }
                 Err(error) => {
                     editor.show_error(&error.to_string());
@@ -662,6 +665,9 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
                         refresh_editor_fields(&editor);
                         editor.set_busy(false, &tr("Save"));
                         refresh_save_state(&editor);
+                        if editor.pages.visible_child_name().as_deref() == Some("lyrics") {
+                            lyrics::activate(&editor);
+                        }
                     }
                 }
             }
@@ -678,12 +684,12 @@ impl Editor {
         artwork::cancel(self);
         self.lyrics.cancel();
         self.model.replace(model);
+        self.lyrics.reset();
         self.status.set_visible(false);
         refresh_editor_fields(self);
         refresh_save_state(self);
         refresh_pages(self);
         artwork::refresh(self);
-        self.lyrics.reset();
         if self.pages.visible_child_name().as_deref() == Some("lyrics") {
             lyrics::activate(self);
         }

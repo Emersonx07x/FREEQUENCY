@@ -1,5 +1,7 @@
 # FREEQUENCY v0.3.0 — Windows • candidato a teste
 
+> **Registro histórico da 0.3.0.** Para a versão de desenvolvimento atual, 0.5.0-dev, consulte o [changelog consolidado](freequency/CHANGELOG-0.5.0.md) e a [checklist Windows](freequency/TESTES-0.5.0-WINDOWS.md). Não siga os passos antigos de compilação para o novo candidato.
+
 Uma derivação independente do player livre Rufin, pensada para bibliotecas musicais locais e telas amplas. Este pacote contém o **código-fonte alterado**, não um instalador pré-compilado.
 
 ## Base e licença
