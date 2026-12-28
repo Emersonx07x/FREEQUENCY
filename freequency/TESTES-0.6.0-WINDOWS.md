@@ -256,3 +256,28 @@ pendentes nesta etapa.
 - [ ] Executar testes com filtro freequency_dock_ (inclui novos casos
   de fallback e alinhamento). A fase 2 ainda tratará a interação
   simultânea de fila, saída, dB e EQ.
+
+## Checkpoint 19 — Adaptive Quad Dock: fase 2
+
+- [ ] Abrir fila + saída juntas; expandir dB + EQ, em qualquer ordem.
+  Quatro painéis simultâneos em 1920x1080 e ultrawide, se houver
+  altura disponível, sem sobreposição, alinhados ao dock e ao espectro.
+- [ ] Fila e saída têm a mesma largura de referência. Fechar um
+  instrumento: auxiliar desce; reabrir: auxiliar sobe. Verificar também
+  compactos integrados, fechar um dos auxiliares e manter os outros.
+- [ ] Redimensionar altura e largura, arrastar/recolher ambas as
+  laterais, mudar DPI. A rolagem e o foco não devem quebrar. Na altura
+  mínima, o auxiliar pode fechar para preservar o instrumento; se o
+  auxiliar for solicitado explicitamente, tem prioridade naquela coluna.
+- [ ] Dismissão: clique na biblioteca fecha só os auxiliares, clique
+  na barra ou outro painel não fecha os demais; alças/botões laterais
+  preservam os auxiliares. Escape, clique rápido repetido e foco por Tab.
+- [ ] Fila: pin/unpin, abas, pesquisa, arraste, fila grande, seleção,
+  retorno ao painel original, fechar/reabrir e ausência de widgets órfãos.
+- [ ] Saída: abrir/fechar pelo mesmo botão, escolher dispositivo,
+  atualização assíncrona de dispositivos, trocar para cast, minimizar
+  e retornar. Confirmar que a parametrização EQ e a saída são preservadas.
+- [ ] Com quatro abertos, abrir configurações de reprodução existentes:
+  fecha apenas fila/saída. Mini/fullscreen e outros pacotes não usam
+  essa política. Verificar diálogo de reset EQ, menus de contexto e
+  popovers internos. Executar filtro freequency_dock_.

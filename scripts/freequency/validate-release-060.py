@@ -1637,3 +1637,43 @@ for token in (
 assert "shell.player_ui.sync_dock_instrument_anchors();" in read("crates/ui/src/shell/shell/build.rs")
 assert "run_filter ui freequency_dock_" in test_runner
 print("PASS: dock-based instrument anchoring, symmetric controls and floating fallback wired; compiled regressions and GTK geometry pending.")
+
+# Checkpoint 19: one two-column policy, original auxiliary hosts and nonmodal lifecycle.
+quad_layout = read("crates/ui/src/player/dock_layout.rs")
+for token in (
+    "pub(super) fn column(",
+    "room < minimum + GAP + AUX_MINIMUM",
+    "room - instrument - GAP",
+    "fn freequency_dock_quad_columns_fit_and_keep_a_gap()",
+    "fn freequency_dock_quad_full_and_short_desktops()",
+):
+    assert token in quad_layout, token
+for token in (
+    "dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2]",
+    "self.align_dock_popup_at(&aux, right, offset)",
+    "Self::set_dock_popup_height(&scroller, height)",
+    "self.close_dock_aux(right)",
+    "popover.set_autohide(false)",
+    "popover.connect_unmap(forget)",
+    "player.dock_reflow_queued.replace(true)",
+    'widget.has_css_class("freequency-panel-resize-handle")',
+    'widget.has_css_class("freequency-panel-toggle")',
+    "gesture.set_state(gtk::EventSequenceState::Denied)",
+    "fn prepare_dock_extras(",
+):
+    assert token in bottom, token
+assert "self.register_dock_aux(&popover, false)" in right_panel
+assert "self.sync_dock_instrument_anchors();" in right_panel
+assert ".autohide(!quad)" in right_panel
+quad_outputs = read("crates/ui/src/player/outputs.rs")
+for token in (
+    "player.register_dock_aux(&popover, true)",
+    "player.close_dock_aux(true)",
+    "host.set_child(Some(&content))",
+    "shell.player_ui.sync_dock_instrument_anchors()",
+    "popover.set_autohide(!quad)",
+):
+    assert token in quad_outputs, token
+assert "player.prepare_dock_extras();" in read("crates/ui/src/player/playback_settings.rs")
+assert "run_filter ui freequency_dock_" in test_runner
+print("PASS: shared two-column budget, borrowed queue and output hosts, scoped nonmodal dismissal, sidebar layout exemptions and settings coexistence hooks; native GTK/Rust pending.")

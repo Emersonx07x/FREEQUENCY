@@ -292,6 +292,7 @@ impl PlayerUi {
 }
 
 pub mod bottom;
+mod dock_layout;
 mod color_chooser;
 pub mod cover_flight;
 pub mod equalizer;

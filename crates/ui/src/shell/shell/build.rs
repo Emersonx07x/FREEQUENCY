@@ -94,6 +94,7 @@ pub async fn build(
         startup_loading_host: gtk::Box,
     });
     left_resize_handle.set_cursor_from_name(Some("col-resize"));
+    left_resize_handle.add_css_class("freequency-panel-resize-handle");
     upper.set_margin_start(SHELL_GUTTER_WIDTH);
     upper.set_margin_end(SHELL_GUTTER_WIDTH);
 

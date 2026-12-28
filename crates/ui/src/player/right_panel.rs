@@ -640,13 +640,18 @@ impl crate::player::PlayerUi {
         let pinned = shell.settings.current.borrow().right_panel.queue_visible;
         let panel = &self.right_panel;
         let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        host.set_size_request(width, height);
+        let quad = self.quad_dock_active();
         let popover = gtk::Popover::builder()
-            .autohide(true)
+            .autohide(!quad)
             .has_arrow(false)
             .position(gtk::PositionType::Top)
-            .child(&host)
             .build();
+        if quad {
+            popover.set_child(Some(&Self::dock_aux_host(&host)));
+        } else {
+            host.set_size_request(width, height);
+            popover.set_child(Some(&host));
+        }
         let pin_label = tr("Show in right sidebar");
         let pin = gtk::ToggleButton::builder()
             .icon_name("rufin-view-pin-symbolic")
@@ -697,7 +702,13 @@ impl crate::player::PlayerUi {
         popover.connect_closed(restore.clone());
         popover.connect_unmap(restore);
         self.update_right_panel_button();
+        if quad {
+            self.register_dock_aux(&popover, false);
+        }
         popover.popup();
+        if quad {
+            self.sync_dock_instrument_anchors();
+        }
         // If GTK cannot map the popup (for example the window was hidden during
         // the open), do not strand the queue in a detached host.
         let weak = Rc::downgrade(self);

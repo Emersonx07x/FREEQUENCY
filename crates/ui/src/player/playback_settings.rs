@@ -82,6 +82,14 @@ fn playback_settings_popover(
     // The popover stays inside the window, above its button: each page scrolls in the height
     // between the button and the window's top, whatever room the compositor has outside it.
     let settings_scroller = settings_page.clone();
+    if panels {
+        let weak = Rc::downgrade(shell);
+        popover.connect_show(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.prepare_dock_extras();
+            }
+        });
+    }
     let header_height = equalizer_page.spacing();
     let stack = pages.clone();
     popover.connect_show(move |popover| {

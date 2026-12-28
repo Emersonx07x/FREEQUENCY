@@ -241,6 +241,9 @@ pub struct PlayerControls {
     dock_expanded_requested: Cell<DockPanels>,
     dock_expanded_visible: Cell<DockPanels>,
     dock_popovers: [RefCell<Option<gtk::Popover>>; 2],
+    // Queue and physical output keep their original content and lifecycle.
+    dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2],
+    dock_reflow_queued: Cell<bool>,
     dock_eq_presentation: RefCell<Option<Rc<dyn Fn(bool)>>>,
     dock_requested: Cell<DockPanels>,
     dock_visible: Cell<DockPanels>,
@@ -860,6 +863,8 @@ pub fn build_bottom_player(
         dock_expanded_requested: Cell::new(DockPanels::default()),
         dock_expanded_visible: Cell::new(DockPanels::default()),
         dock_popovers: [RefCell::new(None), RefCell::new(None)],
+        dock_aux_popovers: [RefCell::new(None), RefCell::new(None)],
+        dock_reflow_queued: Cell::new(false),
         dock_eq_presentation: RefCell::new(None),
         dock_requested: Cell::new(DockPanels::default()),
         dock_visible: Cell::new(DockPanels::default()),
@@ -2856,6 +2861,9 @@ impl crate::player::PlayerUi {
         player.dock_expanded_visible.set(expanded);
         player.dock_monitor_button.set_visible(dock);
         player.dock_eq_button.set_visible(dock);
+        if !dock {
+            self.close_dock_aux_popovers();
+        }
         self.place_dock_right_tools(dock);
         set_active(&player.dock_monitor_button, panels.monitor);
         set_active(&player.dock_eq_button, panels.equalizer);
@@ -3194,6 +3202,7 @@ impl crate::player::PlayerUi {
         if let Some(shell) = self.shell() {
             shell.sync_library_dock_layer(overlay);
         }
+        self.sync_dock_instrument_anchors();
     }
 
     pub(super) fn refresh_dock_equalizer(&self) {
@@ -3328,9 +3337,10 @@ impl crate::player::PlayerUi {
                         let current = controls.dock_popovers[index].borrow().as_ref()
                             .is_some_and(|p| *p == popover);
                         if current && popover.parent().is_some_and(|anchor| anchor.is_mapped()) {
+                            player.reflow_dock_popovers();
                             player.align_dock_instrument(&popover, equalizer);
                             popover.popup();
-                            player.align_dock_instrument(&popover, equalizer);
+                            player.sync_dock_instrument_anchors();
                         } else if current {
                             player.toggle_dock_panel(equalizer);
                         }
@@ -3373,7 +3383,9 @@ impl crate::player::PlayerUi {
             if dock {
                 player.volume_group.remove(&player.local_output_button);
                 player.dock_right_tools.prepend(&player.local_output_button);
+                player.local_output_button.add_css_class("freequency-dock-toggle");
             } else {
+                player.local_output_button.remove_css_class("freequency-dock-toggle");
                 player.dock_right_tools.remove(&player.local_output_button);
                 player.volume_group.insert_child_after(&player.local_output_button, Some(&player.quick_equalizer_button));
             }
@@ -3383,7 +3395,11 @@ impl crate::player::PlayerUi {
 
     /// Align the floating surface to the allocated playback bar, not to the
     /// center of its toggle. The same anchor policy can serve Queue and Output.
-    pub(super) fn align_dock_instrument(&self, popover: &gtk::Popover, right: bool) {
+    fn align_dock_instrument(&self, popover: &gtk::Popover, right: bool) {
+        self.align_dock_popup_at(popover, right, 0);
+    }
+
+    fn align_dock_popup_at(&self, popover: &gtk::Popover, right: bool, offset: i32) {
         let player = &self.views.player_controls;
         if !player.bar.has_css_class("freequency-desktop-dock") {
             return;
@@ -3401,43 +3417,203 @@ impl crate::player::PlayerUi {
         );
         // Anchor vertically above the whole surface, including the spectrum.
         let top = player.root.compute_bounds(&parent).map_or(bounds.y(), |root| root.y());
-        let rect = gtk::gdk::Rectangle::new(x, top.round() as i32 - 8, 1, 1);
+        let rect = gtk::gdk::Rectangle::new(x, top.round() as i32 - super::dock_layout::GAP - offset, 1, 1);
         let (has_anchor, old) = popover.pointing_to();
         if !has_anchor || (old.x(), old.y(), old.width(), old.height()) != (rect.x(), rect.y(), rect.width(), rect.height()) {
             popover.set_pointing_to(Some(&rect));
         }
     }
 
-    /// Called after real allocations, so sidebar drags and dock resizing use
-    /// the new geometry, with no playback tick or polling loop.
-    pub(crate) fn sync_dock_instrument_anchors(&self) {
+    pub(super) fn quad_dock_active(&self) -> bool {
+        self.views.player_controls.bar.has_css_class("freequency-desktop-dock")
+    }
+
+    fn quad_dock_room(&self) -> Option<i32> {
+        let shell = self.shell()?;
+        let bounds = self.views.player_controls.root.compute_bounds(&shell.chrome.window)?;
+        // Leave the top bar and the gap above the spectrum free.
+        Some((bounds.y().floor() as i32 - 40 - super::dock_layout::GAP).max(1))
+    }
+
+    pub(super) fn dock_aux_popover(&self, right: bool) -> Option<gtk::Popover> {
+        self.views.player_controls.dock_aux_popovers[if right { 1 } else { 0 }]
+            .borrow().as_ref().and_then(|weak| weak.upgrade())
+            .filter(|popover| popover.parent().is_some())
+    }
+
+    /// Wrap only the desktop dock auxiliaries. Their existing internal list
+    /// scrollers remain in place; this outer one is a fallback at small heights.
+    pub(super) fn dock_aux_host(child: &impl IsA<gtk::Widget>) -> gtk::ScrolledWindow {
+        let scroller = dock_panel_scroller();
+        scroller.set_min_content_width(super::dock_layout::AUX_WIDTH);
+        scroller.set_max_content_width(super::dock_layout::AUX_WIDTH);
+        scroller.set_child(Some(child));
+        scroller
+    }
+
+    /// A recently requested auxiliary wins if the window cannot display both
+    /// surfaces on its side. Closing the instrument preserves its chosen mode.
+    pub(super) fn register_dock_aux(self: &Rc<Self>, popover: &gtk::Popover, right: bool) {
+        let index = if right { 1 } else { 0 };
         let player = &self.views.player_controls;
-        for (index, popup) in player.dock_popovers.iter().enumerate() {
-            if let Some(popup) = popup.borrow().as_ref() {
-                self.align_dock_instrument(popup, index == 1);
+        if let Some(room) = self.quad_dock_room() {
+            let expanded = player.dock_expanded_visible.get().contains(right);
+            if expanded && super::dock_layout::column(room, true, true, right).auxiliary == 0 {
+                self.toggle_dock_panel(right);
+            }
+        }
+        popover.set_autohide(false);
+        popover.set_has_arrow(false);
+        popover.add_css_class("freequency-dock-instrument-popover");
+        player.dock_aux_popovers[index].replace(Some(popover.downgrade()));
+        if right {
+            set_active(&player.local_output_button, true);
+        }
+        let weak = Rc::downgrade(self);
+        let forget = move |popover: &gtk::Popover| {
+            if let Some(player) = weak.upgrade() {
+                player.forget_dock_aux(popover, right);
+            }
+        };
+        popover.connect_closed(forget.clone());
+        popover.connect_unmap(forget);
+        let keys = gtk::EventControllerKey::new();
+        let weak = popover.downgrade();
+        keys.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape && let Some(popover) = weak.upgrade() {
+                popover.popdown();
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        popover.add_controller(keys);
+        // In case the window leaves the desktop topology before the first
+        // map, release the weak registration and its pressed state.
+        let weak_player = Rc::downgrade(self);
+        let weak_popup = popover.downgrade();
+        glib::idle_add_local_once(move || {
+            if let (Some(player), Some(popover)) = (weak_player.upgrade(), weak_popup.upgrade())
+                && !popover.is_mapped()
+            {
+                player.forget_dock_aux(&popover, right);
+            }
+        });
+        self.reflow_dock_popovers();
+    }
+
+    fn forget_dock_aux(&self, popover: &gtk::Popover, right: bool) {
+        let player = &self.views.player_controls;
+        let slot = &player.dock_aux_popovers[if right { 1 } else { 0 }];
+        let matches = slot.borrow().as_ref().and_then(|weak| weak.upgrade())
+            .is_some_and(|current| current == *popover);
+        if matches {
+            slot.take();
+            if right {
+                set_active(&player.local_output_button, false);
+            }
+            self.sync_dock_instrument_anchors();
+        }
+    }
+
+    pub(super) fn close_dock_aux(&self, right: bool) {
+        if let Some(popover) = self.dock_aux_popover(right) {
+            self.forget_dock_aux(&popover, right);
+            popover.popdown();
+        }
+    }
+
+    pub(super) fn close_dock_aux_popovers(&self) {
+        self.close_dock_aux(false);
+        self.close_dock_aux(true);
+    }
+
+    /// The existing Extras/settings popup keeps the center available when
+    /// all four dock surfaces are open.
+    pub(super) fn prepare_dock_extras(&self) {
+        let controls = &self.views.player_controls;
+        if self.quad_dock_active()
+            && controls.dock_expanded_visible.get() == (DockPanels { monitor: true, equalizer: true })
+            && self.dock_aux_popover(false).is_some() && self.dock_aux_popover(true).is_some()
+        {
+            self.close_dock_aux_popovers();
+        }
+    }
+
+    fn set_dock_popup_height(scroller: &gtk::ScrolledWindow, total: i32) {
+        let content = (total - super::dock_layout::FRAME).max(1);
+        if scroller.min_content_height() != content || scroller.max_content_height() != content {
+            scroller.set_min_content_height(-1);
+            scroller.set_max_content_height(content);
+            scroller.set_min_content_height(content);
+        }
+    }
+
+    /// Coordinate both columns using the real allocation. No playback tick
+    /// or permanent frame callback is involved.
+    fn reflow_dock_popovers(&self) {
+        if !self.quad_dock_active() {
+            return;
+        }
+        let Some(room) = self.quad_dock_room() else { return };
+        let player = &self.views.player_controls;
+        for (index, host) in [(0, &player.dock_monitor_host), (1, &player.dock_eq_host)] {
+            let right = index == 1;
+            let instrument = player.dock_popovers[index].borrow().as_ref().cloned();
+            let aux = self.dock_aux_popover(right);
+            let plan = super::dock_layout::column(room, instrument.is_some(), aux.is_some(), right);
+            let mut offset = plan.offset();
+            if let Some(instrument) = instrument.as_ref() {
+                Self::set_dock_popup_height(host, plan.instrument);
+                self.align_dock_instrument(instrument, right);
+                let width = instrument.measure(gtk::Orientation::Horizontal, -1).1;
+                let measured = instrument.measure(gtk::Orientation::Vertical, width.max(1)).1;
+                offset = offset.max(measured + super::dock_layout::GAP);
+            }
+            if let Some(aux) = aux {
+                let height = plan.auxiliary.min((room - offset).max(0));
+                if (plan.auxiliary == 0 || (instrument.is_some() && height < super::dock_layout::AUX_MINIMUM))
+                    && aux.is_mapped()
+                {
+                    // A resize may make a previously usable pair too short.
+                    // Preserve the instrument and leave the popup toggle usable.
+                    self.close_dock_aux(right);
+                    continue;
+                }
+                if let Some(scroller) = aux.child().and_downcast::<gtk::ScrolledWindow>() {
+                    Self::set_dock_popup_height(&scroller, height);
+                }
+                self.align_dock_popup_at(&aux, right, offset);
             }
         }
     }
 
-    /// Height-only window resizes also constrain the floating editors, leaving
-    /// their scrollbars accessible instead of forcing the main window larger.
-    pub(crate) fn fit_dock_popovers(&self, window_height: i32) {
+    /// Defer geometry changes out of GTK allocation, and coalesce all
+    /// sidebar, window, content and toggle events into a single idle.
+    pub(crate) fn sync_dock_instrument_anchors(&self) {
         let player = &self.views.player_controls;
-        let room = (window_height - player.root.height() - 28).max(1);
-        for (index, host, preferred) in [
-            (0, &player.dock_monitor_host, 150),
-            (1, &player.dock_eq_host, 260),
-        ] {
-            if player.dock_popovers[index].borrow().is_none() {
-                continue;
-            }
-            let minimum = preferred.min(room);
-            if host.min_content_height() != minimum || host.max_content_height() != room {
-                host.set_min_content_height(-1);
-                host.set_max_content_height(room);
-                host.set_min_content_height(minimum);
-            }
+        if !self.quad_dock_active()
+            || (player.dock_popovers.iter().all(|popup| popup.borrow().is_none())
+                && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none())
+            || player.dock_reflow_queued.replace(true)
+        {
+            return;
         }
+        let Some(shell) = self.shell() else {
+            player.dock_reflow_queued.set(false);
+            return;
+        };
+        let weak = Rc::downgrade(&shell.player_ui);
+        glib::idle_add_local_once(move || {
+            if let Some(player) = weak.upgrade() {
+                player.views.player_controls.dock_reflow_queued.set(false);
+                player.reflow_dock_popovers();
+            }
+        });
+    }
+
+    /// Height-only resizes use the same two-column budget after allocation.
+    pub(crate) fn fit_dock_popovers(&self, _window_height: i32) {
+        self.sync_dock_instrument_anchors();
     }
 
     /// The controls layout's buttons beside its five: the order they go up to the button row in,
@@ -4771,6 +4947,57 @@ fn connect_lastfm_shortcut(shell: &Rc<Shell>) {
 
 pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
     connect_lastfm_shortcut(shell);
+    let weak = Rc::downgrade(&shell.player_ui);
+    let outside = gtk::GestureClick::new();
+    outside.set_button(0);
+    outside.set_propagation_phase(gtk::PropagationPhase::Capture);
+    outside.connect_pressed(move |gesture, _, x, y| {
+        let surface = gesture.current_event().and_then(|event| event.surface());
+        gesture.set_state(gtk::EventSequenceState::Denied);
+        let Some(player) = weak.upgrade() else { return };
+        if !player.quad_dock_active() { return; }
+        let Some(shell) = player.shell() else { return };
+        let window = &shell.chrome.window;
+        // Popovers have their own native surfaces: interacting with any of
+        // them is not an outside click on the main window.
+        if surface != window.surface() {
+            return;
+        }
+        let root = &player.views.player_controls.root;
+        let point = gtk::graphene::Point::new(x as f32, y as f32);
+        if root.compute_bounds(window).is_some_and(|bounds| bounds.contains_point(&point)) {
+            return;
+        }
+        // Changing either sidebar is a dock layout action, not a dismissal.
+        let mut hit = window.pick(x, y, gtk::PickFlags::DEFAULT);
+        while let Some(widget) = hit {
+            if widget.has_css_class("freequency-panel-toggle")
+                || widget.has_css_class("freequency-panel-resize-handle")
+            {
+                return;
+            }
+            hit = widget.parent();
+        }
+        player.close_dock_aux_popovers();
+    });
+    shell.chrome.window.add_controller(outside);
+    let weak = Rc::downgrade(&shell.player_ui);
+    let keys = gtk::EventControllerKey::new();
+    // Bubble only: text entries and other focused widgets can handle Escape first.
+    keys.connect_key_pressed(move |controller, key, _, _| {
+        let Some(player) = weak.upgrade() else { return glib::Propagation::Proceed };
+        if key == gtk::gdk::Key::Escape && player.quad_dock_active()
+            && (player.dock_aux_popover(false).is_some() || player.dock_aux_popover(true).is_some())
+            && player.shell().is_some_and(|shell| {
+                controller.current_event().and_then(|event| event.surface()) == shell.chrome.window.surface()
+            })
+        {
+            player.close_dock_aux_popovers();
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    shell.chrome.window.add_controller(keys);
     let controls = &shell.player_ui.views.player_controls;
     for (equalizer, button) in [
         (false, &controls.dock_monitor_button),

@@ -417,3 +417,37 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   para o orçamento de largura, preferência e coordenadas. Rust/GTK e
   Windows indisponíveis nesta sessão: testes nativos e verificação da
   geometria visual ainda pendentes. Sem CI, push ou instalador.
+
+## Checkpoint 19 — Adaptive Quad Dock: quatro painéis (fase 2)
+
+- Integração da fila e da saída física com as âncoras reais do dock
+  introduzidas no checkpoint 18. Duas colunas independentes: dB junto
+  da barra e fila acima, EQ junto da barra e saída acima. Sem instrumento
+  expandido na coluna, o auxiliar ocupa a posição inferior. Fila e saída
+  têm a mesma largura de referência (400 px de conteúdo).
+- A função de geometria, isolada de GTK, reserva a altura disponível
+  acima do espectro e a folga entre os painéis. Se a altura diminui,
+  reduz o editor/instrumento usando seus scrollers e depois o auxiliar.
+  Se a coluna não couber com alturas utilizáveis, o painel auxiliar
+  é fechado no redimensionamento; se o usuário acabou de pedir o
+  auxiliar, ele ganha prioridade e fecha o instrumento correspondente
+  (mantém em memória a modalidade). Nada muda na reprodução.
+- Auxiliares não modais apenas no dock Windows: os quatro podem ser
+  solicitados juntos sem um grab fechar automaticamente o anterior.
+  Botões alternam aberto/fechado; Escape, clique fora do dock/painéis,
+  pin da fila e seleção de dispositivo preservam o fechamento previsto.
+  Cliques nos controles e alças de redimensionamento das laterais não
+  são tratados como clique fora. A janela legada conserva autohide.
+- A fila continua emprestando sua única árvore de widgets, preservando
+  pin, abas e restauração. O seletor de saída reutiliza o cache, seleção
+  e atualização existente, com um host limitado e sem mudar o backend.
+  Iniciar transmissão fecha a seleção local. Abrir o menu de configurações
+  de reprodução existente com os quatro painéis abertos fecha apenas os
+  dois auxiliares, preparando a regra aprovada para o futuro menu Extras.
+- Refluxo por alocação real e eventos, em idle coalescido, sem timer
+  ou callback permanente de quadro. Testes de orçamento vertical e
+  curto/alto foram adicionados ao filtro freequency_dock_.
+- Validação de código-fonte passou; Rust/GTK nativo e homologação Windows
+  pendentes. Em especial, a atuação do GTK sobre âncoras ao redor dos
+  limites, os popovers simultâneos, a rolagem e o foco precisam ser
+  verificados no instalador real. Sem compilação, CI, push ou publicação.

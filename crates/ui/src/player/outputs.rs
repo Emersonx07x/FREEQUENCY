@@ -395,6 +395,9 @@ pub(crate) fn update_local_output_button(shell: &Shell) {
         button.set_icon_name(icon);
     }
     button.set_sensitive(local);
+    if !local {
+        shell.player_ui.close_dock_aux(true);
+    }
     let tooltip = if local {
         let mut title = format!("{} · {}", tr("Audio output"), name.unwrap_or(""));
         if choices.iter().any(|(id, _, available)| id == &selected && *available)
@@ -495,13 +498,37 @@ pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shel
     if !is_physical_output(&shell.products.playback.playback_output()) {
         return;
     }
+    let player = &shell.player_ui;
+    let quad = player.quad_dock_active();
+    if quad && player.dock_aux_popover(true).is_some() {
+        player.close_dock_aux(true);
+        return;
+    }
     let popover = gtk::Popover::new();
     popover.add_css_class("freequency-local-output-popover");
     popover.set_position(gtk::PositionType::Top);
-    popover.set_autohide(true);
+    popover.set_autohide(!quad);
     popover.set_parent(anchor);
-    popover.set_child(Some(&local_output_content(shell, &popover)));
-    popover.connect_closed(|popover| popover.unparent());
+    let content = local_output_content(shell, &popover);
+    if quad {
+        popover.set_child(Some(&crate::player::PlayerUi::dock_aux_host(&content)));
+        player.register_dock_aux(&popover, true);
+    } else {
+        popover.set_child(Some(&content));
+    }
+    popover.connect_closed(|popover| {
+        if popover.parent().is_some() { popover.unparent(); }
+    });
+    if quad {
+        popover.connect_unmap(|popover| {
+            let popover = popover.clone();
+            gtk::glib::idle_add_local_once(move || {
+                if !popover.is_mapped() && popover.parent().is_some() {
+                    popover.unparent();
+                }
+            });
+        });
+    }
     request_audio_output_refresh(shell);
     let mut refresh = shell.player_ui.controls.audio_output_refresh_running.subscribe();
     if *refresh.borrow() {
@@ -514,12 +541,29 @@ pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shel
             if let (Some(popover), Some(shell)) = (weak_popover.upgrade(), weak_shell.upgrade())
                 && popover.is_visible()
             {
-                popover.set_child(Some(&local_output_content(&shell, &popover)));
+                let content = local_output_content(&shell, &popover);
+                if let Some(host) = popover.child().and_downcast::<gtk::ScrolledWindow>() {
+                    host.set_child(Some(&content));
+                    shell.player_ui.sync_dock_instrument_anchors();
+                } else {
+                    popover.set_child(Some(&content));
+                }
             }
         });
         let _ = popover.add_weak_ref_notify_local(move || task.abort());
     }
     popover.popup();
+    if quad {
+        player.sync_dock_instrument_anchors();
+        let weak = popover.downgrade();
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(popover) = weak.upgrade()
+                && !popover.is_mapped() && popover.parent().is_some()
+            {
+                popover.unparent();
+            }
+        });
+    }
 }
 
 /// A delayed menu event must not send a stale index or affect a cast route.
