@@ -47,6 +47,9 @@ impl TimerDraft {
 
 pub struct SleepTimerControl {
     button: gtk::MenuButton,
+    popover: gtk::Popover,
+    editor: gtk::Widget,
+    active_indicator_only: Cell<bool>,
     label: gtk::Label,
     title: gtk::Label,
     running: gtk::Box,
@@ -79,6 +82,10 @@ fn counts_tracks(mode: &adw::ToggleGroup) -> bool {
     mode.active_name().as_deref() == Some("tracks")
 }
 
+fn timer_indicator_visible(active_only: bool, active: bool) -> bool {
+    !active_only || active
+}
+
 impl SleepTimerControl {
     pub fn new(button: &gtk::MenuButton) -> Rc<Self> {
         let resource = "player/sleep_timer.ui";
@@ -108,11 +115,15 @@ impl SleepTimerControl {
         content.append(&label);
         button.set_child(Some(&content));
         button.set_popover(Some(&popover));
+        let editor = popover.child().expect("sleep timer editor");
         bind_widget_tooltip(button, "Sleep timer");
         bind_widget_accessible_label(button, "Sleep timer");
 
         let control = Rc::new(Self {
             button: button.clone(),
+            popover: popover.clone(),
+            editor,
+            active_indicator_only: Cell::new(false),
             label,
             title,
             running,
@@ -144,7 +155,7 @@ impl SleepTimerControl {
         let extend_action = on(|control| control.send(SleepTimerRequest::Extend));
         extend.connect_clicked(move |_| extend_action());
         let off_action = on(|control| {
-            control.button.popdown();
+            control.dismiss_editor();
             control.send(SleepTimerRequest::Off);
         });
         off.connect_clicked(move |_| off_action());
@@ -157,7 +168,10 @@ impl SleepTimerControl {
         let finish_action = on(Self::finish_track_changed);
         finish_track.connect_active_notify(move |_| finish_action());
         // Opening shows the running timer's kind.
-        let opened = on(Self::show_timer_kind);
+        let opened = on(|control| {
+            control.restore_editor();
+            control.show_timer_kind();
+        });
         popover.connect_show(move |_| opened());
         control.show_mode();
         control.update(None);
@@ -166,6 +180,60 @@ impl SleepTimerControl {
 
     pub fn button(&self) -> &gtk::MenuButton {
         &self.button
+    }
+
+    /// Extras borrows the original editor; both entries share one timer,
+    /// one draft and one set of callbacks. Never attach a widget twice.
+    pub(super) fn lend_editor(&self, host: &gtk::Box) {
+        if self.editor.parent().as_ref() == Some(host.upcast_ref()) {
+            return;
+        }
+        self.button.popdown();
+        self.restore_editor();
+        self.popover.set_child(None::<&gtk::Widget>);
+        host.append(&self.editor);
+        self.show_timer_kind();
+        self.refresh();
+    }
+
+    fn restore_editor(&self) {
+        if self.popover.child().as_ref() == Some(&self.editor) {
+            return;
+        }
+        if let Some(host) = self.editor.parent().and_downcast::<gtk::Box>() {
+            host.remove(&self.editor);
+        }
+        if self.editor.parent().is_none() {
+            self.popover.set_child(Some(&self.editor));
+        }
+    }
+
+    /// An old Extras popup must not reclaim an editor from a newer popup.
+    pub(super) fn restore_from_extras(&self, host: &gtk::Box) {
+        if self.editor.parent().as_ref() == Some(host.upcast_ref()) {
+            self.restore_editor();
+        }
+    }
+
+    fn dismiss_editor(&self) {
+        if let Some(popup) = self.editor.ancestor(gtk::Popover::static_type())
+            .and_downcast::<gtk::Popover>()
+        {
+            popup.popdown();
+        }
+    }
+
+    /// The desktop dock uses Extras while idle; other layouts keep their
+    /// original direct access until their own layout integration.
+    pub(super) fn set_active_indicator_only(&self, enabled: bool) {
+        self.active_indicator_only.set(enabled);
+        self.sync_indicator_visibility();
+    }
+
+    fn sync_indicator_visibility(&self) {
+        self.button.set_visible(timer_indicator_visible(
+            self.active_indicator_only.get(), self.timer.get().is_some(),
+        ));
     }
 
     pub fn connect_request(&self, request: impl Fn(SleepTimerRequest) + 'static) {
@@ -185,7 +253,7 @@ impl SleepTimerControl {
             draft.finish_track = self.finish_track.is_active();
         }
         self.draft.set(draft);
-        self.button.popdown();
+        self.dismiss_editor();
         self.send(SleepTimerRequest::Start {
             choice,
             finish_track: matches!(choice, SleepTimerChoice::Minutes { .. })
@@ -353,6 +421,7 @@ impl SleepTimerControl {
     pub fn update(self: &Rc<Self>, timer: Option<SleepTimerView>) {
         let changed = self.timer.get().map(|timer| timer.choice) != timer.map(|timer| timer.choice);
         self.timer.set(timer);
+        self.sync_indicator_visibility();
         self.running.set_visible(timer.is_some());
         self.title.set_visible(timer.is_none());
         self.updating.set(true);
@@ -435,6 +504,14 @@ impl Drop for SleepTimerControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_sleep_timer_indicator_keeps_legacy_access_and_hides_idle_dock_moon() {
+        assert!(timer_indicator_visible(false, false));
+        assert!(timer_indicator_visible(false, true));
+        assert!(!timer_indicator_visible(true, false));
+        assert!(timer_indicator_visible(true, true));
+    }
 
     #[test]
     fn freequency_sleep_timer_session_drafts_keep_independent_units() {

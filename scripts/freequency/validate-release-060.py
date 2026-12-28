@@ -1698,3 +1698,26 @@ assert "present_local_output_popover" not in topbar
 assert "local_output_button.connect_clicked" in meter_bar
 assert "present_local_output_popover(button, &app)" in meter_bar
 print("PASS: physical audio output remains a dedicated playback control; remote casting and integrations remain in Connect.")
+
+# Checkpoint 22: a single timer editor is borrowed by the desktop Extras page.
+extras = read("crates/ui/src/player/playback_settings.rs")
+for token in ("panels && shell.dock_extras_active()", "install_dock_extras(",
+              "player.prepare_dock_extras();", "player.align_dock_extras(popover);",
+              "control.lend_editor(&host)", "control.restore_from_extras(&host)",
+              "popover.connect_closed", "popover.connect_unmap",
+              'row(&tr("Sleep timer")', 'row("Configurações rápidas"'):
+    assert token in extras, token
+for token in ("player.sleep_timer.set_active_indicator_only(extras)",
+              'set_icon_name("rufin-more-symbolic")', "fn align_dock_extras",
+              "bounds.x() + bounds.width() / 2.0", "self.visible_dock_extras()"):
+    assert token in meter_bar, token
+for token in ("self.popover.set_child(None::<&gtk::Widget>)", "host.append(&self.editor)",
+              "fn restore_from_extras", "self.dismiss_editor()",
+              "timer_indicator_visible", "freequency_sleep_timer_indicator_"):
+    assert token in timer, token
+assert meter_bar.count("SleepTimerControl::new(") == 1
+assert "SleepTimerControl::new(" not in extras
+assert "timer_scroller" in extras and "set_max_content_height" in extras
+assert ET.fromstring(read("crates/ui/resources/player/playback_settings.ui")).find(
+    ".//object[@id='settings_content']") is not None
+print("PASS: dock Extras landing page, allocation-based center anchor, shared timer editor and active-only moon; native GTK verification pending.")

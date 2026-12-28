@@ -305,3 +305,27 @@ pendentes nesta etapa.
 - [ ] Botão dedicado da barra abre/fecha o seletor físico como antes,
   com alinhamento e os demais painéis preservados. Alterar saída e
   reabrir; conferir indisponibilidade durante transmissão e retorno.
+
+## Checkpoint 22 — Extras e temporizador (fase 2)
+
+- [ ] Dock desktop: reticências abrem Extras acima do centro real do dock,
+  sem seta desalinhada; abrir/recolher/redimensionar laterais, mover entre
+  resolução comum/ultrawide e escalas DPI. Abrir com quatro painéis ativos:
+  fechar apenas fila e saída; dB/EQ permanecem.
+- [ ] Timer desligado: lua ausente no dock; abrir Extras, selecionar
+  Temporizador e editar minutos, faixas e terminar faixa. Voltar e fechar
+  por clique fora/Escape; reabrir e conferir rascunho. Iniciar: Extras
+  fecha, lua aparece; contador aparece onde houver espaço. Clicar lua
+  reabre o mesmo editor; extensão/cancelamento e expiração preservam
+  reprodução esperada. Desligado: lua desaparece, Extras continua disponível.
+- [ ] Com timer ativo, alternar Extras/temporizador e lua, usar Voltar,
+  clicar rapidamente, redimensionar e entrar/sair de fullscreen ou mini;
+  nunca perder editor, foco, callbacks, escolha nem cronômetro. Verificar
+  rolagem em altura reduzida, ausência de widgets órfãos e duplicações.
+- [ ] Configurações rápidas abre o painel existente com controles reais;
+  alterar velocidade, tom, transição, silêncio, configurações de saída,
+  EQ e opções de interface, inclusive cast e bit-perfect. Voltar do EQ
+  retorna às configurações, Voltar retorna a Extras. Layout legado e
+  fullscreen de vídeo mantêm seu próprio caminho.
+- [ ] Executar freequency_sleep_timer_ e freequency_dock_. A divisão em
+  abas/ações adicionais e persistência de presets permanecem pendentes.

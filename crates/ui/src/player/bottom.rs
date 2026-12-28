@@ -2913,6 +2913,24 @@ impl crate::player::PlayerUi {
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);
         let desktop = layout == BottomPlayerLayout::Desktop;
+        let extras = dock && desktop;
+        // Close a presentation from the previous layout before the shared
+        // settings button can be reparented. The timer itself keeps running.
+        if player.settings_button.has_css_class("freequency-extras-button") != extras {
+            player.settings_button.popdown();
+            player.settings_button.set_popover(None::<&gtk::Popover>);
+            if extras {
+                player.settings_button.add_css_class("freequency-extras-button");
+                player.settings_button.set_icon_name("rufin-more-symbolic");
+            } else {
+                player.settings_button.remove_css_class("freequency-extras-button");
+                player.settings_button.set_icon_name("rufin-mixer-sliders-symbolic");
+            }
+            let label = if extras { "Extras" } else { "Settings" };
+            bind_widget_tooltip(&player.settings_button, label);
+            bind_widget_accessible_label(&player.settings_button, label);
+        }
+        player.sleep_timer.set_active_indicator_only(extras);
         let compact = layout == BottomPlayerLayout::Compact;
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
@@ -3415,6 +3433,40 @@ impl crate::player::PlayerUi {
         self.views.player_controls.bar.has_css_class("freequency-desktop-dock")
     }
 
+    pub(super) fn dock_extras_active(&self) -> bool {
+        self.quad_dock_active()
+            && self.views.player_controls.layout.get() == BottomPlayerLayout::Desktop
+    }
+
+    /// Align Extras to the actual dock center rather than to its toggle.
+    pub(super) fn align_dock_extras(&self, popover: &gtk::Popover) {
+        if !self.dock_extras_active() {
+            return;
+        }
+        let player = &self.views.player_controls;
+        let Some(parent) = popover.parent() else { return };
+        let Some(bounds) = player.bar.compute_bounds(&parent) else { return };
+        if bounds.width() <= 1.0 {
+            return;
+        }
+        let top = player.root.compute_bounds(&parent).map_or(bounds.y(), |root| root.y());
+        let x = bounds.x() + bounds.width() / 2.0;
+        let rect = gtk::gdk::Rectangle::new(
+            x.round() as i32, top.round() as i32 - super::dock_layout::GAP, 1, 1,
+        );
+        let (has_anchor, old) = popover.pointing_to();
+        if !has_anchor || (old.x(), old.y(), old.width(), old.height()) !=
+            (rect.x(), rect.y(), rect.width(), rect.height())
+        {
+            popover.set_pointing_to(Some(&rect));
+        }
+    }
+
+    fn visible_dock_extras(&self) -> Option<gtk::Popover> {
+        self.views.player_controls.settings_button.popover()
+            .filter(|popup| self.dock_extras_active() && popup.is_visible())
+    }
+
     fn quad_dock_room(&self) -> Option<i32> {
         let shell = self.shell()?;
         let bounds = self.views.player_controls.root.compute_bounds(&shell.chrome.window)?;
@@ -3541,6 +3593,9 @@ impl crate::player::PlayerUi {
         if !self.quad_dock_active() {
             return;
         }
+        if let Some(popover) = self.visible_dock_extras() {
+            self.align_dock_extras(&popover);
+        }
         let Some(room) = self.quad_dock_room() else { return };
         let player = &self.views.player_controls;
         for (index, host) in [(0, &player.dock_monitor_host), (1, &player.dock_eq_host)] {
@@ -3580,7 +3635,8 @@ impl crate::player::PlayerUi {
         let player = &self.views.player_controls;
         if !self.quad_dock_active()
             || (player.dock_popovers.iter().all(|popup| popup.borrow().is_none())
-                && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none())
+                && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none()
+                && self.visible_dock_extras().is_none())
             || player.dock_reflow_queued.replace(true)
         {
             return;

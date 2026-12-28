@@ -485,3 +485,30 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
 - Validação estática inclui a ausência do proxy de saída física e a
   manutenção do callback original na barra. Homologação Windows pendente;
   sem compilação, CI, push ou publicação.
+
+## Checkpoint 22 — Smart Extras e Smart Sleep Timer (fase 2)
+
+- No dock desktop Windows, o botão de configurações passa a ser Extras
+  (reticências). O menu ancorado ao centro real da barra e acima do
+  espectro usa a mesma superfície de configurações existente, com
+  entradas Temporizador e Configurações rápidas. O menu é fechado
+  quando se troca de apresentação para evitar carregar a árvore antiga.
+- Temporizador toma emprestado seu único editor, sem duplicar widgets,
+  estado, callbacks nem relógio. Voltar, fechar, desmontar a superfície
+  ou reabrir pela lua devolve o editor ao popover original. Iniciar ou
+  cancelar fecha a superfície em uso. A lua no dock desktop aparece
+  somente com timer ativo; o contador usa a largura disponível, como
+  anteriormente. As demais apresentações conservam o acesso anterior.
+- Extras mantém a política dos quatro painéis: abrir quando os quatro
+  estão ativos fecha fila/saída, preserva os instrumentos. Ancoragem
+  atualizada por alocação, com o mesmo idle coalescido dos outros painéis.
+- Configurações rápidas reutilizam controles atuais de reprodução, áudio,
+  EQ e interface. A separação em abas e a restauração de padrões ainda
+  serão implementadas; Audio Studio e personalização de atalhos não
+  receberam itens sem função. Presets personalizados persistentes,
+  memória entre sessões, aviso e redução gradual protegida por
+  bit-perfect são etapas restantes do temporizador.
+- 65 grupos de validação estática aprovados, adicionado caso Rust do
+  indicador ao filtro freequency_sleep_timer_. Rust/GTK/just indisponíveis
+  nesta sessão; comportamento de foco, abertura/fechamento, resize e
+  geometria precisam de homologação no Windows. Sem CI, push ou build.

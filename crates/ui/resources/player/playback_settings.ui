@@ -23,7 +23,7 @@
             <property name="propagate-natural-width">false</property>
             <property name="propagate-natural-height">true</property>
             <property name="child">
-              <object class="GtkBox">
+              <object class="GtkBox" id="settings_content">
                 <property name="orientation">vertical</property>
                 <property name="margin-top">2</property>
                 <property name="margin-bottom">2</property>

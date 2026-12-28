@@ -52,6 +52,11 @@ fn playback_settings_popover(
     let settings = window.settings.current.borrow().clone();
     let playback = settings.playback;
     let local_output = window.products.playback.playback_output().is_local();
+    let extras = panels && shell.dock_extras_active();
+    if extras {
+        // The desktop menu starts at Extras on every opening.
+        on_equalizer.set(false);
+    }
 
     let resource = "player/playback_settings.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -71,6 +76,7 @@ fn playback_settings_popover(
         bit_perfect_settings: gtk::Label,
         pages: gtk::Stack,
         settings_page: gtk::ScrolledWindow,
+        settings_content: gtk::Box,
         equalizer: adw::ActionRow,
         equalizer_state: gtk::Label,
         equalizer_page: gtk::Box,
@@ -82,11 +88,18 @@ fn playback_settings_popover(
     // The popover stays inside the window, above its button: each page scrolls in the height
     // between the button and the window's top, whatever room the compositor has outside it.
     let settings_scroller = settings_page.clone();
+    if extras {
+        popover.set_has_arrow(false);
+    }
+    let timer_scroller = extras.then(|| install_dock_extras(
+        shell, &popover, &pages, &settings_page, &settings_content,
+    ));
     if panels {
         let weak = Rc::downgrade(shell);
-        popover.connect_show(move |_| {
+        popover.connect_show(move |popover| {
             if let Some(player) = weak.upgrade() {
                 player.prepare_dock_extras();
+                player.align_dock_extras(popover);
             }
         });
     }
@@ -101,8 +114,14 @@ fn playback_settings_popover(
         };
         let natural = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Vertical, -1).1;
         let frame = natural(popover.upcast_ref()) - natural(stack.upcast_ref());
-        let room = (bounds.y() as i32 - frame).max(1);
+        let (anchored, anchor) = popover.pointing_to();
+        let top = bounds.y() as i32 + if extras && anchored { anchor.y() } else { 0 };
+        let room = (top - frame).max(1);
         settings_scroller.set_max_content_height(room);
+        if let Some(timer) = timer_scroller.as_ref() {
+            // Leave room for the back button and the page margin.
+            timer.set_max_content_height((room - 48).max(1));
+        }
         equalizer_scroller.set_max_content_height(
             (room - natural(equalizer_header.upcast_ref()) - header_height).max(1),
         );
@@ -131,7 +150,9 @@ fn playback_settings_popover(
             equalizer_host.append(&crate::player::equalizer::EqualizerSurface::new(&window).root);
         }
         stack.set_visible_child(&page);
-        remembered.set(true);
+        if !extras {
+            remembered.set(true);
+        }
     };
     if on_equalizer.get() {
         open_equalizer();
@@ -287,6 +308,95 @@ fn playback_settings_popover(
     });
     settings_group.add(&video);
     popover
+}
+
+/// Add a real Extras landing page to the existing settings surface, and
+/// borrow the single timer editor only while its subpage is in use.
+fn install_dock_extras(
+    player: &Rc<PlayerUi>,
+    popover: &gtk::Popover,
+    pages: &gtk::Stack,
+    settings_page: &gtk::ScrolledWindow,
+    settings_content: &gtk::Box,
+) -> gtk::ScrolledWindow {
+    let home = gtk::ListBox::builder()
+        .selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"])
+        .build();
+    let row = |title: &str, icon: &str| {
+        let row = adw::ActionRow::builder().title(title).activatable(true).build();
+        row.add_prefix(&gtk::Image::from_icon_name(icon));
+        row.add_suffix(&gtk::Image::from_icon_name("rufin-go-next-symbolic"));
+        home.append(&row);
+        row
+    };
+    let timer_row = row(&tr("Sleep timer"), "rufin-sleep-timer-symbolic");
+    let settings_row = row("Configurações rápidas", "rufin-mixer-sliders-symbolic");
+    pages.add_child(&home);
+
+    let back_button = || {
+        let button = gtk::Button::with_label(&tr("Back"));
+        button.add_css_class("flat");
+        button.set_halign(gtk::Align::Start);
+        button
+    };
+    let settings_back = back_button();
+    settings_content.prepend(&settings_back);
+
+    let timer_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    timer_page.add_css_class("playback-settings-page");
+    let timer_back = back_button();
+    timer_page.append(&timer_back);
+    let timer_host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    let timer_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .propagate_natural_height(true)
+        .child(&timer_host)
+        .build();
+    timer_page.append(&timer_scroll);
+    pages.add_child(&timer_page);
+
+    let timer = &player.views.player_controls.sleep_timer;
+    let (stack, page, host, control) = (
+        pages.downgrade(), timer_page.downgrade(), timer_host.downgrade(), Rc::downgrade(timer),
+    );
+    timer_row.connect_activated(move |_| {
+        if let (Some(stack), Some(page), Some(host), Some(control)) =
+            (stack.upgrade(), page.upgrade(), host.upgrade(), control.upgrade())
+        {
+            control.lend_editor(&host);
+            stack.set_visible_child(&page);
+        }
+    });
+    let (stack, page) = (pages.downgrade(), settings_page.downgrade());
+    settings_row.connect_activated(move |_| {
+        if let (Some(stack), Some(page)) = (stack.upgrade(), page.upgrade()) {
+            stack.set_visible_child(&page);
+        }
+    });
+
+    let (stack, landing, host, control) = (
+        pages.downgrade(), home.downgrade(), timer_host.downgrade(), Rc::downgrade(timer),
+    );
+    let restore = move || {
+        if let (Some(host), Some(control)) = (host.upgrade(), control.upgrade()) {
+            control.restore_from_extras(&host);
+        }
+        if let (Some(stack), Some(landing)) = (stack.upgrade(), landing.upgrade()) {
+            stack.set_visible_child(&landing);
+        }
+    };
+    let back = restore.clone();
+    timer_back.connect_clicked(move |_| back());
+    let back = restore.clone();
+    settings_back.connect_clicked(move |_| back());
+    let closed = restore.clone();
+    popover.connect_closed(move |_| closed());
+    // Also restore when the old layout disappears or the popup is replaced.
+    popover.connect_unmap(move |_| restore());
+    pages.set_visible_child(&home);
+    timer_scroll
 }
 
 const TRANSITION_MODES: [PlaybackTransitionMode; 3] = [
