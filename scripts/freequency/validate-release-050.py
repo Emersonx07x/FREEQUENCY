@@ -1118,3 +1118,39 @@ for name in ("translation_inherits_only_matching_plain_lines", "named_translatio
 for name in ("preferred_translation_wins_even_in_karaoke", "missing_translation_is_supplemented_without_replacing_original"):
     assert "fn freequency_local_lyrics_" + name in lyrics_core
 print("PASS: local bilingual document reading, bounded explicit sidecars, independent timing, local-first even in karaoke, cache/provider supplementation without rewriting original. Rust/native tests pending.")
+
+# The versioned local pair is a loss-checked, bounded TTML profile and a separate file.
+paired = read("crates/lyrics/src/local_bilingual.rs")
+native_metadata = read("crates/sources/src/source/metadata.rs")
+assert 'const PROFILE_NS: &str = "urn:freequency:lyrics:1"' in paired
+assert "LOCAL_BILINGUAL_MAX_BYTES: usize = 2 * 1024 * 1024" in paired
+assert 'input.audio_path.with_extension("freequency.ttml")' in paired
+assert "valid_documents(documents)" in paired
+assert "line.cue_lines.is_empty()" in paired and "document.agents.is_empty()" in paired
+assert "round_trip.documents() == documents" in paired
+assert 'write_lines(&mut output, "fq:line", &translation.lines)' in paired
+assert 'write_lines(&mut output, "p", &documents[0].lines)' in paired
+assert "attributes_allowed" in paired and "container_content" in paired
+assert 'root.attribute((PROFILE_NS, "version")) != Some("1")' in paired
+local_reader = lyrics_code.split("pub fn local_file_lyrics(", 1)[1].split("pub fn local_translation_language", 1)[0]
+assert local_reader.index("parse_local_bilingual_ttml") < local_reader.index("local_sidecar_candidates(input)")
+assert "if crate::local_bilingual::is_bilingual_profile(content)" in lyrics_code
+assert "pub async fn bilingual_sidecar_snapshot(" in native_metadata
+assert "pub async fn save_bilingual_sidecar(" in native_metadata
+writer = native_metadata.split("fn write_bilingual_sidecar_native(", 1)[1].split("#[cfg(test)]", 1)[0]
+assert writer.count("read_bilingual_sidecar_native(audio)?.as_deref() != expected") == 2
+assert "tempfile::Builder::new()" in writer and "temp.as_file().sync_all()" in writer
+assert "tags::replace(&mut replacement, &path)" in writer
+assert "temp.persist_noclobber(&path)" in writer
+assert "tags::sync_parent(parent)" in writer
+reader = native_metadata.split("fn read_bilingual_sidecar_native(", 1)[1].split("fn write_bilingual_sidecar_native", 1)[0]
+assert "std::fs::symlink_metadata" in reader and "!metadata.file_type().is_file()" in reader
+assert "LOCAL_BILINGUAL_MAX_BYTES as u64 + 1" in reader
+assert "parse_local_bilingual_ttml" in reader
+assert "if read_bilingual_sidecar_native(&audio)?.is_some()" in native_metadata
+assert "let [document] = bundle.documents() else" in read("crates/rufin-core/src/metadata/lyrics.rs")
+assert "run_filter sources freequency_local_lyrics_" in test_runner
+for name in ("bilingual_ttml_round_trips_independent_times_and_text", "bilingual_profile_refuses_loss_and_invalid_versions", "bilingual_sidecar_wins_only_when_valid"):
+    assert "fn freequency_local_lyrics_" + name in paired
+assert "fn freequency_local_lyrics_bilingual_sidecar_write_is_conflict_checked_and_leaves_audio_untouched" in native_metadata
+print("PASS: versioned loss-checked bilingual TTML, independent timestamps, valid-pair priority, bounded/conflict-checked atomic sidecar writes and mono downgrade prevention. Native tests and editor/tag integration pending.")

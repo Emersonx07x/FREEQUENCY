@@ -1596,6 +1596,14 @@ pub fn local_file_lyrics(
     input: &LocalLyricsInput,
     embedded: impl FnOnce() -> Option<Lyrics>,
 ) -> Option<Lyrics> {
+    // The reserved paired file is authoritative only when it validates as a full bundle.
+    let paired = crate::local_bilingual_path(input).and_then(|path| {
+        let content = read_text_file_bounded(&path, crate::LOCAL_BILINGUAL_MAX_BYTES).ok()?;
+        crate::parse_local_bilingual_ttml(LyricsOrigin::Local, &content)
+    });
+    if paired.is_some() {
+        return paired;
+    }
     let sidecar = local_sidecar_candidates(input)
         .iter()
         .find_map(|path| lyrics_from_sidecar_file(path));
@@ -1722,6 +1730,9 @@ pub fn lyrics_from_edited_text(content: &str) -> Option<Lyrics> {
 fn lyrics_from_local_text(content: &str) -> Option<Lyrics> {
     if content.len() > LOCAL_LYRICS_MAX_BYTES {
         return None;
+    }
+    if crate::local_bilingual::is_bilingual_profile(content) {
+        return crate::parse_local_bilingual_ttml(LyricsOrigin::Local, content);
     }
     let lyrics = if crate::ttml::is_ttml(content) {
         crate::ttml::lyrics(LyricsOrigin::Local, content)?

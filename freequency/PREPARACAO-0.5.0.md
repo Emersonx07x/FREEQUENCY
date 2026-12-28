@@ -146,3 +146,36 @@ o workflow continua manual e condicionado às regressões.
   atômica em `Faixa.freequency.ttml`, preservando as tags e arquivos
   originais; incorporação direta em FLAC/MP3 fica para 0.5.1.
   A compilação no GitHub continua bloqueada até autorização expressa.
+
+## Checkpoint 7 — armazenamento bilíngue seguro e preparação para tags
+
+- Escopo revisado com a aprovação do usuário: a 0.5.0 absorve a leitura
+  e a incorporação bilíngue em FLAC/MP3 originalmente previstas para a
+  0.5.1. Nova 0.5.1 poderá ser reservada para correções após retestes.
+- Perfil TTML local versionado (namespace FREEQUENCY) em
+  `Faixa.freequency.ttml`: original no corpo TTML padrão e traduções
+  em metadados com idioma e tempos independentes. Até 16 documentos
+  com idiomas únicos e limite UTF-8 de 2 MiB. A leitura prefere o par
+  somente quando válido, sem sobrescrever LRC, TTML genérico ou tags
+  anteriores. Arquivos inválidos não se tornam letras mono.
+- Serialização só é aceita após round-trip exato dos documentos,
+  incluindo tempos parciais, intervalos vazios e caracteres escapados.
+  Neste perfil inicial, estruturas ricas (cues por palavra, agentes,
+  pronúncias, legendas) são recusadas em vez de perder informação;
+  entrada rica permanecerá intacta até suporte confiável.
+- API de sessão de metadados para faixa individual em arquivo nativo:
+  leitura do snapshot reservado e escrita atômica com arquivo temporário
+  na mesma pasta, sync, comparação do conteúdo esperado antes de
+  publicar, criação sem clobber e rotina de substituição nativa existente.
+  Colisões com arquivo inválido, symlink ou alteração concorrente detectada
+  geram conflito. Não se altera o áudio nem o LRC original. A verificação
+  de snapshot reduz a janela de concorrência; não é um lock entre apps.
+- A escrita mono legada é recusada quando há par reservado, e o editor
+  mono não achata mais entrada com múltiplos documentos.
+- Quatro casos Rust adicionais (três em lyrics, um em sources);
+  filtro sources adicionado. Três validadores estáticos e sintaxe shell
+  passaram. Verificação Rust/Windows, editor e incorporação FLAC/MP3
+  ainda pendentes. Próximo: conectar os campos/importação local ao
+  editor, depois implementar escrita/leitura de tags com cópias de
+  trabalho e verificações de conservação dos metadados.
+- Sem compilação GitHub até aprovação expressa após consolidação.

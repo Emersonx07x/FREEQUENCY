@@ -29,6 +29,10 @@ pub use timing::{
 
 mod dictionary;
 mod lyrics;
+mod local_bilingual;
+pub use local_bilingual::{
+    LOCAL_BILINGUAL_MAX_BYTES, local_bilingual_path, local_bilingual_ttml, parse_local_bilingual_ttml,
+};
 mod romanization;
 mod subtitles;
 mod ttml;

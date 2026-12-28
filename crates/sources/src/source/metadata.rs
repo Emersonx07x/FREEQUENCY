@@ -277,6 +277,18 @@ impl NativeFile {
         sidecar: bool,
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<Option<PreparedFile>, Error> {
+        if let FileLocation::Native(audio) = &self.location {
+            let audio = audio.clone();
+            // A legacy one-document write would be hidden by a paired file. Never silently
+            // downgrade that track, even if automatic saving or the old editor is enabled.
+            tokio::task::spawn_blocking(move || {
+                if read_bilingual_sidecar_native(&audio)?.is_some() {
+                    Err(Error::Conflict)
+                } else {
+                    Ok(())
+                }
+            }).await.map_err(failure)??;
+        }
         if sidecar {
             if cancelled() {
                 return Err(crate::SourceError::Cancelled.into());
@@ -610,6 +622,47 @@ impl FileEditSession {
             .ok_or(Error::Unavailable)?
             .revision()
             .await
+    }
+
+    /// Bilingual writes are currently restricted to one accessible native file.
+    pub fn supports_bilingual_sidecar(&self) -> bool {
+        self.single.as_ref().is_some_and(|file| {
+            !file.cue && matches!(&file.location, FileLocation::Native(_))
+        })
+    }
+
+    /// Read the exact current paired file for optimistic concurrency in the editor.
+    /// None means absent; invalid/colliding files are conflicts, not permission to replace them.
+    pub async fn bilingual_sidecar_snapshot(&self) -> Result<Option<String>, Error> {
+        let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
+        let FileLocation::Native(audio) = &file.location else {
+            return Err(Error::Unavailable);
+        };
+        let audio = audio.clone();
+        tokio::task::spawn_blocking(move || read_bilingual_sidecar_native(&audio))
+            .await.map_err(failure)?
+    }
+
+    /// Save only the reserved bilingual sidecar. The caller supplies the exact snapshot it
+    /// loaded, and refreshes the current lyrics projection after a successful save.
+    pub async fn save_bilingual_sidecar(
+        &self,
+        bundle: &lyrics::LyricsBundle,
+        expected: Option<String>,
+    ) -> Result<String, Error> {
+        let file = self.single.as_ref().filter(|file| !file.cue).ok_or(Error::Unavailable)?;
+        let FileLocation::Native(audio) = &file.location else {
+            return Err(Error::Unavailable);
+        };
+        if self.source.as_ref().is_some_and(|source| source.is_retired()) {
+            return Err(crate::SourceError::Cancelled.into());
+        }
+        let audio = audio.clone();
+        let text = lyrics::local_bilingual_ttml(bundle).ok_or(Error::Unavailable)?;
+        tokio::task::spawn_blocking(move || {
+            write_bilingual_sidecar_native(&audio, &text, expected.as_deref())?;
+            Ok(text)
+        }).await.map_err(failure)?
     }
 
     pub fn media_uri(&self) -> &str {
@@ -1429,6 +1482,106 @@ impl Source {
             }
         })
         .await
+    }
+}
+
+fn bilingual_native_path(audio: &Path) -> Result<PathBuf, Error> {
+    lyrics::local_bilingual_path(&lyrics::LocalLyricsInput {
+        audio_path: audio.to_owned(),
+        title: String::new(),
+        cue_track: false,
+    }).ok_or(Error::Unavailable)
+}
+
+fn read_bilingual_sidecar_native(audio: &Path) -> Result<Option<String>, Error> {
+    use std::io::Read;
+    let path = bilingual_native_path(audio)?;
+    let metadata = match std::fs::symlink_metadata(&path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(failure(error)),
+    };
+    if !metadata.file_type().is_file() || metadata.len() > lyrics::LOCAL_BILINGUAL_MAX_BYTES as u64 {
+        return Err(Error::Conflict);
+    }
+    let file = std::fs::File::open(&path).map_err(failure)?;
+    let mut bytes = Vec::new();
+    file.take(lyrics::LOCAL_BILINGUAL_MAX_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(failure)?;
+    if bytes.len() > lyrics::LOCAL_BILINGUAL_MAX_BYTES {
+        return Err(Error::Conflict);
+    }
+    let text = String::from_utf8(bytes).map_err(|_| Error::Conflict)?;
+    if lyrics::parse_local_bilingual_ttml(lyrics::LyricsOrigin::Local, &text).is_none() {
+        return Err(Error::Conflict);
+    }
+    Ok(Some(text))
+}
+
+fn write_bilingual_sidecar_native(audio: &Path, text: &str, expected: Option<&str>) -> Result<(), Error> {
+    use std::io::Write;
+    if lyrics::parse_local_bilingual_ttml(lyrics::LyricsOrigin::Local, text).is_none() {
+        return Err(Error::Unavailable);
+    }
+    if !audio.is_file() {
+        return Err(Error::Unavailable);
+    }
+    let path = bilingual_native_path(audio)?;
+    if read_bilingual_sidecar_native(audio)?.as_deref() != expected {
+        return Err(Error::Conflict);
+    }
+    let parent = path.parent().ok_or(Error::Unavailable)?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(tags::WORKING_COPY_PREFIX)
+        .tempfile_in(parent).map_err(failure)?;
+    temp.write_all(text.as_bytes()).map_err(failure)?;
+    if let Ok(metadata) = std::fs::metadata(&path).or_else(|_| std::fs::metadata(audio)) {
+        temp.as_file().set_permissions(metadata.permissions()).map_err(failure)?;
+    }
+    temp.as_file().sync_all().map_err(failure)?;
+    // Validate the collision immediately before publishing, comparing the complete content.
+    if read_bilingual_sidecar_native(audio)?.as_deref() != expected {
+        return Err(Error::Conflict);
+    }
+    if expected.is_some() {
+        let mut replacement = temp.into_temp_path();
+        tags::replace(&mut replacement, &path)?;
+    } else {
+        // First creation must not clobber a file that arrived during preparation.
+        temp.persist_noclobber(&path).map_err(failure)?;
+    }
+    tags::sync_parent(parent).map_err(|error| Error::PartiallySaved { reason: error.to_string() })
+}
+
+#[cfg(test)]
+mod freequency_bilingual_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_local_lyrics_bilingual_sidecar_write_is_conflict_checked_and_leaves_audio_untouched() {
+        let directory = tempfile::tempdir().unwrap();
+        let audio = directory.path().join("Track.flac");
+        std::fs::write(&audio, b"test-only audio bytes").unwrap();
+        let original_sidecar = audio.with_extension("lrc");
+        std::fs::write(&original_sidecar, b"[00:01.000]Original").unwrap();
+        let original = lyrics::lyrics_from_edited_text("[00:01.000]First").unwrap().documents()[0].clone();
+        let translation = lyrics::local_translation_document(&original, "Primeiro", "pt").unwrap();
+        let mut bundle = lyrics::LyricsBundle::from_documents(lyrics::LyricsOrigin::Local, vec![original, translation]);
+        let first = lyrics::local_bilingual_ttml(&bundle).unwrap();
+        assert!(read_bilingual_sidecar_native(&audio).unwrap().is_none());
+        write_bilingual_sidecar_native(&audio, &first, None).unwrap();
+        assert_eq!(read_bilingual_sidecar_native(&audio).unwrap().as_deref(), Some(first.as_str()));
+        bundle.documents_mut()[1].lines[0].text = "Segundo".to_owned();
+        let second = lyrics::local_bilingual_ttml(&bundle).unwrap();
+        assert!(matches!(write_bilingual_sidecar_native(&audio, &second, None), Err(Error::Conflict)));
+        write_bilingual_sidecar_native(&audio, &second, Some(&first)).unwrap();
+        assert!(matches!(write_bilingual_sidecar_native(&audio, &first, Some(&first)), Err(Error::Conflict)));
+        assert_eq!(read_bilingual_sidecar_native(&audio).unwrap().as_deref(), Some(second.as_str()));
+        let target = bilingual_native_path(&audio).unwrap();
+        std::fs::write(&target, b"Unrelated file").unwrap();
+        assert!(matches!(write_bilingual_sidecar_native(&audio, &first, Some(&second)), Err(Error::Conflict)));
+        assert_eq!(std::fs::read(&target).unwrap(), b"Unrelated file");
+        assert_eq!(std::fs::read(&audio).unwrap(), b"test-only audio bytes");
+        assert_eq!(std::fs::read(&original_sidecar).unwrap(), b"[00:01.000]Original");
     }
 }
 

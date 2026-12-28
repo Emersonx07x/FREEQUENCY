@@ -179,10 +179,9 @@ impl EditSession {
     ) -> Result<Option<String>, Error> {
         let text = ::lyrics::lyrics_from_edited_text(&edit.text)
             .and_then(|bundle| {
-                bundle
-                    .documents()
-                    .first()
-                    .map(|document| ::lyrics::lyrics_to_lrc_text(document, 0))
+                // The legacy editor must not flatten a multi-document input to one LRC.
+                let [document] = bundle.documents() else { return None; };
+                Some(::lyrics::lyrics_to_lrc_text(document, 0))
             })
             .ok_or_else(|| {
                 Error::InvalidInput(localization::tr(localization::msgid("No lyrics")))
