@@ -8574,3 +8574,12 @@ msgstr "Exclusivamente bandeja"
 
 msgid "Restore window"
 msgstr "Restaurar janela"
+
+msgid "Audio monitoring"
+msgstr "Monitoramento de áudio"
+
+msgid "Show/hide audio monitoring"
+msgstr "Mostrar/ocultar monitoramento de áudio"
+
+msgid "Show/hide equalizer"
+msgstr "Mostrar/ocultar equalizador"

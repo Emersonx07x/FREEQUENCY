@@ -3695,11 +3695,31 @@ entry.lyrics-offset-value.flat:focus-within {
 
 /* Independent, full-width seek row of the desktop dock. The legacy progress
    row stays in its original transport/edge host. */
-.freequency-desktop-dock > .player-progress-row {
+.freequency-desktop-dock > .freequency-dock-core > .player-progress-row {
   margin-top: 0;
   padding-top: 2px;
   border-top: 1px solid var(--shell-separator-color);
 }
+
+/* Expansion lives beside the shared playback core, without covering the library. */
+.freequency-dock-monitor {
+  padding: 4px 8px;
+  border-right: 1px solid var(--shell-separator-color);
+}
+.freequency-quick-eq.freequency-dock-eq {
+  padding: 4px 6px;
+  border-left: 1px solid var(--shell-separator-color);
+}
+.freequency-dock-toggle.active-toggle {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+}
+.freequency-dock-monitor .freequency-peak-meter { font-size: 11px; }
+.freequency-dock-monitor .freequency-peak-meter progressbar trough,
+.freequency-dock-monitor .freequency-peak-meter progressbar progress { min-height: 7px; }
+.freequency-dock-eq .freequency-quick-eq-bands { padding: 2px 1px; }
+.freequency-dock-eq .quick-eq-frequency { font-size: 8pt; }
+.freequency-dock-eq button.quick-eq-power { min-width: 42px; }
 
 /* The desktop local-device selector is separate from the casting button. */
 .freequency-local-output-button {

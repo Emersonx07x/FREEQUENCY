@@ -8080,3 +8080,12 @@ msgstr ""
 
 msgid "Restore window"
 msgstr ""
+
+msgid "Audio monitoring"
+msgstr ""
+
+msgid "Show/hide audio monitoring"
+msgstr ""
+
+msgid "Show/hide equalizer"
+msgstr ""

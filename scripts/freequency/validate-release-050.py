@@ -966,7 +966,7 @@ assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
 assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
 assert "let dock = floating && installer;" in dock
 assert 'package == "Windows installer"' in dock
-assert "freequency_dock_margin(window_width, base_margin, installer)" in dock
+assert "freequency_dock_margin(window_width - panels.width(), base_margin, installer)" in dock
 assert "player.edge.set_margin_start(margin);" in dock and "player.edge.set_margin_end(margin);" in dock
 assert dock.index("player.dock_width.set(width);") < dock.index("self.sync_bottom_player_rating();")
 assert "bottom_player_side_width(controls.dock_width.get()) >= 330" in bottom
@@ -976,20 +976,54 @@ assert "player.progress_stack.set_hexpand(dock || !desktop);" in dock
 assert "let progress_width = if desktop && !dock" in dock
 hosts = bottom.split("fn place_bottom_player_progress(", 1)[1].split("fn show_bottom_player_seekbar", 1)[0]
 assert "if player.progress_row.parent().as_ref() == Some(host)" in hosts
-assert "player.bar.append(&player.progress_row)" in hosts
+assert "player.dock_core.append(&player.progress_row)" in hosts
 assert "player.edge.add_overlay(&player.progress_row)" in hosts
 assert "player.transport.append(&player.progress_row)" in hosts
 assert "player.edge.remove_overlay(&player.progress_row)" in hosts
 bottom_ui = ET.fromstring(read("crates/ui/resources/player/bottom.ui"))
-assert bottom_ui.find("./object[@id='root']/property[@name='orientation']").text == "vertical"
+assert bottom_ui.find("./object[@id='root']/property[@name='orientation']").text == "horizontal"
 assert len(bottom_ui.findall(".//object[@id='progress_row']")) == 1
 assert len(bottom_ui.findall(".//object[@id='progress']")) == 1
 assert "controls_row.append(&left_slot);" in bottom
 assert "controls_row.append(&transport_slot);" in bottom
 assert "controls_row.append(&right_slot);" in bottom
-assert "root.append(&controls_row);" in bottom
-assert ".freequency-desktop-dock > .player-progress-row {" in css
+assert "dock_core.append(&controls_row);" in bottom and "root.append(&dock_core);" in bottom
+assert ".freequency-desktop-dock > .freequency-dock-core > .player-progress-row {" in css
 assert "run_filter ui freequency_dock_" in test_runner
 assert "fn freequency_dock_centers_without_breaking_the_desktop_width_budget()" in bottom
 assert "fn freequency_dock_special_layouts_keep_zero_margin()" in bottom
 print("PASS: centered desktop dock, independent single seek row, real dock width for timer/format, legacy hosts and dedicated regression filter. Native GTK layout pending.")
+
+# Expansion respects the core width and reuses the existing audio state.
+assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
+assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
+assert "let width = window_width - 2 * margin - panels.width();" in dock
+assert "player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "player.dock_visible.set(panels);" in dock
+assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(&shell, close)")
+assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
+assert "root.append(&dock_monitor);" in bottom and "root.append(&dock_equalizer);" in bottom
+assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
+assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
+assert "player.dock_requested.set(requested);" in bottom
+assert "fn freequency_dock_panels_preserve_core_budget_and_last_request()" in bottom
+assert meter.count("let meter = gtk::Box::new(") == 1
+assert meter.count("timeout_add_local(Duration::from_millis(150)") == 1
+assert "controls.dock_monitor_body.append(&meter);" in meter
+assert "meter.set_visible(expanded || inline);" in meter
+assert "meter.set_visible(false);" in meter
+assert "if inline { 36 } else { 0 }" in meter
+assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
+assert "QuickEditor::build(shell, close, None, &more)" in eq
+assert "configure(&more, shell);" in eq
+assert "let compact = scroller.is_none();" in eq
+assert "if compact { 52 } else { 105 }" in eq
+assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
+suspend = eq.split("fn suspend(&self)", 1)[1].split("fn subscribe", 1)[0]
+assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
+assert "self.refresh_dock_equalizer();" in read("crates/ui/src/player/visualizer.rs")
+assert "self.status.set_visible(!self.compact || !available || !classic);" in eq
+assert "EqEdit::Layout" not in eq
+for msg in ("Audio monitoring", "Show/hide audio monitoring", "Show/hide equalizer"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: independent bounded dock panels, one real peak meter, lazy shared EQ editing logic, mapped/renderable subscription lifecycle and PT-BR labels. Native interaction pending.")

@@ -33,6 +33,9 @@ const FREEQUENCY_FLOATING_PLAYER_HEIGHT: i32 = 100;
 // Reserve two rows without shrinking cover artwork or the transport buttons.
 const FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200;
 const FREEQUENCY_DOCK_HEIGHT: i32 = 120;
+const FREEQUENCY_DOCK_EXPANDED_HEIGHT: i32 = 132;
+const FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220;
+const FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360;
 const FREEQUENCY_FLOATING_PLAYER_MARGIN: i32 = 14;
 const FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN: i32 = 10;
 pub const BOTTOM_PLAYER_COVER_START_INSET: i32 = 12;
@@ -140,11 +143,37 @@ pub enum BottomPlayerActions {
     Queue,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+struct DockPanels {
+    monitor: bool,
+    equalizer: bool,
+}
+
+impl DockPanels {
+    fn width(self) -> i32 {
+        (if self.monitor { FREEQUENCY_DOCK_MONITOR_WIDTH } else { 0 })
+            + if self.equalizer { FREEQUENCY_DOCK_EQ_WIDTH } else { 0 }
+    }
+}
+
 pub struct PlayerControls {
     pub root: AllocationOwner,
     pub width: Cell<i32>,
     /// Width inside the window's floating margins, not the whole window.
     dock_width: Cell<i32>,
+    dock_core: gtk::Box,
+    dock_monitor: gtk::Overlay,
+    dock_monitor_body: gtk::Box,
+    dock_monitor_button: gtk::Button,
+    dock_monitor_close: gtk::Button,
+    dock_equalizer: gtk::Overlay,
+    dock_eq_host: gtk::ScrolledWindow,
+    dock_eq_button: gtk::Button,
+    dock_requested: Cell<DockPanels>,
+    dock_visible: Cell<DockPanels>,
+    dock_prefer_eq: Cell<bool>,
+    dock_meter_sync: RefCell<Option<Rc<dyn Fn()>>>,
+    dock_eq_refresh: RefCell<Option<Rc<dyn Fn()>>>,
     /// The bar's own controls, over the backdrop: what the fullscreen player's idle fade dims.
     pub bar: gtk::Box,
     /// The fullscreen player's background behind the bar.
@@ -632,7 +661,59 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
     controls_row.append(&left_slot);
     controls_row.append(&transport_slot);
     controls_row.append(&right_slot);
-    root.append(&controls_row);
+    let dock_core = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dock_core.add_css_class("freequency-dock-core");
+    dock_core.set_hexpand(true);
+    dock_core.set_vexpand(true);
+    dock_core.append(&controls_row);
+
+    let dock_monitor_button = gtk::Button::with_label("dB");
+    dock_monitor_button.add_css_class("flat");
+    dock_monitor_button.add_css_class("freequency-dock-toggle");
+    dock_monitor_button.set_size_request(BOTTOM_PLAYER_ACTION_BUTTON_SIZE, BOTTOM_PLAYER_ACTION_BUTTON_SIZE);
+    dock_monitor_button.set_valign(gtk::Align::Center);
+    dock_monitor_button.set_visible(false);
+    bind_widget_tooltip(&dock_monitor_button, msgid("Show/hide audio monitoring"));
+    bind_widget_accessible_label(&dock_monitor_button, msgid("Show/hide audio monitoring"));
+    now_playing_wall.prepend(&dock_monitor_button);
+    let dock_eq_button = gtk::Button::from_icon_name("rufin-sliders-vertical-symbolic");
+    dock_eq_button.add_css_class("flat");
+    dock_eq_button.add_css_class("freequency-dock-toggle");
+    dock_eq_button.set_size_request(BOTTOM_PLAYER_ACTION_BUTTON_SIZE, BOTTOM_PLAYER_ACTION_BUTTON_SIZE);
+    dock_eq_button.set_valign(gtk::Align::Center);
+    dock_eq_button.set_visible(false);
+    bind_widget_tooltip(&dock_eq_button, msgid("Show/hide equalizer"));
+    bind_widget_accessible_label(&dock_eq_button, msgid("Show/hide equalizer"));
+    volume_group.insert_child_after(&dock_eq_button, Some(&quick_equalizer_button));
+
+    let dock_monitor_content = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    dock_monitor_content.add_css_class("freequency-dock-monitor");
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let title = gtk::Label::new(Some(&tr(msgid("Audio monitoring"))));
+    title.add_css_class("heading");
+    title.set_xalign(0.0);
+    title.set_hexpand(true);
+    let dock_monitor_close = dock_close_button();
+    header.append(&title);
+    header.append(&dock_monitor_close);
+    dock_monitor_content.append(&header);
+    let dock_monitor_body = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    dock_monitor_body.set_vexpand(true);
+    dock_monitor_body.set_valign(gtk::Align::Center);
+    dock_monitor_content.append(&dock_monitor_body);
+    let monitor_scroll = dock_panel_scroller();
+    monitor_scroll.set_child(Some(&dock_monitor_content));
+    let dock_monitor = bottom_player_allocated_slot(&monitor_scroll, FREEQUENCY_DOCK_MONITOR_WIDTH, 1);
+    dock_monitor.set_hexpand(false);
+    dock_monitor.set_visible(false);
+    let dock_eq_host = dock_panel_scroller();
+    let dock_equalizer = bottom_player_allocated_slot(&dock_eq_host, FREEQUENCY_DOCK_EQ_WIDTH, 1);
+    dock_equalizer.set_hexpand(false);
+    dock_equalizer.set_visible(false);
+
+    root.append(&dock_monitor);
+    root.append(&dock_core);
+    root.append(&dock_equalizer);
     // Bottom-player topology follows the real allocation. Applying it during GTK's tentative
     // height-for-width measurement lets a provisional width and the allocated width alternate,
     // continuously invalidating the shell layout.
@@ -656,6 +737,19 @@ pub fn build_bottom_player(visualizer: &crate::player::visualizer::Visualizer) -
         root: allocation_root,
         width: Cell::new(0),
         dock_width: Cell::new(0),
+        dock_core,
+        dock_monitor,
+        dock_monitor_body,
+        dock_monitor_button,
+        dock_monitor_close,
+        dock_equalizer,
+        dock_eq_host,
+        dock_eq_button,
+        dock_requested: Cell::new(DockPanels::default()),
+        dock_visible: Cell::new(DockPanels::default()),
+        dock_prefer_eq: Cell::new(false),
+        dock_meter_sync: RefCell::new(None),
+        dock_eq_refresh: RefCell::new(None),
         bar: root.clone(),
         backdrop,
         edge,
@@ -1281,6 +1375,45 @@ fn freequency_dock_margin(window_width: i32, base_margin: i32, installer: bool) 
     } else {
         base_margin.max((window_width.saturating_sub(FREEQUENCY_DOCK_MAX_WIDTH) + 1) / 2)
     }
+}
+
+/// Only grant panels after reserving the existing desktop core and both
+/// outer margins. Requests survive a resize; a conflict favors the last click.
+fn freequency_dock_panels(window_width: i32, dock: bool, requested: DockPanels, prefer_eq: bool) -> DockPanels {
+    if !dock {
+        return DockPanels::default();
+    }
+    let spare = window_width - 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN - BOTTOM_PLAYER_NARROW_WIDTH;
+    if requested.width() <= spare {
+        return requested;
+    }
+    let monitor = requested.monitor && FREEQUENCY_DOCK_MONITOR_WIDTH <= spare;
+    let equalizer = requested.equalizer && FREEQUENCY_DOCK_EQ_WIDTH <= spare;
+    if monitor && equalizer {
+        DockPanels { monitor: !prefer_eq, equalizer: prefer_eq }
+    } else {
+        DockPanels { monitor, equalizer }
+    }
+}
+
+fn dock_panel_scroller() -> gtk::ScrolledWindow {
+    gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Automatic)
+        .vscrollbar_policy(gtk::PolicyType::Automatic)
+        .propagate_natural_width(false)
+        .propagate_natural_height(false)
+        .hexpand(true)
+        .vexpand(true)
+        .build()
+}
+
+fn dock_close_button() -> gtk::Button {
+    let button = gtk::Button::from_icon_name("rufin-go-up-symbolic");
+    button.add_css_class("flat");
+    button.add_css_class("circular");
+    bind_widget_tooltip(&button, msgid("Close"));
+    bind_widget_accessible_label(&button, msgid("Close"));
+    button
 }
 
 pub fn bottom_player_layout(
@@ -2453,7 +2586,38 @@ impl crate::player::PlayerUi {
         });
         let floating = base_margin != 0;
         let dock = floating && installer;
-        let margin = freequency_dock_margin(window_width, base_margin, installer);
+        let panels = freequency_dock_panels(
+            window_width, dock, player.dock_requested.get(), player.dock_prefer_eq.get(),
+        );
+        let available = freequency_dock_panels(
+            window_width, dock, DockPanels { monitor: true, equalizer: false }, false,
+        ).monitor;
+        let eq_available = freequency_dock_panels(
+            window_width, dock, DockPanels { monitor: false, equalizer: true }, true,
+        ).equalizer;
+        let margin = freequency_dock_margin(window_width - panels.width(), base_margin, installer);
+        player.dock_visible.set(panels);
+        player.dock_monitor_button.set_visible(available);
+        player.dock_eq_button.set_visible(eq_available);
+        set_active(&player.dock_monitor_button, panels.monitor);
+        set_active(&player.dock_eq_button, panels.equalizer);
+        if panels.equalizer && player.dock_eq_host.child().is_none() {
+            if let Some(shell) = self.shell() {
+                let close = dock_close_button();
+                let weak = player.dock_eq_button.downgrade();
+                close.connect_clicked(move |_| {
+                    if let Some(button) = weak.upgrade() {
+                        button.emit_clicked();
+                    }
+                });
+                let (editor, refresh) = super::quick_equalizer::dock_editor(&shell, close);
+                player.dock_eq_host.set_child(Some(&editor));
+                *player.dock_eq_refresh.borrow_mut() = Some(refresh);
+            }
+        }
+        player.dock_monitor.set_visible(panels.monitor);
+        player.dock_equalizer.set_visible(panels.equalizer);
+        self.refresh_dock_equalizer();
         player.edge.set_margin_start(margin);
         player.edge.set_margin_end(margin);
         player.edge.set_margin_bottom(if floating {
@@ -2472,7 +2636,7 @@ impl crate::player::PlayerUi {
             player.bar.remove_css_class("freequency-desktop-dock");
         }
         self.sync_refined_progress_style();
-        let width = window_width - 2 * margin;
+        let width = window_width - 2 * margin - panels.width();
         player.dock_width.set(width);
         let layout = bottom_player_layout(width, self.fullscreen_player_visible(), self.mini.get());
         player.layout.set(layout);
@@ -2481,6 +2645,8 @@ impl crate::player::PlayerUi {
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
             BOTTOM_PLAYER_STRIP_HEIGHT
+        } else if dock && panels.width() > 0 {
+            FREEQUENCY_DOCK_EXPANDED_HEIGHT
         } else if dock {
             FREEQUENCY_DOCK_HEIGHT
         } else if floating {
@@ -2531,6 +2697,9 @@ impl crate::player::PlayerUi {
             player.sleep_timer.set_spare_width(0);
         }
         self.place_bottom_player_volume(!desktop || tight);
+        if let Some(sync) = player.dock_meter_sync.borrow().as_ref() {
+            sync();
+        }
         self.update_right_panel_button();
         self.sync_bottom_player_rating();
 
@@ -2742,6 +2911,26 @@ impl crate::player::PlayerUi {
         self.show_bottom_player_live();
     }
 
+    pub(super) fn refresh_dock_equalizer(&self) {
+        if let Some(refresh) = self.views.player_controls.dock_eq_refresh.borrow().as_ref() {
+            refresh();
+        }
+    }
+
+    fn toggle_dock_panel(&self, equalizer: bool) {
+        let player = &self.views.player_controls;
+        let visible = player.dock_visible.get();
+        let mut requested = player.dock_requested.get();
+        if equalizer {
+            requested.equalizer = !visible.equalizer;
+        } else {
+            requested.monitor = !visible.monitor;
+        }
+        player.dock_prefer_eq.set(equalizer);
+        player.dock_requested.set(requested);
+        self.apply_bottom_player_layout();
+    }
+
     /// The controls layout's buttons beside its five: the order they go up to the button row in,
     /// a pair at a time as the width allows. The rest sit at the ends of the seek bar's row.
     fn controls_extras(&self) -> [gtk::Widget; 6] {
@@ -2891,7 +3080,7 @@ impl crate::player::PlayerUi {
         let host: &gtk::Widget = if compact {
             player.edge.upcast_ref()
         } else if dock {
-            player.bar.upcast_ref()
+            player.dock_core.upcast_ref()
         } else {
             player.transport.upcast_ref()
         };
@@ -2909,7 +3098,7 @@ impl crate::player::PlayerUi {
             player.progress_row.add_css_class("edge");
             player.edge.add_overlay(&player.progress_row);
         } else if dock {
-            player.bar.append(&player.progress_row);
+            player.dock_core.append(&player.progress_row);
         } else {
             player.transport.append(&player.progress_row);
         }
@@ -2942,7 +3131,7 @@ impl crate::player::PlayerUi {
         // The compact layout still offers audio output in Playback Settings; avoid a
         // second nested popover inside the narrow volume slider and avoid extra width.
         player.local_output_button.set_visible(!popover);
-        player.quick_equalizer_button.set_visible(!popover);
+        player.quick_equalizer_button.set_visible(!popover && !player.dock_eq_button.is_visible());
         let host = if popover {
             &player.volume_popover_box
         } else {
@@ -3162,6 +3351,34 @@ mod tests {
                         + super::BOTTOM_PLAYER_COVER_SIZE
                         + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING
             );
+        }
+    }
+
+    #[test]
+    fn freequency_dock_panels_preserve_core_budget_and_last_request() {
+        use super::{DockPanels, FREEQUENCY_DOCK_MONITOR_WIDTH, FREEQUENCY_DOCK_EQ_WIDTH,
+            FREEQUENCY_FLOATING_PLAYER_MARGIN, BOTTOM_PLAYER_NARROW_WIDTH};
+        let both = DockPanels { monitor: true, equalizer: true };
+        let base = BOTTOM_PLAYER_NARROW_WIDTH + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN;
+        let monitor_only = DockPanels { monitor: true, equalizer: false };
+        let eq_only = DockPanels { monitor: false, equalizer: true };
+        assert_eq!(super::freequency_dock_panels(base, true, both, true), DockPanels::default());
+        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_MONITOR_WIDTH, true, both, true), monitor_only);
+        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, true), eq_only);
+        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, false), monitor_only);
+        assert_eq!(super::freequency_dock_panels(base + both.width(), true, both, false), both);
+        assert_eq!(super::freequency_dock_panels(7680, false, both, true), DockPanels::default());
+        for width in base..=7680 {
+            for requested in [DockPanels::default(), monitor_only, eq_only, both] {
+                for prefer_eq in [false, true] {
+                    let actual = super::freequency_dock_panels(width, true, requested, prefer_eq);
+                    assert!(!actual.monitor || requested.monitor);
+                    assert!(!actual.equalizer || requested.equalizer);
+                    let margin = super::freequency_dock_margin(width - actual.width(), FREEQUENCY_FLOATING_PLAYER_MARGIN, true);
+                    let core = width - 2 * margin - actual.width();
+                    assert!(core >= BOTTOM_PLAYER_NARROW_WIDTH && core <= super::FREEQUENCY_DOCK_MAX_WIDTH);
+                }
+            }
         }
     }
 
@@ -3671,16 +3888,40 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     }
     meter.append(&label);
 
-    let sync = {
-        let meter = meter.clone();
-        move |volume: &gtk::Scale| {
-            let inline = volume.orientation() == gtk::Orientation::Horizontal;
-            meter.set_visible(inline);
-            volume.set_margin_bottom(if inline { 36 } else { 0 });
+    let weak_player = Rc::downgrade(&shell.player_ui);
+    let weak_meter = meter.downgrade();
+    let sync: Rc<dyn Fn()> = Rc::new(move || {
+        let (Some(player), Some(meter)) = (weak_player.upgrade(), weak_meter.upgrade()) else { return };
+        let controls = &player.views.player_controls;
+        let expanded = controls.dock_visible.get().monitor;
+        let inline = !expanded && !controls.dock_monitor_button.is_visible()
+            && controls.volume.orientation() == gtk::Orientation::Horizontal;
+        let host: &gtk::Widget = if expanded {
+            controls.dock_monitor_body.upcast_ref()
+        } else {
+            controls.volume_slot.upcast_ref()
+        };
+        if meter.parent().as_ref() != Some(host) {
+            // Unmap before moving to avoid starting a transient measurement
+            // subscription in the old or new host during a layout change.
+            meter.set_visible(false);
+            if meter.parent().as_ref() == Some(controls.volume_slot.upcast_ref()) {
+                controls.volume_slot.remove_overlay(&meter);
+            } else {
+                remove_from_parent(&meter);
+            }
+            if expanded {
+                controls.dock_monitor_body.append(&meter);
+            } else {
+                controls.volume_slot.add_overlay(&meter);
+                controls.volume_slot.set_measure_overlay(&meter, false);
+                controls.volume_slot.set_clip_overlay(&meter, true);
+            }
         }
-    };
-    sync(&controls.volume);
-    controls.volume.connect_notify_local(Some("orientation"), move |volume, _| sync(volume));
+        meter.set_visible(expanded || inline);
+        meter.set_valign(if expanded { gtk::Align::Center } else { gtk::Align::End });
+        controls.volume.set_margin_bottom(if inline { 36 } else { 0 });
+    });
 
     // Start the meter only on transport/surface changes, and release both
     // the measurement request and the timer while paused, hidden or minimized.
@@ -3781,6 +4022,8 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     controls.volume_slot.add_overlay(&meter);
     controls.volume_slot.set_measure_overlay(&meter, false);
     controls.volume_slot.set_clip_overlay(&meter, true);
+    sync();
+    *controls.dock_meter_sync.borrow_mut() = Some(sync);
 }
 
 fn connect_lastfm_shortcut(shell: &Rc<Shell>) {
@@ -3860,6 +4103,19 @@ fn connect_lastfm_shortcut(shell: &Rc<Shell>) {
 
 pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
     connect_lastfm_shortcut(shell);
+    let controls = &shell.player_ui.views.player_controls;
+    for (equalizer, button) in [
+        (false, &controls.dock_monitor_button),
+        (true, &controls.dock_eq_button),
+        (false, &controls.dock_monitor_close),
+    ] {
+        let weak = Rc::downgrade(&shell.player_ui);
+        button.connect_clicked(move |_| {
+            if let Some(player) = weak.upgrade() {
+                player.toggle_dock_panel(equalizer);
+            }
+        });
+    }
     connect_freequency_peak_meter(shell);
     connect_transport_controls(&shell.player_ui);
     let player = Rc::downgrade(&shell.player_ui);

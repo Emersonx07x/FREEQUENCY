@@ -160,7 +160,7 @@ assert "scroller.set_child(Some(&content));" in quick
 assert "content.append(&fader_row);" in quick
 assert "header.append(&enabled);" in quick
 assert 'mod quick_equalizer;' in read("crates/ui/src/player/mod.rs")
-assert 'player.quick_equalizer_button.set_visible(!popover)' in bar
+assert 'player.quick_equalizer_button.set_visible(!popover && !player.dock_eq_button.is_visible())' in bar
 assert 'crate::player::quick_equalizer::configure(' in bar
 assert bar.index("volume_group.append(&quick_equalizer_button);") < bar.index("volume_group.append(&local_output_button);")
 assert 'scale.quick-eq-scale > trough > highlight' in css

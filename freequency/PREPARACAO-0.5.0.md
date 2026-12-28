@@ -44,3 +44,28 @@ o workflow continua manual e condicionado às regressões.
 - Dois testes Rust dedicados cobrem limites de largura e retorno aos layouts
   especiais, com um filtro de regressão adicional. A validação estática não
   substitui compilação, renderização GTK, testes de interação ou de DPI.
+
+## Checkpoint 3 — expansão independente do dock
+
+- Monitoramento à esquerda (220 px lógicos) e equalizador à direita (360 px),
+  com botões independentes, fechamento no cabeçalho e expansão centralizada.
+  Altura mínima expandida inicial de 132 px. A área central preserva o limite
+  recolhido de 1200 px e o orçamento mínimo do layout desktop.
+- A geometria admite os dois painéis quando couberem, prioriza o último
+  solicitado em caso de conflito, mantém as intenções durante o redimensionamento
+  e recolhe os módulos nos layouts especiais. O estado é de sessão, ainda não
+  persistido. Em largura insuficiente, preserva medidor junto ao volume e
+  equalizador por popover, conforme o layout legado.
+- O medidor de pico L/R em dBFS é o mesmo widget e a mesma assinatura de medição
+  já existentes; movido entre a barra e o monitoramento. Recolhido no dock com
+  espaço para expandir, não mantém a medição ativa. Pausa e ausência de
+  superfície renderizável continuam a desligar a medição.
+- O equalizador utiliza a mesma implementação QuickEditor e o mesmo perfil
+  por saída, com 10 faders no layout clássico, potência clicável, frequência,
+  tooltip de ganho e acesso ao popover completo por Mais. Outros layouts,
+  saídas indisponíveis e casting mantêm os bloqueios e mensagens existentes.
+  O editor inline é criado sob demanda e cancela sua assinatura ao recolher
+  ou minimizar, confirmando mudanças pendentes. Não há nova engine de áudio.
+- Rótulos localizados em PT-BR. Valores de dimensão e acabamento são iniciais,
+  sem verificação visual: permanecem pendentes o ajuste fino do medidor,
+  os testes de interação/DPI, espectro superior e tooltip de letras.
