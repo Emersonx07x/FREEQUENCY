@@ -2173,8 +2173,10 @@ mod tests {
         fs::write(path.join("01 - Track.lrc"), "[00:01.000]One").unwrap();
         fs::write(path.join("01 - Track.translation.pt.lrc"), "Um").unwrap();
         fs::write(path.join("Track.translation.pt.lrc"), "Outro").unwrap();
+        // An embedded pair must be checked before a mono sidecar. A mono embedded
+        // lyric, however, must not replace the original from the sidecar.
         let lyrics = local_file_lyrics_with_translation(&input, Some("por-BR"), || {
-            panic!("sidecar has priority")
+            Some(lyrics_from_edited_text("[00:09.000]Embedded mono").unwrap())
         }).unwrap();
         assert_eq!(lyrics.documents().len(), 2);
         assert_eq!(lyrics.documents()[0].lines[0].text, "One");
@@ -2184,7 +2186,9 @@ mod tests {
         assert_eq!(unrelated.documents().len(), 1);
         fs::write(path.join("Track.lrc"), "[00:02.000]Segment").unwrap();
         let cue = LocalLyricsInput { cue_track: true, ..input.clone() };
-        let lyrics = local_file_lyrics_with_translation(&cue, Some("pt"), || None).unwrap();
+        let lyrics = local_file_lyrics_with_translation(&cue, Some("pt"), || {
+            panic!("CUE tracks must not read the shared audio tags")
+        }).unwrap();
         assert_eq!(lyrics.documents()[0].lines[0].text, "Segment");
         assert_eq!(lyrics.documents()[1].lines[0].text, "Outro");
         let sized = fs::File::create(path.join("01 - Track.translation.pt.lrc")).unwrap();
