@@ -1,3 +1,15 @@
+# Segurança — FREEQUENCY
+
+O candidato Windows 0.5.0-dev é distribuído para testes sem assinatura digital, com SHA-256 para integridade. O hash não autentica o publicador. O atualizador automático permanece bloqueado até autenticação do publicador e recuperação homologadas. Não há confirmação de assinatura SignPath ou tags assinadas para FREEQUENCY.
+
+Relate problemas ao mantenedor do [repositório FREEQUENCY](https://github.com/Emersonx07x/FREEQUENCY), evitando divulgar credenciais, logs pessoais ou detalhes exploráveis em issues públicas. A cobertura de auditoria de dependências, armazenamento de segredos, privacidade e pareamento ainda requer validação específica do fork. Modo privado não implica apagar histórico local. Consulte o [checklist](freequency/TESTES-0.5.0-WINDOWS.md).
+
+## Política upstream preservada para referência
+
+O texto abaixo pertence ao Rufin original. Seus contatos, certificados, processos de assinatura e garantias não se aplicam automaticamente ao FREEQUENCY.
+
+---
+
 # Security
 
 ## Security Stance

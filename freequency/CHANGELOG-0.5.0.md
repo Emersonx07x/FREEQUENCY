@@ -74,3 +74,11 @@ de biblioteca por si só; verificar preservação do perfil existente.
 - O reteste sem perda de dados, os resultados reais de desempenho e
   os problemas históricos não reproduzidos localmente ficam em
   [TESTES-0.5.0-WINDOWS.md](TESTES-0.5.0-WINDOWS.md).
+
+## Reconciliação com o roadmap — 28/12/2026
+
+- 0.3.1 é base histórica; 0.4.0 é marco interno incorporado ao candidato 0.5.0.
+- A barra atual não comprova o Quad Dock completo, quatro painéis simultâneos, setas e dimensionamento adaptativo aprovados. Validar a última configuração aprovada de EQ/dB sem presumir implementação.
+- Incorporação bilíngue FLAC/MP3 antecipada: código declarado, homologação pendente; compatibilidade adicional e correções permanecem na 0.5.1. Tradução automática completa permanece na 0.6.0.
+- Module Manager e Resource Manager são iniciais; não declarar arquitetura completa nem ganhos medidos.
+- Preservar escopo congelado, vinil desativado e atualizador bloqueado. A auditoria AUD-001–080 está no [roadmap oficial](https://chatgpt.com/space/page_1e78b850e2848191925d68c80aa1f454). Nenhum apontamento é encerrado apenas por esta revisão documental.

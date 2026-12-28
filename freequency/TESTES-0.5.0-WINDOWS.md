@@ -112,3 +112,14 @@ Somente após regressões reais, testes P0 e P1 sem bloqueador, medição
 e aceite explícito do usuário considerar publicação estável. Funcionalidade
 não comprovada permanece pendente; não substituir o backup nem apagar
 a versão anterior durante validação.
+
+## Complemento do Plano Mestre — 28/12/2026
+
+- [ ] Conferir versão externa, commit e SHA-256; distinguir versão interna upstream.
+- [ ] Validar quatro painéis, setas compacto/expandido, Extras, scroll de volume restrito à barra, laterais redimensionáveis, restauração de estados e tooltip sem colisões conforme última decisão aprovada.
+- [ ] Validar alto contraste, movimento reduzido, teclado, DPI e ultrawide.
+- [ ] Verificar serviços inativos, privacidade, cache e renderização invisível; comparar desempenho em condições equivalentes.
+- [ ] Confirmar restauração do backup e bloqueio do atualizador; não presumir assinatura digital.
+- [ ] Registrar evidência por commit e AUD-ID; aprovação documental não equivale a aprovação de build, release ou testes Windows.
+
+Autorização do Checkpoint 01: somente alterações documentais na branch de desenvolvimento, sem disparar compilação ou publicar release. A autorização de build permanece separada.

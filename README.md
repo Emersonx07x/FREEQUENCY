@@ -1,3 +1,26 @@
+# FREEQUENCY — Windows x64
+
+Player musical livre em desenvolvimento, derivado do [Rufin](https://github.com/rufin-app/rufin), de screwy e colaboradores, sob [GPL-3.0-or-later](LICENSE).
+
+## Candidato 0.5.0-dev
+
+Integra estabilização, Core Optimization (marco interno 0.4.0), Playback Bar 2.0 e suporte local a letras bilíngues. A homologação Windows permanece pendente. Não confundir a implementação inicial do Dock com o Quad Dock completo aprovado. O vinil permanece temporariamente desativado e o atualizador automático bloqueado.
+
+- [Changelog](freequency/CHANGELOG-0.5.0.md)
+- [Checklist Windows](freequency/TESTES-0.5.0-WINDOWS.md)
+- [Roadmap oficial](https://chatgpt.com/space/page_1e78b850e2848191925d68c80aa1f454)
+- [GitHub Actions](https://github.com/Emersonx07x/FREEQUENCY/actions)
+- [Segurança](SECURITY.md)
+- [Registro histórico 0.3.0](README-FREEQUENCY-PTBR.md)
+
+O instalador candidato é gerado por workflow manual, não assinado, acompanhado de SHA-256. Não é release estável. Faça backup antes de testar. A versão interna das crates upstream pode diferir da versão externa FREEQUENCY; verificar Sobre e instalador na homologação.
+
+## Documentação upstream preservada
+
+O conteúdo abaixo descreve o Rufin original, não constitui promessa de suporte, distribuição, assinatura ou homologação do FREEQUENCY. Links de instalação abaixo pertencem ao Rufin.
+
+---
+
 <h1>
   <img alt="" src="resources/icons/hicolor/512x512/apps/app.rufin.rufin.png" width="40" height="40" align="absmiddle">&nbsp;Rufin
 </h1>
