@@ -635,6 +635,12 @@ impl Sequence {
     pub(super) fn reorder(&mut self, selection: &QueueSelection, target: &QueueReorderTarget) {
         let selected = self.selection(selection);
         let (target_id, after) = self.target(target);
+        // A stale destination is not an explicit request to move to the end.
+        if !matches!(target, QueueReorderTarget::End)
+            && !target_id.is_some_and(|id| self.members.contains_key(&id))
+        {
+            return;
+        }
         if selected.is_empty() || target_id.is_some_and(|id| selected.binary_search(&id).is_ok()) {
             return;
         }
