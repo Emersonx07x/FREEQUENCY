@@ -1432,3 +1432,30 @@ for token in (
 ):
     assert token in table_header, token
 print("PASS: shared album/artist position selection, isolated detail and retained column header bindings (source checks only).")
+
+# Artist-specific header backdrop choice, without a second artwork binding.
+artist_settings = read("crates/rufin-core/src/settings/app.rs")
+artist_header = read("crates/ui/src/library/detail_showcase.rs")
+theme_picker = read("crates/ui/src/preferences/preferences/themes.rs")
+assert "freequency_artist_header: FreequencyArtistHeader = FreequencyArtistHeader::AdaptiveMetallic" in artist_settings
+assert '("appearance.artist_header", "/freequency_artist_header")' in read("crates/rufin-core/src/settings/file.rs")
+for token in (
+    "self.bind_artist_header(shell)",
+    "artist.tile.connect_static_texture_state",
+    "artist_band_look(style, reduced",
+    "FreequencyArtistHeader::Cinematic if !reduced => (artwork, true)",
+    "return ([[16; 3]; 3], false)",
+    "settings.application.decorative_motion_reduced()",
+    "connect_high_contrast_notify",
+    "disconnect(handler)",
+    "freequency_artist_header_styles_keep_static_and_accessible_fallbacks",
+):
+    assert token in artist_header, token
+assert "group.add(&artist_header_row(shell))" in theme_picker
+assert "freequency_artist_header_defaults_and_preserves_explicit_choice" in artist_settings
+assert "run_filter ui freequency_artist_header_" in test_runner
+assert "run_filter rufin-core freequency_artist_header_" in test_runner
+for message in ("Classic", "Cinematic", "Adaptive metallic", "Artist page header",
+                "Changes the backdrop without changing the artist portrait."):
+    assert pt[(None, message)][1]
+print("PASS: artist header styles, choice persistence, static backdrop reuse, performance/contrast fallbacks and localized controls (source checks only).")

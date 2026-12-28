@@ -2,7 +2,7 @@ use crate::preferences::appearance::ApplicationAppearance;
 use crate::shell::shell::Shell;
 use adw::prelude::*;
 use gtk::glib;
-use rufin_core::settings::{AccentPreference, ThemePreference, app::FreequencyIntensity};
+use rufin_core::settings::{AccentPreference, ThemePreference, app::{FreequencyArtistHeader, FreequencyIntensity}};
 use rufin_core::themes::{Accent, PreviewColor, Theme};
 use std::rc::Rc;
 
@@ -69,8 +69,48 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
     });
     group.add(&intensity);
     group.add(&artist_motion_row(shell));
+    group.add(&artist_header_row(shell));
     theme_page.add(&group);
     theme_page
+}
+
+fn artist_header_row(shell: &Rc<Shell>) -> adw::ComboRow {
+    let row = adw::ComboRow::builder()
+        .title(localization::tr("Artist page header"))
+        .subtitle(localization::tr("Changes the backdrop without changing the artist portrait."))
+        .build();
+    let titles = FreequencyArtistHeader::ALL.map(|style| localization::tr(style.title()));
+    row.set_model(Some(&gtk::StringList::new(
+        &titles.iter().map(String::as_str).collect::<Vec<_>>(),
+    )));
+    let selected = |settings: &rufin_core::settings::Settings| {
+        FreequencyArtistHeader::ALL
+            .iter()
+            .position(|style| *style == settings.appearance.freequency_artist_header)
+            .unwrap_or(2) as u32
+    };
+    row.set_selected(selected(&shell.settings.current.borrow()));
+    let weak_row = row.downgrade();
+    shell.settings.refresh_while_mapped(&row, move |settings| {
+        if let Some(row) = weak_row.upgrade()
+            && row.selected() != selected(settings)
+        {
+            row.set_selected(selected(settings));
+        }
+    });
+    let weak = Rc::downgrade(shell);
+    row.connect_selected_notify(move |row| {
+        let Some(shell) = weak.upgrade() else { return };
+        let Some(&style) = FreequencyArtistHeader::ALL.get(row.selected() as usize) else {
+            return;
+        };
+        // Settings observers repaint an already mounted artist header; no route
+        // refresh, cover reload, playback command or media reassignment.
+        let _ = shell.settings.set_app_setting("FREEQUENCY artist header", style, |settings| {
+            &mut settings.appearance.freequency_artist_header
+        });
+    });
+    row
 }
 
 pub(super) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {

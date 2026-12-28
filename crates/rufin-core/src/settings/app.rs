@@ -609,6 +609,29 @@ impl FreequencyIntensity {
     }
 }
 
+/// Visual treatment of an artist's page header; independent of the cover
+/// and Artist Motion selection, and of the currently playing track.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FreequencyArtistHeader {
+    Classic,
+    Cinematic,
+    #[default]
+    AdaptiveMetallic,
+}
+
+impl FreequencyArtistHeader {
+    pub const ALL: [Self; 3] = [Self::Classic, Self::Cinematic, Self::AdaptiveMetallic];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::Classic => localization::msgid("Classic"),
+            Self::Cinematic => localization::msgid("Cinematic"),
+            Self::AdaptiveMetallic => localization::msgid("Adaptive metallic"),
+        }
+    }
+}
+
 preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     theme_preference: ThemePreference = ThemePreference::Named("builtin:freequency-premium".to_owned()) => set_theme;
     /// Artwork accent and logo animation are independent from the base theme.
@@ -632,6 +655,8 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     freequency_artist_motion_images: std::collections::BTreeMap<String, String> = Default::default();
     #[serde(default = "default_true")]
     freequency_artist_motion: bool = true;
+    #[serde(default)]
+    freequency_artist_header: FreequencyArtistHeader = FreequencyArtistHeader::AdaptiveMetallic;
     #[serde(default)]
     accent_preference: AccentPreference = AccentPreference::System => set_accent;
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -1436,6 +1461,27 @@ mod tests {
         assert_eq!(again.visualizer.fps_limit, 120);
         again.application.freequency_performance_profile = Profile::Complete;
         assert!(!again.application.decorative_motion_reduced());
+    }
+
+    #[test]
+    fn freequency_artist_header_defaults_and_preserves_explicit_choice() {
+        use super::FreequencyArtistHeader;
+
+        let mut old = serde_json::to_value(Settings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("freequency_artist_header");
+        let mut settings: Settings = serde_json::from_value(old).unwrap();
+        assert_eq!(
+            settings.appearance.freequency_artist_header,
+            FreequencyArtistHeader::AdaptiveMetallic
+        );
+        settings.appearance.freequency_artist_motion = false;
+        for style in FreequencyArtistHeader::ALL {
+            settings.appearance.freequency_artist_header = style;
+            let restored: Settings =
+                serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+            assert_eq!(restored.appearance.freequency_artist_header, style);
+            assert!(!restored.appearance.freequency_artist_motion);
+        }
     }
 
     #[test]

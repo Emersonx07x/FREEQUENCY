@@ -175,3 +175,28 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   durante atualização concorrente da biblioteca: o checkpoint não
   garante seleção por identidade após mudança de ordem no catálogo.
 - Rust/GTK/Windows ainda pendentes; não há medição de ganho de desempenho.
+
+## Checkpoint 9 — Artist Experience: cabeçalho da página do artista
+
+- Preferência global independente, em Configurações > Tema > FREEQUENCY:
+  Clássico (gradiente neutro), Cinematográfico (cores do artista e
+  retrato ambiente estático) e Metálico adaptativo (padrão, gradiente de
+  grafite misturado às cores da arte do artista, sem sobrepor foto de fundo).
+  A preferência nova fica em rufin.toml, com default para perfis antigos.
+- Mesmo widget, geometria responsiva, capa e ações atuais. Reaproveita
+  o gradiente existente e a miniatura estática de até 40×40 px; nenhuma
+  segunda solicitação de capa, decodificador ou temporizador. Mudar
+  acabamento repinta o fundo, não reabre a rota nem altera Artist Motion.
+  Cinematográfico é um acabamento do cabeçalho atual, não vídeo fullscreen.
+- Alto contraste usa fundo neutro escuro sem retrato ambiente; perfil
+  econômico/reduzir movimento substitui temporariamente o acabamento
+  cinematográfico pelo metálico, sem alterar a escolha persistida.
+  Observador de alto contraste desconectado na destruição do widget.
+  Outros cabeçalhos (álbuns, playlists, início e subpáginas) não adotam
+  os estilos nesta etapa.
+- 5 mensagens PT-BR adicionadas ao catálogo/template; regressões Rust de
+  default/serialização e política visual incluídas na CI, sem acioná-la.
+- Abas Discografia, Músicas, Galeria, Estatísticas e Sobre, enquadramento
+  independente e Artist Media Manager ainda pendentes; manter os acessos
+  atuais enquanto são desenvolvidos. Validação visual, Rust e Windows
+  pendente, sem ganho de desempenho medido.

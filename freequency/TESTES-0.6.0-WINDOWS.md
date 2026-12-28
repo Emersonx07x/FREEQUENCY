@@ -112,3 +112,20 @@ pendentes nesta etapa.
 - [ ] Testar também cabeçalhos da fila (componente compartilhado),
   modo expandido, largura reduzida, DPI e mudança da lista durante
   arraste/seleção. Sem ações em itens diferentes do que a seleção mostra.
+
+## Artist Experience — checkpoint 9 (cabeçalho)
+
+- [ ] Abrir página de artista, alternar os três acabamentos em Tema e
+  fechar configurações; confirmar mudanças do fundo, sem recarregar a
+  página, mudar imagem, perder pesquisa, foco ou posição de rolagem.
+- [ ] Reabrir app e verificar preferência; perfil antigo sem a chave
+  abre em Metálico adaptativo. Alterar artista da biblioteca enquanto
+  outra música toca: as cores pertencem ao artista exibido.
+- [ ] Com foto ausente, foto clara/escura, GIF ou vídeo configurado,
+  confirmar fallback, retrato/capa estável e Artist Motion independente.
+  Cinematográfico usa somente miniatura estática no fundo, não outro vídeo.
+- [ ] Em alto contraste, econômico e reduzir movimento, conferir
+  fallback sem perda da escolha; voltar ao perfil normal, restaurar
+  acabamento. Testar larguras pequenas, ultrawide e escala DPI 100–200%.
+- [ ] Verificar ação Reproduzir, Criar mix, favorito, menu, contagens,
+  discografia e faixas. Outros cabeçalhos e reprodução não mudam.

@@ -59,6 +59,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("updates.notifications", "/release_notifications_enabled"),
     ("appearance.theme", "/theme_preference"),
     ("appearance.accent", "/accent_preference"),
+    ("appearance.artist_header", "/freequency_artist_header"),
     ("appearance.theme_accents", "/theme_accents"),
     ("appearance.theme_panes", "/theme_panes"),
     ("appearance.reduce_motion", "/reduce_motion"),
@@ -818,6 +819,7 @@ mod tests {
             "freequency_artist_images": {"artist:example": "example.webp"},
             "freequency_artist_motion_images": {"artist:example": "example.gif"},
             "freequency_artist_motion": false,
+            "freequency_artist_header": "cinematic",
             "freequency_intensity": "discreet",
             "freequency_start_maximized": false,
             "freequency_minimize_to_tray": true,
@@ -832,6 +834,8 @@ mod tests {
         ).unwrap()).unwrap();
         assert_eq!(state["freequency_artist_images"], document["freequency_artist_images"]);
         assert_eq!(state["freequency_artist_motion_images"], document["freequency_artist_motion_images"]);
+        assert!(state.get("freequency_artist_header").is_none());
+        assert_eq!(persisted["freequency_artist_header"], "cinematic");
         assert!(state.get("freequency_start_maximized").is_none());
         assert!(state.get("freequency_minimize_to_tray").is_none());
         assert_eq!(persisted["freequency_minimize_to_tray"], true);

@@ -27,6 +27,7 @@ use crate::widgets::localization::bind_label_text_with;
 use crate::widgets::media_drag::MediaDragSource;
 use crate::widgets::view_model::Rows;
 use rufin_core::route::Route;
+use rufin_core::settings::app::FreequencyArtistHeader;
 use rufin_core::view::PlayTarget;
 
 /// From this width titles take their largest size.
@@ -43,6 +44,36 @@ fn album_play_action(current: bool, paused: bool) -> (&'static str, &'static str
     }
 }
 
+
+/// Artist-only treatment of the existing band. High contrast uses an opaque
+/// neutral backing; economical/reduced-motion mode omits the decorative photo.
+fn artist_band_look(
+    style: FreequencyArtistHeader,
+    reduced: bool,
+    high_contrast: bool,
+    artwork: [[u8; 3]; 3],
+) -> ([[u8; 3]; 3], bool) {
+    if high_contrast {
+        return ([[16; 3]; 3], false);
+    }
+    match style {
+        FreequencyArtistHeader::Classic => ([[38; 3], [27; 3], [18; 3]], false),
+        FreequencyArtistHeader::Cinematic if !reduced => (artwork, true),
+        FreequencyArtistHeader::Cinematic | FreequencyArtistHeader::AdaptiveMetallic => {
+            // Mix the browsed artist's already darkened colours with a restrained
+            // graphite gradient; a brighter middle stop gives the metal finish.
+            let graphite = [[42u8, 43, 46], [53, 54, 57], [18, 19, 21]];
+            let stops = std::array::from_fn(|index| {
+                std::array::from_fn(|channel| {
+                    let art = u16::from(artwork[index][channel]);
+                    let base = u16::from(graphite[index][channel]);
+                    ((art * 3 + base * 2) / 5) as u8
+                })
+            });
+            (stops, false)
+        }
+    }
+}
 
 mod showcase_imp {
     use super::*;
@@ -167,6 +198,9 @@ mod showcase_imp {
         pub band_stops: Cell<[[u8; 3]; 3]>,
         /// Small, static backing image only for the artist's detail header.
         pub artist_ambience: RefCell<Option<gtk::cairo::ImageSurface>>,
+        /// Only an artist's full page opts into the header style.
+        pub(super) artist_header: Cell<Option<(FreequencyArtistHeader, bool)>>,
+        pub(super) contrast_handler: RefCell<Option<glib::SignalHandlerId>>,
         /// The shape and width last laid out, to fit the text again when it changes.
         pub fitted: Cell<Option<(ShowcaseShape, i32)>>,
         /// Whether the line starts with facts: a summary's, or an artist's counts.
@@ -201,6 +235,9 @@ mod showcase_imp {
 
     impl ObjectImpl for DetailShowcaseView {
         fn dispose(&self) {
+            if let Some(handler) = self.contrast_handler.take() {
+                adw::StyleManager::default().disconnect(handler);
+            }
             self.dispose_template();
         }
     }
@@ -772,19 +809,59 @@ impl DetailShowcaseView {
         let weak = view.downgrade();
         imp.band.set_draw_func(move |_, cairo, width, height| {
             if let Some(view) = weak.upgrade() {
-                paint_band(
-                    cairo,
-                    f64::from(width),
-                    f64::from(height),
-                    view.imp().band_stops.get(),
-                );
-                if let Some(surface) = &*view.imp().artist_ambience.borrow() {
+                let (stops, ambience) = view.displayed_band();
+                paint_band(cairo, f64::from(width), f64::from(height), stops);
+                if ambience
+                    && let Some(surface) = &*view.imp().artist_ambience.borrow()
+                {
                     paint_artist_ambience(cairo, f64::from(width), f64::from(height), surface);
                 }
             }
         });
         view.set_title(title);
         view
+    }
+
+    fn displayed_band(&self) -> ([[u8; 3]; 3], bool) {
+        let imp = self.imp();
+        let stops = imp.band_stops.get();
+        imp.artist_header.get().map_or((stops, false), |(style, reduced)| {
+            artist_band_look(style, reduced, adw::StyleManager::default().is_high_contrast(), stops)
+        })
+    }
+
+    fn repaint_artist_header(&self) {
+        let imp = self.imp();
+        imp.band.queue_draw();
+        if let Some(strip) = &*imp.strip.borrow() {
+            strip.band.queue_draw();
+        }
+    }
+
+    fn bind_artist_header(&self, shell: &CatalogUi) {
+        let refresh = |view: &Self, settings: &rufin_core::settings::Settings| {
+            let look = Some((
+                settings.appearance.freequency_artist_header,
+                settings.application.decorative_motion_reduced(),
+            ));
+            if view.imp().artist_header.replace(look) != look {
+                view.repaint_artist_header();
+            }
+        };
+        refresh(self, &shell.settings.current.borrow());
+        let weak = self.downgrade();
+        shell.settings.refresh_while_mapped(self, move |settings| {
+            if let Some(view) = weak.upgrade() {
+                refresh(&view, settings);
+            }
+        });
+        let weak = self.downgrade();
+        let handler = adw::StyleManager::default().connect_high_contrast_notify(move |_| {
+            if let Some(view) = weak.upgrade() {
+                view.repaint_artist_header();
+            }
+        });
+        self.imp().contrast_handler.replace(Some(handler));
     }
 
     /// Takes the band's colours from `binding`'s artwork, for a header that shows no cover.
@@ -870,7 +947,7 @@ impl DetailShowcaseView {
         let imp = self.imp();
         let weak = self.downgrade();
         let strip = DetailStrip::new(
-            move || weak.upgrade().map(|view| view.imp().band_stops.get()),
+            move || weak.upgrade().map(|view| view.displayed_band().0),
             &imp.play,
         );
         strip.title.set_text(&imp.title.text());
@@ -1097,6 +1174,7 @@ impl DetailShowcaseView {
         cover.set_animated();
         let weak = self.downgrade();
         if let (ShowcaseSubject::Row(Row::Artist(_)), ShowcaseCover::Single(artist)) = (&subject, &cover) {
+            self.bind_artist_header(shell);
             artist.tile.connect_static_texture_state(Rc::new(move |texture| {
                 if let Some(view) = weak.upgrade() {
                     view.take_artist_band(texture);
@@ -2019,6 +2097,29 @@ pub fn source_link(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn freequency_artist_header_styles_keep_static_and_accessible_fallbacks() {
+        use rufin_core::settings::app::FreequencyArtistHeader as Style;
+        use super::artist_band_look;
+
+        let art = [[110, 50, 65], [45, 65, 80], [30, 25, 35]];
+        let classic = artist_band_look(Style::Classic, false, false, art);
+        let metallic = artist_band_look(Style::AdaptiveMetallic, false, false, art);
+        assert!(!classic.1 && !metallic.1);
+        assert_ne!(classic.0, metallic.0);
+        assert_ne!(metallic.0, art);
+        assert_eq!(artist_band_look(Style::Cinematic, false, false, art), (art, true));
+        assert_eq!(artist_band_look(Style::Cinematic, true, false, art), metallic);
+        assert_ne!(
+            artist_band_look(Style::AdaptiveMetallic, false, false, [[30; 3]; 3]).0,
+            metallic.0
+        );
+        for style in Style::ALL {
+            assert_eq!(artist_band_look(style, false, true, art), ([[16; 3]; 3], false));
+            assert!(!artist_band_look(style, true, false, art).1);
+        }
+    }
+
     #[test]
     fn artist_ambience_is_bounded_and_handles_missing_artwork() {
         assert!(super::artist_ambience_surface(&[], 0, 0, 0).is_none());
