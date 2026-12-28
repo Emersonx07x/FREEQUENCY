@@ -1006,6 +1006,11 @@ assert "player.dock_visible.set(panels);" in dock
 assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(&shell, close)")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
 assert "root.append(&dock_monitor);" in bottom and "root.append(&dock_equalizer);" in bottom
+# The monitor heading must not shadow the track label returned to playback code.
+bottom_builder = bottom.split("pub fn build_bottom_player(", 1)[1].split("fn build_now_playing_controls(", 1)[0]
+assert bottom_builder.count("title: track_title,") == 2
+assert 'let monitor_title = gtk::Label::new(Some(&tr(msgid("Audio monitoring"))));' in bottom_builder
+assert "header.append(&monitor_title);" in bottom_builder
 assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
 assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
 assert "player.dock_requested.set(requested);" in bottom
