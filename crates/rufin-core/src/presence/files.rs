@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use playback::{PlaybackProjection, TransportStatus, TransportView};
@@ -39,6 +40,13 @@ impl Default for Settings {
             cover: true,
             cover_name: "cover.png".into(),
         }
+    }
+}
+
+impl Settings {
+    /// A switch without a destination must not start a worker or read artwork.
+    pub(super) fn active(&self) -> bool {
+        self.enabled && !self.folder.trim().is_empty()
     }
 }
 
@@ -113,7 +121,7 @@ pub fn render(template: &str, transport: Option<&TransportView>) -> String {
 }
 
 /// What plays as the files show it: the track while it plays or pauses, else none.
-fn shown(projection: Option<&PlaybackProjection>) -> Option<TransportView> {
+fn shown_transport(projection: Option<&PlaybackProjection>) -> Option<TransportView> {
     let transport = projection?.reporting_transport();
     let showing = matches!(
         transport.state,
@@ -141,10 +149,78 @@ struct Shown {
     cover: Option<(PathBuf, Option<Vec<u8>>)>,
 }
 
-/// A change to a file, done in the order asked.
-enum Job {
+/// Revoked sessions cannot deliver queued text or cover changes. A new cover
+/// generation also invalidates results that have already been queued.
+struct Session {
+    active: AtomicBool,
+    cover_generation: AtomicU64,
+}
+
+impl Session {
+    fn new() -> Self {
+        Self {
+            active: AtomicBool::new(true),
+            cover_generation: AtomicU64::new(0),
+        }
+    }
+
+    fn revoke(&self) {
+        self.active.store(false, Ordering::SeqCst);
+    }
+
+    fn next_cover(&self) -> u64 {
+        self.cover_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn accepts(&self, generation: Option<u64>) -> bool {
+        self.active.load(Ordering::SeqCst)
+            && generation.is_none_or(|generation| {
+                self.cover_generation.load(Ordering::SeqCst) == generation
+            })
+    }
+}
+
+enum Change {
     Write(PathBuf, Vec<u8>),
     Remove(PathBuf),
+}
+
+struct Job {
+    change: Change,
+    cover_generation: Option<u64>,
+}
+
+/// The shared lock is acquired before starting blocking I/O and moved into
+/// that operation; a cancelled task cannot release it while I/O is in flight.
+async fn run_job(
+    writes: &Arc<tokio::sync::Mutex<()>>,
+    session: &Arc<Session>,
+    job: Job,
+) {
+    if !session.accepts(job.cover_generation) {
+        return;
+    }
+    let guard = Arc::clone(writes).lock_owned().await;
+    let session = Arc::clone(session);
+    let _ = tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        if !session.accepts(job.cover_generation) {
+            return;
+        }
+        let (path, result) = match job.change {
+            Change::Write(path, bytes) => {
+                let result = write(&path, &bytes);
+                (path, result)
+            }
+            Change::Remove(path) => {
+                let result = remove(&path);
+                (path, result)
+            }
+        };
+        if let Err(error) = result {
+            warn!(%error, path = %path.display(), "could not write a now playing file");
+        }
+    }).await;
 }
 
 pub(super) struct Writer {
@@ -152,40 +228,44 @@ pub(super) struct Writer {
     runtime: tokio::runtime::Handle,
     shown: Mutex<Shown>,
     jobs: tokio::sync::mpsc::UnboundedSender<Job>,
-    /// Counts cover lookups: a cover found after a newer one was asked for is not written.
-    covers: Arc<std::sync::atomic::AtomicU64>,
+    session: Arc<Session>,
+    cover_lookup: Mutex<Option<tokio::task::AbortHandle>>,
+    worker: tokio::task::AbortHandle,
 }
 
 impl Writer {
-    pub(super) fn new(artwork: artwork::Artwork, runtime: &tokio::runtime::Handle) -> Self {
+    pub(super) fn new(
+        artwork: artwork::Artwork,
+        runtime: &tokio::runtime::Handle,
+        writes: Arc<tokio::sync::Mutex<()>>,
+    ) -> Self {
         let (jobs, mut queue) = tokio::sync::mpsc::unbounded_channel();
-        runtime.spawn(async move {
+        let session = Arc::new(Session::new());
+        let active = Arc::clone(&session);
+        let worker = runtime.spawn(async move {
             while let Some(job) = queue.recv().await {
-                let _ = tokio::task::spawn_blocking(move || {
-                    let (path, result) = match job {
-                        Job::Write(path, bytes) => {
-                            let result = write(&path, &bytes);
-                            (path, result)
-                        }
-                        Job::Remove(path) => {
-                            let result = remove(&path);
-                            (path, result)
-                        }
-                    };
-                    if let Err(error) = result {
-                        warn!(%error, path = %path.display(), "could not write a now playing file");
-                    }
-                })
-                .await;
+                run_job(&writes, &active, job).await;
             }
-        });
+        }).abort_handle();
         Self {
             artwork,
             runtime: runtime.clone(),
             shown: Mutex::default(),
             jobs,
-            covers: Arc::default(),
+            session,
+            cover_lookup: Mutex::default(),
+            worker,
         }
+    }
+
+    pub(super) fn revoke(&self) {
+        self.session.revoke();
+        // Take the same lock as show() before cancelling the latest lookup.
+        let _shown = self.shown.lock();
+        if let Some(lookup) = self.cover_lookup.lock().take() {
+            lookup.abort();
+        }
+        self.worker.abort();
     }
 
     /// Brings the files up to date with what plays and the settings.
@@ -195,8 +275,11 @@ impl Writer {
         external: artwork::ExternalPolicy,
         projection: Option<&PlaybackProjection>,
     ) {
-        let transport = shown(projection);
         let mut shown = self.shown.lock();
+        if !settings.active() || !self.session.accepts(None) {
+            return;
+        }
+        let transport = shown_transport(projection);
         if shown.settings.as_ref() != Some(settings) {
             *shown = Shown {
                 settings: Some(settings.clone()),
@@ -217,7 +300,10 @@ impl Writer {
             }
             shown.texts.retain(|(held, _)| held != &path);
             shown.texts.push((path.clone(), words.clone()));
-            let _ = self.jobs.send(Job::Write(path, words.into_bytes()));
+            let _ = self.jobs.send(Job {
+                change: Change::Write(path, words.into_bytes()),
+                cover_generation: None,
+            });
         }
         let Some(path) = settings
             .cover
@@ -238,20 +324,27 @@ impl Writer {
             return;
         }
         shown.cover = Some((path.clone(), binding.clone()));
-        let lookup = self
-            .covers
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1;
+        let generation = self.session.next_cover();
+        let mut previous = self.cover_lookup.lock();
+        if let Some(lookup) = previous.take() {
+            lookup.abort();
+        }
         let Some(binding) = binding else {
-            let _ = self.jobs.send(Job::Remove(path));
+            let _ = self.jobs.send(Job {
+                change: Change::Remove(path),
+                cover_generation: Some(generation),
+            });
             return;
         };
-        let (artwork, jobs, covers) = (
+        let (artwork, jobs, session) = (
             self.artwork.clone(),
             self.jobs.clone(),
-            Arc::clone(&self.covers),
+            Arc::clone(&self.session),
         );
-        self.runtime.spawn(async move {
+        *previous = Some(self.runtime.spawn(async move {
+            if !session.accepts(Some(generation)) {
+                return;
+            }
             let image =
                 artwork::cover_image(&artwork, external, &binding, COVER_SIZE, CoverFormat::Png)
                     .await
@@ -259,14 +352,23 @@ impl Writer {
                         warn!(%error, "could not read the cover for now playing files");
                         None
                     });
-            if covers.load(std::sync::atomic::Ordering::SeqCst) != lookup {
+            if !session.accepts(Some(generation)) {
                 return;
             }
-            let _ = jobs.send(match image {
-                Some(image) => Job::Write(path, image),
-                None => Job::Remove(path),
+            let _ = jobs.send(Job {
+                change: match image {
+                    Some(image) => Change::Write(path, image),
+                    None => Change::Remove(path),
+                },
+                cover_generation: Some(generation),
             });
-        });
+        }).abort_handle());
+    }
+}
+
+impl Drop for Writer {
+    fn drop(&mut self) {
+        self.revoke();
     }
 }
 
@@ -298,6 +400,81 @@ fn remove(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_export_requires_enabled_and_configured_destination() {
+        let mut settings = Settings::default();
+        assert!(!settings.active());
+        settings.enabled = true;
+        assert!(!settings.active());
+        settings.folder = "   ".into();
+        assert!(!settings.active());
+        settings.folder = "overlay".into();
+        assert!(settings.active());
+        settings.enabled = false;
+        assert!(!settings.active());
+    }
+
+    fn text_job(path: PathBuf, text: &[u8]) -> Job {
+        Job { change: Change::Write(path, text.to_vec()), cover_generation: None }
+    }
+
+    #[tokio::test]
+    async fn freequency_export_revoked_session_preserves_written_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("title.txt");
+        let session = Arc::new(Session::new());
+        let writes = Arc::new(tokio::sync::Mutex::new(()));
+        run_job(&writes, &session, text_job(path.clone(), b"current")).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"current");
+        session.revoke();
+        run_job(&writes, &session, text_job(path.clone(), b"stale")).await;
+        run_job(&writes, &session, Job {
+            change: Change::Remove(path.clone()), cover_generation: None,
+        }).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"current");
+    }
+
+    #[tokio::test]
+    async fn freequency_export_stale_cover_cannot_overwrite_or_remove_current_cover() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cover.png");
+        let session = Arc::new(Session::new());
+        let writes = Arc::new(tokio::sync::Mutex::new(()));
+        let stale = session.next_cover();
+        let latest = session.next_cover();
+        run_job(&writes, &session, Job {
+            change: Change::Write(path.clone(), b"new".to_vec()),
+            cover_generation: Some(latest),
+        }).await;
+        run_job(&writes, &session, Job {
+            change: Change::Write(path.clone(), b"old".to_vec()),
+            cover_generation: Some(stale),
+        }).await;
+        run_job(&writes, &session, Job {
+            change: Change::Remove(path.clone()), cover_generation: Some(stale),
+        }).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    }
+
+    #[tokio::test]
+    async fn freequency_export_rechecks_session_after_waiting_for_shared_io() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("title.txt");
+        let writes = Arc::new(tokio::sync::Mutex::new(()));
+        let old = Arc::new(Session::new());
+        let new = Arc::new(Session::new());
+        let guard = writes.lock().await;
+        let pending = run_job(&writes, &old, text_job(path.clone(), b"old"));
+        tokio::pin!(pending);
+        assert!(futures_util::poll!(pending.as_mut()).is_pending());
+        old.revoke();
+        drop(guard);
+        pending.await;
+        assert!(!path.exists());
+        run_job(&writes, &new, text_job(path.clone(), b"new")).await;
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+    }
 
     #[test]
     fn a_template_names_the_track_and_keeps_other_words() {

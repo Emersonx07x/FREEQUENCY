@@ -596,7 +596,7 @@ pub fn loudness_normalization_row(
 }
 
 /// The analysis form choice.
-fn analysis_row(shell: &Rc<Shell>) -> adw::ActionRow {
+pub(super) fn analysis_row(shell: &Rc<Shell>) -> adw::ActionRow {
     const FORMS: [AnalysisForm; 3] = [
         AnalysisForm::Off,
         AnalysisForm::AsYouPlay,

@@ -14,6 +14,7 @@ publish.workspace = true
 bindings = ["dep:uniffi", "playback/bindings", "lyrics/bindings", "sources/bindings", "metadata-lookup/bindings", "library/bindings", "rufin-connect/bindings"]
 development = ["app-identity/development"]
 nightly = ["app-identity/nightly"]
+windows-update-candidate = ["dep:windows-updater", "windows-updater/windows-update-candidate"]
 
 [dependencies]
 bytes.workspace = true
@@ -75,7 +76,7 @@ url.workspace = true
 parking_lot.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-updater.workspace = true
+windows-updater = { workspace = true, optional = true }
 
 [lints]
 workspace = true

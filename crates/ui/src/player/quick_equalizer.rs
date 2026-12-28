@@ -92,9 +92,13 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
         }
         stack.set_visible_child_name("advanced");
     };
-    // Keep the native switch and close button out of the scrolled gesture
+    // Keep the power button and close button out of the scrolled gesture
     // area. This also keeps them accessible on shorter windows.
-    let (quick_page, quick_header) = QuickEditor::build(shell, &popover, &quick, open_advanced);
+    let advanced_button = gtk::Button::with_label(&tr("Advanced"));
+    advanced_button.connect_clicked(move |_| open_advanced());
+    let (quick_page, quick_header, _) = QuickEditor::build(
+        shell, close_button(&popover), Some(&quick), &advanced_button,
+    );
     stack.add_named(&quick_page, Some("quick"));
 
     let advanced_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
@@ -146,6 +150,20 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
     popover
 }
 
+/// A compact view of the same editor: the dock constructs it only on first
+/// expansion. Presets and the complete editor remain available from More.
+pub(super) fn dock_editor(shell: &Rc<Shell>, close: gtk::Button) -> (gtk::Box, Rc<dyn Fn()>) {
+    let more = gtk::MenuButton::builder()
+        .icon_name("rufin-view-more-symbolic")
+        .tooltip_text(tr("More"))
+        .css_classes(["flat", "circular"])
+        .build();
+    more.update_property(&[gtk::accessible::Property::Label(&tr("More"))]);
+    configure(&more, shell);
+    let (root, _, refresh) = QuickEditor::build(shell, close, None, &more);
+    (root, refresh)
+}
+
 struct Fader {
     scale: gtk::Scale,
     frequency: gtk::Label,
@@ -154,12 +172,13 @@ struct Fader {
 
 struct QuickEditor {
     owner: Arc<PlaybackOwner>,
+    compact: bool,
     runtime: tokio::runtime::Handle,
     feedback: Rc<crate::widgets::feedback::ControlFeedbackState>,
     view: RefCell<EqView>,
     syncing: Cell<bool>,
     preset_busy: Cell<bool>,
-    enabled: gtk::Switch,
+    enabled: gtk::ToggleButton,
     presets: gtk::DropDown,
     names: gtk::StringList,
     items: RefCell<Vec<EqPresetSummary>>,
@@ -192,26 +211,44 @@ impl Drop for QuickEditor {
 impl QuickEditor {
     fn build(
         shell: &Rc<Shell>,
-        popover: &gtk::Popover,
-        scroller: &gtk::ScrolledWindow,
-        open_advanced: impl Fn() + 'static,
-    ) -> (gtk::Box, gtk::Box) {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        close: gtk::Button,
+        scroller: Option<&gtk::ScrolledWindow>,
+        advanced: &impl IsA<gtk::Widget>,
+    ) -> (gtk::Box, gtk::Box, Rc<dyn Fn()>) {
+        let compact = scroller.is_none();
+        let root = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
         root.add_css_class("freequency-quick-eq");
-        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        if compact {
+            root.add_css_class("freequency-dock-eq");
+        }
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, if compact { 3 } else { 8 });
         let title = gtk::Label::new(Some(&tr("Equalizer")));
         title.add_css_class("heading");
         title.set_xalign(0.0);
         title.set_hexpand(true);
         header.append(&title);
-        let enabled = gtk::Switch::builder().valign(gtk::Align::Center).build();
+        // Native button activation (click, touch, Space/Enter) avoids GtkSwitch's
+        // competing slide/click gestures in the compact popover.
+        let enabled = gtk::ToggleButton::builder()
+            .valign(gtk::Align::Center)
+            .label(tr("Off"))
+            .css_classes(["pill", "quick-eq-power"])
+            .build();
+        enabled.set_tooltip_text(Some(&tr("Equalizer")));
         enabled.update_property(&[gtk::accessible::Property::Label(&tr("Equalizer"))]);
         header.append(&enabled);
-        header.append(&close_button(popover));
+        if compact {
+            header.append(advanced);
+        }
+        header.append(&close);
         root.append(&header);
-        let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
-        scroller.set_child(Some(&content));
-        root.append(scroller);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
+        if let Some(scroller) = scroller {
+            scroller.set_child(Some(&content));
+            root.append(scroller);
+        } else {
+            root.append(&content);
+        }
 
         let preset_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         preset_row.append(&gtk::Label::new(Some(&tr("Saved preset"))));
@@ -226,29 +263,33 @@ impl QuickEditor {
         preset_modified.set_tooltip_text(Some(&tr("Preset modified")));
         preset_modified.update_property(&[gtk::accessible::Property::Label(&tr("Preset modified"))]);
         preset_row.append(&preset_modified);
-        content.append(&preset_row);
+        if !compact {
+            content.append(&preset_row);
+        }
 
         let fader_row = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         fader_row.set_homogeneous(true);
         fader_row.add_css_class("freequency-quick-eq-bands");
         let mut faders = Vec::with_capacity(BAND_COUNT);
         for index in 0..BAND_COUNT {
-            let column = gtk::Box::new(gtk::Orientation::Vertical, 4);
+            let column = gtk::Box::new(gtk::Orientation::Vertical, if compact { 0 } else { 4 });
             let value = gtk::Label::new(None);
             value.add_css_class("quick-eq-value");
             let scale = gtk::Scale::with_range(gtk::Orientation::Vertical, -24.0, 12.0, 0.1);
             scale.set_inverted(true);
             scale.set_draw_value(false);
             scale.set_round_digits(1);
-            scale.set_size_request(-1, 105);
+            scale.set_size_request(-1, if compact { 52 } else { 105 });
             scale.set_hexpand(true);
             scale.add_css_class("quick-eq-scale");
             // The real engine's graphic range is -24..+12 dB, not a symmetric
             // range. GTK positions this reference at the actual 0 dB gain.
-            scale.add_mark(0.0, gtk::PositionType::Left, (index == 0).then_some("0"));
+            scale.add_mark(0.0, gtk::PositionType::Left, (index == 0 && !compact).then_some("0"));
             let frequency = gtk::Label::new(None);
             frequency.add_css_class("quick-eq-frequency");
-            column.append(&value);
+            if !compact {
+                column.append(&value);
+            }
             column.append(&scale);
             column.append(&frequency);
             fader_row.append(&column);
@@ -264,7 +305,9 @@ impl QuickEditor {
         let gain = gtk::Label::new(None);
         gain.set_xalign(0.0);
         gain.add_css_class("dim-label");
-        content.append(&gain);
+        if !compact {
+            content.append(&gain);
+        }
         let error = gtk::Label::new(None);
         error.set_wrap(true);
         error.set_xalign(0.0);
@@ -274,18 +317,19 @@ impl QuickEditor {
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         let reset = gtk::Button::with_label(&tr("Reset bands"));
         reset.set_halign(gtk::Align::Start);
-        let advanced = gtk::Button::with_label(&tr("Advanced"));
-        advanced.set_hexpand(true);
-        advanced.set_halign(gtk::Align::End);
-        advanced.connect_clicked(move |_| open_advanced());
-        footer.append(&reset);
-        footer.append(&advanced);
-        content.append(&footer);
+        if !compact {
+            advanced.set_hexpand(true);
+            advanced.set_halign(gtk::Align::End);
+            footer.append(&reset);
+            footer.append(advanced);
+            content.append(&footer);
+        }
 
         let owner = shell.products.playback.clone();
         let view = owner.equalizer_view(String::new());
         let editor = Rc::new(Self {
             owner,
+            compact,
             runtime: shell.products.runtime.clone(),
             feedback: shell.player_ui.control_feedback.clone(),
             view: RefCell::new(view.clone()),
@@ -299,23 +343,41 @@ impl QuickEditor {
         editor.connect();
         editor.refresh(view);
         let weak = Rc::downgrade(&editor);
-        root.connect_map(move |_| {
+        root.connect_map(move |root| {
             if let Some(editor) = weak.upgrade() {
-                editor.subscribe();
+                if !editor.compact || super::widget_can_render(root) {
+                    editor.subscribe();
+                }
             }
         });
         let weak = Rc::downgrade(&editor);
         root.connect_unmap(move |_| {
             if let Some(editor) = weak.upgrade() {
-                editor.commit_pending();
-                if let Some(listener) = editor.listener.borrow_mut().take() {
-                    listener.abort();
-                }
+                editor.suspend();
+            }
+        });
+        // The dock lives on a native window which may be minimized without
+        // unmapping every child. Reuse its existing surface-event refresh.
+        let weak = Rc::downgrade(&editor);
+        let weak_root = root.downgrade();
+        let refresh: Rc<dyn Fn()> = Rc::new(move || {
+            let (Some(editor), Some(root)) = (weak.upgrade(), weak_root.upgrade()) else { return };
+            if super::widget_can_render(&root) {
+                editor.subscribe();
+            } else {
+                editor.suspend();
             }
         });
         // The root owns the UI projection; every signal callback refers to it weakly.
         let _ = root.add_weak_ref_notify_local(move || drop(editor));
-        (root, header)
+        (root, header, refresh)
+    }
+
+    fn suspend(&self) {
+        self.commit_pending();
+        if let Some(listener) = self.listener.borrow_mut().take() {
+            listener.abort();
+        }
     }
 
     fn subscribe(self: &Rc<Self>) {
@@ -351,9 +413,9 @@ impl QuickEditor {
 
     fn connect(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
-        self.enabled.connect_active_notify(move |switch| {
+        self.enabled.connect_toggled(move |button| {
             if let Some(editor) = weak.upgrade() {
-                editor.edit(EqEdit::Enabled { value: switch.is_active() }, false, false);
+                editor.edit(EqEdit::Enabled { value: button.is_active() }, false, false);
             }
         });
         let weak = Rc::downgrade(self);
@@ -497,22 +559,25 @@ impl QuickEditor {
         let editable = available && !self.preset_busy.get();
         let classic = Self::classic(&view);
         self.enabled.set_active(view.enabled);
+        self.enabled.set_label(&tr(if view.enabled { "On" } else { "Off" }));
         self.enabled.set_sensitive(editable);
         self.presets.set_sensitive(editable);
         self.reset.set_sensitive(editable && classic);
-        let items = self.owner.equalizer_presets();
-        if *self.items.borrow() != items || self.names.n_items() == 0 {
-            let names = std::iter::once(tr("Custom")).chain(items.iter().map(|preset| {
-                if preset.builtin { equalizer_preset_title(&preset.name) } else { preset.name.clone() }
-            })).collect::<Vec<_>>();
-            self.names.splice(0, self.names.n_items(), &names.iter().map(String::as_str).collect::<Vec<_>>());
-            *self.items.borrow_mut() = items;
+        if !self.compact {
+            let items = self.owner.equalizer_presets();
+            if *self.items.borrow() != items || self.names.n_items() == 0 {
+                let names = std::iter::once(tr("Custom")).chain(items.iter().map(|preset| {
+                    if preset.builtin { equalizer_preset_title(&preset.name) } else { preset.name.clone() }
+                })).collect::<Vec<_>>();
+                self.names.splice(0, self.names.n_items(), &names.iter().map(String::as_str).collect::<Vec<_>>());
+                *self.items.borrow_mut() = items;
+            }
+            let selected = self.items.borrow().iter()
+                .position(|preset| Some(&preset.id) == view.preset_id.as_ref())
+                .map_or(0, |index| index as u32 + 1);
+            self.presets.set_selected(selected);
+            self.preset_modified.set_visible(view.preset_id.is_some() && view.modified);
         }
-        let selected = self.items.borrow().iter()
-            .position(|preset| Some(&preset.id) == view.preset_id.as_ref())
-            .map_or(0, |index| index as u32 + 1);
-        self.presets.set_selected(selected);
-        self.preset_modified.set_visible(view.preset_id.is_some() && view.modified);
         self.fader_row.set_visible(classic);
         if classic {
             for (fader, band) in self.faders.iter().zip(&view.profile.bands) {
@@ -537,7 +602,8 @@ impl QuickEditor {
             format!("{}: −24 / +12", tr("Gain · dB"))
         };
         self.status.set_text(&status);
-        self.gain.set_visible(available);
+        self.status.set_visible(!self.compact || !available || !classic);
+        self.gain.set_visible(!self.compact && available);
         self.gain.set_text(&format!("{}: {:+.1} dB", tr("Output gain"),
             if view.enabled { view.preamp_db } else { 0.0 }));
         self.error.set_visible(view.error.is_some());

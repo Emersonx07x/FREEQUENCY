@@ -41,6 +41,7 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ),
     ("general.start_minimized", "/start_minimized"),
     ("general.minimize_to_tray", "/freequency_minimize_to_tray"),
+    ("general.tray_only", "/freequency_tray_only"),
     ("general.start_maximized", "/freequency_start_maximized"),
     ("general.tray", "/tray_enabled"),
     ("general.symbolic_tray_icon", "/symbolic_tray_icon"),

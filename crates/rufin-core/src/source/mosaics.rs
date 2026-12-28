@@ -37,6 +37,10 @@ impl Mosaics {
 }
 
 impl Feature for Mosaics {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::CoverMosaics
+    }
+
     fn wanted(&self, _: &StoredSettings, _: &Catalog) -> bool {
         true
     }

@@ -68,6 +68,12 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
         }
     });
     group.add(&intensity);
+    group.add(&artist_motion_row(shell));
+    theme_page.add(&group);
+    theme_page
+}
+
+pub(super) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {
     let motion = adw::SwitchRow::builder()
         .title(localization::tr("Artist Motion"))
         .subtitle(localization::tr("Animate selected artist portraits; keep the still image when disabled."))
@@ -81,9 +87,7 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
                 shell.refresh_mounted_catalog();
             }
         });
-    group.add(&motion);
-    theme_page.add(&group);
-    theme_page
+    motion
 }
 
 pub(super) fn bind(shell: &Rc<Shell>, builder: &gtk::Builder, resource: &str) {

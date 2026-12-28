@@ -4,24 +4,34 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
-export RUFIN_VERSION=0.3.1
+export RUFIN_VERSION=0.5.0
 export CMAKE_GENERATOR=Ninja
-# A test filter that unexpectedly matches zero tests must fail the gate.
+# Match the installer build-info inputs for this exact commit. Otherwise
+# build-info and dependent crates are invalidated when the installer starts.
+export RUFIN_PACKAGE="Windows installer"
+commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
+export RUFIN_COMMIT="${commit}-freequency-v0.5.0"
+# List tests once per package, then preserve each existing isolated Cargo test
+# invocation (including Cargo runtime environment and pass/fail semantics).
+declare -a packages=()
+declare -A filters=()
 run_filter() {
-  local package="$1" filter="$2" listing
-  listing="$(cargo test --locked --release -p "$package" --lib "$filter" -- --list)"
-  printf '%s\n' "$listing"
-  if ! grep -E -q ':[[:space:]]+test$' <<< "$listing"; then
-    echo "No test found: $package / $filter" >&2
-    exit 4
+  local package="$1" filter="$2"
+  if [[ ! -v 'filters[$package]' ]]; then
+    packages+=("$package")
+    filters[$package]=""
   fi
-  cargo test --locked --release -p "$package" --lib "$filter"
+  filters[$package]+="$filter"$'\n'
 }
 run_filter rufin-core every_setting_is_a_choice_or_state
 run_filter rufin-core freequency_connect_shortcuts_
 run_filter ui freequency_panel_edge_
 run_filter ui freequency_album_
 run_filter ui bottom_player_actions_
+run_filter ui freequency_dock_
+run_filter lyrics freequency_local_lyrics_
+run_filter sources freequency_local_lyrics_
+run_filter rufin-core freequency_local_lyrics_
 run_filter rufin-core freequency_appearance_state_preserves_existing_choices_and_artwork_paths
 run_filter rufin-core category_preferences_round_trip_and_reset_without_album_tags
 run_filter library presentation_group_indices_are_unique_and_storage_codes_unchanged
@@ -36,6 +46,8 @@ run_filter ui quick_editor_does_not_convert_other_profiles
 run_filter rufin-core start_maximized_defaults_on_windows_and_keeps_explicit_choices
 run_filter rufin-core freequency_minimize_to_tray_
 run_filter ui freequency_minimize_to_tray_
+run_filter rufin-core freequency_window_behavior_
+run_filter ui freequency_tray_window_click_
 run_filter desktop-integration native_tray_menu_maps_every_command
 run_filter desktop-integration freequency_tray_playback_
 run_filter desktop-integration freequency_tray_panel_
@@ -55,4 +67,55 @@ run_filter ui rapid_lyrics_do_not_fall_back_to_long_scrolls
 run_filter metadata-lookup freequency_commons_search_filters_and_orders_images
 run_filter cli freequency_empty_open_payload_is_window_only
 run_filter cli freequency_windows_gui_mutex_
+run_filter ui native_drag_cover_is_bounded_for_all_aspect_ratios
+run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets
+run_filter ui economical_budget_evicts_retained_textures_but_keeps_visible_ones
+run_filter rufin-core freequency_modules_
+run_filter rufin-core freequency_scrobbling_status_
+run_filter ui freequency_cache_
+run_filter ui freequency_peak_meter_
+run_filter windows-updater freequency_update_release_
+run_filter windows-updater freequency_update_cache_
+run_filter windows-updater installed_layout_requires_the_canonical_root_and_uninstaller
+run_filter rufin-core freequency_release_history_
+run_filter rufin-core freequency_export_
+run_filter rufin-core freequency_update_backend_
+run_filter rufin-core freequency_release_scheduler_
+
+for package in "${packages[@]}"; do
+  started="$SECONDS"
+  features=()
+  if [[ "$package" == windows-updater ]]; then
+    features=(--no-default-features --features windows-update-candidate)
+  fi
+  listing="$(cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list)"
+  printf '%s\n' "$listing"
+  # Reject any stale filter before executing a single test from this package.
+  while IFS= read -r filter; do
+    [[ -n "$filter" ]] || continue
+    if ! grep -E ':[[:space:]]+test$' <<< "$listing" | grep -F -- "$filter" > /dev/null; then
+      echo "No test found: $package / $filter" >&2
+      exit 4
+    fi
+  done <<< "${filters[$package]}"
+  while IFS= read -r filter; do
+    [[ -n "$filter" ]] || continue
+    cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"
+  done <<< "${filters[$package]}"
+  printf 'Regression package %s: %ss\n' "$package" "$((SECONDS - started))"
+done
+# Independently verify the default, std-only handshake configuration. No
+# candidate feature may be present here, even if it was tested above.
+handshake="relaunch_protocol_accepts_only_owned_status_messages"
+listing="$(cargo test --locked --release -p windows-updater --lib --no-default-features -- --list)"
+printf '%s\n' "$listing"
+if ! grep -E ':[[:space:]]+test$' <<< "$listing" | grep -F -- "$handshake" >/dev/null; then
+  echo 'No default-build restart handshake test found.' >&2
+  exit 4
+fi
+if grep -E 'candidate::tests::|freequency_update_release_' <<< "$listing"; then
+  echo 'Unexpected candidate tests in the default handshake build.' >&2
+  exit 5
+fi
+cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"
 echo 'Focused Rust regression tests passed.'

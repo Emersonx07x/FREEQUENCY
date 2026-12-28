@@ -19,7 +19,7 @@ pub use editor::{
     mixed_field_label,
 };
 use library::Catalog;
-pub use lyrics::MetadataLyricsSettings;
+pub use lyrics::{MetadataBilingualLyrics, MetadataLyricsSettings};
 pub use metadata_lookup::{ArtworkQuery, ArtworkResult};
 pub use metadata_lookup::{MetadataCandidate, MetadataMatchKind};
 pub use review::{
@@ -244,6 +244,9 @@ impl EditSession {
         mut edit: sources::MetadataEdit,
         lyrics: Option<lyrics::LyricsEdit>,
     ) -> Result<(), SourceMetadataError> {
+        if let Some(lyrics) = &lyrics {
+            lyrics.validate_bilingual()?;
+        }
         if !self.rating_in_tags {
             owner.rate_edited(&self.media_uri, &mut edit).await;
         }

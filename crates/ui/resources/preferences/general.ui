@@ -88,9 +88,8 @@
           </object>
         </child>
         <child>
-          <object class="AdwSwitchRow" id="minimize_to_tray_row">
-            <property name="title" translatable="yes">Minimize to tray</property>
-            <property name="subtitle" translatable="yes">Hide the window from the taskbar when minimized</property>
+          <object class="AdwComboRow" id="minimize_to_tray_row">
+            <property name="title" translatable="yes">Window behavior</property>
           </object>
         </child>
         <child>

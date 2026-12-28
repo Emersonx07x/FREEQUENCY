@@ -28,7 +28,7 @@ assert 'pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";' in read('cra
 assert 'self.client_id == UPSTREAM_CLIENT_ID' in read('crates/rufin-core/src/presence/mod.rs')
 ET.parse(root/'crates/ui/resources/shell/navigation.ui')
 ET.parse(root/'crates/ui/resources/preferences/integrations.ui')
-assert 'FREEQUENCY-0.3.1-setup.exe' in read('.github/workflows/freequency-windows.yml')
+assert 'FREEQUENCY-0.5.0-setup.exe' in read('.github/workflows/freequency-windows.yml')
 assert '7_680' in read('crates/rufin-core/src/settings/layout.rs')
 assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in read('crates/rufin-core/src/release_update.rs')
 assert 'subscribe_equalizer' in read('crates/ui/src/player/bottom.rs')

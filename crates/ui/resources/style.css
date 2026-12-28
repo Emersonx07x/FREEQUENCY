@@ -2714,6 +2714,11 @@ popover.player-slider-preview label {
   font-size: 10.5pt;
 }
 
+popover.player-slider-preview label.freequency-seek-lyrics {
+  font-size: 10pt;
+  padding-top: 2px;
+}
+
 .volume-slider-slot:dir(ltr) {
   margin-left: -5px;
 }
@@ -3693,6 +3698,34 @@ entry.lyrics-offset-value.flat:focus-within {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.20);
 }
 
+/* Independent, full-width seek row of the desktop dock. The legacy progress
+   row stays in its original transport/edge host. */
+.freequency-desktop-dock > .freequency-dock-core > .player-progress-row {
+  margin-top: 0;
+  padding-top: 2px;
+  border-top: 1px solid var(--shell-separator-color);
+}
+
+/* Expansion lives beside the shared playback core, without covering the library. */
+.freequency-dock-monitor {
+  padding: 4px 8px;
+  border-right: 1px solid var(--shell-separator-color);
+}
+.freequency-quick-eq.freequency-dock-eq {
+  padding: 4px 6px;
+  border-left: 1px solid var(--shell-separator-color);
+}
+.freequency-dock-toggle.active-toggle {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+}
+.freequency-dock-monitor .freequency-peak-meter { font-size: 11px; }
+.freequency-dock-monitor .freequency-peak-meter progressbar trough,
+.freequency-dock-monitor .freequency-peak-meter progressbar progress { min-height: 7px; }
+.freequency-dock-eq .freequency-quick-eq-bands { padding: 2px 1px; }
+.freequency-dock-eq .quick-eq-frequency { font-size: 8pt; }
+.freequency-dock-eq button.quick-eq-power { min-width: 42px; }
+
 /* The desktop local-device selector is separate from the casting button. */
 .freequency-local-output-button {
   border-radius: 8px;
@@ -3726,6 +3759,15 @@ entry.lyrics-offset-value.flat:focus-within {
   background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
 }
 .freequency-quick-eq { padding: 4px; }
+.freequency-quick-eq button.quick-eq-power {
+  min-width: 64px;
+  font-weight: 600;
+}
+.freequency-quick-eq button.quick-eq-power:checked {
+  color: var(--accent-fg-color);
+  background-color: var(--accent-bg-color);
+}
+
 .freequency-quick-eq-bands {
   padding: 8px 3px;
   border-radius: 9px;
@@ -3803,6 +3845,64 @@ label.freequency-player-format.freequency-format-badge {
 .freequency-floating-player scale.player-progress:not(.player-live) trough highlight,
 .freequency-floating-player scale.volume-slider trough highlight {
   background: var(--accent-color);
+}
+
+/* Playback Bar 2.0: paint a slimmer seek rail at rest, without resizing
+   the GTK scale, its hit target, or the slider on hover/focus. */
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough highlight,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough fill {
+  background-color: transparent;
+  background-size: 100% 4px;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: none;
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough {
+  background-image: linear-gradient(to bottom,
+    color-mix(in srgb, var(--window-fg-color) 27%, transparent),
+    color-mix(in srgb, var(--window-fg-color) 13%, transparent));
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough highlight {
+  background-image: linear-gradient(to bottom,
+    color-mix(in srgb, var(--accent-color) 65%, var(--window-fg-color)),
+    var(--accent-color),
+    color-mix(in srgb, var(--accent-color) 76%, var(--shell-frame-bg-color)));
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) trough fill {
+  background-image: linear-gradient(to bottom,
+    color-mix(in srgb, var(--window-fg-color) 38%, transparent),
+    color-mix(in srgb, var(--window-fg-color) 24%, transparent));
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):hover trough,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):hover trough highlight,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):hover trough fill,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):focus-visible trough,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):focus-visible trough highlight,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):focus-visible trough fill,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):active trough,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):active trough highlight,
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):active trough fill {
+  background-size: 100% 6px;
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled) slider {
+  opacity: 1;
+  border-radius: 999px;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--accent-color) 55%, var(--window-fg-color)),
+    color-mix(in srgb, var(--accent-color) 84%, var(--shell-frame-bg-color)));
+  border-color: color-mix(in srgb, var(--accent-color) 36%, var(--window-fg-color));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--window-fg-color) 30%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled):focus-visible slider {
+  box-shadow: inset 0 0 0 2px var(--window-fg-color), 0 0 0 1px var(--accent-color);
 }
 
 .app-content-stack {

@@ -15,6 +15,7 @@ use super::tags::{RawTags, Tags};
 use crate::{MetadataDraft, MetadataEdit, MetadataField, SourceEntityKind, SourceMetadataError};
 
 mod fields;
+mod bilingual;
 
 pub(crate) const WORKING_COPY_PREFIX: &str = ".rufin-metadata-";
 
@@ -50,6 +51,7 @@ pub(crate) enum TagUpdate {
     /// The rating in half stars; none clears it.
     Rating(Option<u8>),
     Lyrics(String),
+    BilingualLyrics { text: String, expected: Option<String> },
     /// What analysis measured, each value where the file's tags take it: loudness as R128
     /// gains, and a tempo only where the file states none.
     Measured {
@@ -85,6 +87,9 @@ pub(crate) fn edit_copy(
     update: &TagUpdate,
     mp4_image: &mut MetadataImageCache,
 ) -> Result<(), SourceMetadataError> {
+    if let TagUpdate::BilingualLyrics { text, expected } = update {
+        return bilingual::edit_copy(path, text, expected.as_deref());
+    }
     let writer = format
         .and_then(MetadataWriter::for_source_format)
         .or_else(|| MetadataWriter::for_path(path))
@@ -125,6 +130,7 @@ pub(crate) fn edit_copy(
                         .ok_or(SourceMetadataError::Unavailable)?;
                     set_embedded_lyrics(tag, key, lyrics);
                 }
+                TagUpdate::BilingualLyrics { .. } => return Err(SourceMetadataError::Unavailable),
                 TagUpdate::Measured {
                     track_lufs,
                     album_lufs,
@@ -332,6 +338,19 @@ pub(crate) fn read_embedded_lyrics_input(
     Ok(embedded_lyrics(&raw))
 }
 
+/// Exact field snapshot for FLAC/MP3, read from the native metadata structure.
+pub(crate) fn bilingual_embedded_snapshot(path: &Path) -> Result<Option<String>, SourceMetadataError> {
+    bilingual::snapshot(path)
+}
+
+pub(crate) fn bilingual_embedded_format(path: &Path) -> bool {
+    bilingual::format(path).is_some()
+}
+
+fn bilingual_raw_values(raw: &RawTags) -> Option<&Vec<String>> {
+    raw.get(&bilingual::KEY.to_ascii_lowercase())
+}
+
 /// Lyrics keys Lofty's shared tag has no key for, which fooyin reads beside LYRICS and
 /// UNSYNCEDLYRICS. An edit of a file's lyrics clears them, so that they are not read before it.
 const UNMAPPED_LYRICS_KEYS: [&str; 2] = ["SYNCEDLYRICS", "UNSYNCED LYRICS"];
@@ -339,6 +358,11 @@ const UNMAPPED_LYRICS_KEYS: [&str; 2] = ["SYNCEDLYRICS", "UNSYNCED LYRICS"];
 /// The file's lyrics: the first of its lyrics values that is timed, else the first with words.
 /// A file can carry plain lyrics beside timed ones, under another key or in a second frame.
 pub(crate) fn embedded_lyrics(raw: &super::tags::RawTags) -> Option<String> {
+    if let Some([text]) = bilingual_raw_values(raw).map(Vec::as_slice)
+        && lyrics::parse_local_bilingual_ttml(lyrics::LyricsOrigin::Local, text).is_some()
+    {
+        return Some(text.clone());
+    }
     let mut plain = None;
     for text in ["lyrics", "unsyncedlyrics", "uslt", "\u{a9}lyr", "sylt"]
         .into_iter()
@@ -593,6 +617,11 @@ fn edit_tag(
     .map_err(write_error)?
     .map(|(_, raw)| raw)
     .unwrap_or_default();
+    // The legacy path must not replace a paired lyric with a mono one.
+    if replaces_lyrics && bilingual_raw_values(&file).is_some() {
+        return Err(SourceMetadataError::Conflict);
+    }
+    let paired_before = bilingual_raw_values(&file).cloned();
     let tagged = read_lofty_for_edit(path, writer.file_type())
         .map_err(write_error)?
         .ok_or(SourceMetadataError::Unavailable)?;
@@ -625,7 +654,19 @@ fn edit_tag(
             .remove_from(&mut file, WriteOptions::new())
             .map_err(write_error)?;
     }
-    save_tag(tag, path, rating, replaces_lyrics, &file, &stale)
+    save_tag(tag, path, rating, replaces_lyrics, &file, &stale)?;
+    // Ordinary artwork/ratings/tag edits must retain the private lyric value. This
+    // check runs on the disposable copy, not the original file.
+    if let Some(before) = paired_before {
+        let (_, after) = super::lofty::read_lofty_scan(
+            fs::File::open(path).map_err(write_error)?,
+            ::lofty::config::ParseOptions::new().read_cover_art(false).read_properties(false),
+        ).map_err(write_error)?.ok_or(SourceMetadataError::Unavailable)?;
+        if bilingual_raw_values(&after) != Some(&before) {
+            return Err(SourceMetadataError::Conflict);
+        }
+    }
+    Ok(())
 }
 
 fn writable_tag(tagged: &::lofty::file::TaggedFile) -> Tag {

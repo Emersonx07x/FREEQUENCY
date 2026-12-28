@@ -95,10 +95,21 @@ impl ScrobblingOwner {
                 {
                     owner.scrobbler.wake();
                 }
+                if previous.scrobbling != current.scrobbling
+                    || !previous.same_scrobbling_accounts(current)
+                {
+                    owner.scrobbler.notify_status();
+                }
                 std::future::ready(())
             },
         );
         owner
+    }
+
+    /// Account status changes, including a session rejected by a service.
+    /// The watch carries no secrets and doesn't start a network request.
+    pub fn status_changes(&self) -> tokio::sync::watch::Receiver<()> {
+        self.scrobbler.status_changes()
     }
 
     fn reload_credentials(&self) {

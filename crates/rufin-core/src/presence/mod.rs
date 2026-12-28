@@ -97,64 +97,80 @@ pub(crate) fn follow(
     follow_discord(runtime, settings, playback);
 }
 
-/// Keeps the now playing files while they are on: on every playback update, and again when
-/// their settings or the artwork settings change.
+/// The export supervisor watches only committed settings while disabled. The
+/// playback subscription, worker and cover lookups belong to an active session.
 fn follow_files(
     runtime: &tokio::runtime::Handle,
     settings: &crate::settings::SettingsFile,
     playback: &Arc<crate::playback::PlaybackOwner>,
     artwork: &crate::artwork::Artwork,
 ) {
-    let writer = Arc::new(files::Writer::new(artwork.clone(), runtime));
-    let start = {
-        let (runtime, settings, writer) = (runtime.clone(), settings.clone(), Arc::clone(&writer));
-        move |playback: &Arc<crate::playback::PlaybackOwner>| {
-            let mut updates = playback.updates.subscribe();
-            let stored = settings.load();
-            let projection = playback.current_projection();
-            writer.show(
-                &stored.ui.now_playing_files,
-                stored.ui.artwork_policy(),
-                projection.as_ref(),
-            );
-            let (settings, writer) = (settings.clone(), Arc::clone(&writer));
-            runtime
-                .spawn(async move {
-                    while let Ok(projection) = updates.recv().await {
-                        let stored = settings.load();
-                        writer.show(
-                            &stored.ui.now_playing_files,
-                            stored.ui.artwork_policy(),
-                            projection.as_ref(),
-                        );
-                    }
-                })
-                .abort_handle()
-        }
-    };
-    let mut observer = settings
-        .load()
-        .ui
-        .now_playing_files
-        .enabled
-        .then(|| start(playback));
-    crate::settings::follow(
-        runtime,
-        settings,
-        Arc::downgrade(playback),
-        move |playback, previous, current| {
-            let (before, after) = (&previous.ui, &current.ui);
-            if before.now_playing_files != after.now_playing_files
-                || before.artwork_policy() != after.artwork_policy()
-            {
-                if let Some(observer) = observer.take() {
-                    observer.abort();
+    let mut committed = settings.changes();
+    let playback = Arc::downgrade(playback);
+    let artwork = artwork.clone();
+    let runtime_handle = runtime.clone();
+    // Serialize file operations across sessions, including an old blocking
+    // operation that has already begun when the destination changes.
+    let writes = Arc::new(tokio::sync::Mutex::new(()));
+    runtime.spawn(async move {
+        let mut running: Option<RunningFiles> = None;
+        loop {
+            let stored = Arc::clone(&committed.borrow_and_update());
+            let desired = stored.ui.now_playing_files.active()
+                .then(|| (stored.ui.now_playing_files.clone(), stored.ui.artwork_policy()));
+            if running.as_ref().map(|session| &session.config) != desired.as_ref() {
+                drop(running.take());
+                if let Some(config) = desired {
+                    let Some(playback) = playback.upgrade() else {
+                        return;
+                    };
+                    running = Some(RunningFiles::start(
+                        &runtime_handle, &playback, &artwork, Arc::clone(&writes), config,
+                    ));
                 }
-                observer = after.now_playing_files.enabled.then(|| start(&playback));
             }
-            std::future::ready(())
-        },
-    );
+            if playback.strong_count() == 0 || committed.changed().await.is_err() {
+                return;
+            }
+        }
+    });
+}
+
+struct RunningFiles {
+    config: (files::Settings, crate::artwork::ExternalPolicy),
+    writer: Arc<files::Writer>,
+    observer: tokio::task::AbortHandle,
+}
+
+impl RunningFiles {
+    fn start(
+        runtime: &tokio::runtime::Handle,
+        playback: &Arc<crate::playback::PlaybackOwner>,
+        artwork: &crate::artwork::Artwork,
+        writes: Arc<tokio::sync::Mutex<()>>,
+        config: (files::Settings, crate::artwork::ExternalPolicy),
+    ) -> Self {
+        let writer = Arc::new(files::Writer::new(artwork.clone(), runtime, writes));
+        let mut updates = playback.updates.subscribe();
+        writer.show(&config.0, config.1.clone(), playback.current_projection().as_ref());
+        let observed = Arc::clone(&writer);
+        let (settings, external) = config.clone();
+        let observer = runtime.spawn(async move {
+            while let Ok(projection) = updates.recv().await {
+                observed.show(&settings, external.clone(), projection.as_ref());
+            }
+        }).abort_handle();
+        Self { config, writer, observer }
+    }
+}
+
+impl Drop for RunningFiles {
+    fn drop(&mut self) {
+        // Revocation also invalidates queued jobs even if the observer still
+        // holds the writer until cancellation is processed by the runtime.
+        self.writer.revoke();
+        self.observer.abort();
+    }
 }
 
 fn follow_discord(

@@ -1591,18 +1591,141 @@ pub struct LocalLyricsInput {
     pub cue_track: bool,
 }
 
-/// A sidecar beside the audio file wins over embedded lyrics; CUE tracks read sidecars only.
+/// A valid paired file wins, followed by a valid embedded pair, then ordinary sidecar
+/// and mono embedded lyrics. CUE tracks read sidecars only.
 pub fn local_file_lyrics(
     input: &LocalLyricsInput,
     embedded: impl FnOnce() -> Option<Lyrics>,
 ) -> Option<Lyrics> {
+    // The reserved paired file is authoritative only when it validates as a full bundle.
+    let paired = crate::local_bilingual_path(input).and_then(|path| {
+        let content = read_text_file_bounded(&path, crate::LOCAL_BILINGUAL_MAX_BYTES).ok()?;
+        crate::parse_local_bilingual_ttml(LyricsOrigin::Local, &content)
+    });
+    if paired.is_some() {
+        return paired;
+    }
     let sidecar = local_sidecar_candidates(input)
         .iter()
         .find_map(|path| lyrics_from_sidecar_file(path));
     if input.cue_track {
         return sidecar;
     }
-    sidecar.or_else(embedded)
+    let embedded = embedded();
+    if embedded.as_ref().is_some_and(|bundle| crate::local_bilingual_ttml(bundle).is_some()) {
+        return embedded;
+    }
+    sidecar.or(embedded)
+}
+
+/// File-safe canonical primary language, shared with the bilingual importer.
+pub fn local_translation_language(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 35
+        || !value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
+        return None;
+    }
+    normalize_language_tag(value).filter(|code| {
+        (2..=3).contains(&code.len()) && code.bytes().all(|byte| byte.is_ascii_lowercase())
+    })
+}
+
+/// A translation is a separate document, not another line mixed into the original.
+/// Plain translations inherit line timing only when every nonempty line pairs in order.
+/// Existing timestamps (including mixed/partial timing) are never overwritten.
+pub fn local_translation_document(
+    original: &LyricsDocument,
+    content: &str,
+    language: &str,
+) -> Option<LyricsDocument> {
+    let language = local_translation_language(language)?;
+    let parsed = lyrics_from_local_text(content)?;
+    let mut translation = parsed.documents().iter()
+        .find(|document| document.role == LyricsRole::Original
+            && document.lines.iter().any(crate::lyric_line_has_text))?.clone();
+    translation.role = LyricsRole::Translation;
+    translation.language = Some(language);
+    if translation.lines.iter().all(|line| line.start_millis.is_none()
+        && line.end_millis.is_none() && line.cue_lines.is_empty())
+    {
+        let original_lines = original.lines.iter().filter(|line| crate::lyric_line_has_text(line));
+        let count = translation.lines.iter().filter(|line| crate::lyric_line_has_text(line)).count();
+        if count == original_lines.clone().count() {
+            for (translated, source) in translation.lines.iter_mut()
+                .filter(|line| crate::lyric_line_has_text(line)).zip(original_lines)
+            {
+                translated.start_millis = source.start_millis;
+                translated.end_millis = source.end_millis;
+            }
+            translation.length_millis = original.length_millis;
+        }
+    }
+    Some(translation)
+}
+
+/// Read exactly the requested language by name; don't enumerate the whole music directory.
+/// The normal original/embedded precedence is unchanged. A complete local bundle wins over
+/// a companion file, and CUE tracks use their own title rather than the shared audio stem.
+pub fn local_file_lyrics_with_translation(
+    input: &LocalLyricsInput,
+    language: Option<&str>,
+    embedded: impl FnOnce() -> Option<Lyrics>,
+) -> Option<Lyrics> {
+    let mut bundle = local_file_lyrics(input, embedded)?;
+    let Some(language) = language.and_then(local_translation_language) else {
+        return Some(bundle);
+    };
+    if bundle.is_instrumental() || bundle.documents().iter().any(|document| {
+        document.role == LyricsRole::Translation
+            && document.language.as_deref().and_then(normalize_language_tag).as_deref() == Some(language.as_str())
+            && document.lines.iter().any(crate::lyric_line_has_text)
+    }) {
+        return Some(bundle);
+    }
+    let original = bundle.documents().iter().find(|document| {
+        document.role == LyricsRole::Original && document.lines.iter().any(crate::lyric_line_has_text)
+    });
+    let Some(original) = original else {
+        return Some(bundle);
+    };
+    let translation = local_translation_candidates(input, &language).iter().find_map(|path| {
+        let content = read_text_file_bounded(path, LOCAL_LYRICS_MAX_BYTES).ok()?;
+        local_translation_document(original, &content, &language)
+    });
+    if let Some(translation) = translation {
+        bundle.documents_mut().retain(|document| {
+            document.role != LyricsRole::Translation
+                || document.language.as_deref().and_then(normalize_language_tag).as_deref()
+                    != Some(language.as_str())
+                || document.lines.iter().any(crate::lyric_line_has_text)
+        });
+        bundle.documents_mut().push(translation);
+    }
+    Some(bundle)
+}
+
+fn local_translation_candidates(input: &LocalLyricsInput, language: &str) -> Vec<PathBuf> {
+    let Some(language) = local_translation_language(language) else {
+        return Vec::new();
+    };
+    let Some(parent) = input.audio_path.parent() else {
+        return Vec::new();
+    };
+    let stem = (!input.cue_track).then(|| input.audio_path.file_stem()?.to_str()).flatten();
+    let title = Some(input.title.as_str())
+        .filter(|title| !title.is_empty() && !matches!(*title, "." | ".."))
+        .filter(|title| !title.contains(['/', '\\', ':', '\0']));
+    let mut paths = Vec::new();
+    for base in [stem, title].into_iter().flatten() {
+        for extension in ["lrc", "LRC"] {
+            let path = parent.join(format!("{base}.translation.{language}.{extension}"));
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
 }
 
 pub fn lyrics_from_edited_text(content: &str) -> Option<Lyrics> {
@@ -1612,6 +1735,9 @@ pub fn lyrics_from_edited_text(content: &str) -> Option<Lyrics> {
 fn lyrics_from_local_text(content: &str) -> Option<Lyrics> {
     if content.len() > LOCAL_LYRICS_MAX_BYTES {
         return None;
+    }
+    if crate::local_bilingual::is_bilingual_profile(content) {
+        return crate::parse_local_bilingual_ttml(LyricsOrigin::Local, content);
     }
     let lyrics = if crate::ttml::is_ttml(content) {
         crate::ttml::lyrics(LyricsOrigin::Local, content)?
@@ -2012,6 +2138,60 @@ mod tests {
         .unwrap()
         .unwrap();
         assert!(lyrics.is_instrumental());
+    }
+
+    #[test]
+    fn freequency_local_lyrics_translation_inherits_only_matching_plain_lines() {
+        let original = document_from_text("[00:01.000]One\n[00:02.000]\n[00:03.000]Two");
+        let plain = local_translation_document(&original, "Um\nDois", "pt-BR").unwrap();
+        assert_eq!(plain.role, LyricsRole::Translation);
+        assert_eq!(plain.language.as_deref(), Some("pt"));
+        assert_eq!(plain.lines[0].start_millis, Some(1_000));
+        assert_eq!(plain.lines[1].start_millis, Some(3_000));
+        let timed = local_translation_document(&original, "[00:01.500]Um\n[00:04.000]Dois", "pt").unwrap();
+        assert_eq!(timed.lines[0].start_millis, Some(1_500));
+        assert_eq!(timed.lines[1].start_millis, Some(4_000));
+        let unequal = local_translation_document(&original, "Um", "pt").unwrap();
+        assert_eq!(unequal.lines[0].start_millis, None);
+        let partial = local_translation_document(&original, "[00:02.500]Um\nDois", "pt").unwrap();
+        assert_eq!(partial.lines[0].start_millis, Some(2_500));
+        assert_eq!(partial.lines[1].start_millis, None);
+        assert_eq!(local_translation_language("../pt"), None);
+        assert_eq!(local_translation_language("und"), None);
+        assert!(local_translation_document(&original, "", "pt").is_none());
+    }
+
+    #[test]
+    fn freequency_local_lyrics_named_translation_preserves_original_and_cue_isolation() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path();
+        let input = LocalLyricsInput {
+            audio_path: path.join("01 - Track.flac"),
+            title: "Track".to_owned(),
+            cue_track: false,
+        };
+        fs::write(path.join("01 - Track.lrc"), "[00:01.000]One").unwrap();
+        fs::write(path.join("01 - Track.translation.pt.lrc"), "Um").unwrap();
+        fs::write(path.join("Track.translation.pt.lrc"), "Outro").unwrap();
+        let lyrics = local_file_lyrics_with_translation(&input, Some("por-BR"), || {
+            panic!("sidecar has priority")
+        }).unwrap();
+        assert_eq!(lyrics.documents().len(), 2);
+        assert_eq!(lyrics.documents()[0].lines[0].text, "One");
+        assert_eq!(lyrics.documents()[1].lines[0].text, "Um");
+        assert_eq!(lyrics.documents()[1].lines[0].start_millis, Some(1_000));
+        let unrelated = local_file_lyrics_with_translation(&input, Some("es"), || None).unwrap();
+        assert_eq!(unrelated.documents().len(), 1);
+        fs::write(path.join("Track.lrc"), "[00:02.000]Segment").unwrap();
+        let cue = LocalLyricsInput { cue_track: true, ..input.clone() };
+        let lyrics = local_file_lyrics_with_translation(&cue, Some("pt"), || None).unwrap();
+        assert_eq!(lyrics.documents()[0].lines[0].text, "Segment");
+        assert_eq!(lyrics.documents()[1].lines[0].text, "Outro");
+        let sized = fs::File::create(path.join("01 - Track.translation.pt.lrc")).unwrap();
+        sized.set_len((LOCAL_LYRICS_MAX_BYTES + 1) as u64).unwrap();
+        drop(sized);
+        let lyrics = local_file_lyrics_with_translation(&input, Some("pt"), || None).unwrap();
+        assert_eq!(lyrics.documents()[1].lines[0].text, "Outro");
     }
 
     #[test]

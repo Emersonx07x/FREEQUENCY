@@ -7495,7 +7495,7 @@ msgid ""
 "This setup will install Rufin in your computer.\n"
 "\n"
 "Click Next to continue."
-msgstr "O FREEQUENCY é um player de música nativo compatível com servidores Jellyfin, Navidrome/OpenSubsonic, Plex e Emby; pastas locais; WebDAV, incluindo login direto pelo navegador do Nextcloud; e compartilhamentos Samba e NAS.\n\nEsta instalação instalará o FREEQUENCY no seu computador.\n\nClique em Avançar para continuar."
+msgstr "O FREEQUENCY é um player de música nativo para Windows, desenvolvido para oferecer reprodução de alta qualidade, gerenciamento de bibliotecas musicais, interface adaptativa, letras sincronizadas e ferramentas avançadas de áudio.\n\nEsta instalação instalará o FREEQUENCY no seu computador.\n\nClique em Avançar para continuar."
 
 #. Windows installer: CleanupFailed.
 msgctxt "Windows installer"
@@ -8511,3 +8511,96 @@ msgstr "Outro lançamento"
 
 msgid "Play disc"
 msgstr "Reproduzir disco"
+
+msgid "Modules"
+msgstr "Módulos"
+
+msgid "Control optional work without removing saved files or changing playback quality."
+msgstr "Controle tarefas opcionais sem excluir arquivos salvos nem alterar a qualidade da reprodução."
+
+msgid "Automatic artwork downloads"
+msgstr "Download automático de capas"
+
+msgid "Fetch artwork for the library in the background."
+msgstr "Baixar capas da biblioteca em segundo plano."
+
+msgid "Automatic lyrics downloads"
+msgstr "Download automático de letras"
+
+msgid "Fetch lyrics for the library in the background."
+msgstr "Baixar letras da biblioteca em segundo plano."
+
+msgid "Background services"
+msgstr "Serviços em segundo plano"
+
+msgid "Monitoring indicates a scheduled service, not continuous activity."
+msgstr "Monitorando indica um serviço habilitado, não atividade contínua."
+
+msgid "Automatic cover mosaics"
+msgstr "Mosaicos automáticos de capas"
+
+msgid "Whole-library analysis"
+msgstr "Análise da biblioteca inteira"
+
+msgid "Pending metadata writes"
+msgstr "Gravações de metadados pendentes"
+
+msgid "Automatic artwork and lyrics downloads"
+msgstr "Download automático de capas e letras"
+
+msgid "Download rules"
+msgstr "Regras de download"
+
+msgid "Initializing"
+msgstr "Inicializando"
+
+msgid "Waiting for dependencies"
+msgstr "Aguardando dependências"
+
+msgid "Monitoring"
+msgstr "Monitorando"
+
+msgid "Window behavior"
+msgstr "Comportamento da janela"
+
+msgid "Standard"
+msgstr "Padrão"
+
+msgid "Tray only when minimized"
+msgstr "Somente bandeja ao minimizar"
+
+msgid "Tray only"
+msgstr "Exclusivamente bandeja"
+
+msgid "Restore window"
+msgstr "Restaurar janela"
+
+msgid "Audio monitoring"
+msgstr "Monitoramento de áudio"
+
+msgid "Show/hide audio monitoring"
+msgstr "Mostrar/ocultar monitoramento de áudio"
+
+msgid "Show/hide equalizer"
+msgstr "Mostrar/ocultar equalizador"
+
+msgid "Import original lyrics"
+msgstr "Importar letra original"
+
+msgid "Import translation"
+msgstr "Importar tradução"
+
+msgid "Translation language (e.g. pt)"
+msgstr "Idioma da tradução (ex.: pt)"
+
+msgid "Translation"
+msgstr "Tradução"
+
+msgid "Import lyrics from file"
+msgstr "Importar letras de arquivo"
+
+msgid "Both lyric fields must contain supported plain or line-timed lyrics. Existing rich lyrics cannot be overwritten here."
+msgstr "Os dois campos precisam conter letras em texto simples ou sincronizadas por linha. Letras com formatação avançada não podem ser sobrescritas aqui."
+
+msgid "Bilingual lyrics will be saved in a separate file; embedding is unavailable for this track."
+msgstr "As letras bilíngues serão salvas em um arquivo separado; a incorporação não está disponível para esta faixa."

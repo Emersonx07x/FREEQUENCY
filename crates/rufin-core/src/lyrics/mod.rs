@@ -642,6 +642,7 @@ impl LyricsService {
                 request.media_uri(),
                 playable.as_deref(),
                 Some(&request.context.media.row.track.metadata.title),
+                request.plan.translations().wanted().then(|| request.plan.preferred_translation_language()),
             )
             .await
             .ok()
@@ -739,6 +740,9 @@ impl LyricsService {
         if let Some(document) = candidate {
             if !cached_lyrics_allowed(&document, &request.plan, request.cue_track) {
                 return false;
+            }
+            if protected_local_lyrics(fallback.document.as_ref(), &request.plan).is_some() {
+                return self.resolve_candidate(request, fallback, document).await;
             }
             if document.is_instrumental() && fallback.document.is_some() {
                 return false;
@@ -885,6 +889,19 @@ impl LyricsService {
         fallback: &mut LyricsFallback,
         document: LyricsBundle,
     ) -> bool {
+        // A local original remains authoritative whenever translation is requested.
+        // External/cache/source candidates may contribute only the missing preferred language.
+        if let Some(local) = protected_local_lyrics(fallback.document.as_ref(), &request.plan) {
+            let Some(combined) = supplement_local_translation(local, &document, &request.plan) else {
+                return false;
+            };
+            if self.matches_current(request.id) {
+                // This combined document is for the current projection only. Never pass it
+                // to the external cache or the automatic source writer.
+                let _ = self.accept_bundle(request.id, Arc::new(combined), true, false).await;
+            }
+            return true;
+        }
         if document.is_instrumental() && fallback.document.is_some() {
             return false;
         }
@@ -2279,8 +2296,45 @@ fn bundle_satisfies_plan(bundle: &LyricsBundle, plan: &LyricsPlan) -> bool {
     bundle.satisfies_preferences(&selection_settings(plan))
 }
 
+fn protected_local_lyrics<'a>(
+    bundle: Option<&'a LyricsBundle>,
+    plan: &LyricsPlan,
+) -> Option<&'a LyricsBundle> {
+    bundle.filter(|bundle| {
+        bundle.origin == LyricsOrigin::Local && plan.translations().wanted() && bundle.has_original()
+    })
+}
+
+fn supplement_local_translation(
+    local: &LyricsBundle,
+    candidate: &LyricsBundle,
+    plan: &LyricsPlan,
+) -> Option<LyricsBundle> {
+    let local = protected_local_lyrics(Some(local), plan)?;
+    let selection = selection_settings(plan);
+    if local.has_preferred_translation(&selection) {
+        return None;
+    }
+    let language = ::lyrics::normalize_language_tag(plan.preferred_translation_language())?;
+    let translation = candidate.documents().iter().find(|document| {
+        document.role == LyricsRole::Translation
+            && document.language.as_deref().and_then(::lyrics::normalize_language_tag).as_deref()
+                == Some(language.as_str())
+            && document.lines.iter().any(lyric_line_has_text)
+    })?;
+    let mut combined = local.clone();
+    combined.documents_mut().push(translation.clone());
+    Some(combined)
+}
+
 fn acquisition_complete(bundle: &LyricsBundle, plan: &LyricsPlan) -> bool {
-    bundle.acquisition_complete(&selection_settings(plan))
+    let selection = selection_settings(plan);
+    if protected_local_lyrics(Some(bundle), plan).is_some()
+        && bundle.has_preferred_translation(&selection)
+    {
+        return true;
+    }
+    bundle.acquisition_complete(&selection)
 }
 
 /// The candidate when it becomes the fallback.
@@ -2732,6 +2786,53 @@ mod tests {
             &bundle(LyricsOrigin::Local, false),
             &plan,
         ));
+    }
+
+    fn translated_bundle(origin: LyricsOrigin, language: &str) -> LyricsBundle {
+        let mut bundle = bundle(origin, false);
+        let mut translation = bundle.documents()[0].clone();
+        translation.role = LyricsRole::Translation;
+        translation.language = Some(language.to_owned());
+        translation.lines[0].text = "Translation test".to_owned();
+        translation.lines[0].start_millis = Some(1_500);
+        bundle.documents_mut().push(translation);
+        bundle
+    }
+
+    #[test]
+    fn freequency_local_lyrics_preferred_translation_wins_even_in_karaoke() {
+        let mut settings = Settings::default();
+        settings.preferences.translations = LyricsTranslations::Below;
+        settings.preferences.preferred_translation_language = "pt".to_owned();
+        settings.preferences.karaoke_mode = true;
+        let plan = settings.automatic_lyrics_plan(false, "track");
+        let local = translated_bundle(LyricsOrigin::Local, "pt");
+        let external = translated_bundle(LyricsOrigin::External(::lyrics::LRCLIB.into()), "pt");
+        assert!(acquisition_complete(&local, &plan));
+        assert!(!acquisition_complete(&external, &plan));
+        assert!(supplement_local_translation(&local, &external, &plan).is_none());
+    }
+
+    #[test]
+    fn freequency_local_lyrics_missing_translation_is_supplemented_without_replacing_original() {
+        let mut settings = Settings::default();
+        settings.preferences.translations = LyricsTranslations::Below;
+        settings.preferences.preferred_translation_language = "pt".to_owned();
+        let plan = settings.automatic_lyrics_plan(false, "track");
+        let mut local = bundle(LyricsOrigin::Local, false);
+        local.documents_mut()[0].lines[0].text = "My local original".to_owned();
+        let remote = translated_bundle(LyricsOrigin::External(::lyrics::LRCLIB.into()), "pt");
+        let merged = supplement_local_translation(&local, &remote, &plan).unwrap();
+        assert_eq!(merged.origin, LyricsOrigin::Local);
+        assert_eq!(merged.documents()[0], local.documents()[0]);
+        assert_eq!(merged.documents()[1], remote.documents()[1]);
+        assert!(acquisition_complete(&merged, &plan));
+        let wrong = translated_bundle(LyricsOrigin::External(::lyrics::LRCLIB.into()), "es");
+        assert!(supplement_local_translation(&local, &wrong, &plan).is_none());
+        assert!(supplement_local_translation(&local, &bundle(LyricsOrigin::Native, true), &plan).is_none());
+        settings.preferences.translations = LyricsTranslations::Off;
+        let off = settings.automatic_lyrics_plan(false, "track");
+        assert!(supplement_local_translation(&local, &remote, &off).is_none());
     }
 
     #[test]

@@ -17,6 +17,8 @@ pub struct VisualizerParts {
     /// visualizer from under the header to the window's bottom.
     pub fullscreen_area: Visualizer,
     pub bar_area: Visualizer,
+    /// Lightweight desktop dock strip, driven by the same spectrum and frame clock.
+    pub dock_area: Visualizer,
     pub levels: Rc<RefCell<Vec<f64>>>,
     pub targets: Rc<RefCell<Vec<f64>>>,
     pub generation: Rc<Cell<u64>>,
@@ -48,6 +50,7 @@ mod imp {
         /// The colour bars that follow take in place of the accent: the cover's, while it
         /// tones the fullscreen player.
         pub(super) base: Cell<Option<[f32; 3]>>,
+        pub(super) dock_strip: Cell<bool>,
         /// The widget the ring styles stand around, when it shows.
         pub(super) ring: glib::WeakRef<gtk::Widget>,
         /// The widget whose top the visualizer starts at, when it runs from there to the
@@ -67,6 +70,20 @@ mod imp {
     impl WidgetImpl for Visualizer {
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let widget = self.obj();
+            if self.dock_strip.get() {
+                let accent = self.base.get().map_or_else(
+                    || widget.color(),
+                    |[red, green, blue]| gtk::gdk::RGBA::new(red, green, blue, 1.0),
+                );
+                draw_dock_spectrum(
+                    snapshot,
+                    f64::from(widget.width()),
+                    f64::from(widget.height()),
+                    &self.levels.get().unwrap().borrow(),
+                    accent,
+                );
+                return;
+            }
             let appearance = self.appearance.get().unwrap().borrow();
             // Framed, the visualizer spans the window's width from the frame's top to the
             // window's bottom, and this widget shows the part it covers; a hidden frame shows
@@ -272,10 +289,26 @@ pub fn build_visualizer() -> VisualizerParts {
     );
     sidebar_area.remove_css_class("fullscreen-player-visualizer-area");
     sidebar_area.add_css_class("sidebar-visualizer-area");
+    let dock_area = build_visualizer_area(
+        Rc::clone(&levels),
+        Rc::clone(&appearance),
+        Rc::clone(&peaks),
+    );
+    dock_area.imp().dock_strip.set(true);
+    dock_area.remove_css_class("fullscreen-player-visualizer-area");
+    dock_area.set_vexpand(false);
+    dock_area.set_height_request(12);
+    dock_area.set_margin_start(16);
+    dock_area.set_margin_end(16);
+    dock_area.set_margin_bottom(2);
+    dock_area.set_can_target(false);
+    dock_area.set_accessible_role(gtk::AccessibleRole::Presentation);
+    dock_area.set_visible(false);
     VisualizerParts {
         sidebar_area,
         fullscreen_area,
         bar_area,
+        dock_area,
         levels,
         targets: Rc::new(RefCell::new(Vec::new())),
         generation: Rc::new(Cell::new(0)),
@@ -305,6 +338,65 @@ fn build_visualizer_area(
     area.set_halign(gtk::Align::Fill);
     area.set_valign(gtk::Align::Fill);
     area
+}
+
+/// Bound the number of render nodes independently of monitor width.
+fn dock_spectrum_columns(width: f64) -> usize {
+    if !width.is_finite() || width < 4.0 {
+        return 0;
+    }
+    ((width / 7.0) as usize).clamp(1, 160)
+}
+
+/// Real spectrum only. Silence and invalid data produce no synthetic bars.
+fn dock_spectrum_height(level: f64, height: f64) -> f64 {
+    if !level.is_finite() || level <= 0.01 || !height.is_finite() || height <= 0.0 {
+        return 0.0;
+    }
+    (level.min(1.0) * height).max(1.0).min(height)
+}
+
+fn draw_dock_spectrum(
+    snapshot: &gtk::Snapshot,
+    width: f64,
+    height: f64,
+    levels: &[f64],
+    accent: gtk::gdk::RGBA,
+) {
+    let columns = dock_spectrum_columns(width);
+    if columns == 0 || height <= 0.0 || levels.is_empty() {
+        return;
+    }
+    let step = width / columns as f64;
+    let bar_width = (step * 0.42).clamp(1.0, 4.0);
+    let color = gtk::gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 0.72);
+    for (index, level) in visualizer_bar_levels(levels, columns, false).into_iter().enumerate() {
+        let bar_height = dock_spectrum_height(level, height);
+        if bar_height > 0.0 {
+            let x = (index as f64 + 0.5) * step - bar_width / 2.0;
+            snapshot.append_color(&color, &rect(x, height - bar_height, bar_width, bar_height));
+        }
+    }
+}
+
+#[cfg(test)]
+mod dock_spectrum_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_dock_spectrum_bounds_nodes_and_handles_silence() {
+        assert_eq!(dock_spectrum_columns(0.0), 0);
+        assert_eq!(dock_spectrum_columns(f64::INFINITY), 0);
+        assert_eq!(dock_spectrum_columns(1200.0), 160);
+        assert_eq!(dock_spectrum_columns(8000.0), 160);
+        assert_eq!(dock_spectrum_height(0.0, 12.0), 0.0);
+        assert_eq!(dock_spectrum_height(f64::NAN, 12.0), 0.0);
+        assert_eq!(dock_spectrum_height(0.5, 12.0), 6.0);
+        assert_eq!(dock_spectrum_height(2.0, 12.0), 12.0);
+        assert!(visualizer_bar_levels(&[0.0; 8], 16, false).iter().all(|level| *level == 0.0));
+        let columns = visualizer_bar_levels(&[0.0, 1.0, 0.0], 3, false);
+        assert_eq!(columns, vec![0.0, 1.0, 0.0]);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1087,7 +1179,26 @@ impl crate::player::PlayerUi {
         self.start_visualizer_tick();
     }
 
+    /// Keep the decorative strip out of legacy, fullscreen and reduced-motion layouts.
+    pub(super) fn sync_dock_spectrum_visibility(&self) {
+        let Some(shell) = self.shell() else {
+            return;
+        };
+        let visible = self.views.player_controls.bar.has_css_class("freequency-desktop-dock")
+            && !self.fullscreen_player_visible()
+            && !shell.settings.current.borrow().application.decorative_motion_reduced()
+            && !adw::StyleManager::default().is_high_contrast();
+        let area = &self.views.visualizer.dock_area;
+        if area.is_visible() != visible {
+            area.set_visible(visible);
+        }
+    }
+
     pub fn sync_visualizer_state(self: &Rc<Self>) {
+        self.sync_dock_spectrum_visibility();
+        // The same map/minimize/restore events gate both dock audio surfaces.
+        self.refresh_peak_meter();
+        self.refresh_dock_equalizer();
         let Some(shell) = self.shell() else {
             return;
         };
@@ -1146,7 +1257,9 @@ impl crate::player::PlayerUi {
             && self.right_panel.visualizer_visible.get()
             && !self.right_panel.video.is_visible()
             && super::widget_can_render(&visualizer.sidebar_area);
-        if (fullscreen_visible || sidebar_visible) && super::window_can_render(&shell.chrome.window) {
+        let dock_visible = !self.fullscreen_player_visible()
+            && super::widget_can_render(&visualizer.dock_area);
+        if (fullscreen_visible || sidebar_visible || dock_visible) && super::window_can_render(&shell.chrome.window) {
             return Some(shell.chrome.window.clone().upcast());
         }
         visualizer.stage.borrow().as_ref()
@@ -1178,6 +1291,7 @@ impl crate::player::PlayerUi {
         let fullscreen_area = self.views.visualizer.fullscreen_area.clone();
         let bar_area = self.views.visualizer.bar_area.clone();
         let sidebar_area = self.views.visualizer.sidebar_area.clone();
+        let dock_area = self.views.visualizer.dock_area.clone();
         let stage = Rc::downgrade(&self.views.visualizer.stage);
         let settings = Rc::clone(&shell.settings);
         let shell = Rc::downgrade(self);
@@ -1258,6 +1372,9 @@ impl crate::player::PlayerUi {
             } else if super::widget_can_render(&sidebar_area) {
                 sidebar_area.queue_draw();
             }
+            if (changed || stale) && super::widget_can_render(&dock_area) {
+                dock_area.queue_draw();
+            }
             if let Some(stage) = stage.upgrade()
                 && let Some(stage) = stage.borrow().as_ref()
                 && super::widget_can_render(&stage.area)
@@ -1290,6 +1407,7 @@ impl crate::player::PlayerUi {
         self.views.visualizer.fullscreen_area.queue_draw();
         self.views.visualizer.bar_area.queue_draw();
         self.views.visualizer.sidebar_area.queue_draw();
+        self.views.visualizer.dock_area.queue_draw();
         self.queue_visualizer_stage_draw();
     }
 }

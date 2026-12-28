@@ -22,7 +22,7 @@ use windows::Win32::UI::Shell::{
     THB_TOOLTIP, THBF_DISABLED, THBF_ENABLED, THUMBBUTTON, TaskbarList,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateIcon, DestroyIcon, GetSystemMetrics, HICON, RegisterWindowMessageW, SM_CXSMICON,
+    CreateIcon, DestroyIcon, GetSystemMetrics, HICON, IsWindowVisible, RegisterWindowMessageW, SM_CXSMICON,
     WM_COMMAND,
 };
 use windows::core::w;
@@ -115,6 +115,7 @@ struct Shared {
     created: u32,
     icons: Icons,
     shown: Cell<Shown>,
+    hide_taskbar: Cell<bool>,
     transport: Arc<PlaybackOwner>,
 }
 
@@ -144,6 +145,20 @@ impl Shared {
             self.taskbar
                 .ThumbBarAddButtons(self.window, &self.buttons())
         }
+    }
+
+    fn remove_tab(&self) -> windows::core::Result<()> {
+        // SAFETY: this is the same live native window used by the thumbnail buttons.
+        unsafe { self.taskbar.DeleteTab(self.window) }
+    }
+
+    fn restore_tab(&self) -> windows::core::Result<()> {
+        // SAFETY: this is the same live native window used by the thumbnail buttons.
+        unsafe { self.taskbar.AddTab(self.window)? };
+        // Explorer may preserve the buttons across a DeleteTab/AddTab pair.
+        let _ = self.add();
+        let _ = unsafe { self.taskbar.ThumbBarUpdateButtons(self.window, &self.buttons()) };
+        Ok(())
     }
 
     fn clicked(&self, id: u32) {
@@ -196,6 +211,7 @@ impl ThumbBar {
             created,
             icons: Icons::new()?,
             shown: Cell::new(shown),
+            hide_taskbar: Cell::new(false),
             transport,
         });
         // SAFETY: the subclass holds a pointer to `shared`, which this toolbar keeps alive until
@@ -217,8 +233,27 @@ impl ThumbBar {
         Ok(Self(shared))
     }
 
+    /// Only suppress the shell tab, not the HWND, keyboard access or Alt-Tab.
+    pub(crate) fn set_taskbar_hidden(&self, hidden: bool) {
+        let previous = self.0.hide_taskbar.replace(hidden);
+        // SAFETY: the attached native window is alive while subclassed.
+        if !unsafe { IsWindowVisible(self.0.window) }.as_bool() {
+            return;
+        }
+        let result = if hidden {
+            self.0.remove_tab()
+        } else if previous {
+            self.0.restore_tab()
+        } else {
+            return;
+        };
+        if let Err(error) = result {
+            warn!(%error, hidden, "could not change taskbar tab visibility");
+        }
+    }
+
     pub(crate) fn show(&self, shown: Shown) {
-        if self.0.shown.replace(shown) == shown {
+        if self.0.shown.replace(shown) == shown || self.0.hide_taskbar.get() {
             return;
         }
         // SAFETY: the window is alive while it is subclassed. Before the taskbar button exists
@@ -248,10 +283,15 @@ unsafe extern "system" fn procedure(
 ) -> LRESULT {
     // SAFETY: `shared` is the pointer `install` gave, alive while the subclass is.
     let shared = unsafe { &*(shared as *const Shared) };
-    if message == shared.created
-        && let Err(error) = shared.add()
-    {
-        warn!(%error, "could not add the taskbar thumbnail buttons");
+    if message == shared.created {
+        let result = if shared.hide_taskbar.get() {
+            shared.remove_tab()
+        } else {
+            shared.add()
+        };
+        if let Err(error) = result {
+            warn!(%error, "could not apply the taskbar window policy");
+        }
     } else if message == WM_COMMAND && (wparam.0 >> 16) as u32 & 0xffff == THBN_CLICKED {
         shared.clicked(wparam.0 as u32 & 0xffff);
         return LRESULT(0);

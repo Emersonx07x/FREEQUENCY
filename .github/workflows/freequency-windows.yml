@@ -1,10 +1,8 @@
-name: FREEQUENCY - Windows x64 (0.3.1 dev)
+name: FREEQUENCY - Windows x64 (0.5.0 dev)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - freequency-0.3.1-dev
+  # Development checkpoints can be pushed without starting a Windows build.
 
 permissions:
   contents: read
@@ -35,7 +33,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-stage-030.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/freequency/validate-release-031.py
+          python scripts/freequency/validate-release-050.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSYS2 UCRT64
@@ -68,8 +66,10 @@ jobs:
           msgfmt --check --check-format -o /dev/null locales/pt_BR.po
           bash -n scripts/freequency/build-windows.sh
           bash -n scripts/freequency/test-release-windows.sh
+          bash -n scripts/freequency/audit-windows-dependencies.sh
 
       - name: Restore Rust build cache
+        id: rust-cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -78,8 +78,23 @@ jobs:
             ${{ github.workspace }}/target
           key: freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-installer
           restore-keys: |
+            freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}-regressions
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-${{ hashFiles('**/Cargo.lock') }}-
             freequency-ucrt64-${{ runner.arch }}-${{ steps.build-env.outputs.fingerprint }}-
+
+      - name: Report Rust cache selection
+        shell: pwsh
+        env:
+          CACHE_HIT: ${{ steps.rust-cache.outputs.cache-hit }}
+          CACHE_MATCHED_KEY: ${{ steps.rust-cache.outputs.cache-matched-key }}
+        run: |
+          Write-Host "Exact cache hit: $env:CACHE_HIT"
+          if ($env:CACHE_MATCHED_KEY) { Write-Host "Restored key: $env:CACHE_MATCHED_KEY" }
+          else { Write-Host "No matched cache key reported." }
+
+      - name: Audit resolved Windows dependencies
+        shell: msys2 {0}
+        run: bash scripts/freequency/audit-windows-dependencies.sh
 
       - name: Build unsigned installer
         shell: msys2 {0}
@@ -88,19 +103,19 @@ jobs:
       - name: Verify installer and record checksum
         shell: pwsh
         run: |
-          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.3.1-setup.exe' -ErrorAction Stop
+          $file = Get-Item -LiteralPath 'dist/FREEQUENCY-0.5.0-setup.exe' -ErrorAction Stop
           if ($file.Length -le 0) { throw "The installer is empty." }
           $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.3.1-setup.exe.sha256'
+          "$hash  $($file.Name)" | Set-Content -Encoding ascii -LiteralPath 'dist/FREEQUENCY-0.5.0-setup.exe.sha256'
           Write-Host "Installer: $($file.Length) bytes; SHA256: $hash"
 
       - name: Upload installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: FREEQUENCY-0.3.1-dev-Windows-x64
+          name: FREEQUENCY-0.5.0-dev-Windows-x64
           path: |
-            dist/FREEQUENCY-0.3.1-setup.exe
-            dist/FREEQUENCY-0.3.1-setup.exe.sha256
+            dist/FREEQUENCY-0.5.0-setup.exe
+            dist/FREEQUENCY-0.5.0-setup.exe.sha256
           if-no-files-found: error
 
       - name: Save Rust build cache

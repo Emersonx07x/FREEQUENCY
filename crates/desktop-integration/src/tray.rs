@@ -1,6 +1,14 @@
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TrayIntent {
     Present,
+    #[cfg(target_os = "windows")]
+    ToggleWindow,
+    #[cfg(target_os = "windows")]
+    PrimaryDown,
+    #[cfg(target_os = "windows")]
+    PrimaryUp,
+    #[cfg(target_os = "windows")]
+    PrimaryDouble,
     OpenSettings,
     #[cfg(target_os = "windows")]
     OpenQuickPanel,
@@ -443,7 +451,7 @@ mod native {
     #[cfg(target_os = "windows")]
     use crate::TrayPlayback;
     #[cfg(target_os = "windows")]
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     #[cfg(target_os = "windows")]
     use tray_icon::{MouseButton, MouseButtonState};
     use tray_icon::{TrayIcon, TrayIconBuilder};
@@ -635,6 +643,10 @@ mod native {
         offline_item: MenuItem,
         #[cfg(target_os = "windows")]
         quick: QuickTrayItems,
+        #[cfg(target_os = "windows")]
+        window_item: MenuItem,
+        #[cfg(target_os = "windows")]
+        window_open: Cell<Option<bool>>,
     }
 
     impl Tray {
@@ -646,7 +658,10 @@ mod native {
             install_event_handlers();
             let (sender, receiver) = channel();
             let menu = Menu::new();
+            #[cfg(target_os = "macos")]
             let show = MenuItem::with_id(SHOW_ID, tr("Show Rufin"), true, None);
+            #[cfg(target_os = "windows")]
+            let show = MenuItem::with_id(SHOW_ID, tr("Restore window"), true, None);
             #[cfg(target_os = "windows")]
             let panel = MenuItem::with_id(QUICK_PANEL_ID, tr("Open quick panel"), true, None);
             #[cfg(target_os = "windows")]
@@ -670,9 +685,9 @@ mod native {
             let separator_two = PredefinedMenuItem::separator();
             let separator_three = PredefinedMenuItem::separator();
             menu.append_items(&[
+                &show,
                 #[cfg(target_os = "windows")]
                 &quick.summary,
-                &show,
                 #[cfg(target_os = "windows")]
                 &panel,
                 #[cfg(target_os = "windows")]
@@ -721,6 +736,10 @@ mod native {
                     offline_item,
                     #[cfg(target_os = "windows")]
                     quick,
+                    #[cfg(target_os = "windows")]
+                    window_item: show,
+                    #[cfg(target_os = "windows")]
+                    window_open: Cell::new(None),
                 },
                 receiver,
             ))
@@ -739,6 +758,25 @@ mod native {
                 }
                 Err(error) => tracing::warn!(%error),
             }
+        }
+
+        #[cfg(target_os = "windows")]
+        pub fn update_window(&self, open: bool) {
+            if self.window_open.replace(Some(open)) != Some(open) {
+                self.window_item.set_text(if open {
+                    tr("Minimize to tray")
+                } else {
+                    tr("Restore window")
+                });
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        #[allow(unsafe_code)]
+        pub fn double_click_interval() -> std::time::Duration {
+            // SAFETY: the Win32 call only reads the user's mouse setting.
+            let millis = unsafe { windows::Win32::UI::WindowsAndMessaging::GetDoubleClickTime() };
+            std::time::Duration::from_millis(u64::from(millis))
         }
 
         /// Called only when the bounded playback presentation changes.
@@ -790,15 +828,21 @@ mod native {
             }));
             #[cfg(target_os = "windows")]
             TrayIconEvent::set_event_handler(Some(|event: TrayIconEvent| {
-                if matches!(
-                    event,
+                match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Down,
+                        ..
+                    } => send_event(TrayIntent::PrimaryDown),
                     TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
+                    } => send_event(TrayIntent::PrimaryUp),
+                    TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                        send_event(TrayIntent::PrimaryDouble);
                     }
-                ) {
-                    send_event(TrayIntent::Present);
+                    _ => {}
                 }
             }));
         });
@@ -833,6 +877,9 @@ mod native {
             }
         }
         Some(match id {
+            #[cfg(target_os = "windows")]
+            SHOW_ID => TrayIntent::ToggleWindow,
+            #[cfg(target_os = "macos")]
             SHOW_ID => TrayIntent::Present,
             #[cfg(target_os = "windows")]
             QUICK_PANEL_ID => TrayIntent::OpenQuickPanel,
@@ -917,7 +964,10 @@ mod native {
 
         #[test]
         fn native_tray_menu_maps_every_command() {
+            #[cfg(target_os = "macos")]
             assert_eq!(menu_intent("rufin-tray-show"), Some(TrayIntent::Present));
+            #[cfg(target_os = "windows")]
+            assert_eq!(menu_intent("rufin-tray-show"), Some(TrayIntent::ToggleWindow));
             assert_eq!(
                 menu_intent("rufin-tray-play-pause"),
                 Some(TrayIntent::PlayPause)

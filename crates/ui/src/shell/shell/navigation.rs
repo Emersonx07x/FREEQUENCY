@@ -284,8 +284,26 @@ impl Shell {
     pub(crate) fn follow_settings(self: &Rc<Self>) {
         request_sidebar_pins(self);
         let weak = Rc::downgrade(self);
+        #[cfg(target_os = "windows")]
+        let tray_policy = std::cell::Cell::new({
+            let settings = self.settings.current.borrow();
+            (settings.tray_enabled, settings.window_behavior())
+        });
         self.settings.follow(move |previous| {
             let Some(shell) = weak.upgrade() else { return };
+            #[cfg(target_os = "windows")]
+            {
+                let policy = {
+                    let settings = shell.settings.current.borrow();
+                    (settings.tray_enabled, settings.window_behavior())
+                };
+                let old = tray_policy.replace(policy);
+                if old.0 != policy.0 {
+                    shell.reconcile_tray_enabled(policy.0);
+                } else if old.1 != policy.1 {
+                    shell.refresh_tray_window_policy();
+                }
+            }
             if let Some(previous) = previous {
                 shell.follow_remote_settings(previous);
             }
@@ -321,6 +339,7 @@ impl Shell {
             || previous.appearance.freequency_artist_motion_images != current.appearance.freequency_artist_motion_images
         {
             self.artwork.refresh_animation_policy();
+            self.player_ui.sync_visualizer_state();
             self.player_ui.reload_freequency_artist();
             self.refresh_mounted_catalog();
         }

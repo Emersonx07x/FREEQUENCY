@@ -110,6 +110,12 @@ pub(crate) fn now() -> i64 {
 }
 
 impl Scheduler {
+    #[cfg(test)]
+    pub(crate) fn test_entry_count(&self) -> usize {
+        self.entries.lock().len()
+    }
+
+
     pub(crate) fn add(&self, entry: Arc<dyn Scheduled>) {
         self.entries.lock().push((entry, Arc::default()));
     }

@@ -1890,6 +1890,30 @@ fn bind_lyrics(state: &Rc<Integrations>, builder: &gtk::Builder) {
     });
 }
 
+/// Shared by Integrations and Module Manager, including the platform help
+/// and the same persisted switch. Remote/settings refresh is not a new toggle.
+pub(super) fn bind_discord_presence_switch(shell: &Rc<Shell>, row: &adw::SwitchRow) {
+    let weak_shell = Rc::downgrade(shell);
+    let weak_row = row.downgrade();
+    shell.settings.bind_switch(
+        row,
+        "Discord presence setting",
+        |settings| &mut settings.rich_presence.enabled,
+        move |settings| {
+            if settings.rich_presence.enabled && settings.rich_presence.client_id.is_empty()
+                && let Some(shell) = weak_shell.upgrade()
+            {
+                shell.control_feedback.show_feedback_toast(
+                    "Informe o Application ID do FREEQUENCY no Discord para ativar a presença.".into(),
+                );
+            }
+            if let Some(row) = weak_row.upgrade() {
+                show_discord_flatpak_help(&row);
+            }
+        },
+    );
+}
+
 fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
     let resource = "preferences/integrations.ui";
     crate::objects!(builder, resource, {
@@ -1907,7 +1931,6 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
         server_links_row: adw::SwitchRow,
     });
     let settings = shell.settings.current.borrow().clone();
-    presence_row.set_active(settings.rich_presence.enabled);
     freequency_discord_id.set_text(&settings.rich_presence.client_id);
     let weak = Rc::downgrade(shell);
     freequency_discord_id.connect_apply(move |row| {
@@ -1926,20 +1949,7 @@ fn bind_presence(shell: &Rc<Shell>, builder: &gtk::Builder) {
             |settings| &mut settings.rich_presence.client_id);
         row.set_text(&shell.settings.current.borrow().rich_presence.client_id);
     });
-    let presence_shell = Rc::clone(shell);
-    presence_row.connect_active_notify(move |row| {
-        if row.is_active() && presence_shell.settings.current.borrow().rich_presence.client_id.is_empty() {
-            presence_shell.control_feedback.show_feedback_toast(
-                "Informe o Application ID do FREEQUENCY no Discord para ativar a presença.".into(),
-            );
-        }
-        presence_shell.settings.set_app_setting(
-            "Discord presence setting",
-            row.is_active(),
-            |settings| &mut settings.rich_presence.enabled,
-        );
-        show_discord_flatpak_help(row);
-    });
+    bind_discord_presence_switch(shell, &presence_row);
     let displays = [
         (DisplayType::Track, tr("Song title")),
         (DisplayType::Application, tr("Application name")),

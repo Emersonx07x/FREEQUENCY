@@ -1,0 +1,114 @@
+# FREEQUENCY 0.5.0-dev — checklist de homologação
+
+Este documento **não registra testes Windows como aprovados** antes de sua
+execução. O checkpoint local passa pela revisão estática; o build é a
+primeira execução real da toolchain e das regressões deste candidato.
+
+## Controle antes do build
+
+- [x] Snapshot e histórico da base 0.3.1/0.4.0/0.5.0 preservados.
+- [x] Identidade 0.5.0, workflows manuais e instalador dependente de regressões.
+- [x] Validadores de fonte, estágio 0.3.0 e versão 0.5.0; sintaxe dos scripts.
+- [x] 58 seletores de regressão em dez pacotes sem nomes ausentes na
+  inspeção de fontes; handshake isolado adicional.
+- [x] Revisão do editor bilíngue e proteção contra resultado assíncrono
+  atrasado e arquivo de importação não regular/maior que o limite.
+- [x] Changelog e instruções de recuperação consolidados.
+- [ ] Aprovação expressa do usuário para publicar código na branch de
+  desenvolvimento e disparar a execução manual.
+- [ ] Conferir o commit remoto exato, workflows e ausência de segredos
+  ou arquivos pessoais. Não alterar branch estável ou release.
+
+## Gate automático — execução manual única após aprovação
+
+- [ ] Workflow FREEQUENCY - Windows x64 (0.5.0 dev), branch
+  `freequency-0.5.0-dev`: checkout do commit aprovado.
+- [ ] Validadores, catálogo `msgfmt --check --check-format`, compilação e
+  execução dos testes de regressão, incluindo FLAC/MP3 em fixtures
+  geradas de silêncio; casos de conflito, preservação e fallback.
+- [ ] Testar handshake sem feature candidata, auditoria real do grafo
+  Cargo padrão/candidato, cache e tempos. Não relaxar filtros/gates
+  para conseguir um instalador.
+- [ ] Se regressões aprovadas, o job installer compila/empacota; validar
+  o SHA-256 publicado com o artefato, tamanho não vazio e nome.
+- [ ] Em caso de falha, registrar o primeiro erro completo, job,
+  cache/tempo e commit. Corrigir e pedir autorização para novo build;
+  não acionar automaticamente tentativas extras.
+
+Artefato: `FREEQUENCY-0.5.0-dev-Windows-x64`; conteúdo esperado:
+`FREEQUENCY-0.5.0-setup.exe` e arquivo `.sha256`. Instalador de
+desenvolvimento não assinado, não release estável.
+
+## P0 — segurança dos dados e reprodução
+
+Antes de instalar: exportar backup do perfil/biblioteca, manter o
+instalador anterior e anotar pasta de dados, versão/commit, contagens
+de álbuns/faixas, playlists, favoritos e histórico. Testar com cópias
+de músicas e perfil isolado quando possível; nunca escrever diretamente
+em toda a biblioteca para validar o editor.
+
+| Teste | Aceite |
+|---|---|
+| Instalação/atualização | Sobre mostra 0.5.0 e commit esperado; biblioteca, favoritos, estrelas, playlists e histórico intactos |
+| Reabrir na bandeja | Uma instância, janela recuperável, reprodução não interrompida indevidamente nos três modos |
+| Áudio | Local FLAC/MP3, pausa, avanço, busca temporal, fila, rádio, troca de dispositivo e reinício sem travamento |
+| Arraste | Álbum/faixa/playlist entram na fila, miniatura aparece e desaparece após sucesso, cancelamento, Esc e drop inválido |
+| FLAC e MP3 compatíveis | Original + tradução separados, incorporação em cópias, reinício e releitura; tags convencionais, imagem e áudio decodificado preservados |
+| Par lateral | Salvar lateral, coexistir com LRC/tag antiga, releitura prioriza par local; nenhuma exclusão implícita |
+| Conflitos | Campo inválido/duplicado, edição concorrente ou formato não suportado não substitui silenciosamente dados |
+| Falha/recuperação | Sem apagar biblioteca, tags ou arquivo original; erro identificável; backup restaurável |
+
+Se qualquer P0 falhar, interromper a homologação antes de usar o candidato
+na biblioteca principal. A mudança de contagem inesperada ou perda de
+metadados exige investigação e recuperação antes de novos testes.
+
+## P1 — interface e regressões
+
+- [ ] Dock recolhido e expandido; abrir monitor, EQ e ambos; reduzir
+  largura/DPI, alternar fullscreen/mini-player; interface sem clipping,
+  controles sobrepostos, popovers deslocados ou desaparecimento de acesso.
+- [ ] Espectro superior real, silêncio/pausa, redução de movimento e
+  perfis Econômico/Equilibrado/Completo; não duplicar medidores.
+- [ ] Tempo/progresso estáveis, clique/arraste e balão de frase atual
+  conforme ponteiro; sem seek não solicitado, encerramento ao trocar faixa.
+- [ ] EQ clique liga/desliga tanto dock como configurações, ganhos,
+  presets, acesso avançado, seleção da saída real e headset Redragon.
+- [ ] Modo Capa sincronizado: letras, título rolante, tempo; Vinil
+  indisponível por decisão de escopo. Não afirmar sua causa corrigida.
+- [ ] Editor de letras: esperar carga, digitar enquanto busca/importação
+  pendente, alternar idioma sem alterar original, cancelar, salvar/reabrir;
+  campos separados, tradução local prioritária, idioma ausente e modo privado.
+- [ ] Importar TXT/LRC válidos, inválidos, grandes demais, sincronizados
+  com contagem igual/desigual; letras avançadas não simplificadas à força.
+- [ ] Imagem de capa/artist photo: câmera do artista abre ações diretas,
+  imagem estática e GIF/MP4, prioridade de Artist Motion, remoção/reativação,
+  busca web, capa individual/álbum refletida após reinício. Usar cópias de
+  áudio, comparar com outro leitor de tags quando disponível.
+- [ ] Preferências, playlists inteligentes e editor de sincronização:
+  abrir/fechar, mover a janela principal somente pelo cabeçalho próprio,
+  sem deslocamento involuntário ao arrastar diálogos internos.
+  A movimentação independente de diálogos modais não é declarada implementada.
+- [ ] Play/Pause no cartão e detalhe do álbum durante reprodução, fila
+  e disco; rótulos PT-BR, favoritos, classificação, categorias, histórico.
+- [ ] Rádio: logotipo, favorito, metadados quando oferecidos, reprodução
+  contínua; identificação por sessão externa Windows, não reconhecimento acústico.
+- [ ] Discord e Last.fm: estado, faixa/artista/capa conforme permissões,
+  conta alterada/desconectada, privacidade; OBS/exportação apenas habilitada
+  e pasta configurada. Atualizador continua bloqueado.
+
+## P2 — desempenho e comparação
+
+Comparar com 0.3.1 instalada, no mesmo PC, biblioteca, faixa/arquivo local,
+resolução, saída de áudio, modo/tema e perfil; separar frio de quente.
+Registrar CPU/GPU/RAM em repouso e após 5 min de reprodução, barra recolhida/
+expandida, letras e Artist Motion ligados/desligados, janela minimizada,
+tempo de abertura, fluidez de seek e navegação em biblioteca grande.
+Registrar também duração dos jobs regressions/installer, cache e tamanho
+do instalador. Sem declarar ganho antes de medição.
+
+## Aceite
+
+Somente após regressões reais, testes P0 e P1 sem bloqueador, medição
+e aceite explícito do usuário considerar publicação estável. Funcionalidade
+não comprovada permanece pendente; não substituir o backup nem apagar
+a versão anterior durante validação.

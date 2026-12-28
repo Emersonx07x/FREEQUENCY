@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.3.1"
+VERSION = "0.5.0"
 EXE = f"FREEQUENCY-{VERSION}-setup.exe"
 
 def read(path):
@@ -31,7 +31,7 @@ regressions = read(".github/workflows/freequency-regressions.yml")
 for document in (workflow, regressions):
     assert "workflow_dispatch:" in document
     assert "validate-source.py" in document and "validate-stage-030.py" in document
-    assert "validate-release-031.py" in document
+    assert "validate-release-050.py" in document
     assert "msgfmt --check --check-format" in document
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
 assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
@@ -39,14 +39,14 @@ assert "run: bash scripts/freequency/test-release-windows.sh" in regressions
 assert "workflow_call:" in regressions
 assert "uses: ./.github/workflows/freequency-regressions.yml" in workflow
 assert "needs: regressions" in workflow
-assert "    branches:\n      - freequency-0.3.1-dev" in workflow
+assert "\n  push:" not in workflow  # Manual build only until the candidate is consolidated.
 assert "${{ github.run_attempt }}-installer" in workflow
 assert "${{ github.run_attempt }}-regressions" in regressions
 assert "Build unsigned installer" not in regressions and "Upload installer" not in regressions
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
 assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
-assert "FREEQUENCY-0.3.1-dev-Windows-x64" in workflow
+assert "FREEQUENCY-0.5.0-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
 
@@ -178,7 +178,7 @@ assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-s
 assert icon in read("crates/ui/src/ui_resource.rs")
 print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
 
-# 0.3.1 defers the vinyl widget itself, not just its visibility. The existing
+# The 0.3.1 stabilization defers the vinyl widget itself, not just its visibility. The existing
 # sidebar action must still show Cover without changing saved pane preferences.
 fullscreen = read("crates/ui/src/player/fullscreen.rs")
 assert "const FREEQUENCY_VINYL_ENABLED: bool = false;" in fullscreen
@@ -243,6 +243,8 @@ assert pt[(None, "Album artists")][1] == ["Artistas do álbum"]
 assert pt[(None, "Artwork")][1] == ["Imagem de capa"]
 assert pt[(None, "Album covers")][1] == ["Capas dos álbuns"]
 print("PASS: corrected Portuguese album artist and artwork terminology.")
+assert "O FREEQUENCY é um player de música nativo para Windows, desenvolvido para oferecer reprodução de alta qualidade, gerenciamento de bibliotecas musicais, interface adaptativa, letras sincronizadas e ferramentas avançadas de áudio." in read("locales/pt_BR.po")
+print("PASS: approved PT-BR installer welcome text; NSIS rendering pending.")
 
 assert pt[(None, "Disc subtitle")][1] == ["Subtítulo do disco"]
 assert pt[(None, "Disc number")][1] == ["Número do disco"]
@@ -259,13 +261,32 @@ for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performe
     assert signal in media_drag, signal
 assert "dismiss_last_media_drag_icon();" in media_drag
 assert "media_drag_content_provider(capture_collection_selection(" in media_drag
-windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("return;", 1)[0]
-assert "MemoryTexture::new(" in windows_drag and "source.set_icon(" in windows_drag
-assert "Bytes::from_static(&[0, 0, 0, 0])" in windows_drag
+windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("\n            return;", 1)[0]
+assert "source.connect_drag_begin" in windows_drag and "source.set_icon(" in windows_drag
+assert "frozen_native_drag_preview" in windows_drag and "drag_preview_texture" in windows_drag
 assert "connect_drag_end" in windows_drag and "connect_drag_cancel" in windows_drag
+assert windows_drag.count("release_native_drag_preview(source)") == 2
 assert "DragIcon::for_drag" not in windows_drag
 assert media_drag.index('if cfg!(target_os = "windows") {') < media_drag.index("gtk::DragIcon::for_drag")
-print("PASS: Windows bypasses the custom drag preview; drag cleanup and payload retained. Manual Windows drop check pending.")
+assert "const NATIVE_DRAG_SIZE: i32 = 64;" in media_drag
+assert "native_drag_cover_is_bounded_for_all_aspect_ratios" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows frozen native thumbnail, bounded size and cleanup; manual Windows drop check pending.")
+artist_camera = read("crates/ui/src/library/detail_showcase.rs")
+assert "append_artist_artwork_actions(" in artist_camera
+assert "Artist photo settings are writable independently of track tags." in artist_camera
+eq = read("crates/ui/src/player/quick_equalizer.rs")
+assert "enabled: gtk::ToggleButton" in eq and "self.enabled.connect_toggled" in eq
+assert "EqEdit::Enabled { value: button.is_active() }" in eq
+assert 'self.enabled.set_label(&tr(if view.enabled { "On" } else { "Off" }))' in eq
+print("PASS: artist-only camera and compact EQ activation wiring; manual Windows checks pending.")
+test_runner = read("scripts/freequency/test-release-windows.sh")
+assert "declare -A filters=()" in test_runner
+assert 'for package in "${packages[@]}"' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list' in test_runner
+assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"' in test_runner
+assert "exit 4" in test_runner
+assert "run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets" in test_runner
+print("PASS: grouped package discovery, zero-match gate and isolated test execution; centralized resource policy coverage.")
 for message, expected in (("Match", "Atender"), ("all", "todas"), ("any", "qualquer uma"), ("Plays from", "Período das reproduções")):
     assert pt[(None, message)][1] == [expected]
 print("PASS: natural Portuguese smart-playlist condition labels.")
@@ -354,7 +375,31 @@ assert "self.start_minimized = false;\n            self.freequency_minimize_to_t
 assert '("general.minimize_to_tray", "/freequency_minimize_to_tray")' in settings_file
 assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
 assert "window_group.remove(&minimize_to_tray_row)" in tray_ui
-assert "|settings| &mut settings.freequency_minimize_to_tray" in tray_ui
+assert 'settings.set_window_behavior(mode)' in tray_ui
+assert '#[serde(default)]\n    pub freequency_tray_only: bool' in settings_app
+assert 'freequency_tray_only: false' in settings_app
+assert '("general.tray_only", "/freequency_tray_only")' in settings_file
+assert 'self.freequency_tray_only = false;' in settings_app
+assert 'Mode::ALL.get(row.selected() as usize).copied()' in tray_ui
+assert 'row.set_selected(settings.window_behavior().index());' in tray_ui
+assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert 'class="AdwComboRow" id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
+assert '&& self.settings.current.borrow().window_behavior() == Mode::TrayOnly' in tray_lifecycle
+assert 'self.desktop.media_controls.set_taskbar_hidden(hidden);' in tray_lifecycle
+assert 'desktop_integration::TrayIntent::PrimaryDouble' in tray_lifecycle
+assert 'clicks.double();' in tray_lifecycle and 'clicks.take_due(Instant::now())' in tray_lifecycle
+assert 'TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }' in tray_native
+assert 'self.taskbar.DeleteTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
+assert 'self.taskbar.AddTab(self.window)' in read("crates/desktop-integration/src/thumbbar.rs")
+for label, translation in {
+    "Window behavior": "Comportamento da janela",
+    "Tray only when minimized": "Somente bandeja ao minimizar",
+    "Tray only": "Exclusivamente bandeja",
+    "Restore window": "Restaurar janela",
+}.items():
+    assert pt[(None, label)][1] == [translation]
+for test in ("rufin-core freequency_window_behavior_", "ui freequency_tray_window_click_"):
+    assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
 assert "minimize_to_tray_row_for_tray.set_visible(enabled)" in tray_ui
 assert "toplevel.connect_state_notify" in tray_lifecycle
 assert "was_minimized.replace(minimized)" in tray_lifecycle
@@ -708,3 +753,477 @@ assert "gtk::PropagationPhase::Capture" in preferences
 assert "widget.is::<gtk::Button>()" in preferences
 assert "widget.is::<gtk::Editable>()" in preferences
 print("PASS: same-commit CI gate, shared album transport state, busy-pipe retry and scoped preferences header guard; native validation pending.")
+
+# 0.4.0 checkpoint 2: the existing feature supervisor owns the module state.
+module_core = read("crates/rufin-core/src/modules.rs")
+feature_supervisor = read("crates/rufin-core/src/features.rs")
+module_ui = read("crates/ui/src/preferences/preferences/modules.rs")
+for module, path in {
+    "CoverMosaics": "source/mosaics.rs",
+    "LinkedPlaylists": "playlist_files.rs",
+    "WholeLibraryAnalysis": "analysis.rs",
+    "PendingMetadataWrites": "source/outbox.rs",
+    "AutomaticAssets": "source/download.rs",
+    "DownloadRules": "downloads/mod.rs",
+}.items():
+    assert f"BackgroundModule::{module}" in read(f"crates/rufin-core/src/{path}")
+    assert f"Self::{module}" in module_core
+assert "let modules = crate::features::run(" in read("crates/rufin-core/src/app.rs")
+assert "pub modules: crate::modules::ModuleManager" in read("crates/rufin-core/src/runtime/mod.rs")
+assert "if full || links_changed" in feature_supervisor
+assert "feature.module().settings_change_lifecycle()" in feature_supervisor
+assert "self.statuses.send_if_modified" in feature_supervisor
+assert "apply_pass(feature, changes, gate.as_deref()).await" in feature_supervisor
+assert "apply_pass(Arc::clone(&feature), None, Some(&gate)).await" in feature_supervisor
+for name in ("Initializing", "Disabled", "Waiting", "Listening"):
+    assert f"ModuleState::{name}" in module_ui
+assert "follow_while_mapped(" in module_ui and "manager.subscribe()" in module_ui
+assert "super::modules::add_groups(shell, &page)" in read("crates/ui/src/preferences/preferences/advanced.rs")
+assert "super::general::analysis_row(shell)" in module_ui
+assert "super::themes::artist_motion_row(shell)" in module_ui
+for flag in ("download_artwork_automatically", "download_lyrics_automatically"):
+    assert f"settings.application.{flag}" in module_ui
+assert "refresh_while_mapped(row" in read("crates/ui/src/preferences/preferences/storage.rs")
+assert "run_filter rufin-core freequency_modules_" in test_runner
+for label, translation in {
+    "Modules": "Módulos",
+    "Background services": "Serviços em segundo plano",
+    "Monitoring": "Monitorando",
+    "Waiting for dependencies": "Aguardando dependências",
+}.items():
+    assert pt[(None,label)][1] == [translation]
+print("PASS: shared module controls, six existing service states, lifecycle filtering, serialized timed work, PT-BR and tests wired (source checks only).")
+
+# Dependency audit and compatible build metadata, no feature or codec removal.
+audit = read("scripts/freequency/audit-windows-dependencies.sh")
+assert 'for package in rufin cli xtask' in audit
+assert 'cargo tree --locked --target "$host"' in audit
+assert '--edges normal,build' in audit
+assert 'run: bash scripts/freequency/audit-windows-dependencies.sh' in workflow
+assert workflow.index("Restore Rust build cache") < workflow.index("Audit resolved Windows dependencies") < workflow.index("Build unsigned installer")
+assert 'export RUFIN_PACKAGE="Windows installer"' in test_runner
+assert f'export RUFIN_COMMIT="${{commit}}-freequency-v{VERSION}"' in test_runner
+assert 'set(RUFIN_PACKAGE "Windows installer")' in cmake
+assert 'Report Rust cache selection' in workflow and 'Report Rust cache selection' in regressions
+assert 'time cmake --build --preset release-package --target rufin-native-package' in read('scripts/freequency/build-windows.sh')
+print("PASS: Windows dependency audit, matching build-info inputs, cache selection logs and timing hooks; no measured gain until CI.")
+
+# Checkpoint 3: avoid idle client work and retain only bounded artwork assets.
+texture = read("crates/ui/src/widgets/artwork/texture_cache.rs")
+assert "animation: Option<Weak<[u8]>>" in texture
+assert "animation: animation.as_ref().map(Arc::downgrade)" in texture
+assert "Some(animation) => match animation.upgrade()" in texture
+assert "if self.max_textures != 0 && bytes <= self.max_bytes" in texture
+assert "LIVE_SWEEP_INTERVAL: usize = 128" in texture
+assert "self.insertions_since_sweep >= LIVE_SWEEP_INTERVAL" in texture
+assert "self.sweep_live_textures()" in texture
+scrobbling_owner = read("crates/rufin-core/src/scrobbling/mod.rs")
+scrobbling_retry = read("crates/rufin-core/src/scrobbling/retry.rs")
+assert "pub fn status_changes(&self) -> tokio::sync::watch::Receiver<()>" in scrobbling_owner
+assert "owner.scrobbler.notify_status()" in scrobbling_owner
+assert "status_changes: tokio::sync::watch::Sender<()>" in scrobbling_retry
+assert "self.status_changes.send_replace(())" in scrobbling_retry
+assert "self.state.replace_held(held.into_iter().collect())" in scrobbling_retry
+assert "state.hold((target.service.clone(), target.account_id.clone()))" in scrobbling_retry
+meter_bar = read("crates/ui/src/player/bottom.rs")
+shortcut = meter_bar.split("fn connect_lastfm_shortcut(", 1)[1].split("pub(crate) fn connect_player_controls", 1)[0]
+assert "follow_while_mapped(" in shortcut and "owner.status_changes()" in shortcut
+assert "timeout_add" not in shortcut
+meter = meter_bar.split("fn connect_freequency_peak_meter(", 1)[1].split("fn connect_lastfm_shortcut(", 1)[0]
+assert "peak_meter_wanted(visible, state)" in meter
+assert "subscription.set_measurement(true, false)" in meter
+assert "stop_inactive();" in meter and "previous.remove()" in meter
+assert "meter.connect_unmap(move |_| stop())" in meter
+assert "self.refresh_peak_meter()" in read("crates/ui/src/player/visualizer.rs")
+assert "if was_playing != playing" in read("crates/ui/src/player/mod.rs")
+assert "renderable && state == Some(TransportStatus::Playing)" in meter_bar
+assert "owner.current_meter_peaks()" in meter
+for package, prefix in (("rufin-core", "freequency_scrobbling_status_"),
+                        ("ui", "freequency_cache_"), ("ui", "freequency_peak_meter_")):
+    assert f"run_filter {package} {prefix}" in test_runner
+print("PASS: idle Last.fm status and dB meter observers, weak animation index, oversized cover guard and new regression filters; native tests pending.")
+
+# Checkpoint 5: accept only independent stable releases; both launch gates remain closed.
+updater = read("crates/windows-updater/src/candidate.rs")
+handshake = read("crates/windows-updater/src/lib.rs")
+core_updates = read("crates/rufin-core/src/release_update.rs")
+assert 'RELEASES_REPOSITORY: &str = "Emersonx07x/FREEQUENCY"' in identity
+assert 'pub fn stable_release_version(' in identity
+assert 'parts.len() == 3' in identity and 'part.parse::<u64>().is_ok()' in identity
+assert 'pub fn stable_release_tag_url(' in identity
+assert 'FREEQUENCY_NATIVE_UPDATES_ENABLED: bool = false' in updater
+assert updater.count('if !FREEQUENCY_NATIVE_UPDATES_ENABLED') == 3
+assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in core_updates
+assert 'OsStr::new("FREEQUENCY.exe")' in updater
+assert 'regular_owned_file(executable)' in updater
+assert 'release.tag_name != format!("v{version}")' in updater
+assert '|| release.draft' in updater and '|| release.prerelease' in updater
+assert 'matches.next().is_some() || asset.browser_download_url != expected_url' in updater
+assert 'https://github.com/{RELEASES_REPOSITORY}/releases/download/v{version}/{expected_name}' in updater
+assert 'and_then(parse_sha256)' in updater
+assert '.https_only(true)' in updater
+assert '.create_new(true)' in updater
+assert 'verify_cached_installer(&update.installer, &update.installer_digest)' in updater
+assert '.and_then(|()| launch_installer(&update.installer, relaunch, &result))' in updater
+assert 'cache.notes.retain(' in core_updates
+assert 'app_identity::stable_release_tag_url(version)?' in core_updates
+assert 'release.get("draft").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
+assert 'release.get("prerelease").and_then(serde_json::Value::as_bool) == Some(false)' in core_updates
+assert 'pub fn wait_for_updated_restart()' in handshake
+for package, prefix in (
+    ("windows-updater", "freequency_update_release_"),
+    ("windows-updater", "freequency_update_cache_"),
+    ("windows-updater", "installed_layout_requires_the_canonical_root_and_uninstaller"),
+    ("rufin-core", "freequency_release_history_"),
+):
+    assert f"run_filter {package} {prefix}" in test_runner
+print("PASS: independent stable origin, exact installer, digest recheck, closed core/native gates and regression filters (source checks only).")
+
+# Checkpoint 6: export work belongs to an explicitly enabled, configured session.
+presence = read("crates/rufin-core/src/presence/mod.rs")
+export = read("crates/rufin-core/src/presence/files.rs")
+export_follow = presence.split("fn follow_files(", 1)[1].split("fn follow_discord(", 1)[0]
+assert "stored.ui.now_playing_files.active()" in export_follow
+assert "drop(running.take())" in export_follow
+assert "if let Some(config) = desired" in export_follow
+assert export_follow.index("if let Some(config) = desired") < export_follow.index("RunningFiles::start(")
+assert "let mut updates = playback.updates.subscribe()" in export_follow.split("impl RunningFiles", 1)[1]
+assert "self.writer.revoke();" in export_follow and "self.observer.abort();" in export_follow
+assert "self.enabled && !self.folder.trim().is_empty()" in export
+assert "self.session.revoke()" in export and "self.worker.abort()" in export
+assert "lookup.abort()" in export and "self.session.next_cover()" in export
+assert "cover_generation: Some(generation)" in export
+assert "let guard = Arc::clone(writes).lock_owned().await" in export
+assert "let _guard = guard" in export
+assert export.count("if !session.accepts(job.cover_generation)") == 2
+assert "if !settings.active() || !self.session.accepts(None)" in export
+assert "super::integrations::bind_discord_presence_switch(shell, &discord)" in module_ui
+assert "super::now_playing_files::bind_export_switch(shell, &export)" in module_ui
+assert "bind_discord_presence_switch(shell, &presence_row)" in read("crates/ui/src/preferences/preferences/integrations.rs")
+assert "bind_export_switch(shell, &now_playing_files_row)" in read("crates/ui/src/preferences/preferences/now_playing_files.rs")
+assert "run_filter rufin-core freequency_export_" in test_runner
+print("PASS: demand-driven OBS export, revocable sessions, serialized writes, stale-cover checks and shared module controls; native tests pending.")
+
+# Checkpoint 7: no candidate dependencies or idle scheduling in the default build.
+import tomllib
+updater_manifest = tomllib.loads(read("crates/windows-updater/Cargo.toml"))
+core_manifest = tomllib.loads(read("crates/rufin-core/Cargo.toml"))
+app_manifest = tomllib.loads(read("crates/rufin/Cargo.toml"))
+candidate_feature = "windows-update-candidate"
+assert updater_manifest["features"]["default"] == []
+for dep, spec in updater_manifest["dependencies"].items():
+    assert spec["optional"] and f"dep:{dep}" in updater_manifest["features"][candidate_feature]
+for dep, spec in updater_manifest["target"]['cfg(target_os = "windows")']["dependencies"].items():
+    assert spec["optional"] and f"dep:{dep}" in updater_manifest["features"][candidate_feature]
+assert '#[cfg(feature = "windows-update-candidate")]\nmod candidate;' in handshake
+assert 'use std::' in handshake and 'use reqwest' not in handshake
+assert "pub fn wait_for_updated_restart()" in handshake
+assert "windows_updater::wait_for_updated_restart()" in read("crates/rufin/src/main.rs")
+assert core_manifest["target"]['cfg(target_os = "windows")']["dependencies"]["windows-updater"]["optional"]
+assert "dep:windows-updater" in core_manifest["features"][candidate_feature]
+assert "windows-updater/windows-update-candidate" in core_manifest["features"][candidate_feature]
+assert "rufin-core/windows-update-candidate" in app_manifest["features"][candidate_feature]
+assert 'all(target_os = "windows", feature = "windows-update-candidate")' in read("crates/rufin-core/src/release_update/install.rs")
+periodic = core_updates.split("pub fn check_periodically(", 1)[1].split("pub async fn check_now", 1)[0]
+assert periodic.index("if !FREEQUENCY_UPDATES_ENABLED") < periodic.index("self.scheduler.add(")
+assert "return Arc::new(PeriodicReleaseChecks { running: None });" in periodic
+assert 'features=(--no-default-features --features windows-update-candidate)' in test_runner
+assert 'cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"' in test_runner
+assert "relaunch_protocol_accepts_only_owned_status_messages" in handshake
+assert "run_filter rufin-core freequency_update_backend_" in test_runner
+assert "run_filter rufin-core freequency_release_scheduler_" in test_runner
+assert '--package rufin --features windows-update-candidate --edges normal,build' in audit
+assert '--package windows-updater --no-default-features --edges normal,build' in audit
+assert 'default_updater' in audit and 'candidate_updater' in audit
+restore = workflow.split("restore-keys: |", 1)[1].split("- name:", 1)[0].strip().splitlines()
+assert restore[0].strip().endswith("${{ github.run_id }}-${{ github.run_attempt }}-regressions")
+print("PASS: optional candidate backend, dependency-free legacy handshake path, inactive blocked scheduler and same-run regression cache preference; resolved Cargo graph and native tests pending.")
+
+# The refined paint stays on the enabled, non-live desktop seek scale only.
+rail = css.split("/* Playback Bar 2.0:", 1)[1].split(".app-content-stack {", 1)[0]
+scope = ".freequency-floating-player.freequency-progress-refined scale.player-progress:not(.player-live):not(:disabled)"
+for selector in re.findall(r"([^{}]+)\{[^{}]*\}", rail.split("*/", 1)[1]):
+    assert all(part.strip().startswith(scope) for part in selector.split(","))
+assert "background-size: 100% 4px;" in rail
+assert "background-size: 100% 6px;" in rail
+assert "opacity: 1;" in rail and ":focus-visible slider" in rail
+assert "var(--accent-color)" in rail and "var(--window-fg-color)" in rail
+assert not re.search(r"\b(?:min-width|min-height|margin|padding|transition)\s*:", rail)
+bottom = read("crates/ui/src/player/bottom.rs")
+style_gate = bottom.split("pub(super) fn sync_refined_progress_style", 1)[1].split("/// Arranges", 1)[0]
+assert 'has_css_class("freequency-floating-player")' in style_gate
+assert "!adw::StyleManager::default().is_high_contrast()" in style_gate
+assert 'package == "Windows installer"' in style_gate
+assert "self.sync_refined_progress_style();" in bottom
+assert "shell.sync_refined_progress_style();" in read("crates/ui/src/player/fullscreen.rs")
+assert (ROOT / "freequency/design/playback-bar-2.0-recolhida-expandida-referencia.png").is_file()
+print("PASS: 0.5.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
+
+# Desktop dock geometry is decided from the window once; content uses the
+# resulting dock width, not the full window or the previous GTK allocation.
+dock = bottom.split("pub fn apply_bottom_player_layout", 1)[1].split("fn controls_extras", 1)[0]
+assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
+assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
+assert "let dock = floating && installer;" in dock
+assert 'package == "Windows installer"' in dock
+assert "freequency_dock_margin(window_width - panels.width(), base_margin, installer)" in dock
+assert "player.edge.set_margin_start(margin);" in dock and "player.edge.set_margin_end(margin);" in dock
+assert dock.index("player.dock_width.set(width);") < dock.index("self.sync_bottom_player_rating();")
+assert "bottom_player_side_width(controls.dock_width.get()) >= 330" in bottom
+assert "bottom_player_side_width(player.dock_width.get()) - bottom_player_action_min_width(actions)" in bottom
+assert "self.place_bottom_player_progress(compact, dock);" in dock
+assert "player.progress_stack.set_hexpand(dock || !desktop);" in dock
+assert "let progress_width = if desktop && !dock" in dock
+hosts = bottom.split("fn place_bottom_player_progress(", 1)[1].split("fn show_bottom_player_seekbar", 1)[0]
+assert "if player.progress_row.parent().as_ref() == Some(host)" in hosts
+assert "player.dock_core.append(&player.progress_row)" in hosts
+assert "player.edge.add_overlay(&player.progress_row)" in hosts
+assert "player.transport.append(&player.progress_row)" in hosts
+assert "player.edge.remove_overlay(&player.progress_row)" in hosts
+bottom_ui = ET.fromstring(read("crates/ui/resources/player/bottom.ui"))
+assert bottom_ui.find("./object[@id='root']/property[@name='orientation']").text == "horizontal"
+assert len(bottom_ui.findall(".//object[@id='progress_row']")) == 1
+assert len(bottom_ui.findall(".//object[@id='progress']")) == 1
+assert "controls_row.append(&left_slot);" in bottom
+assert "controls_row.append(&transport_slot);" in bottom
+assert "controls_row.append(&right_slot);" in bottom
+assert "dock_core.append(&controls_row);" in bottom and "root.append(&dock_core);" in bottom
+assert ".freequency-desktop-dock > .freequency-dock-core > .player-progress-row {" in css
+assert "run_filter ui freequency_dock_" in test_runner
+assert "fn freequency_dock_centers_without_breaking_the_desktop_width_budget()" in bottom
+assert "fn freequency_dock_special_layouts_keep_zero_margin()" in bottom
+print("PASS: centered desktop dock, independent single seek row, real dock width for timer/format, legacy hosts and dedicated regression filter. Native GTK layout pending.")
+
+# Expansion respects the core width and reuses the existing audio state.
+assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
+assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
+assert "let width = window_width - 2 * margin - panels.width();" in dock
+assert "player.dock_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "player.dock_visible.set(panels);" in dock
+assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(&shell, close)")
+assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
+assert "root.append(&dock_monitor);" in bottom and "root.append(&dock_equalizer);" in bottom
+assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
+assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
+assert "player.dock_requested.set(requested);" in bottom
+assert "fn freequency_dock_panels_preserve_core_budget_and_last_request()" in bottom
+assert meter.count("let meter = gtk::Box::new(") == 1
+assert meter.count("timeout_add_local(Duration::from_millis(150)") == 1
+assert "controls.dock_monitor_body.append(&meter);" in meter
+assert "meter.set_visible(expanded || inline);" in meter
+assert "meter.set_visible(false);" in meter
+assert "if inline { 36 } else { 0 }" in meter
+assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
+assert "QuickEditor::build(shell, close, None, &more)" in eq
+assert "configure(&more, shell);" in eq
+assert "let compact = scroller.is_none();" in eq
+assert "if compact { 52 } else { 105 }" in eq
+assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
+suspend = eq.split("fn suspend(&self)", 1)[1].split("fn subscribe", 1)[0]
+assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
+assert "self.refresh_dock_equalizer();" in read("crates/ui/src/player/visualizer.rs")
+assert "self.status.set_visible(!self.compact || !available || !classic);" in eq
+assert "EqEdit::Layout" not in eq
+for msg in ("Audio monitoring", "Show/hide audio monitoring", "Show/hide equalizer"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: independent bounded dock panels, one real peak meter, lazy shared EQ editing logic, mapped/renderable subscription lifecycle and PT-BR labels. Native interaction pending.")
+
+# One real spectrum stream, rendered as an inexpensive additional desktop surface.
+viz = read("crates/ui/src/player/visualizer.rs")
+assert "pub dock_area: Visualizer" in viz
+assert "dock_area.imp().dock_strip.set(true);" in viz
+assert "dock_area.set_height_request(12);" in viz
+assert "dock_area.set_can_target(false);" in viz
+assert "dock_area.set_accessible_role(gtk::AccessibleRole::Presentation);" in viz
+assert "surface.append(dock_spectrum);" in bottom and "surface.append(&layers);" in bottom
+assert "build_bottom_player(&visualizer.bar_area, &visualizer.dock_area)" in read("crates/ui/src/shell/shell/build.rs")
+assert "self.sync_dock_spectrum_visibility();" in dock
+assert "decorative_motion_reduced()" in viz.split("fn sync_dock_spectrum_visibility", 1)[1].split("pub fn sync_visualizer_state", 1)[0]
+assert "is_high_contrast()" in viz.split("fn sync_dock_spectrum_visibility", 1)[1].split("pub fn sync_visualizer_state", 1)[0]
+assert "fullscreen_visible || sidebar_visible || dock_visible" in viz
+assert viz.count("observe_visualizer()") == 1
+assert viz.count("host.add_tick_callback(") == 1
+assert "visualizer_fps(preferences.visualizer.fps_limit)" in viz
+assert "(changed || stale) && super::widget_can_render(&dock_area)" in viz
+assert "self.views.visualizer.dock_area.queue_draw();" in viz
+assert "visualizer_bar_levels(levels, columns, false)" in viz
+assert ".clamp(1, 160)" in viz
+assert "fn freequency_dock_spectrum_bounds_nodes_and_handles_silence()" in viz
+print("PASS: thin real spectrum across the desktop dock, bounded drawing, shared observer/clock, inactive lifecycle, reduced-motion and high-contrast fallback. Native rendering and performance pending.")
+
+# The existing time preview gets a synchronized line, never a second seek path.
+scale = read("crates/ui/src/widgets/scale.rs")
+lyrics_state = read("crates/ui/src/player/lyrics/state.rs")
+hover = bottom.split("fn connect_seek_hover(", 1)[1].split("pub fn build_player_action_controls(", 1)[0]
+assert "install_pointer_value_bubble_at(" in hover
+assert "scale_value_at(&scale" in hover and "waveform_fraction_for_x(" in hover
+assert "player.visible_lyrics()" in hover and "player.lyrics_position_millis(millis)" in hover
+assert 'has_css_class("freequency-desktop-dock")' in hover
+assert "!controls.live_stream.get()" in hover and "!frame.is_visible()" in hover
+assert "sung_lyrics_line_index(lines, position)" in bottom
+assert "dock_seek_preview_anchor(x," in hover
+assert not re.search(r"\b(?:load|search|seek_seconds|preview_player_seek|timeout_add_local)\s*\(", hover)
+assert "lyric.set_text(line);" in hover and "set_markup" not in hover
+assert "connect_unmap" in hover and "dismiss_seek_hover()" in hover
+assert "if track_changed || player.transport.current.is_none() || !player.transport.can_seek" in bottom
+assert "self.dismiss_seek_hover();" in lyrics_state
+assert "anchor_x.round() as i32" in scale
+assert "value_at(widget, x, y).map(|(value, track_center_y)| (value, track_center_y, x))" in scale
+assert "fn freequency_dock_seek_lyrics_respect_timing_and_blank_gaps()" in bottom
+assert "fn freequency_dock_seek_preview_anchor_is_bounded()" in bottom
+lyric_label = bottom_ui.find(".//object[@id='seek_preview_lyrics']")
+assert lyric_label is not None
+assert lyric_label.find("./property[@name='visible']").text == "false"
+assert lyric_label.find("./property[@name='lines']").text == "2"
+assert lyric_label.find("./property[@name='ellipsize']").text == "end"
+assert len(bottom_ui.findall(".//object[@id='seek_preview']")) == 1
+print("PASS: one time/lyric hover bubble, current-media timing and offset, bounded anchor, no hover lookup/seek/timer, dismissal on discontinuities and preserved video fallback. Native GTK interaction pending.")
+
+# Local bilingual reading: explicit language companion and no automatic overwrite.
+lyrics_code = read("crates/lyrics/src/lyrics.rs")
+lyrics_core = read("crates/rufin-core/src/lyrics/mod.rs")
+source_code = read("crates/sources/src/source.rs")
+local_translation = lyrics_code.split("pub fn local_file_lyrics_with_translation(", 1)[1].split("pub fn lyrics_from_edited_text", 1)[0]
+assert "local_file_lyrics(input, embedded)?" in local_translation
+assert "local_translation_candidates(input, &language)" in local_translation
+assert 'format!("{base}.translation.{language}.{extension}")' in local_translation
+assert "read_text_file_bounded(path, LOCAL_LYRICS_MAX_BYTES)" in local_translation
+assert "read_dir" not in local_translation
+assert "(!input.cue_track)" in local_translation
+assert "language.and_then(local_translation_language)" in local_translation
+translation_document = lyrics_code.split("pub fn local_translation_document(", 1)[1].split("pub fn local_file_lyrics_with_translation(", 1)[0]
+assert "translation.role = LyricsRole::Translation" in translation_document
+assert "line.start_millis.is_none()" in translation_document
+assert "count == original_lines.clone().count()" in translation_document
+assert "translated.start_millis = source.start_millis" in translation_document
+assert "translated.end_millis = source.end_millis" in translation_document
+assert "local_file_lyrics_with_translation(&input, translation_language.as_deref()" in source_code
+assert "request.plan.translations().wanted().then(|| request.plan.preferred_translation_language())" in lyrics_core
+protected = lyrics_core.split("fn protected_local_lyrics", 1)[1].split("fn prefer_fallback", 1)[0]
+assert "bundle.origin == LyricsOrigin::Local" in protected
+assert "bundle.has_preferred_translation(&selection)" in protected
+assert "combined.documents_mut().push(translation.clone());" in protected
+assert "let mut combined = local.clone();" in protected
+resolve = lyrics_core.split("async fn resolve_candidate(", 1)[1].split("async fn cache_and_accept", 1)[0]
+merge = resolve.split("if let Some(local) = protected_local_lyrics", 1)[1].split("if document.is_instrumental()", 1)[0]
+assert "self.accept_bundle(request.id, Arc::new(combined), true, false)" in merge
+assert "cache_and_accept" not in merge and "queue_lyrics_write" not in merge
+cached = lyrics_core.split("async fn resolve_cached_candidate(", 1)[1].split("async fn resolve_source_candidate(", 1)[0]
+assert "protected_local_lyrics(fallback.document.as_ref()" in cached
+assert "self.resolve_candidate(request, fallback, document).await" in cached
+assert "run_filter lyrics freequency_local_lyrics_" in test_runner
+assert "run_filter rufin-core freequency_local_lyrics_" in test_runner
+for name in ("translation_inherits_only_matching_plain_lines", "named_translation_preserves_original_and_cue_isolation"):
+    assert "fn freequency_local_lyrics_" + name in lyrics_code
+for name in ("preferred_translation_wins_even_in_karaoke", "missing_translation_is_supplemented_without_replacing_original"):
+    assert "fn freequency_local_lyrics_" + name in lyrics_core
+print("PASS: local bilingual document reading, bounded explicit sidecars, independent timing, local-first even in karaoke, cache/provider supplementation without rewriting original. Rust/native tests pending.")
+
+# The versioned local pair is a loss-checked, bounded TTML profile and a separate file.
+paired = read("crates/lyrics/src/local_bilingual.rs")
+native_metadata = read("crates/sources/src/source/metadata.rs")
+assert 'const PROFILE_NS: &str = "urn:freequency:lyrics:1"' in paired
+assert "LOCAL_BILINGUAL_MAX_BYTES: usize = 2 * 1024 * 1024" in paired
+assert 'input.audio_path.with_extension("freequency.ttml")' in paired
+assert "valid_documents(documents)" in paired
+assert "line.cue_lines.is_empty()" in paired and "document.agents.is_empty()" in paired
+assert "round_trip.documents() == documents" in paired
+assert 'write_lines(&mut output, "fq:line", &translation.lines)' in paired
+assert 'write_lines(&mut output, "p", &documents[0].lines)' in paired
+assert "attributes_allowed" in paired and "container_content" in paired
+assert 'root.attribute((PROFILE_NS, "version")) != Some("1")' in paired
+local_reader = lyrics_code.split("pub fn local_file_lyrics(", 1)[1].split("pub fn local_translation_language", 1)[0]
+assert local_reader.index("parse_local_bilingual_ttml") < local_reader.index("local_sidecar_candidates(input)")
+assert "if crate::local_bilingual::is_bilingual_profile(content)" in lyrics_code
+assert "pub async fn bilingual_sidecar_snapshot(" in native_metadata
+assert "pub async fn save_bilingual_sidecar(" in native_metadata
+writer = native_metadata.split("fn write_bilingual_sidecar_native(", 1)[1].split("#[cfg(test)]", 1)[0]
+assert writer.count("read_bilingual_sidecar_native(audio)?.as_deref() != expected") == 2
+assert "tempfile::Builder::new()" in writer and "temp.as_file().sync_all()" in writer
+assert "tags::replace(&mut replacement, &path)" in writer
+assert "temp.persist_noclobber(&path)" in writer
+assert "tags::sync_parent(parent)" in writer
+reader = native_metadata.split("fn read_bilingual_sidecar_native(", 1)[1].split("fn write_bilingual_sidecar_native", 1)[0]
+assert "std::fs::symlink_metadata" in reader and "!metadata.file_type().is_file()" in reader
+assert "LOCAL_BILINGUAL_MAX_BYTES as u64 + 1" in reader
+assert "parse_local_bilingual_ttml" in reader
+assert "if read_bilingual_sidecar_native(&audio)?.is_some()" in native_metadata
+assert "let [document] = bundle.documents() else" in read("crates/rufin-core/src/metadata/lyrics.rs")
+assert "run_filter sources freequency_local_lyrics_" in test_runner
+for name in ("bilingual_ttml_round_trips_independent_times_and_text", "bilingual_profile_refuses_loss_and_invalid_versions", "bilingual_sidecar_wins_only_when_valid"):
+    assert "fn freequency_local_lyrics_" + name in paired
+assert "fn freequency_local_lyrics_bilingual_sidecar_write_is_conflict_checked_and_leaves_audio_untouched" in native_metadata
+print("PASS: versioned loss-checked bilingual TTML, independent timestamps, valid-pair priority, bounded/conflict-checked atomic sidecar writes and mono downgrade prevention. Native tests and editor/tag integration pending.")
+
+# Desktop bilingual editing is independent, local-first, and loss checked at save.
+editor_lyrics = read("crates/rufin-core/src/metadata/lyrics.rs")
+desktop_lyrics = read("crates/ui/src/editors/metadata/lyrics.rs")
+assert "pub async fn bilingual_lyrics_settings" in editor_lyrics
+assert "pub fn set_bilingual_lyrics" in editor_lyrics
+assert "bilingual_editor_documents" in native_metadata
+assert "file.take(limit as u64 + 1)" in editor_lyrics
+assert "resolve_original_lyrics" in desktop_lyrics
+assert 'tabs.add_titled(&original_page, Some("original")' in desktop_lyrics
+assert 'tabs.add_titled(&translation_page, Some("translation")' in desktop_lyrics
+assert "set_bilingual_lyrics(original, translation," in desktop_lyrics
+assert "if can_search && !local" in desktop_lyrics
+assert "pane.embed.set_sensitive(!paired || can_embed_pair)" in desktop_lyrics
+assert "draft.bundle(&edit.text)?" in editor_lyrics
+assert "files.save_bilingual_sidecar(&bundle, draft.expected.clone())" in editor_lyrics
+assert "owner.lyrics_edited" in editor_lyrics
+assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/batch.rs")
+assert "validate_bilingual()?" in read("crates/rufin-core/src/metadata/editor.rs")
+assert "run_filter rufin-core freequency_local_lyrics_" in test_runner
+assert "run_filter rufin-core freequency_local_lyrics_editor_" not in test_runner
+assert "freequency_local_lyrics_editor_preserves_independent_documents" in editor_lyrics
+assert "freequency_local_lyrics_editor_refuses_blank_invalid_and_lossy_drafts" in editor_lyrics
+print("PASS: independent desktop lyric fields and bounded import, local-first loading, original-only online selection, staged bilingual validation and sidecar publication. Rust/GTK tests pending.")
+
+# FLAC/MP3 private field, surgical metadata-copy writer, and safe UI integration.
+embedded = read("crates/sources/src/file/metadata/bilingual.rs")
+assert 'const KEY: &str = "FREEQUENCY_BILINGUAL_LYRICS"' in embedded
+assert 'FileType::Flac => flac_header' in embedded and 'FileType::Mpeg => mp3_header' in embedded
+assert "frame[8] != 0 || frame[9] != 0" in embedded
+assert "magic[5] != 0" in embedded
+assert "if seen_comment" in embedded and "snapshot.is_some()" in embedded
+assert "if before.as_deref() != expected" in embedded
+assert "io::copy(&mut original, temp.as_file_mut())" in embedded
+assert "super::replace(&mut replacement, path)" in embedded
+assert "snapshot(temp.path())?.as_deref() != Some(text)" in embedded
+assert "super::read_embedded_lyrics(temp.path())?" in embedded
+assert "parsed != expected_bundle" in embedded
+assert "TagUpdate::BilingualLyrics" in read("crates/sources/src/file/metadata.rs")
+assert "bilingual_raw_values(&after) != Some(&before)" in read("crates/sources/src/file/metadata.rs")
+assert "if replaces_lyrics && bilingual_raw_values(&file).is_some()" in read("crates/sources/src/file/metadata.rs")
+assert "pub async fn save_bilingual_embedded(" in native_metadata
+assert "prepared.commit(&|| self.source" in native_metadata
+assert "check_bilingual_embedded_native(&audio)" in native_metadata
+assert "files.save_bilingual_embedded(" in editor_lyrics
+assert "embedded_snapshot.flatten()" in editor_lyrics
+assert "can_embed_pair && pane.mode() == LyricsStorage::Embedded" in desktop_lyrics
+assert "sidecar.or(embedded)" in local_reader
+for suffix in ("flac_preserves_audio_picture_and_other_tags", "mp3_preserves_audio_picture_and_other_tags",
+               "id3v24_exact_pair_and_duplicate_conflict", "reserved_invalid_comment_is_not_overwritten"):
+    assert "fn freequency_local_lyrics_embedded_" + suffix in embedded
+assert "fn freequency_local_lyrics_embedded_pair_precedes_mono_sidecar_but_not_reserved_pair" in paired
+print("PASS: dedicated FLAC/MP3 bilingual tag, bounded surgical working-copy write, legacy protection, exact collision checks, paired precedence, and eligible desktop embed selection. Rust/native tests pending.")
+
+# Pre-build hardening: manual lyric edits invalidate pending async results and initial
+# field state is read-only; language alone never stages an original-only rewrite.
+manual_lyrics = desktop_lyrics.split("for field in [&editor.lyrics.editor, &editor.lyrics.translation]", 1)[1].split("for (button, translated)", 1)[0]
+assert "editor.lyrics.cancel()" in manual_lyrics
+assert "if has_pair || !buffer_text(&editor.lyrics.translation).trim().is_empty()" in manual_lyrics
+assert "editor.set_editable(false)" in desktop_lyrics and "translation.set_editable(false)" in desktop_lyrics
+assert "self.artist.set_sensitive(false)" in desktop_lyrics and "self.title.set_sensitive(false)" in desktop_lyrics
+assert "std::fs::symlink_metadata(&path)" in editor_lyrics
+assert "metadata.len() > limit as u64" in editor_lyrics
+assert "validate_bilingual_storage(draft)?" in editor_lyrics
+assert test_runner.count("run_filter rufin-core freequency_local_lyrics_\n") == 1
+print("PASS: final editor loading/manual-input guards, bounded regular-file import, loss-check preflight and deduplicated regression selector. Native tests pending.")
+
+metadata_ui = read("crates/ui/src/editors/metadata.rs")
+assert "if self.settings.borrow().is_none() {" in desktop_lyrics
+assert "editor.lyrics.active.set(false)" in desktop_lyrics
+assert "self.model.replace(model);\n        self.lyrics.reset();" in metadata_ui
+assert metadata_ui.count("lyrics::activate(&editor)") >= 2
+print("PASS: lyrics editor retry after cancelled save and reset before rebind refresh. Native interaction pending.")

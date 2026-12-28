@@ -263,7 +263,7 @@ where
         }
     });
 
-    crate::features::run(&runtime, &settings, &library, source.features());
+    let modules = crate::features::run(&runtime, &settings, &library, source.features());
 
     let settings_handle = SettingsOwner::new(settings.clone(), Arc::clone(&secrets));
     let backup = crate::backup::BackupOwner::new(
@@ -318,6 +318,7 @@ where
 
     let products = ProductHandles {
         diagnostics,
+        modules,
         settings: Arc::clone(&settings_handle),
         appearance: tokio::sync::watch::channel(crate::themes::controller_colors(
             &stored.ui,

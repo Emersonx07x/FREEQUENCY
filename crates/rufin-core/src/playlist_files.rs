@@ -30,6 +30,10 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 pub(crate) struct Links(pub(crate) Weak<Shared>);
 
 impl Feature for Links {
+    fn module(&self) -> crate::modules::BackgroundModule {
+        crate::modules::BackgroundModule::LinkedPlaylists
+    }
+
     fn wanted(&self, _: &StoredSettings, catalog: &library::Catalog) -> bool {
         catalog.has_linked_playlists()
     }

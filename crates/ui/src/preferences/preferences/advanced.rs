@@ -76,6 +76,7 @@ pub(super) fn page(
         |_| {},
     );
     secret_storage(shell, dialog, &secret_storage_row);
+    super::modules::add_groups(shell, &page);
     super::activity::wrap(shell, &page, &activity_overview_row, navigation_controls)
 }
 

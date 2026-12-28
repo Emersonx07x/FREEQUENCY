@@ -20,6 +20,7 @@ mod general;
 mod integrations;
 mod keyboard;
 mod library;
+mod modules;
 mod now_playing_files;
 pub mod persistence;
 mod plugins;
@@ -1246,6 +1247,7 @@ fn performance_profile_controls(shell: &Rc<Shell>, row: &adw::ComboRow) {
             |settings| &mut settings.application.freequency_performance_profile,
         ) {
             show(row, profile);
+            shell.player_ui.sync_visualizer_state();
             if old_motion != settings.application.decorative_motion_reduced() {
                 shell.appearance.apply(&settings);
                 shell.artwork.refresh_animation_policy();
@@ -1278,7 +1280,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         tray_row: adw::SwitchRow,
         tray_icon_row: adw::ComboRow,
         keep_running_row: adw::SwitchRow,
-        minimize_to_tray_row: adw::SwitchRow,
+        minimize_to_tray_row: adw::ComboRow,
         start_minimized_row: adw::SwitchRow,
         start_maximized_row: adw::SwitchRow,
         automatic_updates_row: adw::SwitchRow,
@@ -1326,6 +1328,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         move |settings| {
             motion_shell.appearance.apply(settings);
             motion_shell.artwork.refresh_animation_policy();
+            motion_shell.player_ui.sync_visualizer_state();
             motion_shell.player_ui.reload_freequency_artist();
             motion_shell.refresh_mounted_catalog();
         },
@@ -1431,12 +1434,39 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         #[cfg(target_os = "windows")]
         {
             minimize_to_tray_row.set_visible(settings.tray_enabled);
-            shell.settings.bind_switch(
-                &minimize_to_tray_row,
-                "minimize to tray setting",
-                |settings| &mut settings.freequency_minimize_to_tray,
-                |_| {},
-            );
+            use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
+            let labels = [tr("Standard"), tr("Tray only when minimized"), tr("Tray only")];
+            let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
+            minimize_to_tray_row.set_model(Some(&gtk::StringList::new(&labels)));
+            minimize_to_tray_row.set_selected(settings.window_behavior().index());
+            let updating = Rc::new(std::cell::Cell::new(false));
+            let weak = minimize_to_tray_row.downgrade();
+            let refreshing = Rc::clone(&updating);
+            shell.settings.refresh_while_mapped(&minimize_to_tray_row, move |settings| {
+                if let Some(row) = weak.upgrade() {
+                    refreshing.set(true);
+                    row.set_selected(settings.window_behavior().index());
+                    row.set_visible(settings.tray_enabled);
+                    refreshing.set(false);
+                }
+            });
+            let behavior_shell = Rc::clone(shell);
+            minimize_to_tray_row.connect_selected_notify(move |row| {
+                if updating.get() {
+                    return;
+                }
+                let Some(mode) = Mode::ALL.get(row.selected() as usize).copied() else {
+                    return;
+                };
+                behavior_shell.settings.update_app_settings("window behavior", |settings| {
+                    settings.set_window_behavior(mode)
+                });
+                let selected = behavior_shell.settings.current.borrow().window_behavior().index();
+                updating.set(true);
+                row.set_selected(selected);
+                updating.set(false);
+                behavior_shell.refresh_tray_window_policy();
+            });
         }
         #[cfg(not(target_os = "macos"))]
         tray_icon_row.set_visible(settings.tray_enabled);

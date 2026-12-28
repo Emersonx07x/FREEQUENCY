@@ -8017,3 +8017,96 @@ msgstr ""
 
 msgid "Play disc"
 msgstr ""
+
+msgid "Modules"
+msgstr ""
+
+msgid "Control optional work without removing saved files or changing playback quality."
+msgstr ""
+
+msgid "Automatic artwork downloads"
+msgstr ""
+
+msgid "Fetch artwork for the library in the background."
+msgstr ""
+
+msgid "Automatic lyrics downloads"
+msgstr ""
+
+msgid "Fetch lyrics for the library in the background."
+msgstr ""
+
+msgid "Background services"
+msgstr ""
+
+msgid "Monitoring indicates a scheduled service, not continuous activity."
+msgstr ""
+
+msgid "Automatic cover mosaics"
+msgstr ""
+
+msgid "Whole-library analysis"
+msgstr ""
+
+msgid "Pending metadata writes"
+msgstr ""
+
+msgid "Automatic artwork and lyrics downloads"
+msgstr ""
+
+msgid "Download rules"
+msgstr ""
+
+msgid "Initializing"
+msgstr ""
+
+msgid "Waiting for dependencies"
+msgstr ""
+
+msgid "Monitoring"
+msgstr ""
+
+msgid "Window behavior"
+msgstr ""
+
+msgid "Standard"
+msgstr ""
+
+msgid "Tray only when minimized"
+msgstr ""
+
+msgid "Tray only"
+msgstr ""
+
+msgid "Restore window"
+msgstr ""
+
+msgid "Audio monitoring"
+msgstr ""
+
+msgid "Show/hide audio monitoring"
+msgstr ""
+
+msgid "Show/hide equalizer"
+msgstr ""
+
+msgid "Import original lyrics"
+msgstr ""
+
+msgid "Import translation"
+msgstr ""
+
+msgid "Translation language (e.g. pt)"
+msgstr ""
+
+msgid "Translation"
+msgstr ""
+
+msgid "Import lyrics from file"
+msgstr ""
+
+msgid "Both lyric fields must contain supported plain or line-timed lyrics. Existing rich lyrics cannot be overwritten here."
+msgstr ""
+
+msgid "Bilingual lyrics will be saved in a separate file; embedding is unavailable for this track."
+msgstr ""

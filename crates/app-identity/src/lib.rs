@@ -50,12 +50,29 @@ pub const PROJECT_NAME: &str = identity::PROJECT_NAME;
 /// Which releases the build follows.
 pub const CHANNEL: &str = identity::CHANNEL;
 
-/// The GitHub repository whose releases the build updates from. Nightly builds are released
-/// from a repository of their own; the development app follows the stable releases.
-#[cfg(feature = "nightly")]
-pub const RELEASES_REPOSITORY: &str = "rufin-app/rufin-nightly";
-#[cfg(not(feature = "nightly"))]
-pub const RELEASES_REPOSITORY: &str = "rufin-app/rufin";
+/// The independent FREEQUENCY release origin. Experimental channels remain disabled.
+pub const RELEASES_REPOSITORY: &str = "Emersonx07x/FREEQUENCY";
+
+/// Canonical stable versions only: X.Y.Z, with no prefix, suffix or leading zero.
+#[must_use]
+pub fn stable_release_version(version: &str) -> bool {
+    let parts: Vec<_> = version.split('.').collect();
+    parts.len() == 3
+        && parts.iter().all(|part| {
+            !part.is_empty()
+                && (part.len() == 1 || !part.starts_with('0'))
+                && part.bytes().all(|byte| byte.is_ascii_digit())
+                && part.parse::<u64>().is_ok()
+        })
+}
+
+/// Canonical human-readable release URL for a stable FREEQUENCY release.
+#[must_use]
+pub fn stable_release_tag_url(version: &str) -> Option<String> {
+    stable_release_version(version).then(|| {
+        format!("https://github.com/{RELEASES_REPOSITORY}/releases/tag/v{version}")
+    })
+}
 
 /// The project name of the app those releases install; its Windows installer is named after it.
 #[cfg(feature = "nightly")]

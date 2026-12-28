@@ -16,6 +16,7 @@ build = "build.rs"
 [features]
 development = ["app-identity/development"]
 nightly = ["app-identity/nightly"]
+windows-update-candidate = ["rufin-core/windows-update-candidate", "windows-updater/windows-update-candidate"]
 
 [[bin]]
 name = "rufin"

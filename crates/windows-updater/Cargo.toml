@@ -14,18 +14,27 @@ publish.workspace = true
 name = "windows_updater"
 path = "src/lib.rs"
 
+[features]
+default = []
+# Development-only backend. This feature does not enable update installation.
+windows-update-candidate = [
+    "dep:app-identity", "dep:directories", "dep:serde", "dep:serde_json",
+    "dep:thiserror", "dep:parking_lot", "dep:reqwest", "dep:sha2",
+    "dep:windows-registry",
+]
+
 [dependencies]
-app-identity.workspace = true
-directories.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-parking_lot.workspace = true
+app-identity = { workspace = true, optional = true }
+directories = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+parking_lot = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-reqwest = { workspace = true, features = ["blocking", "json"] }
-sha2.workspace = true
-windows-registry.workspace = true
+reqwest = { workspace = true, optional = true, features = ["blocking", "json"] }
+sha2 = { workspace = true, optional = true }
+windows-registry = { workspace = true, optional = true }
 
 [dev-dependencies]
 sha2.workspace = true

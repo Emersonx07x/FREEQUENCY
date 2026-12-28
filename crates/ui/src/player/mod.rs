@@ -73,6 +73,8 @@ pub struct PlayerUi {
     pub controls: PlaybackState,
     pub lyrics: LyricsState,
     playback: RefCell<Option<SelectedPlaybackState>>,
+    // Optional inline meter, synchronized with transport and surface events.
+    peak_meter_refresh: RefCell<Option<Rc<dyn Fn()>>>,
     queue: RefCell<QueueState>,
     /// The room this player follows, and the queue cells that show it by their positions.
     room: RefCell<Option<rufin_core::room::RoomView>>,
@@ -101,6 +103,7 @@ impl PlayerUi {
             controls,
             lyrics,
             playback: RefCell::new(None),
+            peak_meter_refresh: RefCell::new(None),
             queue: RefCell::new(QueueState::new()),
             room: RefCell::new(None),
             room_cells: RefCell::new(Vec::new()),
@@ -139,6 +142,9 @@ impl PlayerUi {
     }
     pub fn replace_player(&self, player: PlaybackView) {
         let mut playback = self.playback.borrow_mut();
+        let was_playing = playback.as_ref().is_some_and(|state|
+            state.player.transport.effective_state() == playback::TransportStatus::Playing);
+        let playing = player.transport.effective_state() == playback::TransportStatus::Playing;
         let previous_uri = playback
             .as_ref()
             .and_then(|playback| playback.player.transport.current.as_ref())
@@ -163,6 +169,9 @@ impl PlayerUi {
             }
         }
         drop(playback);
+        if was_playing != playing {
+            self.refresh_peak_meter();
+        }
         self.controls.output_check.send_if_modified(|shown| {
             let changed = *shown != check;
             *shown = check;
@@ -238,6 +247,13 @@ impl PlayerUi {
 
     pub fn clear_player(&self) {
         self.playback.borrow_mut().take();
+        self.refresh_peak_meter();
+    }
+
+    fn refresh_peak_meter(&self) {
+        if let Some(refresh) = self.peak_meter_refresh.borrow().as_ref() {
+            refresh();
+        }
     }
     pub fn waveform(&self) -> Option<WaveformProjection> {
         self.playback
