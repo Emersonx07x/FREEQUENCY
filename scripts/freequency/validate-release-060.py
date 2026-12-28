@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 EXE = f"FREEQUENCY-{VERSION}-setup.exe"
 
 def read(path):
@@ -31,7 +31,7 @@ regressions = read(".github/workflows/freequency-regressions.yml")
 for document in (workflow, regressions):
     assert "workflow_dispatch:" in document
     assert "validate-source.py" in document and "validate-stage-030.py" in document
-    assert "validate-release-050.py" in document
+    assert "validate-release-060.py" in document
     assert "msgfmt --check --check-format" in document
     assert "Restore Rust build cache" in document and "Save Rust build cache" in document
 assert "run: bash scripts/freequency/test-release-windows.sh" not in workflow and "run_regression_tests" not in workflow
@@ -46,7 +46,7 @@ assert "Build unsigned installer" not in regressions and "Upload installer" not 
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
 assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
-assert "FREEQUENCY-0.5.0-dev-Windows-x64" in workflow
+assert "FREEQUENCY-0.6.0-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
 
@@ -960,7 +960,7 @@ assert 'package == "Windows installer"' in style_gate
 assert "self.sync_refined_progress_style();" in bottom
 assert "shell.sync_refined_progress_style();" in read("crates/ui/src/player/fullscreen.rs")
 assert (ROOT / "freequency/design/playback-bar-2.0-recolhida-expandida-referencia.png").is_file()
-print("PASS: 0.5.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
+print("PASS: 0.6.0 refined adaptive seek rail scoped to the desktop Windows installer; stable scale geometry and high-contrast fallback. Native rendering pending.")
 
 # Desktop dock geometry is decided from the window once; content uses the
 # resulting dock width, not the full window or the previous GTK allocation.
@@ -1235,3 +1235,15 @@ assert "editor.lyrics.active.set(false)" in desktop_lyrics
 assert "self.model.replace(model);\n        self.lyrics.reset();" in metadata_ui
 assert metadata_ui.count("lyrics::activate(&editor)") >= 2
 print("PASS: lyrics editor retry after cancelled save and reset before rebind refresh. Native interaction pending.")
+
+
+# Music Experience checkpoint 1: shared grid, existing density and hover preferences.
+assert 'self.surface.remove_css_class("display-no-hover")' in grid_cells
+assert 'self.surface.add_css_class("display-no-hover")' in grid_cells
+assert "gridview.album-grid.display-no-hover > child:hover:not(:selected)" in css
+assert "gridview.album-grid > child:selected:not(.collection-grid-empty)" in css
+assert "freequency_library_grid_respects_all_existing_density_preferences" in grid_cells
+assert "run_filter ui freequency_library_grid_" in test_runner
+assert "run_filter ui collection_grid_columns_follow_the_shared_card_width_band" in test_runner
+assert "\n  push:" not in regressions
+print("PASS: adaptive collection grid tint, existing hover preference, preserved focus and density regression coverage (source checks only).")

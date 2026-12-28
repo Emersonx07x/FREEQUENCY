@@ -1178,6 +1178,31 @@ flowbox.album-grid > flowboxchild:focus-visible:not(:selected) {
   background-color: transparent;
 }
 
+/* Adaptive Library Grid: scope the tint to realized, interactive GridView slots.
+   The existing accent and selection outlines stay semantic; the artwork is untouched.
+   Flowboxes and grouped artist rows retain their existing behavior for now. */
+gridview.album-grid > child:selected:not(.collection-grid-empty) {
+  background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
+gridview.album-grid:not(.display-no-hover) > child:hover:not(:selected):not(:disabled):not(.collection-grid-empty) {
+  background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
+gridview.album-grid.display-no-hover > child:hover:not(:selected) {
+  background-color: transparent;
+}
+gridview.album-grid.display-no-hover > child:selected:hover:not(.collection-grid-empty) {
+  background-color: color-mix(in srgb, var(--accent-bg-color) var(--freequency-surface-tint), transparent);
+}
+@media (prefers-contrast: more) {
+  gridview.album-grid > child:selected:not(.collection-grid-empty),
+  gridview.album-grid.display-no-hover > child:selected:hover:not(.collection-grid-empty) {
+    background-color: transparent;
+  }
+  gridview.album-grid:not(.display-no-hover) > child:hover:not(:selected):not(:disabled):not(.collection-grid-empty) {
+    background-color: color-mix(in srgb, currentColor 8%, transparent);
+  }
+}
+
 /* Compact file-format badges: subdued, readable colors independent of the current
    album accent. The text is always the actual reported format, not a quality score. */
 label.freequency-format-badge {

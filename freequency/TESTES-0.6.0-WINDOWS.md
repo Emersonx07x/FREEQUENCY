@@ -1,0 +1,29 @@
+# FREEQUENCY 0.6.0-dev — checklist incremental Windows
+
+A checklist [0.5.0](TESTES-0.5.0-WINDOWS.md) permanece obrigatória, incluindo
+reprodução, letras bilíngues, dock, bandeja e persistência. Este documento
+acrescenta critérios da Music Experience, não substitui os anteriores.
+
+## Adaptive Library Grid — checkpoint 1
+
+- [ ] Testar os filtros `freequency_library_grid_` e
+  `collection_grid_columns_follow_the_shared_card_width_band` no gate.
+- [ ] Abrir grades de álbuns, artistas e playlists; confirmar capa quadrada,
+  seleção, foco via teclado, menu contextual e ações de reprodução existentes.
+- [ ] Alternar as quatro densidades e três espaçamentos; redimensionar janela,
+  recolher laterais e verificar 100%, 125%, 150%, 200% de DPI e ultrawide.
+- [ ] Alternar a preferência de destaque ao passar o mouse, verificar
+  persistência, ausência de preenchimento em hover desativado e contorno
+  de seleção/foco preservados. Verificar conteúdo ainda não carregado.
+- [ ] Alternar tema/cor da capa, intensidade e alto contraste; não alterar
+  pixels da arte nem ocultar texto, foco, controles ou estado de reprodução.
+- [ ] Confirmar que agrupamentos de artista, listas e flowboxes conservam
+  seus comportamentos anteriores neste checkpoint.
+- [ ] Comparar responsividade e consumo com a 0.5.0 em biblioteca sintética
+  grande; não presumir ganho de desempenho com a mudança de estilo.
+- [ ] Incorporar e retestar correções homologadas da 0.5.0 antes de
+  consolidar candidato. Aguardar autorização explícita para build GitHub.
+
+Os próximos checkpoints expandirão esta checklist à medida que o código
+for preparado. Todos os testes interativos e compilação Rust permanecem
+pendentes nesta etapa.

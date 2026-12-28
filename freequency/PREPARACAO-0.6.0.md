@@ -1,0 +1,66 @@
+# FREEQUENCY 0.6.0-dev — Music Experience
+
+## Checkpoint 1 — preparação paralela e Adaptive Library Grid
+
+Base local: `6ecdbd3` (árvore `ecc330952975e4c43d74be5a9c85aa3f72592d88`),
+equivalente ao commit remoto `e83219c` da CI #16 da 0.5.0-dev.
+A homologação da 0.5.0 segue prioritária e não depende desta branch. A
+0.6.0 trabalha em outra árvore local; nenhuma publicação ou compilação
+GitHub foi autorizada para esta etapa. O workflow continua manual e
+exige regressões do mesmo commit antes de gerar o instalador.
+
+### Infraestrutura preservada
+
+- Identidade de embalagem e artefato 0.6.0, sem alterar a versão upstream
+  das crates, Cargo.lock, banco, IDs, perfis ou licenças.
+- Todos os filtros da 0.5.0 e a verificação isolada do handshake são
+  preservados. O validador de release foi promovido para 060.
+- Correções futuras: preparar e validar primeiro na branch 0.5.0-dev;
+  incorporar commits selecionados na 0.6.0-dev após revisão de conflitos,
+  especialmente arquivos de versionamento e validação. Nunca reverter
+  mudanças da 0.6.0 por mesclar a branch de manutenção indiscriminadamente.
+  Registrar commit de origem/destino e repetir a cobertura afetada.
+- Não criar novo motor de áudio, índice, renderizador ou serviço residente.
+
+### Auditoria inicial da biblioteca
+
+- `grid_cells.rs` já possui `GtkGridView` virtualizado, células reutilizáveis,
+  largura por alocação, limites de colunas e compartilhamento de dimensões
+  com `artist_releases.rs`. `cards.rs` já calcula capas quadradas por largura.
+  Preservar estes caminhos, seleção, navegação por teclado e cache.
+- `DisplaySize` já oferece Compact, Default, Comfortable e Large, e
+  `DisplaySpacing` oferece três espaçamentos. Não reduzir as quatro opções
+  existentes nem migrar preferências para obter as densidades aprovadas.
+- Primeiro refinamento limitado ao GridView padrão: cor adaptativa sem
+  pintar a arte, seleção com contorno existente e destaque de hover
+  respeitando a preferência `hover_highlight`. Sem timers, animações,
+  geometria adicional ou alteração de reprodução. Alto contraste mantém
+  contorno sem fundo adaptativo; foco de teclado permanece independente.
+  Grupos de artista e flowboxes conservam aparência anterior nesta etapa.
+- Dois filtros novos no gate (teste existente de limites e novo teste de
+  todas as combinações de tamanho/espaçamento até 7680 px lógicos): 60
+  filtros em dez pacotes, mais o handshake isolado. Três validadores
+  estáticos, sintaxe shell e uma simulação aritmética em Python de 92.160
+  combinações passaram; não equivalem a execução Rust/Gtk/Windows.
+- [Referência visual aprovada do Recognition Dock](design/recognition-dock-2.0-referencia-aprovada.png)
+  preservada exclusivamente para documentação. A capa e o escorpião
+  ilustrativos não substituem os recursos oficiais do player.
+- Não incorporar automaticamente o WIP preservado em
+  `recovery/album-disc-collapse-wip`: é uma alteração anterior não
+  homologada, requer auditoria de seleção, filas, índice e persistência.
+
+### Sequência indicativa após a base
+
+1. Completar consistência de cartões, filtros, colunas e posição/seleção
+   em todas as superfícies; auditar agrupamento reversível de edições.
+2. Artistas, álbuns e pastas, preservando arquivos e banco.
+3. Metadata Editor, Lyrics Editor e experiência de letras, respeitando
+   letras bilíngues já incorporadas na 0.5.0.
+4. Playlists inteligentes, Em Execução e Artist Media Manager.
+5. Rádio e Recognition Dock aprovados; captura acústica condicionada a
+   prova de conceito, fornecedor, consentimento, privacidade e custo.
+6. Consolidação, regressões, testes Windows e aprovação antes de publicar
+   ou acionar o workflow.
+
+Não equivale a uma entrega concluída. Critérios de aceite visual e
+funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.

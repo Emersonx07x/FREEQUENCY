@@ -85,7 +85,7 @@ endif()
 string(REGEX REPLACE [=[^version = "([^"]+)".*]=] "\\1" RUFIN_VERSION
   "${RUFIN_VERSION_LINE}")
 if(RUFIN_BUILD_IDENTITY STREQUAL "stable" OR RUFIN_BUILD_IDENTITY STREQUAL "development")
-  set(RUFIN_VERSION "0.5.0") # FREEQUENCY version; keep the upstream Cargo.lock intact.
+  set(RUFIN_VERSION "0.6.0") # FREEQUENCY version; keep the upstream Cargo.lock intact.
 endif()
 if(NOT RUFIN_NIGHTLY_VERSION STREQUAL "")
   if(NOT RUFIN_NIGHTLY_VERSION MATCHES [=[^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$]=])

@@ -4,13 +4,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
-export RUFIN_VERSION=0.5.0
+export RUFIN_VERSION=0.6.0
 export CMAKE_GENERATOR=Ninja
 # Match the installer build-info inputs for this exact commit. Otherwise
 # build-info and dependent crates are invalidated when the installer starts.
 export RUFIN_PACKAGE="Windows installer"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
-export RUFIN_COMMIT="${commit}-freequency-v0.5.0"
+export RUFIN_COMMIT="${commit}-freequency-v0.6.0"
 # List tests once per package, then preserve each existing isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
 declare -a packages=()
@@ -27,6 +27,8 @@ run_filter rufin-core every_setting_is_a_choice_or_state
 run_filter rufin-core freequency_connect_shortcuts_
 run_filter ui freequency_panel_edge_
 run_filter ui freequency_album_
+run_filter ui freequency_library_grid_
+run_filter ui collection_grid_columns_follow_the_shared_card_width_band
 run_filter ui bottom_player_actions_
 run_filter ui freequency_dock_
 run_filter lyrics freequency_local_lyrics_

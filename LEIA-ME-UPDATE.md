@@ -1,6 +1,6 @@
 # FREEQUENCY 0.3.0 — Candidato para compilação Windows x64
 
-> **Registro histórico da 0.3.0.** Para a versão de desenvolvimento atual, 0.5.0-dev, consulte o [changelog consolidado](freequency/CHANGELOG-0.5.0.md) e a [checklist Windows](freequency/TESTES-0.5.0-WINDOWS.md). Não siga os passos antigos de compilação para o novo candidato.
+> **Registro histórico da 0.3.0.** Para a preparação local 0.6.0-dev, consulte [Music Experience](freequency/PREPARACAO-0.6.0.md) e a [checklist incremental Windows](freequency/TESTES-0.6.0-WINDOWS.md); a 0.5.0-dev permanece em estabilização independente. Não siga os passos antigos de compilação para o novo candidato.
 
 Este é um pacote **cumulativo de atualização de código-fonte**, não um instalador. Inclui as alterações das etapas anteriores desde a base 0.2.0, incluindo as da 0.2.1. A compilação ainda precisa ser feita no seu repositório e os testes no Windows ainda estão pendentes.
 

@@ -251,6 +251,13 @@ impl CollectionGridProjection {
             return;
         }
         self.display.replace(settings.clone());
+        // The recycled grid owns its hover preference, not the individual cells.
+        // Keep keyboard focus and selection independent of pointer highlighting.
+        if settings.hover_highlight {
+            self.surface.remove_css_class("display-no-hover");
+        } else {
+            self.surface.add_css_class("display-no-hover");
+        }
         (self.apply_display)(settings);
         self.fit_allocation(self.surface.width());
     }
@@ -1224,6 +1231,42 @@ impl CollectionGridFieldCell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_library_grid_respects_all_existing_density_preferences() {
+        use rufin_core::settings::layout::{DisplaySettings, DisplaySize, DisplaySpacing};
+
+        for size in DisplaySize::ALL {
+            for grid_spacing in DisplaySpacing::ALL {
+                let settings = DisplaySettings {
+                    size,
+                    grid_spacing,
+                    ..Default::default()
+                };
+                let (minimum, maximum, inset) = grid_dimensions(&settings);
+                let minimum_slot = minimum + 2 * inset;
+                let maximum_slot = maximum + 2 * inset;
+                let mut previous = 0;
+                for available in 1..=7_680 {
+                    let columns = grid_column_count(available, &settings);
+                    assert!(columns >= 1);
+                    assert!(columns >= previous);
+                    assert!(columns <= (available / minimum_slot).max(1) as usize);
+                    let requested = ((available + maximum_slot - 1) / maximum_slot).max(1);
+                    assert_eq!(
+                        columns,
+                        requested.min((available / minimum_slot).max(1)) as usize
+                    );
+                    previous = columns;
+                }
+                assert_eq!(collection_grid_column_limit(0, 20, 20, &settings), 1);
+                assert_eq!(
+                    collection_grid_column_limit(640, 20, 20, &settings),
+                    grid_column_count(600, &settings) as u32
+                );
+            }
+        }
+    }
 
     #[test]
     fn collection_grid_columns_follow_the_shared_card_width_band() {
