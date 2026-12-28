@@ -958,6 +958,33 @@ mod tests {
         s
     }
     #[test]
+    fn freequency_stale_reorder_preserves_queue() {
+        let mut s = sequence(4);
+        let removed = s.id_at(2).unwrap();
+        s.remove(&QueueSelection::Occurrences(vec![removed.0]));
+        s.take_persistence();
+        let order = s.order.clone();
+        let ordinary = s.ordinary.clone();
+        let current = s.selected_index;
+        let selection = QueueSelection::Positions(vec![0]);
+        for target in [
+            QueueReorderTarget::BeforeOccurrence(removed.0),
+            QueueReorderTarget::AfterOccurrence(removed.0),
+            QueueReorderTarget::Before(99),
+            QueueReorderTarget::After(99),
+        ] {
+            s.reorder(&selection, &target);
+            assert_eq!(s.order, order);
+            assert_eq!(s.ordinary, ordinary);
+            assert_eq!(s.selected_index, current);
+            assert!(s.take_persistence().is_none());
+        }
+        s.reorder(&selection, &QueueReorderTarget::End);
+        assert_eq!(s.order.last(), order.first());
+        assert!(s.take_persistence().is_some());
+    }
+
+    #[test]
     fn source_refresh_is_limited_to_shown_queue_rows() {
         let mut s = Sequence::new();
         let mut batch = page(0, 3);
