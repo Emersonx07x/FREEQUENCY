@@ -72,6 +72,14 @@ pub struct SidebarRouteItemSettings {
 }
 pub use library::SidebarPin;
 
+/// A custom navigation order, scoped to a selected library and sibling group.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SidebarPlaylistOrder {
+    pub source_id: Option<SourceId>,
+    pub parent_id: Option<String>,
+    pub entries: Vec<String>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SidebarSettings {
     #[serde(default = "default_sidebar_route_items")]
@@ -86,6 +94,8 @@ pub struct SidebarSettings {
     pub playlist_tree_expanded: bool,
     #[serde(default)]
     pub expanded_playlist_folders: Vec<String>,
+    #[serde(default)]
+    pub playlist_tree_orders: Vec<SidebarPlaylistOrder>,
     #[serde(default = "default_true")]
     pub pins_visible: bool,
     #[serde(default)]
@@ -107,6 +117,7 @@ impl Default for SidebarSettings {
             route_separators_visible: true,
             playlist_tree_expanded: false,
             expanded_playlist_folders: Vec::new(),
+            playlist_tree_orders: Vec::new(),
             pins_visible: true,
             pins: Vec::new(),
             playlist_pin_imported_sources: Vec::new(),
@@ -164,6 +175,57 @@ impl SidebarSettings {
             self.expanded_playlist_folders.retain(|stored| stored != id);
         }
         true
+    }
+
+    /// Store the visible sibling order without discarding temporarily absent entries.
+    /// Ordering is a navigation preference, not a playlist/folder mutation.
+    pub fn set_playlist_tree_order(
+        &mut self,
+        source_id: Option<SourceId>,
+        parent_id: Option<String>,
+        visible: Vec<String>,
+    ) -> bool {
+        let mut seen = HashSet::new();
+        if visible.is_empty() || visible.iter().any(|id| id.is_empty() || !seen.insert(id)) {
+            return false;
+        }
+        let existing = self.playlist_tree_orders.iter_mut().find(|group|
+            group.source_id == source_id && group.parent_id == parent_id);
+        if let Some(group) = existing {
+            // Replace visible slots; retain absent siblings at their existing positions.
+            let mut next = visible.iter().cloned();
+            let mut merged = Vec::new();
+            for id in &group.entries {
+                if seen.contains(id) {
+                    if let Some(replacement) = next.next() {
+                        merged.push(replacement);
+                    }
+                } else {
+                    merged.push(id.clone());
+                }
+            }
+            merged.extend(next);
+            if group.entries == merged {
+                return false;
+            }
+            group.entries = merged;
+        } else {
+            self.playlist_tree_orders.push(SidebarPlaylistOrder {
+                source_id, parent_id, entries: visible,
+            });
+        }
+        true
+    }
+
+    pub fn reset_playlist_tree_order(
+        &mut self,
+        source_id: Option<&SourceId>,
+        parent_id: Option<&str>,
+    ) -> bool {
+        let before = self.playlist_tree_orders.len();
+        self.playlist_tree_orders.retain(|group|
+            group.source_id.as_ref() != source_id || group.parent_id.as_deref() != parent_id);
+        before != self.playlist_tree_orders.len()
     }
 
     pub fn set_route_separator_before(&mut self, item: SidebarRouteItem, present: bool) -> bool {
@@ -314,6 +376,15 @@ impl SidebarSettings {
         let mut seen_folders = HashSet::new();
         self.expanded_playlist_folders
             .retain(|id| !id.is_empty() && seen_folders.insert(id.clone()));
+        let mut seen_order_groups = HashSet::new();
+        self.playlist_tree_orders.retain_mut(|group| {
+            let mut seen = HashSet::new();
+            group.entries.retain(|id| !id.is_empty() && seen.insert(id.clone()));
+            !group.entries.is_empty()
+                && group.parent_id.as_ref().is_none_or(|id| !id.is_empty())
+                && group.source_id.as_ref().is_none_or(|id| !id.as_str().is_empty())
+                && seen_order_groups.insert((group.source_id.clone(), group.parent_id.clone()))
+        });
         let mut seen_boundaries = HashSet::new();
         self.route_separators_before
             .retain(|anchor| seen_boundaries.insert(*anchor));
@@ -371,6 +442,26 @@ impl SidebarSettings {
             }
         }
         self.pins = pins;
+        let mut moved_orders = Vec::new();
+        self.playlist_tree_orders.retain(|group| {
+            if group.source_id.as_ref() == Some(from) {
+                moved_orders.push(group.clone());
+                false
+            } else {
+                true
+            }
+        });
+        for mut group in moved_orders {
+            group.source_id = Some(into.clone());
+            if let Some(existing) = self.playlist_tree_orders.iter_mut().find(|existing|
+                existing.source_id == group.source_id && existing.parent_id == group.parent_id
+            ) {
+                let mut seen = existing.entries.iter().cloned().collect::<HashSet<_>>();
+                existing.entries.extend(group.entries.into_iter().filter(|id| seen.insert(id.clone())));
+            } else {
+                self.playlist_tree_orders.push(group);
+            }
+        }
         let imported = self.playlist_pin_imported_sources.contains(from);
         self.playlist_pin_imported_sources
             .retain(|source| source != from);
@@ -660,6 +751,49 @@ mod tests {
         assert!(restored.set_playlist_folder_expanded("stable-folder", false));
         assert!(restored.expanded_playlist_folders.is_empty());
         assert_eq!(restored.route_items, old.route_items);
+    }
+
+    #[test]
+    fn freequency_sidebar_tree_order_migration_roundtrip_and_scoped_reset() {
+        let mut legacy = serde_json::to_value(SidebarSettings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("playlist_tree_orders");
+        let mut settings: SidebarSettings = serde_json::from_value(legacy).unwrap();
+        assert!(settings.playlist_tree_orders.is_empty());
+        let a = SourceId::new("a");
+        let b = SourceId::new("b");
+        assert!(settings.set_playlist_tree_order(Some(a.clone()), None,
+            vec!["a".into(), "absent".into(), "b".into()]));
+        assert!(settings.set_playlist_tree_order(Some(a.clone()), None,
+            vec!["b".into(), "a".into(), "new".into()]));
+        assert_eq!(settings.playlist_tree_orders[0].entries, vec!["b","absent","a","new"]);
+        assert!(settings.set_playlist_tree_order(Some(b.clone()), None, vec!["other".into()]));
+        assert!(settings.set_playlist_tree_order(Some(a.clone()), Some("folder".into()), vec!["a".into()]));
+        assert!(!settings.set_playlist_tree_order(Some(a.clone()), None, vec!["a".into(),"a".into()]));
+        let encoded = serde_json::to_string(&settings).unwrap();
+        let mut restored: SidebarSettings = serde_json::from_str(&encoded).unwrap();
+        restored.sanitize();
+        assert_eq!(restored, settings);
+        assert!(restored.reset_playlist_tree_order(Some(&a), None));
+        assert_eq!(restored.playlist_tree_orders.len(), 2);
+        assert!(!restored.reset_playlist_tree_order(Some(&a), None));
+    }
+
+    #[test]
+    fn freequency_sidebar_tree_order_sanitize_and_source_merge() {
+        let a = SourceId::new("a");
+        let b = SourceId::new("b");
+        let mut settings = SidebarSettings::default();
+        assert!(settings.set_playlist_tree_order(Some(a.clone()), None, vec!["x".into(),"y".into()]));
+        assert!(settings.set_playlist_tree_order(Some(b.clone()), None, vec!["y".into(),"z".into()]));
+        settings.playlist_tree_orders[0].entries.extend(["x".into(), "".into()]);
+        settings.playlist_tree_orders.push(settings.playlist_tree_orders[0].clone());
+        settings.sanitize();
+        assert_eq!(settings.playlist_tree_orders.len(), 2);
+        assert_eq!(settings.playlist_tree_orders[0].entries, vec!["x","y"]);
+        settings.move_source(&a, &b);
+        assert_eq!(settings.playlist_tree_orders.len(), 1);
+        assert_eq!(settings.playlist_tree_orders[0].source_id, Some(b));
+        assert_eq!(settings.playlist_tree_orders[0].entries, vec!["y","z","x"]);
     }
 
     #[test]

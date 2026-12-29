@@ -392,6 +392,7 @@ impl Shell {
         if previous.sidebar != current.sidebar {
             let mut prior_sidebar = previous.sidebar.clone();
             prior_sidebar.expanded_playlist_folders = current.sidebar.expanded_playlist_folders.clone();
+            prior_sidebar.playlist_tree_orders = current.sidebar.playlist_tree_orders.clone();
             if prior_sidebar == current.sidebar {
                 super::playlist_tree::PlaylistTree::sync(self);
             } else {

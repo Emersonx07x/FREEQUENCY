@@ -5,9 +5,10 @@ use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 use adw::prelude::*;
 use gtk::{gio, glib};
 use library::{Item, PlaylistFolderKey, SidebarPlaylistEntry, SourceKey};
-use localization::tr;
-use rufin_core::{route::Route, settings::SidebarRouteItem};
-use crate::widgets::{media_drag::{MediaDragSource, media_drag_source}, selection::PlayTarget};
+use localization::{msgid, tr};
+use sources::SourceId;
+use rufin_core::{route::Route, settings::{SidebarRouteItem, SidebarSettings}};
+use crate::widgets::{media_drag::{MediaDragSource, media_drag_source}, selection::PlayTarget, interactions::ContextMenuSurface};
 use super::{Shell, layout::ResolvedLeftSidebarMode};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -29,18 +30,30 @@ impl TreeRow {
     }
 }
 
-fn project(entries: &[SidebarPlaylistEntry], opened: &[String], query: &str) -> Vec<TreeRow> {
+/// Stable order IDs distinguish folder, smart and regular playlist object IDs.
+fn order_id(entry: &SidebarPlaylistEntry) -> String {
+    let kind = match entry.item {
+        Item::PlaylistFolder(_) => "folder",
+        Item::Smart(_) => "smart",
+        _ => "playlist",
+    };
+    format!("{kind}:{}", entry.object_id)
+}
+
+fn project(
+    entries: &[SidebarPlaylistEntry],
+    settings: &SidebarSettings,
+    source: Option<&SourceId>,
+    query: &str,
+) -> Vec<TreeRow> {
     let query = names::folded(query.trim());
     let matches = |entry: &SidebarPlaylistEntry| {
         query.is_empty() || names::folded(&entry.name).contains(query.as_str())
     };
-    let mut folders = Vec::new();
     let mut roots = Vec::new();
     let mut members: HashMap<PlaylistFolderKey, Vec<&SidebarPlaylistEntry>> = HashMap::new();
     for entry in entries {
-        if matches!(entry.item, Item::PlaylistFolder(_)) {
-            folders.push(entry);
-        } else if entry.folders.is_empty() {
+        if matches!(entry.item, Item::PlaylistFolder(_)) || entry.folders.is_empty() {
             roots.push(entry);
         } else {
             for key in &entry.folders {
@@ -48,30 +61,72 @@ fn project(entries: &[SidebarPlaylistEntry], opened: &[String], query: &str) -> 
             }
         }
     }
-    let order = |rows: &mut Vec<&SidebarPlaylistEntry>| {
-        rows.sort_by_cached_key(|entry| (names::folded(&entry.name), entry.object_id.clone()));
+    // Construct ranks once, not on each comparison. Unranked new entries follow
+    // existing custom ones in the same default folders-first/alphabetical order.
+    let ranks = settings.playlist_tree_orders.iter()
+        .filter(|group| group.source_id.as_ref() == source)
+        .map(|group| (group.parent_id.as_deref(), group.entries.iter().enumerate()
+            .map(|(index, id)| (id.as_str(), index)).collect::<HashMap<_, _>>()))
+        .collect::<HashMap<_, _>>();
+    let order = |rows: &mut Vec<&SidebarPlaylistEntry>, parent: Option<&str>| {
+        let group = ranks.get(&parent);
+        rows.sort_by_cached_key(|entry| {
+            let id = order_id(entry);
+            let rank = group.and_then(|ranks| ranks.get(id.as_str())).copied().unwrap_or(usize::MAX);
+            (rank, !matches!(entry.item, Item::PlaylistFolder(_)), names::folded(&entry.name), id)
+        });
     };
-    order(&mut folders);
-    order(&mut roots);
+    order(&mut roots, None);
     let mut rows = Vec::new();
-    for folder in folders {
-        let Item::PlaylistFolder(key) = folder.item else { continue };
-        let mut children = members.remove(&key).unwrap_or_default();
-        order(&mut children);
-        let own_match = matches(folder);
-        if !own_match && !children.iter().any(|entry| matches(entry)) {
-            continue;
-        }
-        let expanded = !query.is_empty() || opened.contains(&folder.object_id);
-        rows.push(TreeRow { entry: folder.clone(), parent: None, expanded, filtering: !query.is_empty() });
-        if expanded {
-            rows.extend(children.into_iter().filter(|entry| own_match || matches(entry))
-                .map(|entry| TreeRow { entry: entry.clone(), parent: Some(key), expanded: false, filtering: false }));
+    for entry in roots {
+        if let Item::PlaylistFolder(key) = entry.item {
+            let mut children = members.remove(&key).unwrap_or_default();
+            order(&mut children, Some(&entry.object_id));
+            let own_match = matches(entry);
+            if !own_match && !children.iter().any(|entry| matches(entry)) {
+                continue;
+            }
+            let expanded = !query.is_empty() || settings.expanded_playlist_folders.contains(&entry.object_id);
+            rows.push(TreeRow { entry: entry.clone(), parent: None, expanded, filtering: !query.is_empty() });
+            if expanded {
+                rows.extend(children.into_iter().filter(|entry| own_match || matches(entry))
+                    .map(|entry| TreeRow { entry: entry.clone(), parent: Some(key), expanded: false, filtering: false }));
+            }
+        } else if matches(entry) {
+            rows.push(TreeRow { entry: entry.clone(), parent: None, expanded: false, filtering: false });
         }
     }
-    rows.extend(roots.into_iter().filter(|entry| matches(entry))
-        .map(|entry| TreeRow { entry: entry.clone(), parent: None, expanded: false, filtering: false }));
     rows
+}
+
+#[derive(Clone, Copy)]
+enum OrderChange { Up, Down, First, Last, Reset }
+
+fn move_sibling(ids: &mut Vec<String>, id: &str, change: OrderChange) -> bool {
+    let Some(index) = ids.iter().position(|entry| entry == id) else { return false };
+    let next = match change {
+        OrderChange::Up => index.saturating_sub(1),
+        OrderChange::Down => (index + 1).min(ids.len().saturating_sub(1)),
+        OrderChange::First => 0,
+        OrderChange::Last => ids.len().saturating_sub(1),
+        OrderChange::Reset => return false,
+    };
+    if index == next { return false; }
+    let entry = ids.remove(index);
+    ids.insert(next, entry);
+    true
+}
+
+fn source_id(shell: &Shell) -> Option<SourceId> {
+    shell.products.source.selected_library().map(|selected| selected.source_id)
+}
+
+fn parent_id(entries: &[SidebarPlaylistEntry], parent: Option<PlaylistFolderKey>) -> Option<Option<String>> {
+    match parent {
+        None => Some(None),
+        Some(key) => entries.iter().find(|entry| entry.item == Item::PlaylistFolder(key))
+            .map(|entry| Some(entry.object_id.clone())),
+    }
 }
 
 /// One model and one virtualized view, retained while the sidebar is collapsed.
@@ -257,12 +312,15 @@ impl PlaylistTree {
             return;
         }
         let next = project(&self.entries.borrow(),
-            &shell.settings.current.borrow().sidebar.expanded_playlist_folders,
+            &shell.settings.current.borrow().sidebar,
+            source_id(shell).as_ref(),
             self.search.text().as_str());
         self.empty.set_label(&tr(if self.search.text().trim().is_empty() { "No playlists yet" } else { "No results" }));
         self.empty.set_visible(self.loaded.get() && next.is_empty());
         // Preserve unchanged prefix/suffix widgets and the scroller itself.
         let mut previous = self.projected.borrow_mut();
+        let selected_occurrence = previous.get(self.selection.selected() as usize)
+            .map(|row| (row.entry.item, row.parent, row.route()));
         if *previous != next {
             let prefix = previous.iter().zip(&next).take_while(|(a,b)| a == b).count();
             let suffix = previous[prefix..].iter().rev().zip(next[prefix..].iter().rev())
@@ -273,8 +331,65 @@ impl PlaylistTree {
             self.store.splice(prefix as u32, (previous.len()-prefix-suffix) as u32, &additions);
             *previous = next;
         }
+        let active = shell.navigation.routes.borrow().current().clone();
+        let retained = selected_occurrence.and_then(|(item, parent, route)| {
+            if route.as_ref() != Some(&active) { return None; }
+            previous.iter().position(|row| row.entry.item == item && row.parent == parent)
+        });
         drop(previous);
-        self.select_route(shell.navigation.routes.borrow().current());
+        if let Some(index) = retained {
+            self.selection.set_selected(index as u32);
+        } else {
+            self.select_route(&active);
+        }
+    }
+
+    fn append_order_actions(
+        &self, shell: &Rc<Shell>, occurrence: &TreeRow, surface: &ContextMenuSurface,
+    ) {
+        if !Self::enabled(shell) || !self.search.text().trim().is_empty() { return; }
+        let source = source_id(shell);
+        let Some(parent) = parent_id(&self.entries.borrow(), occurrence.parent) else { return };
+        let id = order_id(&occurrence.entry);
+        let rows = self.projected.borrow();
+        let siblings = rows.iter().filter(|row| row.parent == occurrence.parent).collect::<Vec<_>>();
+        let Some(index) = siblings.iter().position(|row| order_id(&row.entry) == id) else { return };
+        let count = siblings.len();
+        let custom = shell.settings.current.borrow().sidebar.playlist_tree_orders.iter().any(|group|
+            group.source_id == source && group.parent_id == parent);
+        for (label, icon, enabled, change) in [
+            (msgid("Move up"), "rufin-go-up-symbolic", index > 0, OrderChange::Up),
+            (msgid("Move down"), "rufin-go-down-symbolic", index + 1 < count, OrderChange::Down),
+            (msgid("Move to top"), "rufin-go-up-symbolic", index > 0, OrderChange::First),
+            (msgid("Move to bottom"), "rufin-go-down-symbolic", index + 1 < count, OrderChange::Last),
+            (msgid("Restore alphabetical order"), "rufin-view-refresh-symbolic", custom, OrderChange::Reset),
+        ] {
+            let weak = Rc::downgrade(shell);
+            let source = source.clone();
+            let parent_key = occurrence.parent;
+            let id = id.clone();
+            surface.append_fixed_action_enabled(label, icon, enabled, move || {
+                let Some(shell) = weak.upgrade() else { return };
+                let tree = &shell.navigation_view.playlist_tree;
+                if source_id(&shell) != source || !Self::enabled(&shell)
+                    || !tree.search.text().trim().is_empty() { return; }
+                // Re-evaluate against current settings and catalog, not stale menu positions.
+                let entries = tree.entries.borrow().clone();
+                let Some(parent) = parent_id(&entries, parent_key) else { return };
+                let _ = shell.settings.update_app_settings("playlist tree order", |settings| {
+                    let rows = project(&entries, &settings.sidebar, source.as_ref(), "");
+                    let mut ids = rows.iter().filter(|row| row.parent == parent_key)
+                        .map(|row| order_id(&row.entry)).collect::<Vec<_>>();
+                    if !ids.contains(&id) { return false; }
+                    if matches!(change, OrderChange::Reset) {
+                        return settings.sidebar.reset_playlist_tree_order(source.as_ref(), parent.as_deref());
+                    }
+                    if !move_sibling(&mut ids, &id, change) { return false; }
+                    settings.sidebar.set_playlist_tree_order(source.clone(), parent, ids)
+                });
+                tree.render(&shell);
+            });
+        }
     }
 
     pub(super) fn select_route(&self, route: &Route) {
@@ -335,6 +450,7 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
     }
     let item = row.entry.item;
     let parent = row.parent;
+    let occurrence = row.clone();
     let weak = Rc::downgrade(shell);
     let open = Rc::new(move |target: &gtk::Widget, position| {
         let Some(shell) = weak.upgrade() else { return };
@@ -343,6 +459,7 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
         let task = shell.products.runtime.spawn(async move {
             catalog.rows_of(&[item], true, &library::ReadCancellation::new()).await
         });
+        let occurrence = occurrence.clone();
         let target = target.downgrade();
         let weak = Rc::downgrade(&shell);
         glib::spawn_future_local(async move {
@@ -351,7 +468,11 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
             if target.is_mapped() && PlaylistTree::enabled(&shell)
                 && shell.products.source.selected_library().map(|selected| selected.source_key) == scope
             {
-                crate::menus::media_menus::present_sidebar_playlist_tree_menu(&target, &shell, row, parent, position);
+                crate::menus::media_menus::present_sidebar_playlist_tree_menu(
+                    &target, &shell, row, parent, position, |surface| {
+                        shell.navigation_view.playlist_tree.append_order_actions(&shell, &occurrence, surface);
+                    },
+                );
             }
         });
     });
@@ -385,6 +506,10 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn project_default(entries: &[SidebarPlaylistEntry], opened: &[String], query: &str) -> Vec<TreeRow> {
+        let settings = SidebarSettings { expanded_playlist_folders: opened.to_vec(), ..Default::default() };
+        project(entries, &settings, None, query)
+    }
     fn entry(item: Item, id: &str, folders: Vec<PlaylistFolderKey>) -> SidebarPlaylistEntry {
         SidebarPlaylistEntry { item, object_id: id.into(), name: id.into(), folders, writable: false }
     }
@@ -397,12 +522,12 @@ mod tests {
         let entries = vec![entry(Item::PlaylistFolder(a), "A", vec![]),
             entry(Item::PlaylistFolder(b), "B", vec![]), entry(mix,"Mix",vec![a,b]),
             entry(smart,"Smart",vec![b])];
-        assert_eq!(project(&entries,&[], "").len(), 2);
-        assert_eq!(project(&entries,&["B".into()], "").len(), 4);
-        let found = project(&entries,&[], "mix");
+        assert_eq!(project_default(&entries,&[], "").len(), 2);
+        assert_eq!(project_default(&entries,&["B".into()], "").len(), 4);
+        let found = project_default(&entries,&[], "mix");
         assert_eq!(found.iter().filter(|row| row.entry.item == mix).count(), 2);
         assert!(!found.iter().any(|row| row.entry.item == smart));
-        assert_eq!(project(&entries,&[], "missing").len(), 0);
+        assert_eq!(project_default(&entries,&[], "missing").len(), 0);
     }
     #[test]
     fn freequency_sidebar_playlist_tree_projects_500_without_rows_for_closed_folders() {
@@ -412,7 +537,52 @@ mod tests {
             entries.push(entry(Item::Playlist(library::PlaylistKey::from_raw(i)),
                 &format!("Playlist {i}"), vec![folder]));
         }
-        assert_eq!(project(&entries, &[], "").len(), 1);
-        assert_eq!(project(&entries, &["Folder".into()], "").len(), 501);
+        assert_eq!(project_default(&entries, &[], "").len(), 1);
+        assert_eq!(project_default(&entries, &["Folder".into()], "").len(), 501);
     }
+    #[test]
+    fn freequency_sidebar_tree_order_is_per_source_per_occurrence_and_filter_safe() {
+        let a = PlaylistFolderKey::from_raw(1);
+        let b = PlaylistFolderKey::from_raw(2);
+        let entries = vec![
+            entry(Item::PlaylistFolder(a), "A", vec![]),
+            entry(Item::PlaylistFolder(b), "B", vec![]),
+            entry(Item::Playlist(library::PlaylistKey::from_raw(3)), "Mix", vec![a,b]),
+            entry(Item::Smart(library::SmartPlaylistKey::from_raw(4)), "Smart", vec![a,b]),
+            entry(Item::Playlist(library::PlaylistKey::from_raw(5)), "Root", vec![]),
+        ];
+        let source = SourceId::new("source-a");
+        let other = SourceId::new("source-b");
+        let mut settings = SidebarSettings {
+            expanded_playlist_folders: vec!["A".into(), "B".into()],
+            ..Default::default()
+        };
+        assert!(settings.set_playlist_tree_order(Some(source.clone()), None,
+            vec!["playlist:Root".into(), "folder:B".into(), "folder:A".into()]));
+        assert!(settings.set_playlist_tree_order(Some(source.clone()), Some("B".into()),
+            vec!["smart:Smart".into(), "playlist:Mix".into()]));
+        let ordered = project(&entries, &settings, Some(&source), "");
+        let names = ordered.iter().map(|row| row.entry.name.as_str()).collect::<Vec<_>>();
+        assert_eq!(names, vec!["Root", "B", "Smart", "Mix", "A", "Mix", "Smart"]);
+        let default = project(&entries, &settings, Some(&other), "");
+        assert_eq!(default.iter().map(|row| row.entry.name.as_str()).collect::<Vec<_>>(),
+            vec!["A","Mix","Smart","B","Mix","Smart","Root"]);
+        let filtered = project(&entries, &settings, Some(&source), "mix");
+        assert_eq!(filtered.iter().map(|row| row.entry.name.as_str()).collect::<Vec<_>>(),
+            vec!["B","Mix","A","Mix"]);
+        assert_eq!(project(&entries, &settings, Some(&source), ""), ordered);
+    }
+
+    #[test]
+    fn freequency_sidebar_tree_move_boundaries_and_identity() {
+        let mut ids = vec!["a".into(), "b".into(), "c".into()];
+        assert!(!move_sibling(&mut ids, "a", OrderChange::Up));
+        assert!(!move_sibling(&mut ids, "c", OrderChange::Down));
+        assert!(!move_sibling(&mut ids, "missing", OrderChange::First));
+        assert!(move_sibling(&mut ids, "b", OrderChange::Last));
+        assert_eq!(ids, vec!["a","c","b"]);
+        assert!(move_sibling(&mut ids, "b", OrderChange::First));
+        assert_eq!(ids, vec!["b","a","c"]);
+    }
+
 }

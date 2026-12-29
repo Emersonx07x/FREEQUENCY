@@ -331,6 +331,7 @@ pub(crate) fn present_sidebar_playlist_tree_menu(
     row: Row,
     parent: Option<library::PlaylistFolderKey>,
     position: Option<(f64, f64)>,
+    append_order_actions: impl FnOnce(&ContextMenuSurface),
 ) {
     let mut menu = row_menu(shell, &row);
     let can_manage_membership = menu.folder.is_some();
@@ -353,6 +354,7 @@ pub(crate) fn present_sidebar_playlist_tree_menu(
                 );
             }
         }
+        append_order_actions(&surface);
         surface.popup();
     }
 }

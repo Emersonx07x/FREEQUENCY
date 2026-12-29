@@ -699,3 +699,29 @@ uma causa única comprovada no Windows.
   CI ou release. CP28-B: completar ordenação/integração e revisar regressão;
   CP29 e homologação Windows seguem pendentes. BUG-050-011 permanece
   bloqueante; atualizador e Vinil permanecem bloqueados.
+
+### CP28-B — Smart Sidebar 2.1: ordenação de playlists (29/12/2026)
+
+- A árvore usa preferências por biblioteca selecionada e grupo de irmãos
+  (raiz ou pasta), com IDs estáveis diferenciados por tipo. Padrão conserva
+  pastas primeiro e ordem alfabética; itens novos não posicionados seguem os
+  já ordenados. Ordens de ocorrências da mesma playlist em diferentes pastas
+  são independentes.
+- Menu contextual reaproveitado com Mover para cima/baixo/início/final e
+  Restaurar ordem alfabética; indisponível durante pesquisa. Reavalia grupo,
+  fonte e presença da ocorrência na execução; não usa seleção da página
+  principal. A operação só altera preferências, não faixas, regras,
+  vínculos ou reprodução. Drag de mídia mantém o comportamento CP28-A.
+- Migração por serde default, deduplicação e preservação de irmãos
+  temporariamente ausentes; merge de fontes mantém a ordem do destino.
+  Reset do grupo não afeta outros; reset existente de itens da lateral
+  também restaura ordens padrão. Atualização da árvore não exige remontar
+  navegação inteira; seleção por ocorrência preservada quando ainda visível.
+- Validação estática: fonte, 16 grupos 0.3.0, 72 grupos 0.6.0, sintaxe do
+  runner e diff sem erros. Quatro testes Rust novos preparados, não
+  executados (toolchain indisponível); homologação nativa pendente.
+- CP28: escopo de código da árvore/ações consolidado, não homologado.
+  CP29: Adaptive Playlist Overflow, substituindo 224 px provisórios;
+  CP30: memória, geometria e DPI, incluindo validação da rolagem.
+  Sem build, CI, instalador, push ou release. BUG-050-011, atualizador
+  e Vinil mantêm os bloqueios anteriores.

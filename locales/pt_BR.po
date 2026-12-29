@@ -8790,3 +8790,6 @@ msgstr "Expandir pasta"
 
 msgid "Collapse folder"
 msgstr "Recolher pasta"
+
+msgid "Restore alphabetical order"
+msgstr "Restaurar ordem alfabética"

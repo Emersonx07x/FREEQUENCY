@@ -134,3 +134,7 @@ de escopo e não foi editado nesta ação.
   Validação estática 71 grupos, testes nativos pendentes. Próximo CP28-B:
   completar ordenação própria/integração; depois CP29 overflow adaptativo.
   Sem build ou publicação; aprovação Windows ainda pendente.
+- CP28-B: ordenação por grupo e biblioteca, ações contextuais, reset
+  localizado, migração e proteção contra filtros/ausências implementados.
+  72 grupos estáticos; testes Rust e Windows pendentes. CP28 código
+  consolidado, próximo CP29 Adaptive Playlist Overflow. Sem build/push.

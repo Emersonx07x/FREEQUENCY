@@ -8296,3 +8296,6 @@ msgstr ""
 
 msgid "Collapse folder"
 msgstr ""
+
+msgid "Restore alphabetical order"
+msgstr ""

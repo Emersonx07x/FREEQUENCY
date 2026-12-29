@@ -460,3 +460,18 @@ pendentes nesta etapa.
   baseline de renderização, verificar bandeja, fullscreen e BUG-050-011.
 - [ ] Executar novos testes `freequency_sidebar_` em library, rufin-core e ui.
   Ordenação personalizada da árvore e overflow adaptativo serão complementados.
+
+### CP28-B — ordenação da árvore (pendente de execução nativa)
+- [ ] Mover para cima/baixo/início/final na raiz e em cada pasta; limites
+  desabilitados, pastas se movem junto com suas ocorrências expandidas.
+- [ ] Mesma playlist em duas pastas: ordenar uma não muda outra, nem seus
+  vínculos, faixas, regras ou seleção da página principal.
+- [ ] Pesquisa respeita ordem; ações de ordenação indisponíveis enquanto
+  filtro ativo; limpar termo restaura a projeção integral.
+- [ ] Nova playlist, rename, atualização e ausência temporária preservam
+  ordem manual; trocar biblioteca, reiniciar, restaurar configuração
+  antiga e unir fontes. Reset contextual afeta só grupo selecionado.
+- [ ] Menu contextual por teclado, foco, seleção por ocorrência, 500 itens,
+  rolagem e compatibilidade com pins, drag de mídia e separadores.
+- [ ] Executar testes `freequency_sidebar_tree_order_`, `freequency_sidebar_tree_move_`
+  via runner existente. Confirmar reprodução e estabilidade no Windows.

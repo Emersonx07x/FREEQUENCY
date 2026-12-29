@@ -1888,3 +1888,26 @@ assert "run_filter library freequency_sidebar_" in test_runner
 for label in ("Expand playlists", "Collapse playlists", "Expand folder", "Collapse folder"):
     assert pt[(None, label)][1]
 print("PASS: CP28-A inline playlist tree, lazy resident metadata, scoped membership action, persistent expansion, native navigation; Rust/GTK/Windows checks pending.")
+
+# CP28-B: ordering is a scoped preference, never a membership or playback mutation.
+assert "pub playlist_tree_orders: Vec<SidebarPlaylistOrder>" in sidebar_settings
+assert "pub source_id: Option<SourceId>" in sidebar_settings and "pub parent_id: Option<String>" in sidebar_settings
+assert "pub fn set_playlist_tree_order" in sidebar_settings and "pub fn reset_playlist_tree_order" in sidebar_settings
+assert "group.source_id.as_ref() == source" in tree
+assert "group.parent_id.as_deref()" in tree and "order_id(&row.entry)" in tree
+assert "fn move_sibling" in tree and "fn append_order_actions" in tree
+assert "source_id(&shell) != source" in tree and "!tree.search.text().trim().is_empty()" in tree
+assert "settings.sidebar.set_playlist_tree_order(source.clone(), parent, ids)" in tree
+assert "settings.sidebar.reset_playlist_tree_order(source.as_ref(), parent.as_deref())" in tree
+assert "selected_occurrence" in tree and "row.entry.item == item && row.parent == parent" in tree
+assert "append_order_actions(&surface)" in read("crates/ui/src/menus/media_menus.rs")
+assert "prior_sidebar.playlist_tree_orders = current.sidebar.playlist_tree_orders.clone()" in nav
+assert "sidebar.playlist_tree_orders, sidebar.pins_visible" in read("crates/rufin-core/src/settings/sections.rs")
+assert pt[(None, "Restore alphabetical order")][1]
+for test in ("freequency_sidebar_tree_order_migration_roundtrip_and_scoped_reset",
+             "freequency_sidebar_tree_order_sanitize_and_source_merge"):
+    assert test in sidebar_settings
+for test in ("freequency_sidebar_tree_order_is_per_source_per_occurrence_and_filter_safe",
+             "freequency_sidebar_tree_move_boundaries_and_identity"):
+    assert test in tree
+print("PASS: CP28-B stable source/group-scoped custom navigation order, safe contextual moves, reset and occurrence selection; Rust/GTK/Windows checks pending.")
