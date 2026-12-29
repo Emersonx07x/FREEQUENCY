@@ -641,7 +641,7 @@ msgid "Add Source"
 msgstr "Adicionar fonte"
 
 msgid "Add Station"
-msgstr "Adicionar um título"
+msgstr "Adicionar estação"
 
 msgid "Add This Folder"
 msgstr "Adicionar esta pasta"
@@ -674,7 +674,7 @@ msgid "Add folder"
 msgstr "Adicionar pasta"
 
 msgid "Add group"
-msgstr "Adicionar fonte"
+msgstr "Adicionar grupo"
 
 msgid "Add image"
 msgstr "Adicionar imagem"
@@ -692,7 +692,7 @@ msgid "Add rule"
 msgstr "Adicionar regra"
 
 msgid "Add server"
-msgstr "Adicionar regra"
+msgstr "Adicionar servidor"
 
 msgid "Add sort"
 msgstr "Adicionar ordenação"
@@ -1364,7 +1364,7 @@ msgid "Change Source"
 msgstr "Mudar fonte"
 
 msgid "Change sort order"
-msgstr "Alterar ordem de ordenação"
+msgstr "Alterar ordem de classificação"
 
 msgid "Change"
 msgstr "Alterar"
@@ -1540,7 +1540,7 @@ msgid "Clear stream cache"
 msgstr "Limpar cache de streaming"
 
 msgid "Clear the time"
-msgstr "Limpar o tempo"
+msgstr "Limpar marcação de tempo"
 
 msgid "Clear this cache?"
 msgstr "Limpar este cache?"
@@ -2040,7 +2040,7 @@ msgid "Delete Playlist"
 msgstr "Excluir playlist"
 
 msgid "Delete Station"
-msgstr "Convite do dispositivo"
+msgstr "Excluir estação"
 
 #, python-brace-format
 msgid "Delete \"{name}\"?"
@@ -2318,7 +2318,7 @@ msgid "Edit Source"
 msgstr "Editar Fonte"
 
 msgid "Edit Station"
-msgstr "Editar metadados"
+msgstr "Editar estação"
 
 msgid "Edit lyrics"
 msgstr "Editar letras"
@@ -3526,7 +3526,7 @@ msgid "Lyrics loaded"
 msgstr "Letras carregadas"
 
 msgid "Lyrics offset (ms)"
-msgstr "Deslocamento de letras (ms)"
+msgstr "Ajuste de sincronização das letras (ms)"
 
 msgid "Lyrics on the picture"
 msgstr "Letras sobre a imagem"
@@ -4546,7 +4546,7 @@ msgid "Pink"
 msgstr "Rosa"
 
 msgid "Plain lyrics"
-msgstr "Letras simples"
+msgstr "Letras sem sincronização"
 
 msgid "Play (shuffled)"
 msgstr "Reproduzir (aleatório)"
@@ -5090,7 +5090,7 @@ msgid "Remove from {playlist}"
 msgstr "Remover de {playlist}"
 
 msgid "Remove group"
-msgstr "Remover regra"
+msgstr "Remover grupo"
 
 msgid "Remove image"
 msgstr "Remover dispositivo"
@@ -6085,7 +6085,7 @@ msgid "Start Listening"
 msgstr "Ouvindo"
 
 msgid "Start from"
-msgstr "Iniciando"
+msgstr "Partir de"
 
 msgid "Start maximized"
 msgstr "Iniciar maximizado"
