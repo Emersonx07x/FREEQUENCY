@@ -2102,7 +2102,7 @@ for token in ("ArtistMediaArea::Library", "ArtistMediaArea::ArtistPage", "Artist
     assert token in artist_media, token
 assert '"/freequency_artist_media_areas"' in read("crates/rufin-core/src/settings/file.rs")
 assert "freequency_artist_media_legacy_and_explicit_areas_round_trip" in artist_settings
-assert "artist_photo::area_animates" in right_panel
+assert "artist_photo::lyrics_binding" in right_panel and "area_animates(shell" in artist_media
 assert "artist_photo::media_dock_content" in artist_camera and "artist_photo::media_dock_content" in right_panel
 assert "artist_photo::present_media_dock" in web_menu
 assert "set_artist_animated" in read("crates/ui/src/library/artist.rs")
@@ -2133,3 +2133,19 @@ assert "framing.blur = 0" in artist_media and "framing.blur = 0" in right_panel
 assert "open_framing(" in artist_media and "ArtistMediaArea::ALL" in artist_media
 assert "artist_framed()" in read("crates/ui/src/widgets/artwork/tile.rs")
 print("PASS: CP32-E2 artist-only presentation frame, bounded independent edits, reduced-motion blur guard and shared texture path; native checks pending.")
+
+# CP32-E3A: scoped references and opt-in track-boundary gallery rotation.
+for token in ("artist_lyrics_context", "set_artist_context_media", "set_artist_gallery_cycle",
+              "freequency_artist_media_context_order_and_scope_isolation"):
+    assert token in artist_settings, token
+for token in ("LyricsMediaContext", "contextual_candidates", "lyrics_binding", "append_context_action",
+              "GalleryCycleCursor", "next_gallery_media", "self.track == track",
+              "freequency_artist_media_context_candidates_skip_missing_and_disabled_motion",
+              "freequency_artist_media_gallery_rotation_wraps_and_starts_safely"):
+    assert token in artist_media, token
+assert '"/freequency_artist_lyrics_context"' in read("crates/rufin-core/src/settings/file.rs")
+assert '"/freequency_artist_gallery_cycle"' in read("crates/rufin-core/src/settings/file.rs")
+assert "artist_context.borrow() == context" in right_panel
+assert "artist_generation.get() != generation" in right_panel
+assert "artist_gallery_cursor.borrow_mut().select" in right_panel
+print("PASS: CP32-E3A scoped lyrics media and opt-in track-boundary gallery rotation, fixed override and generation guards; native checks pending.")

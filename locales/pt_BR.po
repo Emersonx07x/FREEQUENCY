@@ -8912,3 +8912,30 @@ msgstr "Ajuste cada área independentemente. Os arquivos originais não são alt
 
 msgid "Reset framing"
 msgstr "Restaurar enquadramento"
+
+msgid "Track and album artist media"
+msgstr "Imagem do artista por faixa e álbum"
+
+msgid "Only the artist image in the lyrics panel changes. Track media takes priority over album and artist media."
+msgstr "Somente a imagem do artista nas letras é alterada. A mídia da faixa tem prioridade sobre a do álbum e a do artista."
+
+msgid "Current track"
+msgstr "Faixa atual"
+
+msgid "Current album"
+msgstr "Álbum atual"
+
+msgid "Follow broader artist media"
+msgstr "Seguir a próxima mídia na hierarquia"
+
+msgid "Rotate gallery in lyrics"
+msgstr "Alternar galeria nas letras"
+
+msgid "At each new track; fixed associations and reduced motion take priority."
+msgstr "A cada nova faixa; associações fixas e movimento reduzido têm prioridade."
+
+msgid "Enable rotation"
+msgstr "Ativar alternância"
+
+msgid "Disable rotation"
+msgstr "Desativar alternância"

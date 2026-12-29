@@ -695,6 +695,20 @@ impl ArtistMediaFraming {
 
 pub type ArtistMediaFramingAreas = std::collections::BTreeMap<ArtistMediaArea, ArtistMediaFraming>;
 
+/// A track or album can override the artwork in the lyrics surfaces, without
+/// changing album/track covers or the artist's gallery associations.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtistMediaScope {
+    Track,
+    Album,
+}
+
+impl ArtistMediaScope {
+    fn key(self, uri: &str) -> String {
+        format!("{}:{uri}", match self { Self::Track => "track", Self::Album => "album" })
+    }
+}
+
 /// A gallery entry is a local reference, never an additional media file.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ArtistMediaGalleryEntry {
@@ -733,6 +747,11 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     /// Independent non-destructive presentation preferences, local to this device.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     freequency_artist_framing: std::collections::BTreeMap<String, ArtistMediaFramingAreas> = Default::default();
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    freequency_artist_lyrics_context: std::collections::BTreeMap<String, ArtistMediaOverride> = Default::default();
+    /// Opt-in cycling at track boundaries; no background timer.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    freequency_artist_gallery_cycle: std::collections::BTreeSet<String> = Default::default();
     #[serde(default = "default_true")]
     freequency_artist_motion: bool = true;
     #[serde(default)]
@@ -749,6 +768,39 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
 });
 
 impl AppearancePreferences {
+    pub fn set_artist_gallery_cycle(&mut self, identity: &str, enabled: bool) -> bool {
+        if enabled { self.freequency_artist_gallery_cycle.insert(identity.to_owned()) }
+        else { self.freequency_artist_gallery_cycle.remove(identity) }
+    }
+
+    pub fn artist_context_media(&self, scope: ArtistMediaScope, uri: &str) -> Option<&ArtistMediaOverride> {
+        self.freequency_artist_lyrics_context.get(&scope.key(uri))
+            .filter(|media| **media != ArtistMediaOverride::Automatic)
+    }
+
+    /// Ordered candidates allow an unavailable track image to fall back to the album.
+    pub fn artist_lyrics_context(&self, track: &str, album: Option<&str>) -> Vec<ArtistMediaOverride> {
+        let mut media = Vec::new();
+        if let Some(entry) = self.artist_context_media(ArtistMediaScope::Track, track) {
+            media.push(entry.clone());
+        }
+        if let Some(entry) = album.and_then(|uri| self.artist_context_media(ArtistMediaScope::Album, uri))
+            && !media.contains(entry)
+        {
+            media.push(entry.clone());
+        }
+        media
+    }
+
+    pub fn set_artist_context_media(&mut self, scope: ArtistMediaScope, uri: &str, value: Option<ArtistMediaOverride>) -> bool {
+        if uri.is_empty() { return false; }
+        let key = scope.key(uri);
+        match value.filter(|media| *media != ArtistMediaOverride::Automatic) {
+            Some(media) => self.freequency_artist_lyrics_context.insert(key, media.clone()).as_ref() != Some(&media),
+            None => self.freequency_artist_lyrics_context.remove(&key).is_some(),
+        }
+    }
+
     pub fn artist_framing(&self, identity: &str, area: ArtistMediaArea) -> ArtistMediaFraming {
         self.freequency_artist_framing.get(identity).and_then(|areas| areas.get(&area))
             .copied().unwrap_or_default().normalized()
@@ -1940,6 +1992,26 @@ mod freequency_sleep_timer_tests {
 #[cfg(test)]
 mod freequency_artist_media_tests {
     use super::*;
+
+    #[test]
+    fn freequency_artist_media_context_order_and_scope_isolation() {
+        let mut settings = Settings::default();
+        let track = ArtistMediaOverride::Still("track.webp".into());
+        let album = ArtistMediaOverride::Motion("album.webp".into());
+        let a = &mut settings.appearance;
+        assert!(a.set_artist_context_media(ArtistMediaScope::Track, "uri", Some(track.clone())));
+        assert!(a.set_artist_context_media(ArtistMediaScope::Album, "uri", Some(album.clone())));
+        assert_eq!(a.artist_lyrics_context("uri", Some("uri")), vec![track.clone(), album.clone()]);
+        assert_eq!(a.artist_lyrics_context("other", Some("uri")), vec![album.clone()]);
+        assert!(a.set_artist_context_media(ArtistMediaScope::Track, "uri", None));
+        assert_eq!(a.artist_lyrics_context("uri", Some("uri")), vec![album.clone()]);
+        assert!(a.set_artist_gallery_cycle("artist:example", true));
+        assert!(!a.set_artist_gallery_cycle("artist:example", true));
+        let restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.appearance.artist_lyrics_context("uri", Some("uri")), vec![album]);
+        assert!(restored.appearance.artist_lyrics_context("other", None).is_empty());
+        assert!(restored.appearance.freequency_artist_gallery_cycle.contains("artist:example"));
+    }
 
     #[test]
     fn freequency_artist_media_framing_is_independent_and_bounded() {

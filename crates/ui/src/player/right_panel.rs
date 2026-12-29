@@ -70,6 +70,9 @@ pub struct RightPanelWidgets {
     artist_preview_frame: crate::widgets::artwork::artist_frame::ArtistFrame,
     artist_photo_menu: gtk::MenuButton,
     artist_identity: RefCell<Option<(String, bool)>>,
+    artist_context: RefCell<Option<crate::library::artist_photo::LyricsMediaContext>>,
+    artist_context_track: RefCell<Option<String>>,
+    artist_gallery_cursor: RefCell<crate::library::artist_photo::GalleryCycleCursor>,
     artist_generation: Cell<u64>,
     pub visualizer_settings: gtk::Button,
     pub visualizer_visible: Cell<bool>,
@@ -238,6 +241,9 @@ pub(crate) fn build_right_panel(
         artist_preview_frame,
         artist_photo_menu,
         artist_identity: RefCell::new(None),
+        artist_context: RefCell::new(None),
+        artist_context_track: RefCell::new(None),
+        artist_gallery_cursor: RefCell::new(Default::default()),
         artist_generation: Cell::new(0),
         visualizer_settings,
         visualizer_visible: Cell::new(settings.visualizer_panel_visible),
@@ -513,6 +519,8 @@ impl crate::player::PlayerUi {
 
     pub(crate) fn reload_freequency_artist(self: &Rc<Self>) {
         self.right_panel.artist_identity.borrow_mut().take();
+        self.right_panel.artist_context.borrow_mut().take();
+        self.right_panel.artist_context_track.borrow_mut().take();
         self.right_panel.artist_generation.set(
             self.right_panel.artist_generation.get().wrapping_add(1));
         if let Some(shell) = self.shell() {
@@ -534,42 +542,61 @@ impl crate::player::PlayerUi {
             t.links.artists.first().map(|a| (a.media_uri.clone(), false))
                 .or_else(|| t.links.album_artists.first().map(|a| (a.media_uri.clone(), true)))
         });
-        if *panel.artist_identity.borrow() == identity {
-            if identity.is_none() { self.apply_artist_photo(None); }
+        let context = track.map(|track| {
+            let mut context = crate::library::artist_photo::LyricsMediaContext::for_track(&shell, track);
+            context.rotation = panel.artist_gallery_cursor.borrow_mut().select(&shell,
+                identity.as_ref().map(|(uri, album_artist)| (uri.as_str(), *album_artist)),
+                &track.media_uri, &context);
+            context
+        });
+        if context.is_none() { panel.artist_gallery_cursor.replace(Default::default()); }
+        let track_uri = track.map(|track| track.media_uri.clone());
+        if *panel.artist_context_track.borrow() != track_uri {
+            panel.artist_context_track.replace(track_uri);
+            panel.artist_photo_menu.popdown();
+        }
+        let artist_changed = *panel.artist_identity.borrow() != identity;
+        if !artist_changed && *panel.artist_context.borrow() == context {
             return;
         }
         panel.artist_photo_menu.popdown();
         panel.artist_identity.replace(identity.clone());
+        panel.artist_context.replace(context.clone());
         let generation = panel.artist_generation.get().wrapping_add(1);
         panel.artist_generation.set(generation);
-        shell.artwork.clear_artwork_tile(&panel.artist_tile);
-        self.apply_artist_photo(None);
-        let Some((uri, album_artist)) = identity else { return };
-        let animate = crate::library::artist_photo::area_animates(&shell, &uri, album_artist,
-            rufin_core::settings::app::ArtistMediaArea::Lyrics);
-        panel.artist_tile.set_animated(animate);
+        if artist_changed || context.is_none() {
+            shell.artwork.clear_artwork_tile(&panel.artist_tile);
+            self.apply_artist_photo(None);
+        }
+        let Some(context) = context else { return };
         let catalog = shell.products.library.clone();
-        let artist_uri = uri.clone();
+        let lookup_identity = identity.clone();
         let task = shell.products.runtime.spawn(async move {
-            catalog.artist(&uri, album_artist, false, &library::ReadCancellation::new()).await.ok().flatten()
+            if let Some((uri, album_artist)) = lookup_identity {
+                catalog.artist(&uri, album_artist, false, &library::ReadCancellation::new()).await.ok().flatten()
+            } else {
+                None
+            }
         });
         let weak = Rc::downgrade(self);
         gtk::glib::spawn_future_local(async move {
             let artist = task.await.ok().flatten();
-            let Some(player) = weak.upgrade() else {
-                return;
-            };
+            let Some(player) = weak.upgrade() else { return };
             let Some(shell) = player.shell() else { return };
             let panel = &player.right_panel;
             if panel.artist_generation.get() != generation { return; }
-            let artwork = crate::library::artist_photo::binding_for(
-                &shell, &artist_uri, album_artist,
-                artist.as_ref().and_then(|artist| artist.row.artwork_binding.as_deref())
-                    .unwrap_or_default(), rufin_core::settings::app::ArtistMediaArea::Lyrics,
+            let (artwork, animate) = crate::library::artist_photo::lyrics_binding(
+                &shell, identity.as_ref().map(|(uri, album_artist)| (uri.as_str(), *album_artist)),
+                artist.as_ref().and_then(|artist| artist.row.artwork_binding.as_deref()).unwrap_or_default(),
+                &context,
             );
-            if artwork.stable_identity().is_empty() { return; }
-            // Immediate hidden-tile request, not a playback-cover request:
-            // animated frames must not update desktop media controls.
+            if artwork.stable_identity().is_empty() {
+                shell.artwork.clear_artwork_tile(&panel.artist_tile);
+                player.apply_artist_photo(None);
+                return;
+            }
+            panel.artist_tile.set_animated(animate);
+            // The hidden source shares frames, never changes the actual album cover.
             shell.artwork.bind_artwork_tile(&panel.artist_tile, artwork, 720);
         });
     }
@@ -943,6 +970,12 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
         let content = crate::library::artist_photo::media_dock_content(
             &shell, popover, &uri, album_artist, &player.right_panel.artist_name.text(),
         );
+        if let Some(track) = player.selected_playback().as_deref()
+            .and_then(|state| state.transport.current.as_ref()).map(|current| current.row.track.clone())
+        {
+            crate::library::artist_photo::append_context_action(
+                &shell, popover, &content, &uri, album_artist, &track);
+        }
         popover.set_child(Some(&content));
     });
     menu.set_popover(Some(&popover));

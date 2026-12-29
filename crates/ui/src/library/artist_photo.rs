@@ -4,7 +4,7 @@ use crate::shell::shell::Shell;
 use adw::prelude::*;
 use library::{ArtistRow, ArtworkCandidate, ArtworkImage, SourceId};
 use rufin_core::artwork::ArtworkBinding;
-use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaFit, ArtistMediaFraming, ArtistMediaGalleryEntry, ArtistMediaOverride, AppearancePreferences};
+use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaFit, ArtistMediaFraming, ArtistMediaGalleryEntry, ArtistMediaOverride, ArtistMediaScope, AppearancePreferences};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -120,6 +120,111 @@ pub(crate) fn binding_for(
     serde_json::to_vec(&preferred)
         .map(|bytes| ArtworkBinding::opaque(&bytes))
         .unwrap_or_else(|_| ArtworkBinding::opaque(original))
+}
+
+/// The lyrics context is value-based, not track-based. Two tracks sharing
+/// the same scoped media and cover do not restart the artist's animation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct LyricsMediaContext {
+    pub media: Vec<ArtistMediaOverride>,
+    pub cover: Vec<u8>,
+    pub rotation: Option<ArtistMediaOverride>,
+}
+
+impl LyricsMediaContext {
+    pub(crate) fn for_track(shell: &Shell, track: &library::TrackView) -> Self {
+        let settings = shell.settings.current.borrow();
+        Self {
+            media: settings.appearance.artist_lyrics_context(&track.media_uri, track.links.album_media_uri.as_deref()),
+            cover: track.artwork_binding.clone().unwrap_or_default(),
+            rotation: None,
+        }
+    }
+}
+
+/// Advance only at a distinct track boundary; no timer and no gallery scan on playback ticks.
+#[derive(Default)]
+pub(crate) struct GalleryCycleCursor {
+    identity: String,
+    track: String,
+    current: Option<ArtistMediaOverride>,
+}
+
+fn next_gallery_media(gallery: &[ArtistMediaGalleryEntry], previous: Option<&ArtistMediaOverride>) -> Option<ArtistMediaOverride> {
+    if gallery.is_empty() { return None; }
+    let next = previous.and_then(|media| gallery.iter().position(|entry| &entry.media == media))
+        .map_or(0, |index| (index + 1) % gallery.len());
+    gallery.get(next).map(|entry| entry.media.clone())
+}
+
+impl GalleryCycleCursor {
+    pub(crate) fn select(
+        &mut self, shell: &Shell, artist: Option<(&str, bool)>, track: &str, context: &LyricsMediaContext,
+    ) -> Option<ArtistMediaOverride> {
+        let Some((uri, album_artist)) = artist else { *self = Self::default(); return None; };
+        let identity = key(uri, album_artist);
+        let settings = shell.settings.current.borrow();
+        let appearance = &settings.appearance;
+        if !appearance.freequency_artist_gallery_cycle.contains(&identity)
+            || !appearance.freequency_artist_motion || settings.application.decorative_motion_reduced()
+        {
+            *self = Self::default();
+            return None;
+        }
+        if !context.media.is_empty() || area_override(appearance, &identity, ArtistMediaArea::Lyrics).is_some() {
+            // Fixed associations always win. Retain the cursor for the next unassigned track.
+            return None;
+        }
+        if self.identity == identity && self.track == track { return self.current.clone(); }
+        let gallery = appearance.artist_gallery(&identity);
+        let previous = if self.identity == identity { self.current.as_ref() } else { None };
+        self.current = next_gallery_media(&gallery, previous);
+        self.identity = identity;
+        self.track = track.to_owned();
+        self.current.clone()
+    }
+}
+
+fn contextual_candidates(context: &LyricsMediaContext, enabled: bool) -> Vec<(ArtworkCandidate, bool)> {
+    context.media.iter().filter_map(|media| match media {
+        ArtistMediaOverride::Still(path) => local_candidate(path, "freequency-artist-photo").map(|candidate| (candidate, false)),
+        ArtistMediaOverride::Motion(path) if enabled => local_candidate(path, "freequency-artist-motion").map(|candidate| (candidate, true)),
+        _ => None,
+    }).collect()
+}
+
+pub(crate) fn lyrics_binding(
+    shell: &Shell, artist: Option<(&str, bool)>, original: &[u8], context: &LyricsMediaContext,
+) -> (ArtworkBinding, bool) {
+    let enabled = motion_enabled(shell);
+    let mut scoped = contextual_candidates(context, enabled);
+    // The cursor supplies rotation only when the lyrics area follows the principal media.
+    if scoped.is_empty() && let Some(media) = &context.rotation {
+        let candidate = match media {
+            ArtistMediaOverride::Still(path) => local_candidate(path, "freequency-artist-photo").map(|candidate| (candidate, false)),
+            ArtistMediaOverride::Motion(path) if enabled => local_candidate(path, "freequency-artist-motion").map(|candidate| (candidate, true)),
+            _ => None,
+        };
+        scoped.extend(candidate);
+    }
+    let animate = scoped.first().map(|(_, animate)| *animate).unwrap_or_else(|| {
+        artist.is_some_and(|(uri, album_artist)| area_animates(shell, uri, album_artist, ArtistMediaArea::Lyrics))
+    });
+    let mut candidates = scoped.into_iter().map(|(candidate, _)| candidate).collect::<Vec<_>>();
+    if let Some((uri, album_artist)) = artist {
+        let settings = shell.settings.current.borrow();
+        candidates.extend(media_paths(&settings.appearance, &key(uri, album_artist), ArtistMediaArea::Lyrics, enabled)
+            .into_iter().filter_map(|(path, source)| local_candidate(path, source)));
+    }
+    // The original artist artwork precedes the track/album cover fallback.
+    candidates.extend(serde_json::from_slice::<Vec<ArtworkCandidate>>(original).unwrap_or_default());
+    candidates.extend(serde_json::from_slice::<Vec<ArtworkCandidate>>(&context.cover).unwrap_or_default());
+    if candidates.is_empty() {
+        return (ArtworkBinding::opaque(if original.is_empty() { &context.cover } else { original }), false);
+    }
+    let binding = serde_json::to_vec(&candidates).map(|bytes| ArtworkBinding::opaque(&bytes))
+        .unwrap_or_else(|_| ArtworkBinding::opaque(original));
+    (binding, animate)
 }
 
 fn local_candidate(path: &str, source: &str) -> Option<ArtworkCandidate> {
@@ -403,6 +508,27 @@ fn gallery_group(shell: &Rc<Shell>, identity: &str, gallery: &[ArtistMediaGaller
         group.set_description(Some(&tr("Imported artist media will appear here.")));
         return group;
     }
+    let rotation = adw::ActionRow::builder().title(tr("Rotate gallery in lyrics"))
+        .subtitle(tr("At each new track; fixed associations and reduced motion take priority.")).build();
+    let cycling = shell.settings.current.borrow().appearance.freequency_artist_gallery_cycle.contains(identity);
+    let toggle_cycle = gtk::Button::with_label(&tr(if cycling { "Disable rotation" } else { "Enable rotation" }));
+    toggle_cycle.set_valign(gtk::Align::Center);
+    rotation.add_suffix(&toggle_cycle);
+    group.add(&rotation);
+    let weak = Rc::downgrade(shell);
+    let cycle_identity = identity.to_owned();
+    toggle_cycle.connect_clicked(move |button| {
+        let Some(shell) = weak.upgrade() else { return };
+        let enabled = shell.settings.current.borrow().appearance.freequency_artist_gallery_cycle.contains(&cycle_identity);
+        let saved = shell.settings.update_app_settings("FREEQUENCY artist gallery rotation", |settings|
+            settings.appearance.set_artist_gallery_cycle(&cycle_identity, !enabled));
+        if saved.is_some() {
+            button.set_label(&tr(if enabled { "Enable rotation" } else { "Disable rotation" }));
+            shell.player_ui.reload_freequency_artist();
+        } else {
+            shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));
+        }
+    });
     let gallery = Rc::new(gallery.to_vec());
     let labels = gallery.iter().map(|entry| gallery_label(&entry.media)).collect::<Vec<_>>();
     let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
@@ -723,6 +849,102 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
     dialog.present(Some(&shell.chrome.window));
 }
 
+/// This action belongs only to the lyrics dock. Capture the exact track and
+/// album at opening; a later playback change must not redirect edits.
+pub(crate) fn append_context_action(
+    shell: &Rc<Shell>, popover: &gtk::Popover, content: &gtk::Box,
+    uri: &str, album_artist: bool, track: &library::TrackView,
+) {
+    let button = gtk::Button::from_icon_name("rufin-albums-symbolic");
+    button.add_css_class("flat");
+    crate::widgets::localization::bind_widget_tooltip(&button, "Track and album artist media");
+    crate::widgets::localization::bind_widget_accessible_label(&button, "Track and album artist media");
+    let shell = Rc::downgrade(shell);
+    let popover = popover.downgrade();
+    let identity = key(uri, album_artist);
+    let track = track.clone();
+    button.connect_clicked(move |_| {
+        if let Some(popover) = popover.upgrade() { popover.popdown(); }
+        if let Some(shell) = shell.upgrade() { open_context_media(&shell, &identity, &track); }
+    });
+    content.append(&button);
+}
+
+fn open_context_media(shell: &Rc<Shell>, identity: &str, track: &library::TrackView) {
+    use localization::tr;
+    let gallery = shell.settings.current.borrow().appearance.artist_gallery(identity);
+    let dialog = adw::Dialog::builder().title(tr("Track and album artist media"))
+        .content_width(500).content_height(320).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let group = adw::PreferencesGroup::new();
+    group.set_description(Some(&tr("Only the artist image in the lyrics panel changes. Track media takes priority over album and artist media.")));
+    let scopes = [
+        (ArtistMediaScope::Track, Some(track.media_uri.as_str()), track.metadata.title.as_str(), "Current track"),
+        (ArtistMediaScope::Album, track.links.album_media_uri.as_deref(), track.metadata.album.as_str(), "Current album"),
+    ];
+    let mut rows = Vec::new();
+    for (scope, uri, name, title) in scopes {
+        let Some(uri) = uri.filter(|uri| !uri.is_empty()) else { continue };
+        let initial = shell.settings.current.borrow().appearance.artist_context_media(scope, uri).cloned();
+        let mut choices = vec![(None, tr("Follow broader artist media"))];
+        for entry in &gallery {
+            choices.push((Some(entry.media.clone()), gallery_label(&entry.media)));
+        }
+        // A compilation album may have a reference picked from a different artist.
+        if let Some(media) = &initial
+            && !choices.iter().any(|(choice, _)| choice.as_ref() == Some(media))
+        {
+            choices.push((Some(media.clone()), gallery_label(media)));
+        }
+        let labels = choices.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>();
+        let row = adw::ComboRow::builder().title(tr(title)).subtitle(name).use_markup(false)
+            .model(&gtk::StringList::new(&labels)).build();
+        row.set_selected(choices.iter().position(|(choice, _)| *choice == initial).unwrap_or(0) as u32);
+        group.add(&row);
+        rows.push((scope, uri.to_owned(), initial, choices, row));
+    }
+    content.append(&group);
+    let apply = gtk::Button::with_label(&tr("Apply"));
+    apply.add_css_class("suggested-action");
+    apply.set_halign(gtk::Align::End);
+    content.append(&apply);
+    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&content).build();
+    toolbar.set_content(Some(&scroll));
+    dialog.set_child(Some(&toolbar));
+    let weak = Rc::downgrade(shell);
+    let dialog_weak = dialog.downgrade();
+    apply.connect_clicked(move |_| {
+        let Some(shell) = weak.upgrade() else { return };
+        let edits = rows.iter().filter_map(|(scope, uri, initial, choices, row)| {
+            let choice = &choices.get(row.selected() as usize)?.0;
+            (choice != initial).then(|| (*scope, uri.clone(), choice.clone()))
+        }).collect::<Vec<_>>();
+        if !edits.is_empty() {
+            let saved = shell.settings.update_app_settings("FREEQUENCY lyrics context media", |settings| {
+                let mut changed = false;
+                for (scope, uri, media) in edits {
+                    changed |= settings.appearance.set_artist_context_media(scope, &uri, media);
+                }
+                changed
+            });
+            if saved.is_none() {
+                shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));
+                return;
+            }
+            shell.player_ui.reload_freequency_artist();
+        }
+        if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+    });
+    dialog.present(Some(&shell.chrome.window));
+}
+
 /// Context-menu entry for lists and compact grids with occupied cover corners.
 pub(crate) fn present_media_dock(
     shell: &Rc<Shell>, anchor: &gtk::Widget, uri: &str, album_artist: bool, artist: &str,
@@ -865,6 +1087,42 @@ mod tests {
         std::fs::write(&corrupt, b"not a video").unwrap();
         assert!(matches!(audio_processing::artist_motion_webp(&corrupt),
             Err(audio_processing::ArtistMotionError::InvalidFile)));
+    }
+
+    #[test]
+    fn freequency_artist_media_context_candidates_skip_missing_and_disabled_motion() {
+        use super::*;
+        let directory = tempfile::tempdir().unwrap();
+        let motion = directory.path().join("motion.webp");
+        let still = directory.path().join("still.webp");
+        // This test exercises reference resolution, not the decoder.
+        std::fs::write(&motion, b"motion").unwrap();
+        std::fs::write(&still, b"still").unwrap();
+        let context = LyricsMediaContext {
+            media: vec![ArtistMediaOverride::Still(directory.path().join("missing.webp").to_string_lossy().into_owned()),
+                ArtistMediaOverride::Motion(motion.to_string_lossy().into_owned()),
+                ArtistMediaOverride::Still(still.to_string_lossy().into_owned())],
+            cover: Vec::new(), rotation: None,
+        };
+        let allowed = contextual_candidates(&context, true);
+        assert_eq!(allowed.len(), 2);
+        assert!(allowed[0].1);
+        let static_only = contextual_candidates(&context, false);
+        assert_eq!(static_only.len(), 1);
+        assert!(!static_only[0].1);
+    }
+
+    #[test]
+    fn freequency_artist_media_gallery_rotation_wraps_and_starts_safely() {
+        use super::*;
+        let a = ArtistMediaOverride::Still("a.webp".into());
+        let b = ArtistMediaOverride::Motion("b.webp".into());
+        let gallery = vec![ArtistMediaGalleryEntry { media: a.clone(), favorite: true },
+            ArtistMediaGalleryEntry { media: b.clone(), favorite: false }];
+        assert_eq!(next_gallery_media(&gallery, None), Some(a.clone()));
+        assert_eq!(next_gallery_media(&gallery, Some(&a)), Some(b.clone()));
+        assert_eq!(next_gallery_media(&gallery, Some(&b)), Some(a));
+        assert_eq!(next_gallery_media(&[], None), None);
     }
 
     #[test]

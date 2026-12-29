@@ -210,3 +210,9 @@ de escopo e não foi editado nesta ação.
   Rust preparados sem execução nativa. Sem homologação GUI, baseline ou
   estabilidade prolongada. Próximo CP32-E3: alternância da galeria e
   reconciliação do drag/drop/associações; YouTube sujeito à viabilidade.
+- CP32-E3A: hierarquia contextual das letras e alternância opt-in da galeria
+  por troca de faixa, sem temporizador e com precedência de associações fixas.
+  84 grupos estáticos, 16 legados; 3 testes Rust preparados não executados,
+  homologação nativa e baseline pendentes. Próximo CP32-E3B: destino
+  dedicado de mídia por drag/drop e viabilidade de YouTube; não reabrir
+  arraste de álbuns ou antecipar release.

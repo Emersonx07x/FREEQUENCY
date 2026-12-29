@@ -413,6 +413,11 @@ impl Shell {
             self.player_ui.refresh_freequency_artist_photo();
             self.publish_controller_appearance();
         }
+        if previous.appearance.freequency_artist_lyrics_context != current.appearance.freequency_artist_lyrics_context
+            || previous.appearance.freequency_artist_gallery_cycle != current.appearance.freequency_artist_gallery_cycle
+        {
+            self.player_ui.reload_freequency_artist();
+        }
         if previous.appearance.freequency_artist_framing != current.appearance.freequency_artist_framing {
             self.refresh_mounted_catalog();
         }

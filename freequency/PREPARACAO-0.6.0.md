@@ -1005,3 +1005,28 @@ uma causa única comprovada no Windows.
 - CP32-E permanece parcial: alternância da galeria, drag/drop, associação
   música/álbum e viabilidade YouTube; refinamentos adaptativos/imersivos
   deverão seguir as prioridades e versões do roadmap.
+
+### CP32-E3A — Artist Gallery: hierarquia contextual e alternância
+
+- No Dock das letras, ação contextual permite escolher mídia já disponível
+  na galeria do artista para faixa ou álbum (identidades/URIs independentes).
+  Alteração afeta somente as letras lateral/fullscreen, não a capa/anexo
+  original; herdar remove somente a referência específica. A tela captura
+  a faixa e o álbum ao abrir, não os redireciona durante troca de música.
+- Resolvedor ordena faixa > álbum > artista (override de área/principal e
+  catálogo) > capa da faixa. Caminhos ausentes e movimento desativado
+  tornam o candidato inelegível quando aplicável; callback assíncrono
+  mantém guarda de geração. Sem novo decoder ou leitura de tags.
+- Alternância opt-in por artista, nas letras, a cada mudança de URI de faixa
+  elegível; ordem da galeria com favoritos primeiro e retorno ao início.
+  Não há temporizador permanente ou slideshow por intervalo. Uma associação
+  explícita ou override de letras sempre ganha; perfil de movimento reduzido
+  e Artist Motion desligado suspendem a alternância sem perder a preferência.
+  Mídia indisponível recua ao artista/capa; não há busca em massa de arquivos.
+- Estado local separado, migração por defaults. Mantém contexto quando
+  artista, seleção e candidata de capa continuam iguais; não reinicia em
+  eventos de posição. Testes Rust preparados, sem execução nativa.
+- Importação direta por arrastar/soltar ainda aberta: o handler global do
+  aplicativo captura FileList para biblioteca/playlists, precisa de
+  isolamento do destino dedicado sem restaurar o arraste de álbuns. Avaliar
+  também YouTube somente após verificar viabilidade/provedores e privacidade.

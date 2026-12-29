@@ -650,3 +650,21 @@ pendentes nesta etapa.
 - [ ] Executar filtros freequency_artist_media_ em ui/rufin-core, regressões
   artwork/lyrics e baseline de renderização com desfoque máximo. Verificar
   limites de CPU/GPU antes de classificar a implementação como homologada.
+
+### CP32-E3A — Hierarquia de mídia e alternância (pendente de execução nativa)
+
+- [ ] Importar mídias na galeria, associar A à faixa e B ao álbum; tocar
+  duas faixas do mesmo artista e álbum, depois outro álbum. Confirmar
+  faixa > álbum > artista > capa; retorno a herdar e persistência após
+  reiniciar; álbuns com múltiplos artistas e URIs distintas.
+- [ ] Trocar rapidamente de faixa com o editor aberto; aplicar somente ao
+  contexto original exibido. Confirmar que a busca antiga não substitui
+  a mídia nova e nenhuma tag, arquivo ou capa de álbum é modificada.
+- [ ] Ativar alternância na galeria com 0/1/várias mídias e favoritos;
+  confirmar início/avanço/volta ao início, repetição da mesma URI e ausência
+  de avanço por seek/ticks. Testar override individual de letras/faixa/álbum.
+- [ ] Mídia ausente, corrompida, Artist Motion desligado, perfil econômico,
+  minimizar/restaurar e letras invisíveis: fallback, sem duplicação de
+  sessões, reprodução contínua; medir o custo da troca de faixa.
+- [ ] Executar filtros freequency_artist_media_ e regressões existentes
+  de artwork, fila e letras. Arrastar arquivos ao Dock e YouTube pendentes.

@@ -8418,3 +8418,30 @@ msgstr ""
 
 msgid "Reset framing"
 msgstr ""
+
+msgid "Track and album artist media"
+msgstr ""
+
+msgid "Only the artist image in the lyrics panel changes. Track media takes priority over album and artist media."
+msgstr ""
+
+msgid "Current track"
+msgstr ""
+
+msgid "Current album"
+msgstr ""
+
+msgid "Follow broader artist media"
+msgstr ""
+
+msgid "Rotate gallery in lyrics"
+msgstr ""
+
+msgid "At each new track; fixed associations and reduced motion take priority."
+msgstr ""
+
+msgid "Enable rotation"
+msgstr ""
+
+msgid "Disable rotation"
+msgstr ""
