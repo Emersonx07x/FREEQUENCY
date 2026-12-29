@@ -10,6 +10,7 @@ use gtk::{gdk, gio, glib};
 use localization::tr;
 use library::{Catalog, RecognitionMatch, RecognitionQuery, TrackView};
 use rufin_core::playback::{PlayRequest, QueuePlacement};
+use rufin_core::settings::app::{FreequencyDiscovery, FREEQUENCY_RECOGNITION_CLOSE_OPTIONS};
 use rufin_core::artwork::ArtworkBinding;
 use std::time::Duration;
 
@@ -35,6 +36,12 @@ struct RecognitionPanel {
     scroller: gtk::ScrolledWindow,
     retry: gtk::Button,
     cancel: gtk::Button,
+    history: gtk::Button,
+    history_mode: Cell<bool>,
+    pinned: Cell<bool>,
+    hovered: Cell<bool>,
+    auto_close_ready: Cell<bool>,
+    close_timer: RefCell<Option<glib::SourceId>>,
 }
 
 struct LocalRecognitionResult {
@@ -114,6 +121,12 @@ fn blocked(shell: &Shell) -> bool {
     shell.quitting.get() || shell.settings.current.borrow().no_third_parties()
 }
 
+/// A timer is only owned by a successful, visible result. A historical view,
+/// pointer hover, pin or ongoing user action must never cause it to expire.
+fn auto_close_allowed(ready: bool, pinned: bool, hovered: bool, history: bool, seconds: u32) -> bool {
+    ready && !pinned && !hovered && !history && seconds > 0
+}
+
 impl RecognitionState {
     pub(super) fn open(shell: &Rc<Shell>) {
         if shell.quitting.get() {
@@ -122,6 +135,9 @@ impl RecognitionState {
         let state = &shell.desktop.recognition;
         let existing = state.panel.borrow().clone();
         if let Some(panel) = existing {
+            if panel.history_mode.get() && state.running.borrow().is_none() {
+                Self::start(shell);
+            }
             panel.present(shell);
             return;
         }
@@ -131,10 +147,29 @@ impl RecognitionState {
         panel.present(shell);
     }
 
+    pub(super) fn open_history(shell: &Rc<Shell>) {
+        if blocked(shell) { return; }
+        let state = &shell.desktop.recognition;
+        let existing = state.panel.borrow().clone();
+        if let Some(panel) = existing {
+            if state.running.borrow().is_none() {
+                panel.show_history(shell);
+            }
+            panel.present(shell);
+            return;
+        }
+        let panel = RecognitionPanel::new(shell);
+        *state.panel.borrow_mut() = Some(panel.clone());
+        panel.show_history(shell);
+        panel.present(shell);
+    }
+
     fn start(shell: &Rc<Shell>) {
         let state = &shell.desktop.recognition;
         let Some(panel) = state.panel.borrow().clone() else { return };
         panel.clear_results();
+        panel.history_mode.set(false);
+        panel.retry.set_label(&tr("Retry"));
         if blocked(shell) {
             panel.set_status(&tr("Music identification is unavailable in private or offline mode"), false, true);
             return;
@@ -178,6 +213,8 @@ impl RecognitionState {
                 state.close(&shell);
                 return;
             }
+            // A reopened history view is intentionally independent of the old attempt.
+            if current.history_mode.get() { return; }
             // The only panel allowed to display results is the one that
             // requested them. A closed/reopened panel shows cancellation.
             if cancel.load(Ordering::Relaxed)
@@ -268,7 +305,31 @@ impl RecognitionPanel {
         let heading = gtk::Label::new(Some(&tr("Identify music")));
         heading.add_css_class("title-3");
         heading.set_xalign(0.0);
-        root.append(&heading);
+        heading.set_hexpand(true);
+        heading.set_wrap(true);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let history = gtk::Button::with_label(&tr("Discovery history"));
+        let pin = gtk::ToggleButton::with_label(&tr("Keep open"));
+        pin.set_tooltip_text(Some(&tr("Keep the recognition panel open until closed")));
+        header.append(&heading);
+        header.append(&pin);
+        root.append(&header);
+        let preferences = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let auto_close_label = gtk::Label::new(Some(&tr("Close result after")));
+        auto_close_label.set_hexpand(true);
+        auto_close_label.set_xalign(0.0);
+        auto_close_label.set_wrap(true);
+        let labels = [tr("Off"), tr("10 seconds"), tr("15 seconds"), tr("30 seconds"), tr("60 seconds")];
+        let names = labels.iter().map(String::as_str).collect::<Vec<_>>();
+        let auto_close = gtk::DropDown::from_strings(&names);
+        let selected = shell.settings.current.borrow().freequency_recognition.auto_close_seconds;
+        auto_close.set_selected(FREEQUENCY_RECOGNITION_CLOSE_OPTIONS.iter()
+            .position(|value| *value == selected).unwrap_or(2) as u32);
+        let accessible_label = tr("Close result after");
+        auto_close.update_property(&[gtk::accessible::Property::Label(&accessible_label)]);
+        preferences.append(&auto_close_label);
+        preferences.append(&auto_close);
+        root.append(&preferences);
         let description = gtk::Label::new(Some(&tr("Reads music information shared by active Windows apps. No audio is recorded or uploaded.")));
         description.set_wrap(true);
         description.set_xalign(0.0);
@@ -298,11 +359,74 @@ impl RecognitionPanel {
         buttons.append(&retry);
         buttons.append(&close);
         root.append(&buttons);
+        root.append(&history);
         match &host {
             RecognitionHost::Anchored(popover) => popover.set_child(Some(&root)),
             RecognitionHost::Tray(window) => window.set_child(Some(&root)),
         }
-        let panel = Rc::new(Self { host, anchor: Cell::new(None), result_generation: Cell::new(0), status, results, scroller, retry, cancel });
+        let panel = Rc::new(Self {
+            host, anchor: Cell::new(None), result_generation: Cell::new(0), status, results,
+            scroller, retry, cancel, history, history_mode: Cell::new(false),
+            pinned: Cell::new(false), hovered: Cell::new(false),
+            auto_close_ready: Cell::new(false), close_timer: RefCell::new(None),
+        });
+
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(&panel);
+        panel.history.connect_clicked(move |_| {
+            let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+            if !blocked(&shell) && shell.desktop.recognition.running.borrow().is_none() {
+                panel.show_history(&shell);
+            }
+        });
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(&panel);
+        pin.connect_toggled(move |pin| {
+            let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+            panel.pinned.set(pin.is_active());
+            panel.schedule_close(&shell);
+        });
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(&panel);
+        auto_close.connect_selected_notify(move |dropdown| {
+            let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+            let Some(seconds) = FREEQUENCY_RECOGNITION_CLOSE_OPTIONS.get(dropdown.selected() as usize).copied() else { return; };
+            if blocked(&shell) { return; }
+            let _ = shell.settings.set_app_setting("FREEQUENCY recognition auto-close", seconds,
+                |settings| &mut settings.freequency_recognition.auto_close_seconds);
+            let committed = shell.settings.current.borrow().freequency_recognition.auto_close_seconds;
+            if committed != seconds {
+                dropdown.set_selected(FREEQUENCY_RECOGNITION_CLOSE_OPTIONS.iter()
+                    .position(|value| *value == committed).unwrap_or(2) as u32);
+            }
+            panel.schedule_close(&shell);
+        });
+
+        let motion = gtk::EventControllerMotion::new();
+        let weak_panel = Rc::downgrade(&panel);
+        motion.connect_enter(move |_, _, _| {
+            if let Some(panel) = weak_panel.upgrade() {
+                panel.hovered.set(true);
+                panel.remove_close_timer();
+            }
+        });
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(&panel);
+        motion.connect_leave(move |_| {
+            let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+            panel.hovered.set(false);
+            panel.schedule_close(&shell);
+        });
+        root.add_controller(motion);
+        // The dropdown may open its own child popover outside root hover.
+        // Don't expire the result while the user is choosing a preference.
+        let choice_press = gtk::GestureClick::new();
+        choice_press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak_panel = Rc::downgrade(&panel);
+        choice_press.connect_pressed(move |_, _, _, _| {
+            if let Some(panel) = weak_panel.upgrade() { panel.stop_auto_close(); }
+        });
+        auto_close.add_controller(choice_press);
 
         let weak = Rc::downgrade(shell);
         panel.retry.connect_clicked(move |_| {
@@ -343,8 +467,11 @@ impl RecognitionPanel {
             }
         }
         let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let weak = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(&panel);
         keys.connect_key_pressed(move |_, key, _, _| {
+            if let Some(panel) = weak_panel.upgrade() { panel.stop_auto_close(); }
             if key == gdk::Key::Escape {
                 if let Some(shell) = weak.upgrade() { shell.desktop.recognition.close(&shell); }
                 return glib::Propagation::Stop;
@@ -396,7 +523,42 @@ impl RecognitionPanel {
         }
     }
 
+    fn remove_close_timer(&self) {
+        if let Some(timer) = self.close_timer.borrow_mut().take() { timer.remove(); }
+    }
+
+    fn stop_auto_close(&self) {
+        self.auto_close_ready.set(false);
+        self.remove_close_timer();
+    }
+
+    fn schedule_close(self: &Rc<Self>, shell: &Rc<Shell>) {
+        self.remove_close_timer();
+        let seconds = shell.settings.current.borrow().freequency_recognition.auto_close_seconds;
+        if blocked(shell) || !auto_close_allowed(self.auto_close_ready.get(), self.pinned.get(),
+            self.hovered.get(), self.history_mode.get(), seconds) { return; }
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(self);
+        let generation = self.result_generation.get();
+        let timer = glib::timeout_add_local_once(Duration::from_secs(u64::from(seconds)), move || {
+            let Some(panel) = weak_panel.upgrade() else { return; };
+            // The one-shot is already dispatching; never remove its expired ID.
+            let _ = panel.close_timer.borrow_mut().take();
+            let Some(shell) = weak_shell.upgrade() else { return; };
+            let current = shell.desktop.recognition.panel.borrow().as_ref()
+                .is_some_and(|current| Rc::ptr_eq(current, &panel));
+            if current && !blocked(&shell) && panel.result_generation.get() == generation
+                && auto_close_allowed(panel.auto_close_ready.get(), panel.pinned.get(),
+                    panel.hovered.get(), panel.history_mode.get(), seconds)
+            {
+                shell.desktop.recognition.close(&shell);
+            }
+        });
+        *self.close_timer.borrow_mut() = Some(timer);
+    }
+
     fn clear_results(&self) {
+        self.stop_auto_close();
         self.result_generation.set(self.result_generation.get().wrapping_add(1));
         while let Some(row) = self.results.first_child() {
             self.results.remove(&row);
@@ -409,6 +571,7 @@ impl RecognitionPanel {
         self.cancel.set_visible(running);
         self.retry.set_sensitive(retry);
         self.retry.set_visible(retry);
+        self.history.set_sensitive(!running && retry && !self.history_mode.get());
     }
 
     fn show_results(self: &Rc<Self>, shell: &Rc<Shell>, batch: RecognitionBatch, matches: Vec<LocalRecognitionResult>) {
@@ -423,12 +586,68 @@ impl RecognitionPanel {
             false,
             true,
         );
+        let discoveries = batch.tracks.iter().map(|track| FreequencyDiscovery {
+            title: track.title.clone(), artist: track.artist.clone(), album: track.album.clone(),
+        }).collect::<Vec<_>>();
+        if !discoveries.is_empty() && !blocked(shell) {
+            let _ = shell.settings.update_app_settings("FREEQUENCY discovery history", move |settings| {
+                !settings.no_third_parties() && settings.freequency_recognition.remember(discoveries)
+            });
+        }
         let mut matches = matches.into_iter();
         for track in batch.tracks {
             let local = matches.next().unwrap_or_else(LocalRecognitionResult::unavailable);
-            self.results.append(&self.result_card(shell, track, local));
+            self.results.append(&self.result_card(shell, track, local, false));
         }
-        self.scroller.set_visible(self.results.first_child().is_some());
+        let has_results = self.results.first_child().is_some();
+        self.scroller.set_visible(has_results);
+        self.auto_close_ready.set(has_results);
+        self.schedule_close(shell);
+    }
+
+    fn show_history(self: &Rc<Self>, shell: &Rc<Shell>) {
+        self.clear_results();
+        self.history_mode.set(true);
+        self.retry.set_label(&tr("Identify music"));
+        let entries = shell.settings.current.borrow().freequency_recognition.history.clone();
+        self.set_status(&tr(if entries.is_empty() { "No saved discoveries" } else {
+            "Discovery history — search again to verify local tracks"
+        }), false, true);
+        if !entries.is_empty() {
+            let clear = gtk::Button::with_label(&tr("Clear discovery history"));
+            clear.add_css_class("destructive-action");
+            let weak_shell = Rc::downgrade(shell);
+            let weak_panel = Rc::downgrade(self);
+            let confirm = Cell::new(false);
+            let generation = self.result_generation.get();
+            clear.connect_clicked(move |button| {
+                let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+                let current = shell.desktop.recognition.panel.borrow().as_ref()
+                    .is_some_and(|current| Rc::ptr_eq(current, &panel));
+                if blocked(&shell) || !current || !panel.history_mode.get()
+                    || panel.result_generation.get() != generation { return; }
+                if !confirm.replace(true) {
+                    button.set_label(&tr("Confirm clearing discovery history"));
+                    return;
+                }
+                let _ = shell.settings.update_app_settings("FREEQUENCY clear discovery history", |settings| {
+                    if settings.no_third_parties() || settings.freequency_recognition.history.is_empty() { return false; }
+                    settings.freequency_recognition.history.clear();
+                    true
+                });
+                panel.show_history(&shell);
+            });
+            self.results.append(&clear);
+        }
+        for entry in &entries {
+            let track = ExternalTrack {
+                title: entry.title.clone(), artist: entry.artist.clone(), album: entry.album.clone(),
+                source: tr("Windows media sessions"),
+            };
+            // Past metadata is not a current library match; no direct playback action.
+            self.results.append(&self.result_card(shell, track, LocalRecognitionResult::unavailable(), true));
+        }
+        self.scroller.set_visible(!entries.is_empty());
     }
 
     fn connect_local_action(
@@ -441,6 +660,7 @@ impl RecognitionPanel {
         button.connect_clicked(move |button| {
             let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
             if blocked(&shell) || panel.result_generation.get() != generation || busy.replace(true) { return; }
+            panel.stop_auto_close();
             button.set_sensitive(false);
             let catalog = shell.products.library.clone();
             let query = query.clone();
@@ -479,7 +699,7 @@ impl RecognitionPanel {
         });
     }
 
-    fn result_card(self: &Rc<Self>, shell: &Rc<Shell>, track: ExternalTrack, local: LocalRecognitionResult) -> gtk::Box {
+    fn result_card(self: &Rc<Self>, shell: &Rc<Shell>, track: ExternalTrack, local: LocalRecognitionResult, history: bool) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
         card.add_css_class("freequency-recognition-result");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -516,17 +736,19 @@ impl RecognitionPanel {
             if !class.is_empty() { label.add_css_class(class); }
             metadata.append(&label);
         }
-        let match_label = gtk::Label::new(Some(&tr(match local.status {
-            RecognitionMatch::Unique(_) => "Exact metadata match in local library",
-            RecognitionMatch::MissingMetadata => "Insufficient metadata for a local match",
-            RecognitionMatch::NoMatch => "No exact match in local library",
-            RecognitionMatch::Ambiguous => "Multiple local matches — search to choose",
-            RecognitionMatch::Unavailable => "Local match could not be verified",
-        })));
-        match_label.set_wrap(true);
-        match_label.set_xalign(0.0);
-        match_label.add_css_class("dim-label");
-        metadata.append(&match_label);
+        if !history {
+            let match_label = gtk::Label::new(Some(&tr(match local.status {
+                RecognitionMatch::Unique(_) => "Exact metadata match in local library",
+                RecognitionMatch::MissingMetadata => "Insufficient metadata for a local match",
+                RecognitionMatch::NoMatch => "No exact match in local library",
+                RecognitionMatch::Ambiguous => "Multiple local matches — search to choose",
+                RecognitionMatch::Unavailable => "Local match could not be verified",
+            })));
+            match_label.set_wrap(true);
+            match_label.set_xalign(0.0);
+            match_label.add_css_class("dim-label");
+            metadata.append(&match_label);
+        }
         if let Some(year) = local.track.as_ref().and_then(|track| track.metadata.year) {
             let year = year.to_string();
             let label = gtk::Label::new(Some(&localization::tr_with("Local release year: {year}", &[("year", &year)])));
@@ -554,10 +776,14 @@ impl RecognitionPanel {
         let search = gtk::Button::with_label(&tr("Search in library"));
         let save = gtk::Button::with_label(&tr("Save discovery"));
         let weak = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(self);
+        let generation = self.result_generation.get();
         let title = track.title.clone();
         search.connect_clicked(move |_| {
-            let Some(shell) = weak.upgrade() else { return };
-            if blocked(&shell) { return; }
+            let (Some(shell), Some(panel)) = (weak.upgrade(), weak_panel.upgrade()) else { return; };
+            let current = shell.desktop.recognition.panel.borrow().as_ref()
+                .is_some_and(|current| Rc::ptr_eq(current, &panel));
+            if blocked(&shell) || !current || panel.result_generation.get() != generation { return; }
             shell.desktop.recognition.close(&shell);
             shell.present_from_tray();
             shell.search_session.set_mode(library::SearchMode::Title);
@@ -572,6 +798,7 @@ impl RecognitionPanel {
         save.connect_clicked(move |_| {
             let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return };
             if blocked(&shell) || panel.result_generation.get() != generation { return; }
+            panel.stop_auto_close();
             let contents = format!("{}\n{}\n{}\n{}\n", track.title, track.artist, track.album, track.source);
             let weak_shell = weak_shell.clone();
             let weak_panel = weak_panel.clone();
@@ -607,9 +834,25 @@ impl RecognitionPanel {
     }
 }
 
+impl Drop for RecognitionPanel {
+    fn drop(&mut self) {
+        if let Some(timer) = self.close_timer.get_mut().take() { timer.remove(); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::dock_geometry;
+    use super::{dock_geometry, auto_close_allowed};
+
+    #[test]
+    fn freequency_recognition_dock_auto_close_requires_live_unpinned_success() {
+        assert!(auto_close_allowed(true, false, false, false, 15));
+        for state in [(false, false, false, false, 15), (true, true, false, false, 15),
+            (true, false, true, false, 15), (true, false, false, true, 15),
+            (true, false, false, false, 0)] {
+            assert!(!auto_close_allowed(state.0, state.1, state.2, state.3, state.4));
+        }
+    }
 
     #[test]
     fn freequency_recognition_dock_anchor_tracks_sidebar_and_stays_bounded() {

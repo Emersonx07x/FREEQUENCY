@@ -782,7 +782,7 @@ pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
         #[cfg(target_os = "windows")]
         {
             let label = tr("Identify music");
-            button.set_tooltip_text(Some(&label));
+            button.set_tooltip_text(Some(&tr("Identify music — right click for discovery history")));
             button.update_property(&[gtk::accessible::Property::Label(&label)]);
             let weak = Rc::downgrade(shell);
             button.connect_clicked(move |_| {
@@ -790,6 +790,14 @@ pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
                     shell.identify_music();
                 }
             });
+            // Reuse the shared secondary/long-press entry point; the history
+            // is a view of the recognition dock, not another popup.
+            let weak = Rc::downgrade(shell);
+            install_context_menu_openers(button, Rc::new(move |_, _| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.recognition_history();
+                }
+            }));
         }
     }
     for (sidebar, tail) in [

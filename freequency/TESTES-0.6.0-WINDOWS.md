@@ -706,3 +706,21 @@ pendentes nesta etapa.
       nenhuma publicação ou ação obsoleta. Verificar saída e fila existentes.
 - [ ] Biblioteca grande (baseline pendente), áudio contínuo, sequência
       de fila e reprodução só mediante ação explícita; nenhum upload/captura.
+
+### CP32-F3 — Histórico e fechamento (pendente de homologação)
+- [ ] Resultados válidos aparecem em ordem recente no histórico, sem duplicar
+      repetições; limite 50. Reiniciar e confirmar persistência; falha,
+      cancelamento e privacidade/offline não adicionam registros.
+- [ ] Clique direito/pressão longa no escorpião expandido e recolhido e botão
+      interno pela bandeja abrem a mesma superfície, sem nova consulta.
+      Histórico não reproduz/adiciona à fila sem uma correspondência atual;
+      pesquisar/exportar, limpar com confirmação e identificar novamente.
+- [ ] Sem hover e sem fixação: fechar após 10/15/30/60 s conforme escolha,
+      desligado permanece aberto; reiniciar e verificar preferência.
+- [ ] Entrar/sair com cursor, fixar/desfixar, interagir por teclado ou com
+      dropdown, iniciar busca local/exportação; não expirar durante a ação.
+- [ ] Alternar entre tentativa, histórico e resultado, fechar/reabrir,
+      minimizar/restaurar, privacidade, cancelar, sair: não fechar outro
+      painel/tentativa por timer antigo; áudio e layout preservados.
+- [ ] Avaliar dimensões/legibilidade e desempenho em DPI 100/125/150/200%,
+      tela estreita/ultrawide, quatro Quad Dock, com 0/1/50 descobertas.

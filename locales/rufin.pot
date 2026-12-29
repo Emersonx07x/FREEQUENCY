@@ -8481,3 +8481,45 @@ msgstr ""
 
 msgid "Playback requested"
 msgstr ""
+
+msgid "Discovery history"
+msgstr ""
+
+msgid "Keep open"
+msgstr ""
+
+msgid "Keep the recognition panel open until closed"
+msgstr ""
+
+msgid "Close result after"
+msgstr ""
+
+msgid "10 seconds"
+msgstr ""
+
+msgid "15 seconds"
+msgstr ""
+
+msgid "30 seconds"
+msgstr ""
+
+msgid "60 seconds"
+msgstr ""
+
+msgid "No saved discoveries"
+msgstr ""
+
+msgid "Discovery history — search again to verify local tracks"
+msgstr ""
+
+msgid "Windows media sessions"
+msgstr ""
+
+msgid "Clear discovery history"
+msgstr ""
+
+msgid "Confirm clearing discovery history"
+msgstr ""
+
+msgid "Identify music — right click for discovery history"
+msgstr ""

@@ -8975,3 +8975,45 @@ msgstr "Solicitação de adição à fila enviada"
 
 msgid "Playback requested"
 msgstr "Reprodução solicitada"
+
+msgid "Discovery history"
+msgstr "Histórico de descobertas"
+
+msgid "Keep open"
+msgstr "Manter aberto"
+
+msgid "Keep the recognition panel open until closed"
+msgstr "Manter o painel de reconhecimento aberto até fechá-lo"
+
+msgid "Close result after"
+msgstr "Fechar resultado após"
+
+msgid "10 seconds"
+msgstr "10 segundos"
+
+msgid "15 seconds"
+msgstr "15 segundos"
+
+msgid "30 seconds"
+msgstr "30 segundos"
+
+msgid "60 seconds"
+msgstr "60 segundos"
+
+msgid "No saved discoveries"
+msgstr "Nenhuma descoberta registrada"
+
+msgid "Discovery history — search again to verify local tracks"
+msgstr "Histórico de descobertas — pesquise novamente para verificar faixas locais"
+
+msgid "Windows media sessions"
+msgstr "Sessões de mídia do Windows"
+
+msgid "Clear discovery history"
+msgstr "Limpar histórico de descobertas"
+
+msgid "Confirm clearing discovery history"
+msgstr "Confirmar limpeza do histórico"
+
+msgid "Identify music — right click for discovery history"
+msgstr "Identificar música — clique direito para ver o histórico de descobertas"

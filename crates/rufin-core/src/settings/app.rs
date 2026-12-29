@@ -995,6 +995,72 @@ impl FreequencySleepTimerPreferences {
     }
 }
 
+/// A discovery is only supplied media metadata, not a playable identity or a
+/// fingerprint. Keep it independent of listening history and Connect records.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct FreequencyDiscovery {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+impl FreequencyDiscovery {
+    fn sanitize(&mut self) -> bool {
+        for value in [&mut self.title, &mut self.artist, &mut self.album] {
+            let trimmed = value.trim();
+            let end = trimmed.char_indices().nth(512).map_or(trimmed.len(), |(index, _)| index);
+            let bounded = &trimmed[..end];
+            if bounded != value.as_str() { *value = bounded.to_owned(); }
+        }
+        !self.title.is_empty()
+    }
+}
+
+pub const FREEQUENCY_DISCOVERY_LIMIT: usize = 50;
+pub const FREEQUENCY_RECOGNITION_CLOSE_OPTIONS: [u32; 5] = [0, 10, 15, 30, 60];
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct FreequencyRecognitionPreferences {
+    pub auto_close_seconds: u32,
+    pub history: Vec<FreequencyDiscovery>,
+}
+
+impl Default for FreequencyRecognitionPreferences {
+    fn default() -> Self {
+        Self { auto_close_seconds: 15, history: Vec::new() }
+    }
+}
+
+impl FreequencyRecognitionPreferences {
+    pub fn sanitize(&mut self) {
+        if !FREEQUENCY_RECOGNITION_CLOSE_OPTIONS.contains(&self.auto_close_seconds) {
+            self.auto_close_seconds = Self::default().auto_close_seconds;
+        }
+        let mut unique = Vec::new();
+        for mut entry in self.history.drain(..) {
+            if entry.sanitize() && !unique.contains(&entry) {
+                unique.push(entry);
+                if unique.len() == FREEQUENCY_DISCOVERY_LIMIT { break; }
+            }
+        }
+        self.history = unique;
+    }
+
+    /// One operation per completed attempt, newest first, bounded and deduplicated.
+    pub fn remember(&mut self, discoveries: Vec<FreequencyDiscovery>) -> bool {
+        let previous = self.history.clone();
+        for mut discovery in discoveries.into_iter().rev() {
+            if !discovery.sanitize() { continue; }
+            self.history.retain(|entry| entry != &discovery);
+            self.history.insert(0, discovery);
+        }
+        self.history.truncate(FREEQUENCY_DISCOVERY_LIMIT);
+        previous != self.history
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Settings {
     #[serde(flatten)]
@@ -1102,6 +1168,8 @@ pub struct Settings {
     pub freequency_radio_favorites: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub freequency_sleep_timer: FreequencySleepTimerPreferences,
+    #[serde(default)]
+    pub freequency_recognition: FreequencyRecognitionPreferences,
 }
 
 impl Default for Settings {
@@ -1157,6 +1225,7 @@ impl Default for Settings {
             freequency_album_categories: Default::default(),
             freequency_radio_favorites: Default::default(),
             freequency_sleep_timer: Default::default(),
+            freequency_recognition: Default::default(),
         }
     }
 }
@@ -1287,6 +1356,7 @@ impl Settings {
         self.rich_presence.sanitize();
         self.playback.sanitize();
         self.freequency_sleep_timer.sanitize();
+        self.freequency_recognition.sanitize();
         self.mix.sanitize();
         self.lyrics.sanitize();
         self.application.auto_dj_refill_threshold = self
@@ -2113,5 +2183,44 @@ mod freequency_artist_media_tests {
         let again: Settings = serde_json::from_value(serde_json::to_value(&restored).unwrap()).unwrap();
         assert_eq!(again.appearance.freequency_artist_images, restored.appearance.freequency_artist_images);
         assert_eq!(again.appearance.freequency_artist_media_areas, restored.appearance.freequency_artist_media_areas);
+    }
+}
+
+
+#[cfg(test)]
+mod freequency_recognition_history_tests {
+    use super::*;
+
+    fn discovery(title: &str) -> FreequencyDiscovery {
+        FreequencyDiscovery { title: title.into(), artist: "Artist".into(), album: "Album".into() }
+    }
+
+    #[test]
+    fn freequency_recognition_history_is_bounded_deduplicated_and_newest_first() {
+        let mut prefs = FreequencyRecognitionPreferences::default();
+        assert!(prefs.remember((0..60).map(|n| discovery(&n.to_string())).collect()));
+        assert_eq!(prefs.history.len(), FREEQUENCY_DISCOVERY_LIMIT);
+        assert_eq!(prefs.history[0], discovery("0"));
+        assert!(prefs.remember(vec![discovery(" 49 "), discovery("new"), discovery("")]));
+        assert_eq!(&prefs.history[..2], &[discovery("49"), discovery("new")]);
+        assert_eq!(prefs.history.iter().filter(|entry| entry.title == "49").count(), 1);
+        assert!(!prefs.remember(vec![discovery("49"), discovery("new")]));
+    }
+
+    #[test]
+    fn freequency_recognition_history_migrates_defaults_and_sanitizes() {
+        let mut prefs: FreequencyRecognitionPreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(prefs.auto_close_seconds, 15);
+        prefs.auto_close_seconds = u32::MAX;
+        prefs.history = vec![discovery(" "), discovery(" a "), discovery("a"), discovery(&"é".repeat(600))];
+        prefs.sanitize();
+        assert_eq!(prefs.auto_close_seconds, 15);
+        assert_eq!(prefs.history.len(), 2);
+        assert_eq!(prefs.history[1].title.chars().count(), 512);
+        prefs.auto_close_seconds = 0;
+        prefs.sanitize();
+        let value = serde_json::to_value(&prefs).unwrap();
+        assert_eq!(serde_json::from_value::<FreequencyRecognitionPreferences>(value).unwrap(), prefs);
+        assert_eq!(prefs.auto_close_seconds, 0);
     }
 }

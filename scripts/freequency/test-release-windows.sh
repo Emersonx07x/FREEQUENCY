@@ -68,6 +68,7 @@ run_filter desktop-integration freequency_tray_playback_
 run_filter desktop-integration freequency_tray_panel_
 run_filter desktop-integration freequency_recognition_
 run_filter ui freequency_recognition_dock_
+run_filter rufin-core freequency_recognition_history_
 run_filter library freequency_recognition_local_
 run_filter ui freequency_tray_panel_cache_
 run_filter ui freequency_tray_output_guard_

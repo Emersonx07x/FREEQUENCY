@@ -1096,3 +1096,32 @@ uma causa única comprovada no Windows.
   acústico continua condicionado à prova de conceito, consentimento e provedor.
   Próximo: demais ações de Recognition Dock (histórico/fixação/fechamento)
   e Radio Experience dentro do escopo aprovado.
+
+### CP32-F3 — Histórico e ciclo de vida do Recognition Dock
+
+- Histórico de até 50 descobertas recentes, deduplicado por título, artista e
+  álbum, limitado por campo e persistido no estado local existente. Não guarda
+  arquivos, identificadores de faixas, áudio nem identificadores de aplicativos;
+  não confunde descoberta com audição. Registra apenas resultados explícitos
+  válidos, não cancelamentos/falhas ou modo privado/offline. A origem
+  histórica é rotulada como sessão Windows. Limpeza explícita em dois cliques.
+- Clique direito/pressão longa sobre as duas projeções do escorpião abre
+  diretamente o histórico no mesmo Dock (sem menu/painel extra); botão
+  interno também acessível pela bandeja e teclado. A pesquisa/exportação
+  continuam disponíveis; itens históricos não herdam correspondência local
+  nem ações de reprodução/fila antigas. Nova identificação pode revalidar.
+- Fixação temporária na superfície atual, duração persistente (15 s padrão,
+  desligado, 10, 15, 30 ou 60 s). Único timeout descartável em resultado
+  bem-sucedido, suspenso em hover e reiniciado integralmente ao sair;
+  interação de teclado, diálogo de exportação/ação local e escolha da
+  preferência interrompem o fechamento daquele resultado. Histórico, falha,
+  cancelamento, fixação e fechamento não deixam timer ativo. Geração, identidade
+  do painel e privacidade validadas antes de aplicar ações; sem polling.
+- Mesma ancoragem/host alternativo, sem alteração de áudio, Quad Dock ou
+  laterais. As escolhas iniciais de limite e tempos são conservadoras,
+  sujeitas à homologação. Notificação Windows, aviso em fullscreen, playlist
+  de descobertas locais e identificação acústica não declarados concluídos.
+- 88 grupos estáticos 0.6.0, 16 legados, fonte, sintaxe shell e diff
+  aprovados; quatro testes Rust preparados (não executados nesta máquina).
+  Windows/GTK, instalação, baseline e estabilidade prolongada pendentes.
+  Próximo: Radio Experience e reconciliação dos aceites musicais restantes.

@@ -417,6 +417,7 @@ const STATE: &[&str] = &[
     "/freequency_artist_gallery_cycle",
     "/freequency_radio_favorites",
     "/freequency_sleep_timer",
+    "/freequency_recognition",
     "/equalizer",
     "/fullscreen_pane",
     "/home_blocks_known",
@@ -812,6 +813,25 @@ mod tests {
         ).unwrap()).unwrap();
         assert!(state["layout"].get("connect_shortcuts").is_none());
         assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
+    fn freequency_recognition_history_stays_in_local_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "freequency_recognition": {
+                "auto_close_seconds": 0,
+                "history": [{"title": "Title", "artist": "Artist", "album": "Album"}]
+            }
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert_eq!(state["freequency_recognition"], document["freequency_recognition"]);
+        assert!(!fs::read_to_string(&path).unwrap_or_default().contains("Title"));
     }
 
     #[test]

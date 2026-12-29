@@ -620,7 +620,9 @@ for token in (
     'file.replace_contents_future(', 'gdk::Key::Escape',
 ):
     assert token in recognition_panel, token
-assert 'timeout_add' not in recognition_panel and '.application(' not in recognition_panel
+# F3 permits exactly one event-driven one-shot for a visible successful result.
+assert recognition_panel.count('timeout_add') == 1
+assert 'glib::timeout_add_local_once' in recognition_panel and '.application(' not in recognition_panel
 assert pt[(None, "Identify music")][1] == ["Identificar música"]
 assert pt[(None, "Save discovery")][1] == ["Salvar descoberta"]
 assert "run_filter desktop-integration freequency_recognition_" in read("scripts/freequency/test-release-windows.sh")
@@ -2190,3 +2192,33 @@ for token in ("resolve_local_matches", "catalog.tracks(&keys, &read)", "catalog.
 assert "run_filter library freequency_recognition_local_" in test_runner
 assert pt[(None, "Add to queue")][1] == ["Adicionar à fila"]
 print("PASS: CP32-F2 exact local-only recognition matching, duplicate rejection, explicit revalidated playback/queue, cached artwork; native checks pending.")
+
+# CP32-F3: local metadata-only history, cancellation and a single success timer.
+recognition_settings = read("crates/rufin-core/src/settings/app.rs")
+for token in ("pub struct FreequencyDiscovery", "FREEQUENCY_DISCOVERY_LIMIT: usize = 50",
+              "FREEQUENCY_RECOGNITION_CLOSE_OPTIONS", "self.history.truncate(FREEQUENCY_DISCOVERY_LIMIT)",
+              "freequency_recognition_history_is_bounded_deduplicated_and_newest_first",
+              "freequency_recognition_history_migrates_defaults_and_sanitizes"):
+    assert token in recognition_settings, token
+history_fields = recognition_settings.split("pub struct FreequencyDiscovery {", 1)[1].split("}", 1)[0]
+for token in ("pub title: String", "pub artist: String", "pub album: String"):
+    assert token in history_fields, token
+for token in ("uri", "key", "path", "audio", "source"):
+    assert token not in history_fields, token
+settings_file = read("crates/rufin-core/src/settings/file.rs")
+assert '"/freequency_recognition"' in settings_file
+assert "freequency_recognition_history_stays_in_local_state" in settings_file
+assert "run_filter rufin-core freequency_recognition_history_" in test_runner
+for token in ("fn open_history", "fn show_history", "fn remove_close_timer", "timer.remove()",
+              "panel.close_timer.borrow_mut().take()", "panel.result_generation.get() == generation",
+              "panel.pinned.set(pin.is_active())", "panel.hovered.set(true)", "panel.hovered.set(false)",
+              "settings.no_third_parties() && settings.freequency_recognition.remember(discoveries)",
+              "LocalRecognitionResult::unavailable(), true", "panel.stop_auto_close()",
+              "freequency_recognition_dock_auto_close_requires_live_unpinned_success",
+              "Confirm clearing discovery history"):
+    assert token in recognition_panel, token
+assert "shell.recognition_history()" in nav
+assert "recognition_panel::RecognitionState::open_history(self)" in tray_lifecycle
+assert pt[(None, "Discovery history")][1] == ["Histórico de descobertas"]
+assert pt[(None, "Keep open")][1] == ["Manter aberto"]
+print("PASS: CP32-F3 bounded local recognition history, shared secondary access, temporary pin and cancellable success-only auto-close; native checks pending.")

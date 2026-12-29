@@ -235,3 +235,10 @@ de escopo e não foi editado nesta ação.
   87 grupos estáticos, 16 legados; três testes Rust preparados não executados.
   Arte somente quando em cache. Histórico/fixação/fechamento e rádio seguem
   pendentes, captura acústica condicional. Sem build/push/release.
+- CP32-F3: histórico de metadados local limitado a 50, acesso secundário
+  compartilhado, fixação e fechamento configurável por one-shot descartável;
+  sem serviço, consulta ou captura residente. 88 grupos estáticos e 16
+  legados aprovados; quatro testes Rust preparados não executados. Validação
+  Windows/GTK, baseline, BUG-050-011 e estabilidade prolongada pendentes.
+  Próximo: Radio Experience e reconciliação dos critérios restantes.
+  Sem build, push, instalador ou release; atualizador e Vinil bloqueados.
