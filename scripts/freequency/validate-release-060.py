@@ -2098,7 +2098,7 @@ artist_media = read("crates/ui/src/library/artist_photo.rs")
 for token in ("ArtistMediaArea::Library", "ArtistMediaArea::ArtistPage", "ArtistMediaArea::Lyrics",
               "ArtistMediaOverride::Automatic", "ArtistMediaOverride::Still", "ArtistMediaOverride::Motion",
               "preferred.extend(original_candidates)", "media_dock_content(", "open_media_manager(",
-              "previous.values()", "freequency_artist_media_area_selection_preserves_independent_fallbacks"):
+              "for entry in &gallery", "freequency_artist_media_area_selection_preserves_independent_fallbacks"):
     assert token in artist_media, token
 assert '"/freequency_artist_media_areas"' in read("crates/rufin-core/src/settings/file.rs")
 assert "freequency_artist_media_legacy_and_explicit_areas_round_trip" in artist_settings
@@ -2109,3 +2109,12 @@ assert "set_artist_animated" in read("crates/ui/src/library/artist.rs")
 assert "run_filter ui freequency_artist_media_" in test_runner
 assert "run_filter rufin-core freequency_artist_media_" in test_runner
 print("PASS: CP32-D shared artist dock, independent non-destructive media references, legacy fallback and static thumbnail policy; native checks pending.")
+
+# CP32-E: gallery references retain old associations and share static artwork.
+for token in ("remember_artist_gallery", "set_artist_gallery_favorite", "artist_gallery(&identity)",
+              "gallery_group(", "tile.set_animated(false)", "bind_artwork_tile(&tile", "Media file unavailable"):
+    assert token in artist_media, token
+assert '"/freequency_artist_gallery"' in read("crates/rufin-core/src/settings/file.rs")
+assert "freequency_artist_media_gallery_retains_replaced_assets_and_favorites" in artist_settings
+assert "remember_artist_gallery" in read("crates/ui/src/library/artist_web.rs")
+print("PASS: CP32-E persistent artist gallery references, lazy legacy merge, favorites and single static cached preview; native checks pending.")

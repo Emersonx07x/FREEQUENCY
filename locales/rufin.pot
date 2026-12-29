@@ -8355,3 +8355,30 @@ msgstr ""
 
 msgid "Artist is not identified in the library."
 msgstr ""
+
+msgid "Artist gallery"
+msgstr ""
+
+msgid "Imported artist media will appear here."
+msgstr ""
+
+msgid "Preview gallery media"
+msgstr ""
+
+msgid "Selected media"
+msgstr ""
+
+msgid "Favorite media"
+msgstr ""
+
+msgid "Unfavorite media"
+msgstr ""
+
+msgid "Media file unavailable"
+msgstr ""
+
+msgid "Photo"
+msgstr ""
+
+msgid "Animation"
+msgstr ""

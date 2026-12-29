@@ -411,6 +411,7 @@ const STATE: &[&str] = &[
     "/freequency_artist_motion",
     "/freequency_artist_motion_images",
     "/freequency_artist_media_areas",
+    "/freequency_artist_gallery",
     "/freequency_radio_favorites",
     "/freequency_sleep_timer",
     "/equalizer",

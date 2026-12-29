@@ -8849,3 +8849,30 @@ msgstr "As animações respeitam as configurações globais de desempenho; as mi
 
 msgid "Artist is not identified in the library."
 msgstr "O artista não está identificado na biblioteca."
+
+msgid "Artist gallery"
+msgstr "Galeria do artista"
+
+msgid "Imported artist media will appear here."
+msgstr "As mídias importadas do artista aparecerão aqui."
+
+msgid "Preview gallery media"
+msgstr "Visualizar mídia da galeria"
+
+msgid "Selected media"
+msgstr "Mídia selecionada"
+
+msgid "Favorite media"
+msgstr "Favoritar mídia"
+
+msgid "Unfavorite media"
+msgstr "Desfavoritar mídia"
+
+msgid "Media file unavailable"
+msgstr "Arquivo de mídia indisponível"
+
+msgid "Photo"
+msgstr "Foto"
+
+msgid "Animation"
+msgstr "Animação"

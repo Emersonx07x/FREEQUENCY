@@ -646,7 +646,7 @@ impl ArtistMediaArea {
     pub const ALL: [Self; 3] = [Self::Library, Self::ArtistPage, Self::Lyrics];
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ArtistMediaOverride {
     Automatic,
@@ -655,6 +655,15 @@ pub enum ArtistMediaOverride {
 }
 
 pub type ArtistMediaAreas = std::collections::BTreeMap<ArtistMediaArea, ArtistMediaOverride>;
+
+/// A gallery entry is a local reference, never an additional media file.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ArtistMediaGalleryEntry {
+    pub media: ArtistMediaOverride,
+    #[serde(default)]
+    pub favorite: bool,
+}
+
 
 preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     theme_preference: ThemePreference = ThemePreference::Named("builtin:freequency-premium".to_owned()) => set_theme;
@@ -680,6 +689,8 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     /// References only, not copies; the old principal maps remain authoritative.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     freequency_artist_media_areas: std::collections::BTreeMap<String, ArtistMediaAreas> = Default::default();
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    freequency_artist_gallery: std::collections::BTreeMap<String, Vec<ArtistMediaGalleryEntry>> = Default::default();
     #[serde(default = "default_true")]
     freequency_artist_motion: bool = true;
     #[serde(default)]
@@ -694,6 +705,53 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     #[serde(default = "default_language_preference")]
     language: String = default_language_preference() => set_language;
 });
+
+impl AppearancePreferences {
+    /// Merge old preferences lazily. Opening a gallery need not write settings.
+    pub fn artist_gallery(&self, identity: &str) -> Vec<ArtistMediaGalleryEntry> {
+        let mut entries: Vec<ArtistMediaGalleryEntry> = Vec::new();
+        let mut positions = std::collections::HashMap::<ArtistMediaOverride, usize>::new();
+        let mut add = |media: ArtistMediaOverride, favorite: bool| {
+            if media == ArtistMediaOverride::Automatic { return; }
+            if let Some(&index) = positions.get(&media) {
+                entries[index].favorite |= favorite;
+            } else {
+                positions.insert(media.clone(), entries.len());
+                entries.push(ArtistMediaGalleryEntry { media, favorite });
+            }
+        };
+        if let Some(stored) = self.freequency_artist_gallery.get(identity) {
+            for entry in stored { add(entry.media.clone(), entry.favorite); }
+        }
+        if let Some(path) = self.freequency_artist_images.get(identity) {
+            add(ArtistMediaOverride::Still(path.clone()), false);
+        }
+        if let Some(path) = self.freequency_artist_motion_images.get(identity) {
+            add(ArtistMediaOverride::Motion(path.clone()), false);
+        }
+        if let Some(areas) = self.freequency_artist_media_areas.get(identity) {
+            for media in areas.values() { add(media.clone(), false); }
+        }
+        entries.sort_by_key(|entry| !entry.favorite);
+        entries
+    }
+
+    /// Snapshot previous associations before editing them, in the same settings transaction.
+    pub fn remember_artist_gallery(&mut self, identity: &str) -> bool {
+        let entries = self.artist_gallery(identity);
+        if entries.is_empty() { return false; }
+        self.freequency_artist_gallery.insert(identity.to_owned(), entries.clone()).as_ref() != Some(&entries)
+    }
+
+    pub fn set_artist_gallery_favorite(&mut self, identity: &str, media: &ArtistMediaOverride, favorite: bool) -> bool {
+        let mut entries = self.artist_gallery(identity);
+        let Some(entry) = entries.iter_mut().find(|entry| &entry.media == media) else { return false; };
+        if entry.favorite == favorite { return false; }
+        entry.favorite = favorite;
+        self.freequency_artist_gallery.insert(identity.to_owned(), entries);
+        true
+    }
+}
 
 /// Which of the fullscreen player's panes were open when it was left, so it opens the same way.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1821,6 +1879,34 @@ mod freequency_sleep_timer_tests {
 #[cfg(test)]
 mod freequency_artist_media_tests {
     use super::*;
+
+    #[test]
+    fn freequency_artist_media_gallery_retains_replaced_assets_and_favorites() {
+        let mut settings = Settings::default();
+        let identity = "artist:example";
+        let old = ArtistMediaOverride::Still("old.webp".into());
+        let motion = ArtistMediaOverride::Motion("loop.webp".into());
+        let appearance = &mut settings.appearance;
+        appearance.freequency_artist_images.insert(identity.into(), "old.webp".into());
+        appearance.freequency_artist_media_areas.entry(identity.into()).or_default()
+            .insert(ArtistMediaArea::Lyrics, old.clone());
+        assert_eq!(appearance.artist_gallery(identity).len(), 1);
+        assert!(appearance.set_artist_gallery_favorite(identity, &old, true));
+        appearance.remember_artist_gallery(identity);
+        appearance.freequency_artist_images.insert(identity.into(), "new.webp".into());
+        appearance.freequency_artist_media_areas.get_mut(identity).unwrap()
+            .insert(ArtistMediaArea::Lyrics, motion.clone());
+        appearance.remember_artist_gallery(identity);
+        appearance.freequency_artist_media_areas.remove(identity);
+        let entries = appearance.artist_gallery(identity);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].media, old);
+        assert!(entries[0].favorite);
+        assert!(entries.iter().any(|entry| entry.media == motion));
+        assert!(appearance.artist_gallery("album-artist:example").is_empty());
+        let restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.appearance.artist_gallery(identity), entries);
+    }
 
     #[test]
     fn freequency_artist_media_legacy_and_explicit_areas_round_trip() {

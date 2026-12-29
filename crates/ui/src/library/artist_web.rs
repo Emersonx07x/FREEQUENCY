@@ -233,7 +233,9 @@ pub(crate) fn open(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &st
                     if let Some(shell) = weak_shell.upgrade().filter(|_| alive.get()) {
                         let value = path.to_string_lossy().into_owned();
                         let saved = shell.settings.update_app_settings("FREEQUENCY web artist photo", |settings| {
+                            settings.appearance.remember_artist_gallery(&identity);
                             settings.appearance.freequency_artist_images.insert(identity.clone(), value.clone());
+                            settings.appearance.remember_artist_gallery(&identity);
                             true
                         });
                         if saved.is_some() {

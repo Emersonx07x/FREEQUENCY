@@ -963,3 +963,21 @@ uma causa única comprovada no Windows.
 - Dois testes Rust preparados; comprovação GTK/Windows, foco, DPI e
   desempenho pendentes. Próximo CP32-E: completar os refinamentos de
   mídia aplicáveis à 0.6.0 antes da reconciliação Recognition/Radio.
+
+### CP32-E1 — Artist Gallery (núcleo candidato)
+
+- Acervo local por identidade de artista; migração preguiçosa das referências
+  principais e seletivas. Importação local, de animação e web, substituição
+  e retorno à imagem automática preservam o histórico em uma transação.
+- Deduplicação por referência/tipo (não por hash do arquivo), favoritos
+  persistentes e seleção da mídia armazenada nas três áreas independentes.
+  Não há cópia adicional nem leitura recursiva de diretórios.
+- Galeria integrada ao gerenciador, uma miniatura estática de cada vez pelo
+  cache nativo. Exibe arquivo indisponível, sem apagar referências. Favoritos
+  primeiro ao reabrir; a aplicação seletiva continua explícita.
+- Estado local separado de preferências portáveis; teste Rust de migração,
+  substituição, deduplicação, isolamento e round-trip preparado.
+- Reconciliation ainda aberta: enquadramento/zoom/posição/recorte/opacidade/
+  desfoque por área, alternância automática, drag/drop e associação por
+  música/álbum; YouTube depende de viabilidade. Galeria não equivale à aba
+  Galeria completa da página. Próximo subcheckpoint CP32-E2: enquadramento.

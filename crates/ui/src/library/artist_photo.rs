@@ -4,7 +4,7 @@ use crate::shell::shell::Shell;
 use adw::prelude::*;
 use library::{ArtistRow, ArtworkCandidate, ArtworkImage, SourceId};
 use rufin_core::artwork::ArtworkBinding;
-use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaOverride, AppearancePreferences};
+use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaGalleryEntry, ArtistMediaOverride, AppearancePreferences};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -161,8 +161,11 @@ pub(crate) fn choose(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
         // images chosen by earlier releases. A missing file uses automatic art.
         let path = path.to_string_lossy().into_owned();
         let _ = shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
-            settings.appearance.freequency_artist_images
-                .insert(identity.clone(), path.clone()).as_ref() != Some(&path)
+            let remembered = settings.appearance.remember_artist_gallery(&identity);
+            let selected = settings.appearance.freequency_artist_images
+                .insert(identity.clone(), path.clone()).as_ref() != Some(&path);
+            let stored = settings.appearance.remember_artist_gallery(&identity);
+            remembered || selected || stored
         });
         shell.player_ui.reload_freequency_artist();
         shell.refresh_mounted_catalog();
@@ -322,8 +325,11 @@ pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
         };
         let path_text = path.to_string_lossy().into_owned();
         let changed = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
-            settings.appearance.freequency_artist_motion_images
-                .insert(identity.clone(), path_text.clone()).as_ref() != Some(&path_text)
+            let remembered = settings.appearance.remember_artist_gallery(&identity);
+            let selected = settings.appearance.freequency_artist_motion_images
+                .insert(identity.clone(), path_text.clone()).as_ref() != Some(&path_text);
+            let stored = settings.appearance.remember_artist_gallery(&identity);
+            remembered || selected || stored
         });
         if changed.is_none() && imported {
             // A newly generated path cannot already be the selected path.
@@ -350,7 +356,9 @@ pub(crate) fn reset_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
         }
     });
     let _ = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
-        settings.appearance.freequency_artist_motion_images.remove(&identity).is_some()
+        let remembered = settings.appearance.remember_artist_gallery(&identity);
+        let removed = settings.appearance.freequency_artist_motion_images.remove(&identity).is_some();
+        remembered || removed
     });
     shell.player_ui.reload_freequency_artist();
     shell.refresh_mounted_catalog();
@@ -359,10 +367,96 @@ pub(crate) fn reset_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
 pub(crate) fn reset(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let identity = key(uri, album_artist);
     let _ = shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
-        settings.appearance.freequency_artist_images.remove(&identity).is_some()
+        let remembered = settings.appearance.remember_artist_gallery(&identity);
+        let removed = settings.appearance.freequency_artist_images.remove(&identity).is_some();
+        remembered || removed
     });
     shell.player_ui.reload_freequency_artist();
     shell.refresh_mounted_catalog();
+}
+
+fn gallery_label(media: &ArtistMediaOverride) -> String {
+    let (path, kind) = match media {
+        ArtistMediaOverride::Still(path) => (path, "Photo"),
+        ArtistMediaOverride::Motion(path) => (path, "Animation"),
+        ArtistMediaOverride::Automatic => return localization::tr("Use automatic artist image"),
+    };
+    let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
+    format!("{} — {name}", localization::tr(kind))
+}
+
+/// Keep a single static preview alive irrespective of the size of the gallery.
+/// Use the same artwork pipeline, including cancellation on rebinding.
+fn gallery_group(shell: &Rc<Shell>, identity: &str, gallery: &[ArtistMediaGalleryEntry]) -> adw::PreferencesGroup {
+    use localization::tr;
+    let group = adw::PreferencesGroup::new();
+    group.set_title(&tr("Artist gallery"));
+    if gallery.is_empty() {
+        group.set_description(Some(&tr("Imported artist media will appear here.")));
+        return group;
+    }
+    let gallery = Rc::new(gallery.to_vec());
+    let labels = gallery.iter().map(|entry| gallery_label(&entry.media)).collect::<Vec<_>>();
+    let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
+    let row = adw::ComboRow::builder().title(tr("Preview gallery media"))
+        .model(&gtk::StringList::new(&labels)).build();
+    group.add(&row);
+    let preview = adw::ActionRow::builder().title(tr("Selected media")).build();
+    let tile = crate::widgets::artwork::ArtworkTile::new(96);
+    tile.set_animated(false);
+    preview.add_prefix(&tile.area);
+    let favorite = gtk::Button::with_label(&tr("Favorite media"));
+    favorite.set_valign(gtk::Align::Center);
+    preview.add_suffix(&favorite);
+    group.add(&preview);
+
+    let refresh = {
+        let weak = Rc::downgrade(shell);
+        let gallery = gallery.clone();
+        let identity = identity.to_owned();
+        let preview = preview.downgrade();
+        let favorite = favorite.downgrade();
+        move |row: &adw::ComboRow| {
+            let (Some(shell), Some(preview), Some(favorite), Some(entry)) =
+                (weak.upgrade(), preview.upgrade(), favorite.upgrade(), gallery.get(row.selected() as usize))
+                else { return; };
+            let candidate = match &entry.media {
+                ArtistMediaOverride::Still(path) => local_candidate(path, "freequency-artist-photo"),
+                ArtistMediaOverride::Motion(path) => local_candidate(path, "freequency-artist-motion"),
+                ArtistMediaOverride::Automatic => None,
+            };
+            let available = candidate.is_some();
+            let binding = candidate.and_then(|candidate| serde_json::to_vec(&vec![candidate]).ok()).unwrap_or_default();
+            shell.artwork.bind_artwork_tile(&tile, ArtworkBinding::opaque(&binding), 96);
+            preview.set_subtitle(&if available { gallery_label(&entry.media) } else { tr("Media file unavailable") });
+            preview.set_tooltip_text(match &entry.media {
+                ArtistMediaOverride::Still(path) | ArtistMediaOverride::Motion(path) => Some(path.as_str()),
+                ArtistMediaOverride::Automatic => None,
+            });
+            let current = shell.settings.current.borrow().appearance.artist_gallery(&identity);
+            let starred = current.iter().any(|item| item.media == entry.media && item.favorite);
+            favorite.set_label(&if starred { tr("Unfavorite media") } else { tr("Favorite media") });
+        }
+    };
+    refresh(&row);
+    row.connect_selected_notify(refresh);
+    let weak = Rc::downgrade(shell);
+    let row_weak = row.downgrade();
+    let identity = identity.to_owned();
+    favorite.connect_clicked(move |button| {
+        let (Some(shell), Some(row)) = (weak.upgrade(), row_weak.upgrade()) else { return; };
+        let Some(entry) = gallery.get(row.selected() as usize) else { return; };
+        let starred = shell.settings.current.borrow().appearance.artist_gallery(&identity)
+            .iter().any(|item| item.media == entry.media && item.favorite);
+        let saved = shell.settings.update_app_settings("FREEQUENCY artist gallery favorite", |settings|
+            settings.appearance.set_artist_gallery_favorite(&identity, &entry.media, !starred));
+        if saved.is_some() {
+            button.set_label(&if starred { tr("Favorite media") } else { tr("Unfavorite media") });
+        } else {
+            shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));
+        }
+    });
+    group
 }
 
 /// Selectively associate the principal assets with a surface. Choices store
@@ -371,12 +465,13 @@ pub(crate) fn reset(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
 pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) {
     use localization::tr;
     let identity = key(uri, album_artist);
-    let (principal_still, principal_motion, previous) = {
+    let (principal_still, principal_motion, previous, gallery) = {
         let settings = shell.settings.current.borrow();
         let appearance = &settings.appearance;
         (appearance.freequency_artist_images.get(&identity).cloned(),
             appearance.freequency_artist_motion_images.get(&identity).cloned(),
-            appearance.freequency_artist_media_areas.get(&identity).cloned().unwrap_or_default())
+            appearance.freequency_artist_media_areas.get(&identity).cloned().unwrap_or_default(),
+            appearance.artist_gallery(&identity))
     };
     let dialog = adw::Dialog::builder().title(tr("Artist media manager"))
         .content_width(560).content_height(410).build();
@@ -403,14 +498,18 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
         }
         // Previously assigned assets are reusable even after changing the
         // principal image. Do not scan directories or duplicate files.
-        for media in previous.values() {
-            let path = match media {
-                ArtistMediaOverride::Still(path) | ArtistMediaOverride::Motion(path) => path,
-                ArtistMediaOverride::Automatic => continue,
+        for entry in &gallery {
+            let media = &entry.media;
+            // The merged gallery is unique; only the already-listed principal assets can duplicate it.
+            let already_listed = match media {
+                ArtistMediaOverride::Still(path) => principal_still.as_ref() == Some(path),
+                ArtistMediaOverride::Motion(path) => principal_motion.as_ref() == Some(path),
+                ArtistMediaOverride::Automatic => true,
             };
-            if choices.iter().any(|(choice, _)| choice.as_ref() == Some(media)) { continue; }
-            let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
-            choices.push((Some(media.clone()), localization::tr_with("Assigned media: {name}", &[("name", name)])));
+            if already_listed { continue; }
+            let mut label = gallery_label(media);
+            if entry.favorite { label = format!("★ {label}"); }
+            choices.push((Some(media.clone()), localization::tr_with("Assigned media: {name}", &[("name", label.as_str())])));
         }
         let labels = choices.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>();
         let model = gtk::StringList::new(&labels);
@@ -419,6 +518,7 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
         group.add(&row);
         rows.push((area, initial, choices, row));
     }
+    content.append(&gallery_group(shell, &identity, &gallery));
     content.append(&group);
     let hint = gtk::Label::new(Some(&tr("Artist motion follows the global performance setting; library thumbnails stay static.")));
     hint.set_wrap(true);
@@ -444,6 +544,7 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
         }).collect::<Vec<_>>();
         if !edits.is_empty() {
             let saved = shell.settings.update_app_settings("FREEQUENCY artist media areas", |settings| {
+                let remembered = settings.appearance.remember_artist_gallery(&identity);
                 let all = &mut settings.appearance.freequency_artist_media_areas;
                 let areas = all.entry(identity.clone()).or_default();
                 let before = areas.clone();
@@ -453,7 +554,8 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
                 }
                 let changed = *areas != before;
                 if areas.is_empty() { all.remove(&identity); }
-                changed
+                let stored = settings.appearance.remember_artist_gallery(&identity);
+                remembered || changed || stored
             });
             if saved.is_none() {
                 shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));

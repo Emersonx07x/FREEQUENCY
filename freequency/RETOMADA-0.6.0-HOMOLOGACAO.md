@@ -198,3 +198,9 @@ de escopo e não foi editado nesta ação.
   Não declarar ME-03/07/08 integralmente concluídos: galeria, enquadramento
   e refinamentos aplicáveis ainda precisam de reconciliação. Próximo
   CP32-E; sem push/build, bloqueios anteriores preservados.
+- CP32-E1: galeria de referências persistentes com migração preguiçosa,
+  favoritos, deduplicação por tipo/caminho e miniatura estática sob demanda
+  no cache existente. Aplicação seletiva via gerenciador. Validação estática
+  aprovada; testes Rust/Windows e baseline pendentes. Próximo CP32-E2:
+  enquadramento não destrutivo por área; demais refinamentos Artist Media
+  continuam abertos. Sem build, instalador, push ou release.

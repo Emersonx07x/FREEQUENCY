@@ -616,3 +616,18 @@ pendentes nesta etapa.
   sessões de animação e trabalho de catálogo.
 - [ ] Executar filtros freequency_artist_media_ em ui/rufin-core e regressões
   antigas de vídeo/artwork. Recursos avançados ainda não homologados.
+
+### CP32-E1 — Artist Gallery (pendente de execução nativa)
+
+- [ ] Importar foto, GIF/WebP/MP4/WebM e foto web já suportada, trocar
+  principal e voltar à automática. Gerenciador mantém referências anteriores.
+- [ ] Favoritar e desfavoritar mídias; reabrir e reiniciar, verificar
+  ordenação e persistência. Artista e artista do álbum isolados.
+- [ ] Escolher mídia antiga para cada área e confirmar alteração seletiva.
+  Testar arquivos removidos, homônimos e associações antigas; não modificar
+  arquivos ou tags. Confirmar que falha de persistência não perde associação.
+- [ ] Alternar rapidamente entre entradas em galeria grande, fechar diálogo,
+  perfil econômico e DPI alto. Medir latência/memória, confirmar uma única
+  miniatura estática solicitada por seleção, continuidade do áudio.
+- [ ] Executar filtro Rust freequency_artist_media_ e regressões existentes.
+  Enquadramento avançado e alternância automática ainda não implementados.
