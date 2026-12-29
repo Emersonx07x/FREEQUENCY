@@ -14,6 +14,8 @@ mod open_events;
 mod path_display;
 #[cfg(target_os = "windows")]
 mod thumbbar;
+#[cfg(target_os = "windows")]
+mod window_activation;
 mod tray;
 #[cfg(any(target_os = "windows", test))]
 pub mod recognition;
@@ -40,6 +42,8 @@ pub use notification::{
 pub use open_events::OpenLinks;
 pub use path_display::display_path;
 pub use tray::{Tray, TrayIntent};
+#[cfg(target_os = "windows")]
+pub use window_activation::request_window_foreground;
 #[cfg(target_os = "windows")]
 pub use tray_playback::{TrayPanelMedia, TrayPanelPosition, TrayPlayback};
 

@@ -1,4 +1,6 @@
 pub(crate) mod lifecycle;
+#[cfg(any(target_os = "windows", test))]
+mod window_restore;
 #[cfg(target_os = "windows")]
 mod quick_panel;
 #[cfg(target_os = "windows")]
@@ -89,6 +91,8 @@ pub(crate) struct DesktopState {
     recognition: recognition_panel::RecognitionState,
     /// GTK's cookie while playback keeps the computer from suspending; 0 when GTK refused.
     suspend_inhibit: Cell<Option<u32>>,
+    #[cfg(target_os = "windows")]
+    restore_frame: RefCell<Option<gtk::TickCallbackId>>,
     #[cfg(target_os = "linux")]
     background_access: Cell<BackgroundAccess>,
     pub(crate) global_keys: crate::shell::shell::global_shortcuts::GlobalKeys,
@@ -138,6 +142,8 @@ impl DesktopState {
             #[cfg(target_os = "windows")]
             recognition: Default::default(),
             suspend_inhibit: Cell::new(None),
+            #[cfg(target_os = "windows")]
+            restore_frame: RefCell::new(None),
             #[cfg(target_os = "linux")]
             background_access: Cell::new(BackgroundAccess::Unavailable),
             global_keys: Default::default(),
@@ -792,9 +798,16 @@ impl Shell {
     }
 
     fn present_from_tray(&self) {
+        if self.quitting.get() {
+            return;
+        }
         #[cfg(target_os = "windows")]
         self.close_tray_panel();
         crate::shell::application::present_window(&self.chrome.window);
+        // Only user-initiated tray presentation requests foreground activation.
+        // A background repaint must never raise the window.
+        #[cfg(target_os = "windows")]
+        window_restore::request_foreground(&self.chrome.window);
     }
 }
 
@@ -812,6 +825,7 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
     {
         attach_taskbar(shell);
         attach_minimize_to_tray(shell);
+        window_restore::install(shell);
         desktop_integration::jump_list::publish();
     }
     // Covers explicit hide, close-to-tray and teardown, including while a drag

@@ -119,3 +119,8 @@ de escopo e não foi editado nesta ação.
 - Checkpoint 26: Em execução integrado à personalização de ordem e
   visibilidade, conforme relato do usuário. Validação estática realizada;
   testes nativos e homologação pendentes. Próximo: BUG-050-008.
+- CP25 e CP26 confirmados nos bundles locais em 29/12/2026, não
+  publicados no GitHub conforme consultas aos SHAs e branch.
+  Retomada de estabilidade tratou os candidatos 009, 010 e 011
+  (prioridade do roadmap 18/19); testes Windows pendentes.
+  A etapa CP27 de Smart Sidebar segue separada, numeração provisória.

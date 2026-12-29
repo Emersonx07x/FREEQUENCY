@@ -404,3 +404,25 @@ pendentes nesta etapa.
   posicionais e pesquisa de comandos. Confirmar abertura do modo Capa,
   sem reintroduzir Vinil nem selecionar indevidamente uma rota.
 - [ ] Testar todos os filtros Rust `freequency_sidebar_` em rufin-core e ui.
+
+## Retomada de estabilidade — BUG-050-009/010/011 (homologação pendente)
+
+- [ ] 009: janela normal e maximizada; entrar/sair da tela cheia via
+  F11, botão, controles nativos quando disponíveis; repetir alternâncias
+  rápidas, Win+↑, mudança de monitor/DPI, minimizar durante a transição.
+  Conferir posição, área útil e possibilidade de maximizar novamente
+  sem precisar da bandeja. Manter tamanho normal anterior.
+- [ ] 010: testar os três comportamentos de janela; em Exclusivamente
+  bandeja e Somente bandeja ao minimizar, abrir outras janelas,
+  restaurar por clique e menu da bandeja. Verificar foco/Z-order na
+  ação explícita; sem topmost, foco roubado por atualização ou instância
+  duplicada. Testar quando Windows recusar ativação.
+- [ ] 011: em Somente bandeja ao minimizar, restaurar/maximizar sem
+  passar mouse; conferir renderização integral (painel direito, barra,
+  topbar, biblioteca, laterais e quatro docks), repetir rapidamente,
+  com mídia estática/animada, várias resoluções, DPI e janela normal.
+  Confirmar que regiões não ficam transparentes, sem repaints
+  contínuos quando ociosas e sem reinício da reprodução.
+- [ ] Executar filtros Rust `freequency_window_restore_` e
+  `freequency_window_fullscreen_` e regressões existentes de
+  bandeja, Dock e janela. Não encerrar bugs sem validação no Windows.

@@ -1815,3 +1815,33 @@ assert "install_track_drag_source(" in read("crates/ui/src/library/track_selecti
 assert "MediaDragSource::Queue" in read("crates/ui/src/player/queue.rs")
 assert "run_filter ui freequency_media_drag_" in test_runner
 print("PASS: BUG-050-004 approved album/artist drag removal, track/queue preservation, scoped native preview cancellation; Windows verification pending.")
+
+# Window restoration candidates (BUG-050-009/010/011). No simulated Windows approval.
+restore = read("crates/ui/src/shell/player/desktop/window_restore.rs")
+activation = read("crates/desktop-integration/src/window_activation.rs")
+window_actions = read("crates/ui/src/shell/shell/actions.rs")
+window_state = read("crates/ui/src/shell/shell/window_state.rs")
+assert "window_restore::install(shell);" in tray_lifecycle
+assert "window_restore::request_foreground(&self.chrome.window);" in tray_lifecycle
+assert 'SetForegroundWindow(window).as_bool()' in activation
+assert "IsWindowVisible(window).as_bool()" in activation and "IsIconic(window).as_bool()" in activation
+for forbidden in ("HWND_TOPMOST", "AttachThreadInput", "SendInput"):
+    assert forbidden not in activation
+assert "restore_frame.borrow().is_some()" in restore
+assert "restore_frame.borrow_mut().take()" in restore
+assert "tick.remove();" in restore
+assert "redraw_mapped_tree(window.upcast_ref());" in restore
+assert "surface.queue_render();" in restore
+assert "if !root.is_mapped()" in restore
+assert "shell.update_layout();" in restore
+assert "connect_map" in restore and "connect_unmap" in restore and "connect_state_notify" in restore
+assert 'Some("fullscreened")' in restore
+assert "glib::ControlFlow::Break" in restore
+assert "pending_restore.borrow_mut().finish(generation)" in window_actions
+assert "if !window.is_mapped()" in window_actions
+assert "FullscreenReturn::Maximized => window.maximize()" in window_actions
+assert "window.set_default_size(width, height);" in window_actions
+assert "if self.generation != generation" in window_state
+for name in ("freequency_window_restore_", "freequency_window_fullscreen_"):
+    assert "run_filter ui " + name in read("scripts/freequency/test-release-windows.sh")
+print("PASS: bounded window restoration, explicit tray foreground request, guarded fullscreen return; Windows tests pending.")

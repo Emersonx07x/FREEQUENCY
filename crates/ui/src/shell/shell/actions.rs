@@ -109,26 +109,50 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
     });
 
     let fullscreen = gio::SimpleAction::new("toggle-fullscreen", None);
-    // On Windows, leaving fullscreen can restore a previously maximized window
-    // to its normal geometry. Remember the state before requesting fullscreen.
-    let restore_maximized = Rc::new(std::cell::Cell::new(None::<bool>));
+    // The native window may report fullscreen=false before its restored allocation
+    // has settled. Preserve the pre-fullscreen state and retire stale exit work.
+    use super::window_state::{FullscreenRestore, FullscreenReturn};
+    let restore_maximized = Rc::new(std::cell::RefCell::new(FullscreenRestore::default()));
     let pending_restore = Rc::clone(&restore_maximized);
+    let weak_shell = Rc::downgrade(shell);
     shell.chrome.window.connect_notify_local(Some("fullscreened"), move |window, _| {
         if window.is_fullscreen() {
             return;
         }
-        if pending_restore.take() == Some(true) {
-            // Let GTK finish applying the fullscreen transition before maximizing.
-            let window = window.downgrade();
-            glib::idle_add_local_once(move || {
-                if let Some(window) = window.upgrade()
-                    && !window.is_fullscreen()
-                    && !window.is_maximized()
-                {
-                    window.maximize();
+        let Some(generation) = pending_restore.borrow().pending() else {
+            return;
+        };
+        let pending_restore = Rc::clone(&pending_restore);
+        let weak_shell = weak_shell.clone();
+        glib::idle_add_local_once(move || {
+            let Some(shell) = weak_shell.upgrade() else { return };
+            let window = &shell.chrome.window;
+            if shell.quitting.get() || window.is_fullscreen() {
+                return;
+            }
+            let Some(target) = pending_restore.borrow_mut().finish(generation) else {
+                return;
+            };
+            // A tray hide during the deferred transition must not reopen the window.
+            if !window.is_mapped() {
+                return;
+            }
+            match target {
+                FullscreenReturn::Maximized => window.maximize(),
+                FullscreenReturn::Normal(size) => {
+                    // Restore logical size only, not absolute desktop coordinates.
+                    // GTK/Windows chooses the current monitor and work area.
+                    if cfg!(target_os = "windows")
+                        && !window.is_maximized()
+                        && let Some((width, height)) = size
+                    {
+                        window.set_default_size(width, height);
+                    }
                 }
-            });
-        }
+            }
+            shell.update_layout();
+            window.queue_draw();
+        });
     });
     let fullscreen_window = shell.chrome.window.downgrade();
     fullscreen.connect_activate(move |_, _| {
@@ -138,7 +162,9 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
         if window.is_fullscreen() {
             window.unfullscreen();
         } else {
-            restore_maximized.set(Some(window.is_maximized()));
+            restore_maximized.borrow_mut().entering(FullscreenReturn::capture(
+                window.is_maximized(), window.width(), window.height(),
+            ));
             window.fullscreen();
         }
     });

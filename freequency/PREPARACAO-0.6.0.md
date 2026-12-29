@@ -620,3 +620,32 @@ uma causa única comprovada no Windows.
 - Não altera o restante da personalização. Testes Rust direcionados
   adicionados ao gate Windows; validação estática passou. Compilação,
   testes nativos e homologação visual ainda pendentes.
+
+### Retomada de estabilidade — checkpoint seguinte ao CP26 (provisório CP27-A)
+
+- 29/12/2026: CP25 (5ef6b2c) e CP26 (1b145a4) confirmados na branch
+  local freequency-0.6.0-dev e nos bundles íntegros por SHA-256 e
+  git bundle verify. O origin local é o bundle do CP22, não o GitHub.
+  Pelo conector GitHub a branch 0.6.0-dev e ambos os SHAs não foram
+  encontrados. Não publicar nem iniciar Actions sem autorização.
+- Prioridade PM-01/02 e INT-06 (seções 18/19 do roadmap): candidatos
+  de correção BUG-050-009/010/011. A recomposição usa a árvore GTK
+  montada, o alocador adaptativo existente e uma passagem única no
+  frame após remap/restauração/saída do fullscreen; cancela ao esconder
+  ou minimizar e não cria novo serviço, não reabre páginas e não
+  altera a reprodução, as bibliotecas, a altura do Dock ou o DSP.
+- BUG-050-010: pedido de foreground Win32 somente na apresentação
+  solicitada pela bandeja; respeitar recusa do sistema, não usar
+  topmost, foco por tarefas de fundo ou simulação de entrada.
+- BUG-050-009: lembrar estado maximizado ou tamanho lógico normal
+  anterior à tela cheia; consolidar o retorno diferido com guarda de
+  geração, não reabrir janela ocultada, não impor coordenadas fixas de
+  monitor. A causa nativa e a geometria real ainda exigem teste.
+- Os quatro casos de teste adicionados (dois por prefixo,
+  dois prefixos no gate) cobrem decisões puras de transição e de
+  geração; verificadores estáticos passaram. Sem build, testes Rust
+  executados ou homologação Windows. BUG-050-011 continua bloqueante.
+- Próximo: Smart Sidebar 2.1 / ordem, separadores e migração (CP27
+  documental, numeração provisória), após revisão da estabilidade.
+  Manter árvore e overflow inline sem painel extra, preservar CP26,
+  configurações antigas e as quatro ferramentas Quad Dock.
