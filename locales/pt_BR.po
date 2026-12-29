@@ -8778,3 +8778,15 @@ msgstr "Adicionar separador antes deste item"
 
 msgid "Remove separator before this item"
 msgstr "Remover separador antes deste item"
+
+msgid "Expand playlists"
+msgstr "Expandir playlists"
+
+msgid "Collapse playlists"
+msgstr "Recolher playlists"
+
+msgid "Expand folder"
+msgstr "Expandir pasta"
+
+msgid "Collapse folder"
+msgstr "Recolher pasta"

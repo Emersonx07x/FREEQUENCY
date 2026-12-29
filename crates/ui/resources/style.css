@@ -5519,3 +5519,28 @@ button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
     border-color: #ffffff;
   }
 }
+
+/* Tree rows are inline, not a fifth dock or a floating panel. */
+.freequency-playlist-tree {
+  margin: 2px 8px;
+}
+.freequency-playlist-tree-list {
+  background: transparent;
+}
+.freequency-playlist-tree-list > row {
+  border-radius: 6px;
+  min-height: 26px;
+}
+.freequency-sidebar-tail list.navigation-sidebar {
+  padding-top: 0;
+}
+.wide-sidebar > separator.freequency-sidebar-divider {
+  min-height: 1px;
+  background: var(--shell-separator-color);
+  margin: 4px 8px;
+}
+.freequency-playlist-chevron {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 2px;
+}

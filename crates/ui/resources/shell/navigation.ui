@@ -82,6 +82,26 @@
                   </object>
                 </child>
                 <child>
+                  <object class="GtkBox" id="playlist_tree_host">
+                    <property name="orientation">vertical</property>
+                    <property name="vexpand">false</property>
+                  </object>
+                </child>
+                <child>
+                  <object class="GtkSeparator" id="normal_nav_tail_divider">
+                    <property name="visible">false</property>
+                    <style><class name="freequency-sidebar-divider"/></style>
+                  </object>
+                </child>
+                <child>
+                  <object class="AdwSidebar" id="normal_nav_tail">
+                    <property name="mode">sidebar</property>
+                    <property name="vexpand">false</property>
+                    <property name="visible">false</property>
+                    <style><class name="freequency-sidebar-tail"/></style>
+                  </object>
+                </child>
+                <child>
                   <object class="GtkBox" id="normal_nav_pins">
                     <property name="orientation">vertical</property>
                     <property name="spacing">4</property>

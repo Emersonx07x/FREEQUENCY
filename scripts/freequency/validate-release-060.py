@@ -1867,3 +1867,24 @@ assert 'win.navigate-smart-playlists' in read("crates/ui/resources/routes/playli
 for label in ("Show sidebar separators", "Add separator before this item", "Remove separator before this item"):
     assert pt[(None, label)][1]
 print("PASS: CP27 default order (Radio before Playlists), persisted separator anchors, native/compact groups, legacy settings, topbar Home and smart-playlist access; Windows/Rust checks pending.")
+
+# CP28-A: inline playlist tree candidate, existing catalog/actions, no extra dock.
+tree = read("crates/ui/src/shell/shell/playlist_tree.rs")
+projection = read("crates/library/src/playlist_folders.rs").split("pub async fn sidebar_playlist_entries",1)[1].split("pub enum PlaylistFolderMember",1)[0]
+assert "self.snapshot()" in projection and "snapshot.listed_playlist(record)" in projection
+assert "record.source == NO_SOURCE || source == Some(record.source)" in projection
+assert "memberships(&record.folders)" in projection
+assert all(word not in projection for word in ("smart_totals(", "playlist_totals(", "sqlx::query"))
+assert "gtk::ListView::new" in tree and "self.store.splice" in tree
+assert "tree.reading.replace(true)" in tree and "tree.revision.get() == revision" in tree
+assert "ResolvedLeftSidebarMode::Full" in tree
+assert "install_media_drag_source(&root" in tree and "drop_playlists" in tree
+assert "present_sidebar_playlist_tree_menu" in tree
+assert "menu.folder = Some(false)" in read("crates/ui/src/menus/media_menus.rs")
+assert "Err(Some(parent))" in read("crates/ui/src/menus/playlist_folders.rs")
+assert "normal_nav_tail" in nav and "set_suffix(Some(&expand))" in nav
+assert "playlist_tree_expanded" in sidebar_settings and "expanded_playlist_folders" in sidebar_settings
+assert "run_filter library freequency_sidebar_" in test_runner
+for label in ("Expand playlists", "Collapse playlists", "Expand folder", "Collapse folder"):
+    assert pt[(None, label)][1]
+print("PASS: CP28-A inline playlist tree, lazy resident metadata, scoped membership action, persistent expansion, native navigation; Rust/GTK/Windows checks pending.")

@@ -129,3 +129,8 @@ de escopo e não foi editado nesta ação.
   perfis legados, acesso Início na topbar e Playlists inteligentes pelo
   menu de Playlists. Validações estáticas verdes (16/70); aguardam Rust e
   Windows. CP28: árvore inline e ações; CP29: overflow sem painel extra.
+- CP28-A: árvore inline de Playlists candidata implementada, incluindo
+  pastas, inteligentes, busca, menu, projeção leve e associação por ocorrência.
+  Validação estática 71 grupos, testes nativos pendentes. Próximo CP28-B:
+  completar ordenação própria/integração; depois CP29 overflow adaptativo.
+  Sem build ou publicação; aprovação Windows ainda pendente.

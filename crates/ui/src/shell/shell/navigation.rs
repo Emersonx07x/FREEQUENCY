@@ -89,6 +89,10 @@ pub(crate) struct NavigationWidgets {
     /// The full sidebar's entries, which keep their width while the sidebar moves.
     pub(super) normal_nav: gtk::Box,
     pub(super) normal_nav_routes: adw::Sidebar,
+    pub(super) normal_nav_tail: adw::Sidebar,
+    pub(super) normal_nav_tail_divider: gtk::Separator,
+    pub(super) playlist_tree: super::playlist_tree::PlaylistTree,
+    pub(super) normal_nav_head_len: Cell<usize>,
     pub(super) normal_nav_pins: gtk::Box,
     pub(super) compact_nav_slot: gtk::Box,
     pub(super) compact_nav: gtk::Box,
@@ -154,11 +158,13 @@ pub(super) fn sidebar_travellers(
         rail.push(widget);
     }
     let mut icons = Vec::new();
-    all_of(
-        view.normal_nav_routes.upcast_ref(),
-        &|widget| widget.is::<gtk::Image>(),
-        &mut icons,
-    );
+    for sidebar in [&view.normal_nav_routes, &view.normal_nav_tail] {
+        all_of(sidebar.upcast_ref(), &|widget| {
+            widget.is::<gtk::Image>() && !widget
+                .ancestor(gtk::Button::static_type())
+                .is_some_and(|button| button.has_css_class("freequency-playlist-chevron"))
+        }, &mut icons);
+    }
     let route_rail = rail.iter().filter(|widget|
         SidebarRouteItem::from_stable_id(widget.widget_name().as_str()).is_some()
     ).collect::<Vec<_>>();
@@ -228,19 +234,67 @@ pub(super) fn sidebar_travellers(
 }
 
 pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
+    let view = &shell.navigation_view;
+    let mut head_count = 0;
+    let mut tail_count = 0;
+    let mut after_playlists = false;
+    let mut tail_boundary = false;
     {
         let settings = shell.settings.current.borrow();
+        let expanded = settings.sidebar.playlist_tree_expanded;
         for group in settings.sidebar.visible_route_groups() {
-            let section = adw::SidebarSection::new();
-            for entry in group {
+            let head = adw::SidebarSection::new();
+            let tail = adw::SidebarSection::new();
+            let mut head_items = 0;
+            let mut tail_items = 0;
+            for (group_index, entry) in group.into_iter().enumerate() {
                 let descriptor = rufin_core::route::sidebar_route_descriptor(entry.item);
                 let sidebar_item = adw::SidebarItem::new(&tr(descriptor.title));
                 sidebar_item.set_icon_name(Some(descriptor.icon_name));
-                section.append(sidebar_item);
+                if entry.item == SidebarRouteItem::Playlists {
+                    let description = if expanded { tr("Collapse playlists") } else { tr("Expand playlists") };
+                    let expand = gtk::Button::builder()
+                        .icon_name(if expanded { "rufin-pan-down-symbolic" } else { "rufin-go-next-symbolic" })
+                        .tooltip_text(&description)
+                        .css_classes(["flat", "freequency-playlist-chevron"])
+                        .build();
+                    expand.update_property(&[gtk::accessible::Property::Label(&description)]);
+                    let weak = Rc::downgrade(shell);
+                    expand.connect_clicked(move |_| {
+                        if let Some(shell) = weak.upgrade() {
+                            super::playlist_tree::toggle(&shell);
+                        }
+                    });
+                    sidebar_item.set_suffix(Some(&expand));
+                }
+                if after_playlists {
+                    if tail_count == 0 && tail_items == 0 {
+                        tail_boundary = group_index == 0;
+                    }
+                    tail.append(sidebar_item);
+                    tail_items += 1;
+                } else {
+                    head.append(sidebar_item);
+                    head_items += 1;
+                }
+                if expanded && entry.item == SidebarRouteItem::Playlists {
+                    after_playlists = true;
+                }
             }
-            shell.navigation_view.normal_nav_routes.append(section);
+            if head_items > 0 {
+                view.normal_nav_routes.append(head);
+                head_count += head_items;
+            }
+            if tail_items > 0 {
+                view.normal_nav_tail.append(tail);
+                tail_count += tail_items;
+            }
         }
     }
+    view.normal_nav_head_len.set(head_count);
+    view.normal_nav_tail.set_visible(tail_count > 0);
+    view.normal_nav_tail_divider.set_visible(tail_count > 0 && tail_boundary);
+    super::playlist_tree::PlaylistTree::sync(shell);
     append_sidebar_pins(shell);
 }
 
@@ -266,6 +320,7 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
 pub(super) fn rebuild_navigation(shell: &Rc<Shell>) {
     request_sidebar_pins(shell);
     shell.navigation_view.normal_nav_routes.remove_all();
+    shell.navigation_view.normal_nav_tail.remove_all();
     clear_box(&shell.navigation_view.normal_nav_pins);
     clear_box(&shell.navigation_view.compact_nav);
     build_normal_navigation(shell);
@@ -335,8 +390,14 @@ impl Shell {
             super::shortcuts::apply(self);
         }
         if previous.sidebar != current.sidebar {
-            self.rebuild_sidebar_navigation();
-            self.refresh_mounted_radio();
+            let mut prior_sidebar = previous.sidebar.clone();
+            prior_sidebar.expanded_playlist_folders = current.sidebar.expanded_playlist_folders.clone();
+            if prior_sidebar == current.sidebar {
+                super::playlist_tree::PlaylistTree::sync(self);
+            } else {
+                self.rebuild_sidebar_navigation();
+                self.refresh_mounted_radio();
+            }
         }
         let lyrics_shown = previous.lyrics.preferences != current.lyrics.preferences;
         if previous.appearance != current.appearance
@@ -517,6 +578,7 @@ pub(super) fn update_navigation_selection(shell: &Shell) {
         update_pin_selection(&shell.navigation_view.normal_nav_pins, &active_route);
     update_native_route_selection(shell, &active_route, pin_is_selected);
     update_button_navigation_selection(&shell.navigation_view.compact_nav, &active_route);
+    shell.navigation_view.playlist_tree.select_route(&active_route);
 }
 
 pub(crate) fn update_sidebar_pin_playback(shell: &Shell) {
@@ -621,8 +683,15 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
             })
             .map(|index| index as u32)
     };
+    let view = &shell.navigation_view;
+    let head_len = view.normal_nav_head_len.get();
     for (index, entry) in items.enumerate() {
-        if let Some(item) = shell.navigation_view.normal_nav_routes.item(index as u32) {
+        let (sidebar, local_index) = if index < head_len {
+            (&view.normal_nav_routes, index)
+        } else {
+            (&view.normal_nav_tail, index - head_len)
+        };
+        if let Some(item) = sidebar.item(local_index as u32) {
             let descriptor = rufin_core::route::sidebar_route_descriptor(entry.item);
             let icon_name = if selected_index == Some(index as u32) {
                 descriptor.selected_icon_name()
@@ -632,10 +701,10 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
             item.set_icon_name(Some(icon_name));
         }
     }
-    shell
-        .navigation_view
-        .normal_nav_routes
-        .set_selected(selected_index.unwrap_or(gtk::INVALID_LIST_POSITION));
+    let head = selected_index.filter(|index| (*index as usize) < head_len);
+    let tail = selected_index.and_then(|index| (index as usize).checked_sub(head_len));
+    view.normal_nav_routes.set_selected(head.unwrap_or(gtk::INVALID_LIST_POSITION));
+    view.normal_nav_tail.set_selected(tail.map_or(gtk::INVALID_LIST_POSITION, |index| index as u32));
 }
 
 pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
@@ -695,18 +764,19 @@ pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
             });
         }
     }
-    let weak_shell = Rc::downgrade(shell);
-    shell
-        .navigation_view
-        .normal_nav_routes
-        .connect_activated(move |_, index| {
-            let Some(shell) = weak_shell.upgrade() else {
-                return;
-            };
-            if let Some(item) = sidebar_item_at_position(&shell, index as usize + 1) {
+    for (sidebar, tail) in [
+        (&shell.navigation_view.normal_nav_routes, false),
+        (&shell.navigation_view.normal_nav_tail, true),
+    ] {
+        let weak_shell = Rc::downgrade(shell);
+        sidebar.connect_activated(move |_, index| {
+            let Some(shell) = weak_shell.upgrade() else { return };
+            let offset = if tail { shell.navigation_view.normal_nav_head_len.get() } else { 0 };
+            if let Some(item) = sidebar_item_at_position(&shell, offset + index as usize + 1) {
                 activate_sidebar_item(&shell, item);
             }
         });
+    }
 }
 
 fn update_button_navigation_selection(container: &gtk::Box, active_route: &Route) {

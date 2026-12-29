@@ -324,6 +324,39 @@ pub fn present_row_menu(
     present_menu(target, shell, row, playback, play, position);
 }
 
+/// A sidebar occurrence is independent of the current page's selection and folder.
+pub(crate) fn present_sidebar_playlist_tree_menu(
+    target: &gtk::Widget,
+    shell: &Rc<Shell>,
+    row: Row,
+    parent: Option<library::PlaylistFolderKey>,
+    position: Option<(f64, f64)>,
+) {
+    let mut menu = row_menu(shell, &row);
+    let can_manage_membership = menu.folder.is_some();
+    if can_manage_membership {
+        menu.folder = Some(false);
+    }
+    let playback = PlayTarget::of_row(&row);
+    if let Some(surface) = row_surface(target, shell, &row, playback, &menu, None, position, Place::List) {
+        if can_manage_membership && let Some(parent) = parent {
+            let member = match &row {
+                Row::Playlist(PlaylistListRow::Playlist(playlist)) =>
+                    Some(library::PlaylistFolderMember::Playlist { key: playlist.playlist_key }),
+                Row::Playlist(PlaylistListRow::SmartPlaylist(playlist)) =>
+                    Some(library::PlaylistFolderMember::SmartPlaylist { key: playlist.smart_playlist_key }),
+                _ => None,
+            };
+            if let Some(member) = member {
+                crate::menus::playlist_folders::append_remove_from_specific_folder(
+                    &surface, shell, member, parent,
+                );
+            }
+        }
+        surface.popup();
+    }
+}
+
 /// The menu of `row` on `view`'s page, which plays what [`View::row_target`] gives: a child
 /// folder plays the folder it opens.
 ///

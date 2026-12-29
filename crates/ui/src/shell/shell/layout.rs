@@ -821,6 +821,9 @@ impl Shell {
             }
         }
         set_widget_visible(&self.navigation_view.normal_nav_panel, app_active);
+        if previous_left != self.left_sidebar_mode() {
+            super::playlist_tree::PlaylistTree::sync(self);
+        }
         set_widget_visible(
             &self.navigation_view.left_resize_handle,
             app_active && !hidden_sidebar,

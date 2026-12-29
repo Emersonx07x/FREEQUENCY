@@ -104,6 +104,20 @@ fn change_members(
     });
 }
 
+pub(super) fn append_remove_from_specific_folder(
+    surface: &ContextMenuSurface,
+    shell: &Rc<Shell>,
+    member: library::PlaylistFolderMember,
+    parent: library::PlaylistFolderKey,
+) {
+    let shell = Rc::clone(shell);
+    surface.append_fixed_action(
+        msgid("Remove from folder"),
+        crate::widgets::controls::REMOVE_ICON,
+        move || change_members(&shell, vec![member.clone()], Err(Some(parent))),
+    );
+}
+
 pub fn append_folder_actions(
     surface: &ContextMenuSurface,
     shell: &Rc<Shell>,

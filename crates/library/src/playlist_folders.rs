@@ -37,6 +37,64 @@ impl PlaylistListRow {
     }
 }
 
+/// A names-and-memberships projection for navigation. No artwork, playlist
+/// entries, totals or smart rule evaluation is needed to display this tree.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SidebarPlaylistEntry {
+    pub item: Item,
+    pub object_id: String,
+    pub name: String,
+    pub folders: Vec<PlaylistFolderKey>,
+    pub writable: bool,
+}
+
+impl Catalog {
+    pub async fn sidebar_playlist_entries(
+        &self,
+        source: Option<SourceKey>,
+    ) -> Vec<SidebarPlaylistEntry> {
+        use crate::catalog::snapshot::{NO_SOURCE, WRITABLE};
+        self.loaded().await;
+        let snapshot = self.snapshot();
+        let source = source.and_then(|key| snapshot.source_slot(key));
+        let memberships = |keys: &[i64]| {
+            let mut retained = keys.iter()
+                .filter(|key| snapshot.playlist_folders.contains_key(*key))
+                .map(|key| PlaylistFolderKey::from_raw(*key))
+                .collect::<Vec<_>>();
+            retained.sort_by_key(|key| key.raw());
+            retained.dedup();
+            retained
+        };
+        let mut entries = snapshot.playlist_folders.values().map(|folder| SidebarPlaylistEntry {
+            item: Item::PlaylistFolder(PlaylistFolderKey::from_raw(folder.key)),
+            object_id: folder.object.clone(),
+            name: folder.name.clone(),
+            folders: Vec::new(),
+            writable: false,
+        }).collect::<Vec<_>>();
+        // Match the normal playlist page's source boundary and listing rules.
+        entries.extend(snapshot.playlists.iter().filter(|(_, record)| {
+            snapshot.listed_playlist(record)
+                && (record.source == NO_SOURCE || source == Some(record.source))
+        }).map(|(_, record)| SidebarPlaylistEntry {
+            item: Item::Playlist(PlaylistKey::from_raw(record.key)),
+            object_id: snapshot.text(record.object).to_owned(),
+            name: snapshot.text(record.name).to_owned(),
+            folders: memberships(&record.folders),
+            writable: record.flags & WRITABLE != 0,
+        }));
+        entries.extend(snapshot.smart_playlists.values().map(|record| SidebarPlaylistEntry {
+            item: Item::Smart(SmartPlaylistKey::from_raw(record.key)),
+            object_id: record.object.clone(),
+            name: record.name.clone(),
+            folders: memberships(&record.folders),
+            writable: false,
+        }));
+        entries
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "bindings", derive(uniffi::Enum))]
 pub enum PlaylistFolderMember {
@@ -459,4 +517,32 @@ pub(crate) async fn import_on(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod sidebar_tree_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn freequency_sidebar_playlist_projection_preserves_memberships() {
+        let dir = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(dir.path().join("library.sqlite3")).await.unwrap();
+        let a = catalog.create_playlist_folder("A").await.unwrap();
+        let b = catalog.create_playlist_folder("B").await.unwrap();
+        let (key, object_id) = catalog.create_playlist("Mix", &MemberSelection::Uris(Vec::new().into()))
+            .await.unwrap().unwrap();
+        let member = PlaylistFolderMember::Playlist { key };
+        catalog.add_to_playlist_folder(&[member.clone()], a).await.unwrap();
+        catalog.add_to_playlist_folder(&[member.clone()], b).await.unwrap();
+        let entries = catalog.sidebar_playlist_entries(None).await;
+        let mix = entries.iter().find(|row| row.item == Item::Playlist(key)).unwrap();
+        assert_eq!(mix.object_id, object_id);
+        assert_eq!(mix.name, "Mix");
+        assert!(mix.writable);
+        assert_eq!(mix.folders.len(), 2);
+        assert!(mix.folders.contains(&a) && mix.folders.contains(&b));
+        catalog.remove_from_playlist_folder(&[member], Some(a)).await.unwrap();
+        let entries = catalog.sidebar_playlist_entries(None).await;
+        assert_eq!(entries.iter().find(|row| row.item == Item::Playlist(key)).unwrap().folders, vec![b]);
+    }
 }

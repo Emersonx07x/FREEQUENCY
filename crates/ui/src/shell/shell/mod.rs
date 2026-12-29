@@ -8,6 +8,7 @@ mod drop_import;
 pub(crate) mod layout;
 pub(crate) mod navigation;
 mod panel_controls;
+mod playlist_tree;
 mod topbar;
 use std::cell::Cell;
 use std::rc::Rc;

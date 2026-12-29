@@ -54,7 +54,7 @@ mod playlist_folders;
 mod playlist_format;
 mod playlist_links;
 pub use playlist_folders::{
-    PlaylistFolderCopy, PlaylistFolderMember, PlaylistFolderRow, PlaylistListRow,
+    PlaylistFolderCopy, PlaylistFolderMember, PlaylistFolderRow, PlaylistListRow, SidebarPlaylistEntry,
 };
 mod local_access;
 mod pins;

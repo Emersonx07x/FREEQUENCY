@@ -674,3 +674,28 @@ uma causa única comprovada no Windows.
   70 grupos 0.6.0 aprovados estaticamente. Sem Rust/GTK executado, build,
   instalador, release, CI ou push. CP28/29, regressão Windows e BUG-050-011
   continuam pendentes; Vinil e atualizador permanecem bloqueados.
+
+### CP28-A — Smart Sidebar 2.1: árvore inline (29/12/2026)
+
+- Candidata de código: raiz Playlists mantém navegação; chevron independente
+  abre árvore inline na posição personalizada da rota, sem quinto dock.
+  Pastas existentes, playlists comuns/inteligentes, busca, criação, edição,
+  fixação e menus existentes; arraste compatível usa a política de mídia atual.
+- Projeção residente de nomes e vínculos, sem SQL, capas, totais ou avaliação
+  de regras inteligentes na montagem. Uma leitura em voo por árvore, revisão
+  rejeita respostas antigas, lista virtualizada com atualização diferencial.
+  A expansão usa IDs estáveis, preservando preferências legadas.
+- Remoção contextual só desfaz o vínculo da ocorrência escolhida, não usa a
+  seleção/pasta da página principal. Não modifica schema nem motor de áudio.
+- Limites desta etapa: ordenação alfabética de pastas e playlists, reordenação
+  dos pins continua existente; ordenação personalizada da própria árvore
+  ainda não integrada. Pastas contêm playlists de ambos os tipos, não
+  subpastas. Limite provisório 224 px lógicos; CP29 implementará orçamento
+  adaptativo e CP30 verificará estado, geometria e DPI.
+- Validação estática: fonte, 16 grupos 0.3.0 e 71 grupos 0.6.0, sintaxe do
+  runner, diff sem erros. Quatro testes Rust novos preparados (projeção
+  500 itens, busca/vínculos, persistência e integração de associação);
+  não executados, sem toolchain disponível. Sem build, instalador, push,
+  CI ou release. CP28-B: completar ordenação/integração e revisar regressão;
+  CP29 e homologação Windows seguem pendentes. BUG-050-011 permanece
+  bloqueante; atualizador e Vinil permanecem bloqueados.

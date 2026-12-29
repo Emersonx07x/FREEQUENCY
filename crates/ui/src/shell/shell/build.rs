@@ -235,6 +235,9 @@ pub async fn build(
         sidebar_modes: gtk::Overlay,
         normal_nav: gtk::Box,
         normal_nav_routes: adw::Sidebar,
+        playlist_tree_host: gtk::Box,
+        normal_nav_tail_divider: gtk::Separator,
+        normal_nav_tail: adw::Sidebar,
         normal_nav_pins: gtk::Box,
         compact_nav_slot: gtk::Box,
         compact_nav_scroller: gtk::ScrolledWindow,
@@ -329,6 +332,9 @@ pub async fn build(
         startup_loading_status,
     };
     tab_through_each_route(&normal_nav_routes);
+    tab_through_each_route(&normal_nav_tail);
+    let playlist_tree = super::playlist_tree::PlaylistTree::new();
+    playlist_tree_host.append(&playlist_tree.root);
     let navigation_view = NavigationWidgets {
         sidebar_modes,
         split_view,
@@ -341,6 +347,10 @@ pub async fn build(
         recognition_rail_indicator,
         normal_nav,
         normal_nav_routes,
+        normal_nav_tail,
+        normal_nav_tail_divider,
+        playlist_tree,
+        normal_nav_head_len: std::cell::Cell::new(0),
         normal_nav_pins,
         compact_nav_slot,
         compact_nav,
@@ -480,6 +490,7 @@ pub async fn build(
             }
         }
     });
+    super::playlist_tree::PlaylistTree::install(&shell);
     install_normal_navigation_activation(&shell);
     build_normal_navigation(&shell);
     build_compact_navigation(&shell);

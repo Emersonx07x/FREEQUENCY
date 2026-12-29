@@ -251,6 +251,7 @@ fn apply_source_configuration(shell: &Rc<Shell>) {
     shell.chrome.topbar.refresh_lyrics_cache_prompt();
     if shell.products.source.selected_library().is_none() {
         shell.refresh_playlist_picker();
+        super::playlist_tree::PlaylistTree::catalog_changed(shell);
     }
     shell.player_ui.update_bottom_player();
 }
@@ -332,6 +333,7 @@ fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
         || changed.playlist_lists
     {
         shell.refresh_playlist_picker();
+        super::playlist_tree::PlaylistTree::catalog_changed(shell);
     }
     if rufin_core::view::pins_refresh(&shell.products.source, changed)
         && !super::navigation::pins_read_covers(shell, changed, first_pass)

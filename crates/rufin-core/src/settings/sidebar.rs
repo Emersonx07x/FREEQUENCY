@@ -81,6 +81,11 @@ pub struct SidebarSettings {
     pub route_separators_before: Vec<SidebarRouteItem>,
     #[serde(default = "default_true")]
     pub route_separators_visible: bool,
+    /// Inline playlists are opt-in; folder IDs survive source and catalog refreshes.
+    #[serde(default)]
+    pub playlist_tree_expanded: bool,
+    #[serde(default)]
+    pub expanded_playlist_folders: Vec<String>,
     #[serde(default = "default_true")]
     pub pins_visible: bool,
     #[serde(default)]
@@ -100,6 +105,8 @@ impl Default for SidebarSettings {
                 SidebarRouteItem::History,
             ],
             route_separators_visible: true,
+            playlist_tree_expanded: false,
+            expanded_playlist_folders: Vec::new(),
             pins_visible: true,
             pins: Vec::new(),
             playlist_pin_imported_sources: Vec::new(),
@@ -145,6 +152,18 @@ impl SidebarSettings {
             boundary = false;
         }
         groups
+    }
+
+    pub fn set_playlist_folder_expanded(&mut self, id: &str, expanded: bool) -> bool {
+        if id.is_empty() || self.expanded_playlist_folders.iter().any(|stored| stored == id) == expanded {
+            return false;
+        }
+        if expanded {
+            self.expanded_playlist_folders.push(id.to_owned());
+        } else {
+            self.expanded_playlist_folders.retain(|stored| stored != id);
+        }
+        true
     }
 
     pub fn set_route_separator_before(&mut self, item: SidebarRouteItem, present: bool) -> bool {
@@ -292,6 +311,9 @@ impl SidebarSettings {
             home.visible = true;
         }
         self.route_items = sanitized;
+        let mut seen_folders = HashSet::new();
+        self.expanded_playlist_folders
+            .retain(|id| !id.is_empty() && seen_folders.insert(id.clone()));
         let mut seen_boundaries = HashSet::new();
         self.route_separators_before
             .retain(|anchor| seen_boundaries.insert(*anchor));
@@ -614,6 +636,30 @@ mod tests {
         assert_eq!(restored, decoded);
         assert!(decoded.set_route_separator_before(Radio, false));
         assert!(decoded.route_separators_before.is_empty());
+    }
+
+    #[test]
+    fn freequency_sidebar_tree_expansion_migrates_and_roundtrips() {
+        let old = SidebarSettings::default();
+        let mut value = serde_json::to_value(&old).unwrap();
+        value.as_object_mut().unwrap().remove("playlist_tree_expanded");
+        value.as_object_mut().unwrap().remove("expanded_playlist_folders");
+        let mut restored: SidebarSettings = serde_json::from_value(value).unwrap();
+        assert!(!restored.playlist_tree_expanded);
+        assert!(restored.expanded_playlist_folders.is_empty());
+        restored.playlist_tree_expanded = true;
+        assert!(restored.set_playlist_folder_expanded("stable-folder", true));
+        assert!(!restored.set_playlist_folder_expanded("stable-folder", true));
+        restored.expanded_playlist_folders.push("stable-folder".into());
+        restored.sanitize();
+        assert_eq!(restored.expanded_playlist_folders, vec!["stable-folder"]);
+        let decoded: SidebarSettings = serde_json::from_str(
+            &serde_json::to_string(&restored).unwrap()
+        ).unwrap();
+        assert_eq!(decoded, restored);
+        assert!(restored.set_playlist_folder_expanded("stable-folder", false));
+        assert!(restored.expanded_playlist_folders.is_empty());
+        assert_eq!(restored.route_items, old.route_items);
     }
 
     #[test]

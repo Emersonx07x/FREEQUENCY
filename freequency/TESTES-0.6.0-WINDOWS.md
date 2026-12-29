@@ -445,3 +445,18 @@ pendentes nesta etapa.
   compartilhados com o controlador web; não classificar como validado.
 - [ ] Executar filtros existentes freequency_sidebar_ (core/UI).
   Validação de fonte não substitui estes testes Windows.
+
+### CP28-A — árvore de playlists (todos pendentes de execução nativa)
+- [ ] Clique no botão abre Playlists; chevron expande/recolhe sem navegar.
+- [ ] Pastas, playlists comuns/inteligentes, busca (incluindo sem resultados)
+  e edição/criação/fixação; manter seleção e estado após atualização.
+- [ ] Playlist em duas pastas: remoção de uma ocorrência preserva a outra,
+  mesmo com seleção de playlists em página diferente; nenhuma faixa excluída.
+- [ ] Arrastar faixa para playlist gravável, playlist para pasta; rejeitar
+  formatos incompatíveis; arraste de álbuns/artistas continua bloqueado.
+- [ ] 0/5/50/500 itens, troca de biblioteca, recarga de catálogo, modo lateral
+  compacto/oculto, reordenação de rota e divisores; verificar teclado e foco.
+- [ ] Quatro docks, progress bar e áudio permanecem independentes; medir
+  baseline de renderização, verificar bandeja, fullscreen e BUG-050-011.
+- [ ] Executar novos testes `freequency_sidebar_` em library, rufin-core e ui.
+  Ordenação personalizada da árvore e overflow adaptativo serão complementados.

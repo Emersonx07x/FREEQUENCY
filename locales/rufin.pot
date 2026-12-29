@@ -8284,3 +8284,15 @@ msgstr ""
 
 msgid "Remove separator before this item"
 msgstr ""
+
+msgid "Expand playlists"
+msgstr ""
+
+msgid "Collapse playlists"
+msgstr ""
+
+msgid "Expand folder"
+msgstr ""
+
+msgid "Collapse folder"
+msgstr ""
