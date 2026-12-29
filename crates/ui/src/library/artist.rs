@@ -632,6 +632,8 @@ impl ArtistDetailHeaderProjection {
         self.track_count.set_text(&track_count_text(
             artist.row.summary.track_count.max(0) as u64
         ));
+        self.cover.set_artist_animated(super::artist_photo::area_animates(shell,
+            &artist.row.media_uri, artist.row.album_artist, rufin_core::settings::app::ArtistMediaArea::ArtistPage));
         self.cover.replace(
             shell,
             super::artist_photo::motion_binding(shell, &artist.row),
@@ -752,6 +754,8 @@ fn artist_detail_header_restored(
             download: true,
         },
     );
+    cover.set_artist_animated(super::artist_photo::area_animates(shell,
+        &artist.row.media_uri, artist.row.album_artist, rufin_core::settings::app::ArtistMediaArea::ArtistPage));
     ArtistDetailHeaderProjection {
         album_artist,
         root,

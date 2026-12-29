@@ -268,6 +268,20 @@ pub(crate) fn append_artist_artwork_actions(
     shell: &Rc<Shell>,
     artist: &library::ArtistRow,
 ) {
+    let manager_shell = Rc::downgrade(shell);
+    let manager_artist = artist.clone();
+    let anchor = surface.target().downgrade();
+    surface.append_fixed_action(
+        msgid("Artist media controls"),
+        "rufin-preferences-system-symbolic",
+        move || {
+            let (Some(shell), Some(anchor)) = (manager_shell.upgrade(), anchor.upgrade()) else { return };
+            let artist = manager_artist.clone();
+            // Let the original row menu finish closing before opening a dock.
+            gtk::glib::idle_add_local_once(move || crate::library::artist_photo::present_media_dock(
+                &shell, &anchor, &artist.media_uri, artist.album_artist, &artist.name));
+        },
+    );
     let uri = artist.media_uri.clone();
     let role = artist.album_artist;
     let photo_shell = Rc::clone(shell);

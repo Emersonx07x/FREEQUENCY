@@ -5544,3 +5544,9 @@ button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
   min-height: 22px;
   padding: 2px;
 }
+
+/* The contextual artist dock uses existing theme colours and focus states. */
+.freequency-artist-media-dock > contents {
+    border-radius: 12px;
+    padding: 2px;
+}

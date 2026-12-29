@@ -416,6 +416,7 @@ impl Shell {
         if previous.application.decorative_motion_reduced() != current.application.decorative_motion_reduced()
             || previous.appearance.freequency_artist_motion != current.appearance.freequency_artist_motion
             || previous.appearance.freequency_artist_motion_images != current.appearance.freequency_artist_motion_images
+            || previous.appearance.freequency_artist_media_areas != current.appearance.freequency_artist_media_areas
         {
             self.artwork.refresh_animation_policy();
             self.player_ui.sync_visualizer_state();

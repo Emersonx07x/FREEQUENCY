@@ -8819,3 +8819,33 @@ msgstr "Aplica-se ao próximo temporizador por tempo em saídas de áudio compat
 
 msgid "Sleep timer is nearly finished"
 msgstr "O temporizador está próximo do fim"
+
+msgid "Artist media manager"
+msgstr "Gerenciador de mídias do artista"
+
+msgid "Artist media controls"
+msgstr "Controles de mídia do artista"
+
+msgid "Artist page"
+msgstr "Página do artista"
+
+msgid "Choose the media independently for each artist surface."
+msgstr "Escolha a mídia de cada área do artista de forma independente."
+
+msgid "Follow principal artist media"
+msgstr "Seguir a mídia principal do artista"
+
+msgid "Use principal still image"
+msgstr "Usar a foto principal"
+
+msgid "Use principal animation"
+msgstr "Usar a animação principal"
+
+msgid "Assigned media: {name}"
+msgstr "Mídia associada: {name}"
+
+msgid "Artist motion follows the global performance setting; library thumbnails stay static."
+msgstr "As animações respeitam as configurações globais de desempenho; as miniaturas da biblioteca permanecem estáticas."
+
+msgid "Artist is not identified in the library."
+msgstr "O artista não está identificado na biblioteca."

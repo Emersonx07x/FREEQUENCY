@@ -191,3 +191,10 @@ de escopo e não foi editado nesta ação.
   Reuso do mesmo editor e runtime. Quatro testes Rust novos preparados;
   execução nativa e captura de áudio pendentes. Próximo CP32-D Artist
   Experience/Media Manager, sem build antes de conciliar escopo.
+- CP32-D: núcleo compartilhado de mídia por área, aplicação seletiva por
+  referências sem copiar arquivos, fallback legado, dock compacto nas
+  três áreas (listas/grades via menu) com ações originais e PT-BR.
+  Dois testes Rust preparados; 81 grupos estáticos; Windows/GTK pendentes.
+  Não declarar ME-03/07/08 integralmente concluídos: galeria, enquadramento
+  e refinamentos aplicáveis ainda precisam de reconciliação. Próximo
+  CP32-E; sem push/build, bloqueios anteriores preservados.

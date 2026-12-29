@@ -8325,3 +8325,33 @@ msgstr ""
 
 msgid "Sleep timer is nearly finished"
 msgstr ""
+
+msgid "Artist media manager"
+msgstr ""
+
+msgid "Artist media controls"
+msgstr ""
+
+msgid "Artist page"
+msgstr ""
+
+msgid "Choose the media independently for each artist surface."
+msgstr ""
+
+msgid "Follow principal artist media"
+msgstr ""
+
+msgid "Use principal still image"
+msgstr ""
+
+msgid "Use principal animation"
+msgstr ""
+
+msgid "Assigned media: {name}"
+msgstr ""
+
+msgid "Artist motion follows the global performance setting; library thumbnails stay static."
+msgstr ""
+
+msgid "Artist is not identified in the library."
+msgstr ""

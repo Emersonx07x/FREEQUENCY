@@ -4,6 +4,7 @@ use crate::shell::shell::Shell;
 use adw::prelude::*;
 use library::{ArtistRow, ArtworkCandidate, ArtworkImage, SourceId};
 use rufin_core::artwork::ArtworkBinding;
+use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaOverride, AppearancePreferences};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -37,39 +38,78 @@ pub(crate) fn has_motion(shell: &Shell, uri: &str, album_artist: bool) -> bool {
 
 pub(crate) fn binding(shell: &Shell, row: &ArtistRow) -> ArtworkBinding {
     binding_for(shell, &row.media_uri, row.album_artist,
-        row.artwork_binding.as_deref().unwrap_or_default(), false)
+        row.artwork_binding.as_deref().unwrap_or_default(), ArtistMediaArea::Library)
 }
 
 pub(crate) fn motion_binding(shell: &Shell, row: &ArtistRow) -> ArtworkBinding {
     binding_for(shell, &row.media_uri, row.album_artist,
-        row.artwork_binding.as_deref().unwrap_or_default(), true)
+        row.artwork_binding.as_deref().unwrap_or_default(), ArtistMediaArea::ArtistPage)
+}
+
+fn area_override<'a>(
+    appearance: &'a AppearancePreferences, identity: &str, area: ArtistMediaArea,
+) -> Option<&'a ArtistMediaOverride> {
+    appearance.freequency_artist_media_areas.get(identity)?.get(&area)
+}
+
+/// The grid never starts an animation session. Explicit motion there may
+/// supply its poster while motion is enabled. A disabled or missing motion
+/// falls back to the principal still and finally the catalog candidates.
+fn media_paths<'a>(
+    appearance: &'a AppearancePreferences, identity: &str, area: ArtistMediaArea, enabled: bool,
+) -> Vec<(&'a str, &'static str)> {
+    let mut paths = Vec::new();
+    let selection = area_override(appearance, identity, area);
+    match selection {
+        Some(ArtistMediaOverride::Automatic) => return paths,
+        Some(ArtistMediaOverride::Still(path)) => paths.push((path.as_str(), "freequency-artist-photo")),
+        Some(ArtistMediaOverride::Motion(path)) if enabled => {
+            paths.push((path.as_str(), "freequency-artist-motion"));
+        }
+        _ => {}
+    }
+    if selection.is_none() && enabled && area != ArtistMediaArea::Library {
+        if let Some(path) = appearance.freequency_artist_motion_images.get(identity) {
+            paths.push((path.as_str(), "freequency-artist-motion"));
+        }
+    }
+    if let Some(path) = appearance.freequency_artist_images.get(identity) {
+        if !paths.iter().any(|(existing, _)| *existing == path.as_str()) {
+            paths.push((path.as_str(), "freequency-artist-photo"));
+        }
+    }
+    paths
+}
+
+pub(crate) fn area_animates(shell: &Shell, uri: &str, album_artist: bool, area: ArtistMediaArea) -> bool {
+    if area == ArtistMediaArea::Library || !motion_enabled(shell) {
+        return false;
+    }
+    let settings = shell.settings.current.borrow();
+    let identity = key(uri, album_artist);
+    match area_override(&settings.appearance, &identity, area) {
+        Some(ArtistMediaOverride::Still(_) | ArtistMediaOverride::Automatic) => false,
+        Some(ArtistMediaOverride::Motion(path)) => local_candidate(path, "freequency-artist-motion").is_some(),
+        None => area == ArtistMediaArea::ArtistPage
+            || settings.appearance.freequency_artist_motion_images.contains_key(&identity),
+    }
 }
 
 pub(crate) fn binding_for(
-    shell: &Shell, uri: &str, album_artist: bool, original: &[u8], allow_motion: bool,
+    shell: &Shell, uri: &str, album_artist: bool, original: &[u8], area: ArtistMediaArea,
 ) -> ArtworkBinding {
     let identity = key(uri, album_artist);
-    let enabled = allow_motion && motion_enabled(shell);
+    let enabled = motion_enabled(shell);
     let settings = shell.settings.current.borrow();
-    let mut candidates: Vec<ArtworkCandidate> = serde_json::from_slice(original).unwrap_or_default();
-    let original_count = candidates.len();
-    // Insert still first, then motion. A missing/corrupt motion file falls
-    // back to the still photo and finally to the catalog image.
-    if let Some(candidate) = settings.appearance.freequency_artist_images.get(&identity)
-        .and_then(|path| local_candidate(path, "freequency-artist-photo"))
-    {
-        candidates.insert(0, candidate);
-    }
-    if enabled
-        && let Some(candidate) = settings.appearance.freequency_artist_motion_images.get(&identity)
-            .and_then(|path| local_candidate(path, "freequency-artist-motion"))
-    {
-        candidates.insert(0, candidate);
-    }
-    if candidates.len() == original_count {
+    let mut preferred = media_paths(&settings.appearance, &identity, area, enabled)
+        .into_iter().filter_map(|(path, source)| local_candidate(path, source))
+        .collect::<Vec<_>>();
+    if preferred.is_empty() {
         return ArtworkBinding::opaque(original);
     }
-    serde_json::to_vec(&candidates)
+    let original_candidates: Vec<ArtworkCandidate> = serde_json::from_slice(original).unwrap_or_default();
+    preferred.extend(original_candidates);
+    serde_json::to_vec(&preferred)
         .map(|bytes| ArtworkBinding::opaque(&bytes))
         .unwrap_or_else(|_| ArtworkBinding::opaque(original))
 }
@@ -325,6 +365,178 @@ pub(crate) fn reset(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     shell.refresh_mounted_catalog();
 }
 
+/// Selectively associate the principal assets with a surface. Choices store
+/// references rather than copying files, and remain valid if the principal
+/// asset is subsequently replaced. An explicit Automatic is non-destructive.
+pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) {
+    use localization::tr;
+    let identity = key(uri, album_artist);
+    let (principal_still, principal_motion, previous) = {
+        let settings = shell.settings.current.borrow();
+        let appearance = &settings.appearance;
+        (appearance.freequency_artist_images.get(&identity).cloned(),
+            appearance.freequency_artist_motion_images.get(&identity).cloned(),
+            appearance.freequency_artist_media_areas.get(&identity).cloned().unwrap_or_default())
+    };
+    let dialog = adw::Dialog::builder().title(tr("Artist media manager"))
+        .content_width(560).content_height(410).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let group = adw::PreferencesGroup::new();
+    group.set_title(artist);
+    group.set_description(Some(&tr("Choose the media independently for each artist surface.")));
+    let mut rows = Vec::new();
+    for (area, title) in ArtistMediaArea::ALL.into_iter().zip(["Library", "Artist page", "Lyrics"]) {
+        let initial = previous.get(&area).cloned();
+        let mut choices = vec![(None, tr("Follow principal artist media")),
+            (Some(ArtistMediaOverride::Automatic), tr("Use automatic artist image"))];
+        if let Some(path) = &principal_still {
+            choices.push((Some(ArtistMediaOverride::Still(path.clone())), tr("Use principal still image")));
+        }
+        if let Some(path) = &principal_motion {
+            choices.push((Some(ArtistMediaOverride::Motion(path.clone())), tr("Use principal animation")));
+        }
+        // Previously assigned assets are reusable even after changing the
+        // principal image. Do not scan directories or duplicate files.
+        for media in previous.values() {
+            let path = match media {
+                ArtistMediaOverride::Still(path) | ArtistMediaOverride::Motion(path) => path,
+                ArtistMediaOverride::Automatic => continue,
+            };
+            if choices.iter().any(|(choice, _)| choice.as_ref() == Some(media)) { continue; }
+            let name = Path::new(path).file_name().and_then(|name| name.to_str()).unwrap_or(path);
+            choices.push((Some(media.clone()), localization::tr_with("Assigned media: {name}", &[("name", name)])));
+        }
+        let labels = choices.iter().map(|(_, label)| label.as_str()).collect::<Vec<_>>();
+        let model = gtk::StringList::new(&labels);
+        let row = adw::ComboRow::builder().title(tr(title)).model(&model).build();
+        row.set_selected(choices.iter().position(|(choice, _)| *choice == initial).unwrap_or(0) as u32);
+        group.add(&row);
+        rows.push((area, initial, choices, row));
+    }
+    content.append(&group);
+    let hint = gtk::Label::new(Some(&tr("Artist motion follows the global performance setting; library thumbnails stay static.")));
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim-label");
+    content.append(&hint);
+    let apply = gtk::Button::with_label(&tr("Apply"));
+    apply.add_css_class("suggested-action");
+    apply.set_halign(gtk::Align::End);
+    content.append(&apply);
+    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&content).build();
+    toolbar.set_content(Some(&scroll));
+    dialog.set_child(Some(&toolbar));
+    let weak = Rc::downgrade(shell);
+    let dialog_weak = dialog.downgrade();
+    apply.connect_clicked(move |_| {
+        let Some(shell) = weak.upgrade() else { return };
+        // Apply only the edited areas; preserve a concurrent change elsewhere.
+        let edits = rows.iter().filter_map(|(area, initial, choices, row)| {
+            let choice = &choices.get(row.selected() as usize)?.0;
+            (choice != initial).then(|| (*area, choice.clone()))
+        }).collect::<Vec<_>>();
+        if !edits.is_empty() {
+            let saved = shell.settings.update_app_settings("FREEQUENCY artist media areas", |settings| {
+                let all = &mut settings.appearance.freequency_artist_media_areas;
+                let areas = all.entry(identity.clone()).or_default();
+                let before = areas.clone();
+                for (area, choice) in edits {
+                    if let Some(choice) = choice { areas.insert(area, choice); }
+                    else { areas.remove(&area); }
+                }
+                let changed = *areas != before;
+                if areas.is_empty() { all.remove(&identity); }
+                changed
+            });
+            if saved.is_none() {
+                shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));
+                return;
+            }
+            // update_app_settings syncs the state immediately; refresh the
+            // mounted surfaces here too, rather than relying on async delivery.
+            shell.player_ui.reload_freequency_artist();
+            shell.refresh_mounted_catalog();
+        }
+        if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+    });
+    dialog.present(Some(&shell.chrome.window));
+}
+
+/// Context-menu entry for lists and compact grids with occupied cover corners.
+pub(crate) fn present_media_dock(
+    shell: &Rc<Shell>, anchor: &gtk::Widget, uri: &str, album_artist: bool, artist: &str,
+) {
+    if !anchor.is_mapped() { return; }
+    let popup = gtk::Popover::new();
+    popup.set_parent(anchor);
+    popup.set_position(gtk::PositionType::Top);
+    popup.add_css_class("freequency-artist-media-dock");
+    popup.set_child(Some(&media_dock_content(shell, &popup, uri, album_artist, artist)));
+    popup.connect_closed(|popup| {
+        if popup.parent().is_some() { popup.unparent(); }
+    });
+    popup.popup();
+}
+
+/// Build the same compact contextual controls for every artist surface.
+/// All actions use the original import/search/cache path, never a second store.
+pub(crate) fn media_dock_content(
+    shell: &Rc<Shell>, popover: &gtk::Popover, uri: &str, album_artist: bool, artist: &str,
+) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    content.set_margin_top(6);
+    content.set_margin_bottom(6);
+    content.set_margin_start(6);
+    content.set_margin_end(6);
+    let actions = [
+        ("rufin-image-x-generic-symbolic", "Select artist image", true),
+        ("rufin-video-x-generic-symbolic", "Select artist animation or video", true),
+        ("rufin-search-symbolic", "Search images on the web", true),
+        ("rufin-view-refresh-symbolic", "Use automatic artist image", true),
+        ("rufin-preferences-system-symbolic", "Artist media manager", true),
+        ("rufin-edit-clear-symbolic", "Remove animated artist image", has_motion(shell, uri, album_artist)),
+    ];
+    for (index, (icon, title, visible)) in actions.into_iter().enumerate() {
+        if !visible { continue; }
+        let button = gtk::Button::from_icon_name(icon);
+        button.add_css_class("flat");
+        crate::widgets::localization::bind_widget_tooltip(&button, title);
+        crate::widgets::localization::bind_widget_accessible_label(&button, title);
+        let weak = Rc::downgrade(shell);
+        let popup = popover.downgrade();
+        let uri = uri.to_owned();
+        let artist = artist.to_owned();
+        button.connect_clicked(move |_| {
+            if let Some(popup) = popup.upgrade() { popup.popdown(); }
+            let Some(shell) = weak.upgrade() else { return };
+            match index {
+                0 => choose(&shell, &uri, album_artist),
+                1 => choose_motion(&shell, &uri, album_artist),
+                2 => super::artist_web::open(&shell, &uri, album_artist, &artist),
+                3 => {
+                    reset(&shell, &uri, album_artist);
+                    // Reuse the configured artwork policy; no independent lookup.
+                    if let Err(error) = shell.products.artwork.retry_external() {
+                        shell.control_feedback.show_feedback_toast(error.to_string());
+                    }
+                }
+                4 => open_media_manager(&shell, &uri, album_artist, &artist),
+                5 => reset_motion(&shell, &uri, album_artist),
+                _ => {}
+            }
+        });
+        content.append(&button);
+    }
+    content
+}
+
 #[cfg(test)]
 mod tests {
     fn hex_bytes(hex: &str) -> Vec<u8> {
@@ -397,6 +609,31 @@ mod tests {
         std::fs::write(&corrupt, b"not a video").unwrap();
         assert!(matches!(audio_processing::artist_motion_webp(&corrupt),
             Err(audio_processing::ArtistMotionError::InvalidFile)));
+    }
+
+    #[test]
+    fn freequency_artist_media_area_selection_preserves_independent_fallbacks() {
+        use super::*;
+        let mut appearance = AppearancePreferences::default();
+        let identity = key("artist-uri", false);
+        appearance.freequency_artist_images.insert(identity.clone(), "main.webp".into());
+        appearance.freequency_artist_motion_images.insert(identity.clone(), "motion.webp".into());
+        let paths = |appearance: &AppearancePreferences, area, enabled| {
+            media_paths(appearance, &identity, area, enabled)
+                .into_iter().map(|(path, _)| path.to_owned()).collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&appearance, ArtistMediaArea::Library, true), vec!["main.webp"]);
+        assert_eq!(paths(&appearance, ArtistMediaArea::ArtistPage, true), vec!["motion.webp", "main.webp"]);
+        appearance.freequency_artist_media_areas.entry(identity.clone()).or_default()
+            .insert(ArtistMediaArea::Lyrics, ArtistMediaOverride::Still("lyrics.webp".into()));
+        assert_eq!(paths(&appearance, ArtistMediaArea::Lyrics, true), vec!["lyrics.webp", "main.webp"]);
+        assert_eq!(paths(&appearance, ArtistMediaArea::ArtistPage, true), vec!["motion.webp", "main.webp"]);
+        appearance.freequency_artist_media_areas.get_mut(&identity).unwrap()
+            .insert(ArtistMediaArea::Lyrics, ArtistMediaOverride::Motion("other.webp".into()));
+        assert_eq!(paths(&appearance, ArtistMediaArea::Lyrics, false), vec!["main.webp"]);
+        appearance.freequency_artist_media_areas.get_mut(&identity).unwrap()
+            .insert(ArtistMediaArea::Library, ArtistMediaOverride::Automatic);
+        assert!(paths(&appearance, ArtistMediaArea::Library, true).is_empty());
     }
 
     #[test]

@@ -632,6 +632,30 @@ impl FreequencyArtistHeader {
     }
 }
 
+/// The artist surfaces share the principal photo and animation. Only explicit
+/// overrides are stored; a missing area retains the previous release's behavior.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistMediaArea {
+    Library,
+    ArtistPage,
+    Lyrics,
+}
+
+impl ArtistMediaArea {
+    pub const ALL: [Self; 3] = [Self::Library, Self::ArtistPage, Self::Lyrics];
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistMediaOverride {
+    Automatic,
+    Still(String),
+    Motion(String),
+}
+
+pub type ArtistMediaAreas = std::collections::BTreeMap<ArtistMediaArea, ArtistMediaOverride>;
+
 preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     theme_preference: ThemePreference = ThemePreference::Named("builtin:freequency-premium".to_owned()) => set_theme;
     /// Artwork accent and logo animation are independent from the base theme.
@@ -653,6 +677,9 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     /// Optional animated portraits, independent of the artist's still image.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     freequency_artist_motion_images: std::collections::BTreeMap<String, String> = Default::default();
+    /// References only, not copies; the old principal maps remain authoritative.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    freequency_artist_media_areas: std::collections::BTreeMap<String, ArtistMediaAreas> = Default::default();
     #[serde(default = "default_true")]
     freequency_artist_motion: bool = true;
     #[serde(default)]
@@ -1788,5 +1815,25 @@ mod freequency_sleep_timer_tests {
         let restored: FreequencySleepTimerPreferences =
             serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
         assert_eq!(restored, saved);
+    }
+}
+
+#[cfg(test)]
+mod freequency_artist_media_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_artist_media_legacy_and_explicit_areas_round_trip() {
+        let mut legacy = serde_json::to_value(Settings::default()).unwrap();
+        legacy.as_object_mut().unwrap().remove("freequency_artist_media_areas");
+        let mut restored: Settings = serde_json::from_value(legacy).unwrap();
+        assert!(restored.appearance.freequency_artist_media_areas.is_empty());
+        let identity = "artist:example".to_owned();
+        restored.appearance.freequency_artist_images.insert(identity.clone(), "main.webp".into());
+        restored.appearance.freequency_artist_media_areas.entry(identity.clone()).or_default()
+            .insert(ArtistMediaArea::Lyrics, ArtistMediaOverride::Still("other.webp".into()));
+        let again: Settings = serde_json::from_value(serde_json::to_value(&restored).unwrap()).unwrap();
+        assert_eq!(again.appearance.freequency_artist_images, restored.appearance.freequency_artist_images);
+        assert_eq!(again.appearance.freequency_artist_media_areas, restored.appearance.freequency_artist_media_areas);
     }
 }

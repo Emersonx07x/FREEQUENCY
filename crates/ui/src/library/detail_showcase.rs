@@ -1542,19 +1542,19 @@ impl DetailShowcaseView {
             if let Some((shell, row)) = view.upgrade().and_then(|view| view.shown()) {
                 match row {
                     Row::Artist(artist) => {
-                        // Use the same artist-only actions as the artist context menu.
-                        // Do not open a batch editor for every track in the discography.
-                        let surface = ContextMenuSurface::new(
-                            button.upcast_ref(), "artist-artwork", None,
-                        );
-                        crate::menus::media_menus::append_artist_artwork_actions(
-                            &surface, shell.shell(), &artist,
-                        );
+                        let popup = gtk::Popover::new();
+                        popup.set_parent(button);
+                        popup.set_position(gtk::PositionType::Top);
+                        popup.add_css_class("freequency-artist-media-dock");
+                        popup.set_child(Some(&super::artist_photo::media_dock_content(
+                            shell.shell(), &popup, &artist.media_uri, artist.album_artist, &artist.name,
+                        )));
                         click_menu_open.set(true);
                         let open = click_menu_open.clone();
                         let hovered = click_hovered.clone();
                         let button = button.downgrade();
-                        surface.popover().connect_closed(move |_| {
+                        popup.connect_closed(move |popup| {
+                            if popup.parent().is_some() { popup.unparent(); }
                             open.set(false);
                             let (open, hovered, button) = (open.clone(), hovered.clone(), button.clone());
                             glib::idle_add_local_once(move || {
@@ -1565,7 +1565,7 @@ impl DetailShowcaseView {
                                 }
                             });
                         });
-                        surface.popup();
+                        popup.popup();
                     }
                     row => shell.shell().edit_row_artwork(row),
                 }
@@ -1975,6 +1975,10 @@ impl MediaCoverProjection {
             return;
         }
         self.tile.set_square_size(size);
+    }
+
+    pub(crate) fn set_artist_animated(&self, animated: bool) {
+        self.tile.set_animated(animated);
     }
 
     pub(crate) fn replace(&self, shell: &Rc<CatalogUi>, candidates: ArtworkBinding) {

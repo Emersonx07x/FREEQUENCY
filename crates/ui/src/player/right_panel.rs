@@ -522,14 +522,15 @@ impl crate::player::PlayerUi {
             if identity.is_none() { self.apply_artist_photo(None); }
             return;
         }
+        panel.artist_photo_menu.popdown();
         panel.artist_identity.replace(identity.clone());
         let generation = panel.artist_generation.get().wrapping_add(1);
         panel.artist_generation.set(generation);
         shell.artwork.clear_artwork_tile(&panel.artist_tile);
         self.apply_artist_photo(None);
         let Some((uri, album_artist)) = identity else { return };
-        let animate = crate::library::artist_photo::motion_enabled(&shell)
-            && crate::library::artist_photo::has_motion(&shell, &uri, album_artist);
+        let animate = crate::library::artist_photo::area_animates(&shell, &uri, album_artist,
+            rufin_core::settings::app::ArtistMediaArea::Lyrics);
         panel.artist_tile.set_animated(animate);
         let catalog = shell.products.library.clone();
         let artist_uri = uri.clone();
@@ -548,7 +549,7 @@ impl crate::player::PlayerUi {
             let artwork = crate::library::artist_photo::binding_for(
                 &shell, &artist_uri, album_artist,
                 artist.as_ref().and_then(|artist| artist.row.artwork_binding.as_deref())
-                    .unwrap_or_default(), true,
+                    .unwrap_or_default(), rufin_core::settings::app::ArtistMediaArea::Lyrics,
             );
             if artwork.stable_identity().is_empty() { return; }
             // Immediate hidden-tile request, not a playback-cover request:
@@ -898,10 +899,6 @@ impl crate::player::PlayerUi {
     }
 }
 
-fn artist_photo_key(uri: &str, album_artist: bool) -> String {
-    crate::library::artist_photo::key(uri, album_artist)
-}
-
 fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     let panel = &player.right_panel;
     panel.artist_tile.set_animation_mirrors(&[
@@ -916,77 +913,24 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
     }));
     let menu = &panel.artist_photo_menu;
     let popover = gtk::Popover::new();
-    let box_ = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    box_.set_margin_top(8); box_.set_margin_bottom(8);
-    box_.set_margin_start(8); box_.set_margin_end(8);
-    let local = gtk::Button::with_label("Escolher imagem local…");
-    let automatic = gtk::Button::with_label("Buscar imagem automaticamente");
-    let web = gtk::Button::with_label(&tr("Search images on the web"));
-    let motion = gtk::Button::with_label(&tr("Select artist animation or video"));
-    let remove_motion = gtk::Button::with_label(&tr("Remove animated artist image"));
-    box_.append(&local); box_.append(&motion); box_.append(&remove_motion);
-    box_.append(&automatic); box_.append(&web);
-    popover.set_child(Some(&box_));
+    popover.set_position(gtk::PositionType::Top);
+    popover.add_css_class("freequency-artist-media-dock");
+    let weak = Rc::downgrade(player);
+    popover.connect_show(move |popover| {
+        popover.set_child(None::<&gtk::Widget>);
+        let Some(player) = weak.upgrade() else { return };
+        let Some(shell) = player.shell() else { return };
+        let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() else {
+            popover.set_child(Some(&gtk::Label::new(Some(&tr("Artist is not identified in the library.")))));
+            return;
+        };
+        let content = crate::library::artist_photo::media_dock_content(
+            &shell, popover, &uri, album_artist, &player.right_panel.artist_name.text(),
+        );
+        popover.set_child(Some(&content));
+    });
     menu.set_popover(Some(&popover));
-    let weak = Rc::downgrade(player);
-    let popup = popover.downgrade();
-    local.connect_clicked(move |_| {
-        if let Some(popover) = popup.upgrade() { popover.popdown(); }
-        let Some(player) = weak.upgrade() else { return };
-        let Some(shell) = player.shell() else { return };
-        let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() else {
-            shell.control_feedback.show_feedback_toast("O artista precisa estar identificado na biblioteca.".into());
-            return;
-        };
-        crate::library::artist_photo::choose(&shell, &uri, album_artist);
-    });
-    for (button, remove) in [(&motion, false), (&remove_motion, true)] {
-        let weak = Rc::downgrade(player);
-        let popup = popover.downgrade();
-        button.connect_clicked(move |_| {
-            if let Some(popover) = popup.upgrade() { popover.popdown(); }
-            let Some(player) = weak.upgrade() else { return };
-            let Some(shell) = player.shell() else { return };
-            let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone()
-                else { return };
-            if remove {
-                crate::library::artist_photo::reset_motion(&shell, &uri, album_artist);
-            } else {
-                crate::library::artist_photo::choose_motion(&shell, &uri, album_artist);
-            }
-        });
-    }
-    let weak = Rc::downgrade(player);
-    let popup = popover.downgrade();
-    automatic.connect_clicked(move |_| {
-        if let Some(popover) = popup.upgrade() { popover.popdown(); }
-        let Some(player) = weak.upgrade() else { return };
-        let Some(shell) = player.shell() else { return };
-        if let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() {
-            let key = artist_photo_key(&uri, album_artist);
-            shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
-                settings.appearance.freequency_artist_images.remove(&key).is_some()
-            });
-            shell.refresh_mounted_catalog();
-        }
-        // Reuse Rufin's cache and configured artist providers, respecting its network policy.
-        if let Err(error) = shell.products.artwork.retry_external() {
-            shell.control_feedback.show_feedback_toast(format!("Não foi possível atualizar imagens: {error}"));
-        }
-        player.reload_freequency_artist();
-    });
-    let weak = Rc::downgrade(player);
-    let popup = popover.downgrade();
-    web.connect_clicked(move |_| {
-        if let Some(popover) = popup.upgrade() { popover.popdown(); }
-        let Some(player) = weak.upgrade() else { return };
-        let Some(shell) = player.shell() else { return };
-        let Some((uri, album_artist)) = player.right_panel.artist_identity.borrow().clone() else {
-            shell.control_feedback.show_feedback_toast("O artista precisa estar identificado na biblioteca.".into());
-            return;
-        };
-        crate::library::artist_web::open(&shell, &uri, album_artist, &player.right_panel.artist_name.text());
-    });
+
 }
 
 pub fn connect_sidebar_controls(shell: &Rc<crate::player::PlayerUi>) {

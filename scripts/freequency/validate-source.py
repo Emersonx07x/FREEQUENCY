@@ -20,7 +20,8 @@ assert 'shell.player_ui.toggle_vinyl_player();' in read('crates/ui/src/shell/she
 # Checkpoint 20 moved the integration to the approved Connect menu.
 assert 'present_lastfm_preferences' in read('crates/ui/src/shell/shell/topbar.rs')
 assert 'present_lastfm_preferences' not in read('crates/ui/src/player/bottom.rs')
-assert 'freequency_artist_images' in read('crates/ui/src/player/right_panel.rs')
+assert 'freequency_artist_images' in read('crates/ui/src/library/artist_photo.rs')
+assert 'artist_photo::media_dock_content' in read('crates/ui/src/player/right_panel.rs')
 assert 'artist_lyrics_layer' in read('crates/ui/src/player/fullscreen.rs')
 assert 'dominant_color' in read('crates/ui/src/player/fullscreen_background.rs')
 assert 'freequency_neon_animated' in read('crates/ui/src/shell/shell/brand_glow.rs')

@@ -288,7 +288,8 @@ assert "const NATIVE_DRAG_SIZE: i32 = 64;" in media_drag
 assert "native_drag_cover_is_bounded_for_all_aspect_ratios" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows frozen native thumbnail, bounded size and cleanup; manual Windows drop check pending.")
 artist_camera = read("crates/ui/src/library/detail_showcase.rs")
-assert "append_artist_artwork_actions(" in artist_camera
+assert "artist_photo::media_dock_content(" in artist_camera
+assert "append_artist_artwork_actions(" in read("crates/ui/src/menus/media_menus.rs")
 assert "Artist photo settings are writable independently of track tags." in artist_camera
 eq = read("crates/ui/src/player/quick_equalizer.rs")
 assert "enabled: gtk::ToggleButton" in eq and "self.enabled.connect_toggled" in eq
@@ -311,7 +312,8 @@ web_artist = read("crates/ui/src/library/artist_web.rs")
 web_panel = read("crates/ui/src/player/right_panel.rs")
 web_menu = read("crates/ui/src/menus/media_menus.rs")
 web_backend = read("crates/metadata-lookup/src/images.rs")
-assert "artist_web::open" in web_panel and "artist_web::open" in web_menu
+assert "artist_photo::media_dock_content" in web_panel
+assert "artist_web::open" in read("crates/ui/src/library/artist_photo.rs") and "artist_web::open" in web_menu
 assert "google.com/search?tbm=isch" not in web_panel
 assert "ArtworkQuery::ArtistWeb" in web_artist and "ArtworkQuery::ArtistWeb" in web_backend
 assert "allows_external_metadata_lookup()" in web_artist
@@ -2090,3 +2092,20 @@ assert "fade_out.is_some_and(|duration| duration.is_zero())" in read("crates/pla
 assert "freequency_sleep_timer_fade_respects_output_and_opt_out" in timer_core
 assert "run_filter rufin-core freequency_sleep_timer_" in test_runner
 print("PASS: CP32-C bounded remembered timer presets, shared editor, warning and fade opt-out with bit-perfect/remote deadline guards; native checks pending.")
+
+# CP32-D: area media is local state, independent of the old principal maps.
+artist_media = read("crates/ui/src/library/artist_photo.rs")
+for token in ("ArtistMediaArea::Library", "ArtistMediaArea::ArtistPage", "ArtistMediaArea::Lyrics",
+              "ArtistMediaOverride::Automatic", "ArtistMediaOverride::Still", "ArtistMediaOverride::Motion",
+              "preferred.extend(original_candidates)", "media_dock_content(", "open_media_manager(",
+              "previous.values()", "freequency_artist_media_area_selection_preserves_independent_fallbacks"):
+    assert token in artist_media, token
+assert '"/freequency_artist_media_areas"' in read("crates/rufin-core/src/settings/file.rs")
+assert "freequency_artist_media_legacy_and_explicit_areas_round_trip" in artist_settings
+assert "artist_photo::area_animates" in right_panel
+assert "artist_photo::media_dock_content" in artist_camera and "artist_photo::media_dock_content" in right_panel
+assert "artist_photo::present_media_dock" in web_menu
+assert "set_artist_animated" in read("crates/ui/src/library/artist.rs")
+assert "run_filter ui freequency_artist_media_" in test_runner
+assert "run_filter rufin-core freequency_artist_media_" in test_runner
+print("PASS: CP32-D shared artist dock, independent non-destructive media references, legacy fallback and static thumbnail policy; native checks pending.")

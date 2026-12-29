@@ -336,7 +336,8 @@ settings = read("crates/rufin-core/src/settings/app.rs")
 assert "freequency_artist_motion_images:" in settings
 assert "freequency_artist_motion: bool = true" in settings
 assert "settings.appearance.freequency_artist_motion && !settings.application.decorative_motion_reduced()" in photo
-assert photo.index('local_candidate(path, "freequency-artist-photo")') < photo.index('local_candidate(path, "freequency-artist-motion")')
+assert photo.index("appearance.freequency_artist_motion_images.get(identity)") < photo.index("appearance.freequency_artist_images.get(identity)")
+assert "preferred.extend(original_candidates)" in photo
 assert "file.take(IMAGE_LIMIT + 1)" in photo
 assert "tokio::task::spawn_blocking(move || prepare_motion(path))" in photo
 assert "if valid_motion(&path)" in photo

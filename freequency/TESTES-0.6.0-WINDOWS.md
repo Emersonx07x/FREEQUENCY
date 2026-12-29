@@ -597,3 +597,22 @@ pendentes nesta etapa.
   volume, usando captura de áudio nativa; alternar saída antes do prazo.
 - [ ] Executar filtros freequency_sleep_timer_ de ui e rufin-core e regressões
   GStreamer existentes; verificar chamadas legadas Android/web preservadas.
+
+### CP32-D — Artist Media Manager / Dock (pendente de execução nativa)
+
+- [ ] Abrir a câmera do artista, controle de imagem nas letras e ação do
+  menu de uma grade/lista. Mesmo conjunto de ações, foco e tooltips PT-BR;
+  fechar ao clicar fora/selecionar, testar em DPI alto e janela estreita.
+- [ ] Selecionar mídia principal estática e animada; atribuir diferentes
+  mídias a biblioteca, página e letras e aplicar a uma ou às três áreas.
+  Mudar principal; atribuições explícitas permanecem e podem ser reutilizadas.
+- [ ] Selecionar automática em uma área e seguir principal novamente;
+  verificar que nenhuma tag, capa de álbum ou arquivo original foi apagado.
+- [ ] Reiniciar, testar associações antigas e caminhos ausentes/corrompidos,
+  Artist Motion desativado e perfil econômico. Miniaturas estáticas, fallback
+  consistente, sem vídeo invisível, sem mudança na continuidade do áudio.
+- [ ] Alterar faixa/artista enquanto dock aberto; impedir alterações
+  involuntárias no novo artista. Verificar ausência de duplicação de arquivos,
+  sessões de animação e trabalho de catálogo.
+- [ ] Executar filtros freequency_artist_media_ em ui/rufin-core e regressões
+  antigas de vídeo/artwork. Recursos avançados ainda não homologados.

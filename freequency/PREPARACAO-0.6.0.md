@@ -935,3 +935,31 @@ uma causa única comprovada no Windows.
 - Testes Rust de limite/round-trip, estado local, prazo/fade e aviso
   preparados; validação estática apenas. Próximo CP32-D: conciliar
   Artist Experience/Media Manager com as funções já existentes.
+
+### CP32-D — Artist Media Manager / Dock (núcleo candidato)
+
+- Preserva os mapas principais de foto e animação e os arquivos existentes.
+  Novo mapa local opcional por artista/área (biblioteca, página e letras)
+  guarda apenas referências: seguir principal, automática, foto ou animação
+  já associada. Aplicar em uma ou nas três áreas; retornar ao principal
+  não apaga mídia. Uma referência previamente atribuída pode ser reutilizada
+  em outra área mesmo após alterar a principal.
+- Um resolvedor central prioriza a seleção específica, a foto principal
+  e o catálogo, mantendo a precedência da animação principal nas áreas
+  elegíveis quando não há override. Miniaturas da biblioteca permanecem
+  estáticas; desativar movimento/perfil econômico não perde associações.
+- Dock contextual compacto de ícones e tooltips compartilhado pela câmera
+  da página, painel de letras e ação do menu de listas/grades (sem adicionar
+  botão permanente ou sobrepor controles de favoritos/avaliação). Reutiliza
+  importação local, MP4/WebM/GIF, busca web, cache automático e remoção de
+  animação; edição de tags e capas permanece separada.
+- Diálogo de aplicação seletiva; salvar alterações apenas nas áreas
+  editadas; atualizar projeções existentes com guarda de geração. Não
+  duplicar imagens, motor de animação ou cache. Sem alteração no Quad Dock.
+- Escopo ainda parcial: galeria completa (favoritos/alternância), drag/drop
+  de mídia, enquadramento/zoom e ajustes não destrutivos por área, associação
+  música/álbum, e YouTube sujeito à viabilidade permanecem em reconciliação
+  conforme ME-03/07/08 e roadmap; não avançar escopo pós-1.0.0.
+- Dois testes Rust preparados; comprovação GTK/Windows, foco, DPI e
+  desempenho pendentes. Próximo CP32-E: completar os refinamentos de
+  mídia aplicáveis à 0.6.0 antes da reconciliação Recognition/Radio.
