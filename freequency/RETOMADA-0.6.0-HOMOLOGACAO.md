@@ -149,3 +149,10 @@ de escopo e não foi editado nesta ação.
   executados, Windows pendente. Próximo CP30-B: memória de rolagem por
   fonte/perfil, âncora por ocorrência, integração DPI/bandeja/restauração.
   Sem build/push; bloqueios anteriores preservados.
+- CP30-B: memória de sessão da árvore por fonte/perfil, âncoras por
+  ocorrência, isolamento de busca, restauração limitada e eventos
+  GTK/DPI/native minimize/restore integrados. Fonte/75 grupos estáticos;
+  dois testes Rust preparados, Rust/GTK/Windows pendentes. CP30 código
+  candidato consolidado (não homologado). Próximo CP31 otimização e
+  revisão incremental; sem build/push, BUG-050-011 e demais bloqueios
+  preservados.

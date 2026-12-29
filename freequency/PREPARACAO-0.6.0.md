@@ -774,3 +774,33 @@ uma causa única comprovada no Windows.
   fonte e perfil, restauração e integração de geometria/DPI.
 - Sem build, instalador, CI, push ou release. BUG-050-011, atualizador e
   Vinil conservam bloqueios; não há novas medições de desempenho.
+
+### CP30-B — Adaptive Panel Memory: navegação e restauração (29/12/2026)
+
+- Memória de sessão da árvore por biblioteca (inclui todas as
+  bibliotecas) e perfil existente, com 64 contextos em recência
+  limitada. Não grava histórico de navegação em disco; as dimensões
+  persistentes do CP30-A permanecem.
+- Âncora por ocorrência (identidade de item e pasta), com offset lógico
+  nativo. A remarcação por ocorrência mantém a rota ativa como autoridade;
+  não abre outra página, muda a fila ou reinicia o áudio. Em reordenação
+  ou atualização da projeção, ancora a mesma ocorrência quando presente.
+  Ao excluir/fechar a pasta ou não materializar a âncora, usa offset
+  limitado à faixa nativa. Pesquisa não sobrescreve a memória de navegação.
+- Reutiliza NativeListScroll e ShellAllocationOwner, uma lista
+  virtualizada e referências fracas aos itens nativos. Restauração
+  tem duas fases no máximo por projeção, sem timer ou polling; perfil
+  muda mesmo quando ambas as apresentações são completas. Troca de
+  biblioteca invalida leituras antigas também com árvore recolhida.
+- Integra eventos de escala GTK, unmap/map da árvore e a restauração
+  nativa Windows já existente (inclusive minimizar sem unmap);
+  sem alterar o motor de áudio, altura da barra, quatro Quad Dock,
+  fallback externo de overflow ou bloqueios. Validação de geometria, DPI
+  e bandeja em execução segue pendente, inclusive rolagem externa.
+- Fonte, 16 grupos 0.3.0, 75 grupos 0.6.0, sintaxe do runner e diff
+  verificados. Dois testes Rust preparados no filtro existente
+  freequency_panel_memory_, não executados por ausência de toolchain.
+  CP30: escopo de código candidato consolidado, sem homologação.
+  Próximo CP31 revisão técnica/otimização incremental e integração.
+  BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
+  bloqueios; sem build, CI, instalador, push ou release.

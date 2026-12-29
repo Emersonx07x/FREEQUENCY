@@ -505,3 +505,18 @@ pendentes nesta etapa.
   bandeja, quatro Quad Dock e altura constante da barra; áudio contínuo.
 - [ ] Executar os quatro testes `freequency_panel_memory_` adicionados
   ao runner. CP30-B e estabilidade prolongada continuam pendentes.
+
+### CP30-B — Memória da árvore e restauração (pendente de execução nativa)
+- [ ] Alternar padrão/estreito com ambos completos, depois recolher /
+  expandir / ocultar. Rolar árvore em cada perfil e em duas bibliotecas
+  e todas as bibliotecas; conferir memória de sessão independente.
+- [ ] Mesma playlist em duas pastas: âncora após reordenação, renomeação,
+  refresh e troca de perfil; seleção não muda a rota ativa. Excluir ou
+  ocultar a ocorrência: fallback dentro do intervalo, sem seleção errada.
+- [ ] Busca com/sem resultado, limpar pesquisa, alteração de biblioteca
+  durante leitura, alternância com árvore fechada, 0/5/50/500 playlists.
+- [ ] DPI 100/125/150/200%, alternar monitores, bandeja e minimizar sem
+  unmap; sair de fullscreen. Avaliar ajuste de rolagem interna/externa,
+  posição do escorpião, 4 docks, altura constante e áudio sem interrupção.
+- [ ] Executar testes freequency_panel_memory_playlist_ via runner
+  existente, verificar limites e fallback; não inferir homologação.

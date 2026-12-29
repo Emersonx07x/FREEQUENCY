@@ -81,6 +81,7 @@ mod windows {
         }
         // Re-enter the existing adaptive allocation owner, not a new layout,
         // even when the restored allocation is identical to the previous one.
+        shell.resume_sidebar_navigation_restore();
         shell.update_layout();
         window.queue_draw();
         let weak = Rc::downgrade(shell);
@@ -122,6 +123,7 @@ mod windows {
             if state.borrow_mut().native_state(minimized) {
                 schedule(&shell);
             } else if minimized {
+                shell.prepare_sidebar_navigation_restore();
                 cancel(&shell);
             }
         });

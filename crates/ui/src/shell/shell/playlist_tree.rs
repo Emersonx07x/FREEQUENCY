@@ -1,6 +1,6 @@
 //! Inline navigation over the resident playlist catalog. Only row names and
 //! memberships are read until a user opens a page or context menu.
-use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::{HashMap, VecDeque}, rc::Rc};
 
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -8,8 +8,8 @@ use library::{Item, PlaylistFolderKey, SidebarPlaylistEntry, SourceKey};
 use localization::{msgid, tr};
 use sources::SourceId;
 use rufin_core::{route::Route, settings::{SidebarRouteItem, SidebarSettings}};
-use crate::widgets::{media_drag::{MediaDragSource, media_drag_source}, selection::PlayTarget, interactions::ContextMenuSurface};
-use super::{Shell, layout::{ResolvedLeftSidebarMode, ShellAllocationOwner}};
+use crate::widgets::{mounted_route::{ItemScrollPosition, NativeListScroll}, media_drag::{MediaDragSource, media_drag_source}, selection::PlayTarget, interactions::ContextMenuSurface};
+use super::{Shell, layout::{ActiveLayoutProfile, ResolvedLeftSidebarMode, ShellAllocationOwner}};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TreeRow {
@@ -137,6 +137,78 @@ fn browse_min_height(rows: usize) -> i32 {
     rows.min(2) as i32 * BROWSE_ROW_MIN_HEIGHT
 }
 
+/// Identity of a rendered occurrence, not its transient index. A playlist
+/// appearing in two folders has two distinct anchors.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Occurrence {
+    item: Item,
+    parent: Option<PlaylistFolderKey>,
+}
+
+impl Occurrence {
+    fn of(row: &TreeRow) -> Self {
+        Self { item: row.entry.item, parent: row.parent }
+    }
+
+    fn position(self, rows: &[TreeRow]) -> Option<u32> {
+        rows.iter().position(|row| Self::of(row) == self).map(|index| index as u32)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Viewport {
+    value: f64,
+    anchor: Option<(Occurrence, f64)>,
+    selected: Option<Occurrence>,
+}
+
+impl Default for Viewport {
+    fn default() -> Self {
+        Self { value: 0.0, anchor: None, selected: None }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ViewportKey {
+    source: Option<SourceKey>,
+    profile: ActiveLayoutProfile,
+}
+
+// Session-only navigation memory, bounded independently of playlist count.
+const VIEWPORT_MEMORY_CAPACITY: usize = 64;
+#[derive(Default)]
+struct ViewportMemory(VecDeque<(ViewportKey, Viewport)>);
+
+impl ViewportMemory {
+    fn remember(&mut self, key: ViewportKey, saved: Viewport) {
+        self.0.retain(|(candidate, _)| *candidate != key);
+        self.0.push_back((key, saved));
+        while self.0.len() > VIEWPORT_MEMORY_CAPACITY {
+            let _ = self.0.pop_front();
+        }
+    }
+
+    fn recall(&mut self, key: ViewportKey) -> Option<Viewport> {
+        let index = self.0.iter().position(|(candidate, _)| *candidate == key)?;
+        let entry = self.0.remove(index)?;
+        self.0.push_back(entry);
+        Some(entry.1)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PendingViewport {
+    saved: Viewport,
+    // One native scroll request, then one opportunity to align the row.
+    requested: bool,
+}
+
+impl From<Viewport> for PendingViewport {
+    fn from(saved: Viewport) -> Self {
+        Self { saved, requested: false }
+    }
+}
+
 /// One model and one virtualized view, retained while the sidebar is collapsed.
 pub(super) struct PlaylistTree {
     pub(super) root: gtk::Box,
@@ -144,7 +216,13 @@ pub(super) struct PlaylistTree {
     list: gtk::ListView,
     scroller: gtk::ScrolledWindow,
     scroll_owner: ShellAllocationOwner,
-    pending_scroll: Cell<Option<f64>>,
+    pending_scroll: Cell<Option<PendingViewport>>,
+    memory: RefCell<ViewportMemory>,
+    profile: Cell<Option<ActiveLayoutProfile>>,
+    projected_query: RefCell<String>,
+    last_viewport: Cell<Option<Viewport>>,
+    native_scroll: NativeListScroll,
+    bound_items: Rc<RefCell<Vec<glib::WeakRef<gtk::ListItem>>>>,
     empty: gtk::Label,
     loaded: Cell<bool>,
     store: gio::ListStore,
@@ -218,7 +296,18 @@ impl PlaylistTree {
         empty.add_css_class("dim-label");
         empty.set_visible(false);
         root.append(&empty);
+        let bound_items = Rc::new(RefCell::new(Vec::<glib::WeakRef<gtk::ListItem>>::new()));
+        let items = Rc::clone(&bound_items);
+        let native_scroll = NativeListScroll::new(list.clone(), Rc::new(move || {
+            items.borrow().iter().filter_map(|item| {
+                let item = item.upgrade()?;
+                item.item()?;
+                Some((item.position(), item.child()?))
+            }).collect()
+        }), false);
         Self { root, search, list, scroller, scroll_owner, pending_scroll: Cell::new(None),
+            memory: RefCell::default(), profile: Cell::new(None), projected_query: RefCell::default(),
+            last_viewport: Cell::new(None), native_scroll, bound_items,
             empty, loaded: Cell::new(false), store, selection, entries: RefCell::default(),
             projected: RefCell::default(), scope: Cell::new(None), revision: Cell::new(0),
             dirty: Cell::new(true), reading: Cell::new(false) }
@@ -229,10 +318,30 @@ impl PlaylistTree {
         let weak = Rc::downgrade(shell);
         tree.scroll_owner.set_after_allocate(move |_, height| {
             if let Some(shell) = weak.upgrade() {
-                shell.navigation_view.playlist_tree.restore_scroll_after_allocate(height);
+                let tree = &shell.navigation_view.playlist_tree;
+                if tree.restore_scroll_after_allocate(height) {
+                    let weak = Rc::downgrade(&shell);
+                    // A single deferred allocation after GTK's native scroll request.
+                    glib::idle_add_local_once(move || {
+                        if let Some(shell) = weak.upgrade() {
+                            let tree = &shell.navigation_view.playlist_tree;
+                            if tree.pending_scroll.get().is_some_and(|pending| pending.requested) {
+                                tree.scroll_owner.queue_allocate();
+                            }
+                        }
+                    });
+                }
             }
         });
         let factory = gtk::SignalListItemFactory::new();
+        let items = Rc::clone(&tree.bound_items);
+        factory.connect_setup(move |_, object| {
+            if let Some(item) = object.downcast_ref::<gtk::ListItem>() {
+                let mut items = items.borrow_mut();
+                items.retain(|item| item.upgrade().is_some());
+                items.push(item.downgrade());
+            }
+        });
         let weak = Rc::downgrade(shell);
         factory.connect_bind(move |_, object| {
             let Some(shell) = weak.upgrade() else { return };
@@ -262,6 +371,26 @@ impl PlaylistTree {
                 shell.navigation_view.playlist_tree.render(&shell);
             }
         });
+        let weak = Rc::downgrade(shell);
+        shell.chrome.window.connect_unmap(move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.prepare_sidebar_navigation_restore();
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        tree.root.connect_map(move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.resume_sidebar_navigation_restore();
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        tree.list.connect_notify_local(Some("scale-factor"), move |_, _| {
+            if let Some(shell) = weak.upgrade() {
+                let tree = &shell.navigation_view.playlist_tree;
+                tree.prepare_geometry_restore();
+                tree.scroll_owner.queue_allocate();
+            }
+        });
     }
 
     fn enabled(shell: &Shell) -> bool {
@@ -272,46 +401,133 @@ impl PlaylistTree {
     }
 
     pub(super) fn sync(shell: &Rc<Shell>) {
+        Self::sync_for_profile(shell, shell.active_layout_profile());
+    }
+
+    pub(super) fn profile_changed(&self, profile: ActiveLayoutProfile) -> bool {
+        self.profile.get() != Some(profile)
+    }
+
+    pub(super) fn sync_for_profile(shell: &Rc<Shell>, profile: ActiveLayoutProfile) {
         let tree = &shell.navigation_view.playlist_tree;
-        let enabled = Self::enabled(shell);
-        if !enabled {
-            if tree.root.is_visible() && tree.pending_scroll.get().is_none()
-                && tree.scroll_owner.is_visible()
-            {
-                let adjustment = tree.scroller.vadjustment();
-                if adjustment.page_size() > 0.0 {
-                    tree.pending_scroll.set(Some(adjustment.value()));
-                }
+        let scope = shell.products.source.selected_library().map(|selected| selected.source_key);
+        let scope_changed = tree.scope.get() != Some(scope);
+        let context_changed = scope_changed || tree.profile_changed(profile);
+        if context_changed {
+            tree.remember_current();
+            tree.scope.set(Some(scope));
+            tree.profile.set(Some(profile));
+            tree.last_viewport.set(None);
+            tree.pending_scroll.set(Some(tree.recall_current().unwrap_or_default().into()));
+            if scope_changed {
+                tree.loaded.set(false);
+                tree.entries.borrow_mut().clear();
+                tree.invalidate();
+            }
+        }
+        if !Self::enabled(shell) {
+            if !context_changed && tree.root.is_visible() {
+                tree.remember_current();
+                tree.pending_scroll.set(tree.recall_current().map(Into::into));
             }
             tree.root.set_visible(false);
             return;
-        }
-        let scope = shell.products.source.selected_library().map(|selected| selected.source_key);
-        if tree.scope.replace(Some(scope)) != Some(scope) {
-            tree.loaded.set(false);
-            // Never apply a scroll offset from a different library.
-            tree.pending_scroll.set(Some(0.0));
-            tree.entries.borrow_mut().clear();
-            tree.invalidate();
         }
         tree.root.set_visible(true);
         tree.render(shell);
         Self::read_if_needed(shell);
     }
 
-    fn restore_scroll_after_allocate(&self, height: i32) {
-        if !self.root.is_visible() || !self.loaded.get() || height <= 0 {
-            return;
+    fn memory_key(&self) -> Option<ViewportKey> {
+        Some(ViewportKey { source: self.scope.get()?, profile: self.profile.get()? })
+    }
+
+    fn recall_current(&self) -> Option<Viewport> {
+        self.memory.borrow_mut().recall(self.memory_key()?)
+    }
+
+    fn capture_viewport(&self) -> Option<Viewport> {
+        if !self.loaded.get() || !self.root.is_visible() || !self.scroll_owner.is_visible()
+            || !self.projected_query.borrow().is_empty()
+        {
+            return None;
         }
         let adjustment = self.scroller.vadjustment();
         if adjustment.page_size() <= 0.0 {
-            return;
+            return self.last_viewport.get();
         }
-        if let Some(value) = self.pending_scroll.take() {
-            adjustment.set_value(super::route_position::clamp_route_position(
-                value, adjustment.lower(), adjustment.upper(), adjustment.page_size(),
-            ));
+        let rows = self.projected.borrow();
+        let value = adjustment.value();
+        let anchor = self.native_scroll.capture().and_then(|anchor|
+            rows.get(anchor.position as usize).map(|row| (Occurrence::of(row), anchor.offset)))
+            .or_else(|| self.last_viewport.get().filter(|saved| (saved.value - value).abs() < 0.5)
+                .and_then(|saved| saved.anchor));
+        Some(Viewport {
+            value,
+            anchor,
+            selected: rows.get(self.selection.selected() as usize).map(Occurrence::of),
+        })
+    }
+
+    fn remember_current(&self) {
+        let Some(key) = self.memory_key() else { return };
+        if !self.projected_query.borrow().is_empty() { return; }
+        // A context transition may arrive before the previous restoration has
+        // allocated. Keep its intended position rather than capturing stale rows.
+        let saved = self.pending_scroll.get().map(|pending| pending.saved)
+            .or_else(|| self.capture_viewport());
+        if let Some(saved) = saved {
+            self.memory.borrow_mut().remember(key, saved);
         }
+    }
+
+    fn prepare_geometry_restore(&self) {
+        if self.pending_scroll.get().is_none() {
+            if let Some(saved) = self.capture_viewport() {
+                self.pending_scroll.set(Some(saved.into()));
+            }
+        }
+    }
+
+    // Returns true only for the first phase of an occurrence restoration.
+    fn restore_scroll_after_allocate(&self, height: i32) -> bool {
+        if !self.root.is_mapped() || !self.loaded.get() || height <= 0
+            || !self.projected_query.borrow().is_empty()
+        {
+            return false;
+        }
+        let adjustment = self.scroller.vadjustment();
+        if adjustment.page_size() <= 0.0 {
+            return false;
+        }
+        let Some(mut pending) = self.pending_scroll.get() else {
+            self.last_viewport.set(self.capture_viewport());
+            return false;
+        };
+        let anchor = pending.saved.anchor.and_then(|(occurrence, offset)|
+            occurrence.position(&self.projected.borrow()).map(|position| ItemScrollPosition {
+                position, offset, query_position: None,
+            }));
+        if let Some(anchor) = anchor {
+            if !pending.requested {
+                pending.requested = true;
+                self.pending_scroll.set(Some(pending));
+                self.native_scroll.scroll_to(anchor.position);
+                return true;
+            }
+            if self.native_scroll.restore_offset(anchor) {
+                self.pending_scroll.set(None);
+                self.last_viewport.set(self.capture_viewport());
+                return false;
+            }
+        }
+        // Deleted/hidden occurrence or not materialized by GTK: bounded fallback.
+        self.pending_scroll.set(None);
+        adjustment.set_value(super::route_position::clamp_route_position(
+            pending.saved.value, adjustment.lower(), adjustment.upper(), adjustment.page_size(),
+        ));
+        self.last_viewport.set(self.capture_viewport());
+        false
     }
 
     fn invalidate(&self) {
@@ -366,10 +582,24 @@ impl PlaylistTree {
         if !Self::enabled(shell) {
             return;
         }
+        let query = names::folded(self.search.text().trim());
         let next = project(&self.entries.borrow(),
             &shell.settings.current.borrow().sidebar,
             source_id(shell).as_ref(),
             self.search.text().as_str());
+        let was_browsing = self.projected_query.borrow().is_empty();
+        let browsing = query.is_empty();
+        if was_browsing && !browsing {
+            self.remember_current();
+            self.pending_scroll.set(None);
+        } else if !was_browsing && browsing {
+            self.pending_scroll.set(Some(self.recall_current().unwrap_or_default().into()));
+        } else if browsing && self.pending_scroll.get().is_none()
+            && *self.projected.borrow() != next
+        {
+            self.prepare_geometry_restore();
+        }
+        self.projected_query.replace(query);
         self.empty.set_label(&tr(if self.search.text().trim().is_empty() { "No playlists yet" } else { "No results" }));
         self.empty.set_visible(self.loaded.get() && next.is_empty());
         let minimum = browse_min_height(next.len());
@@ -382,6 +612,12 @@ impl PlaylistTree {
         let selected_occurrence = previous.get(self.selection.selected() as usize)
             .map(|row| (row.entry.item, row.parent, row.route()));
         if *previous != next {
+            self.last_viewport.set(None);
+            // An outstanding native index may refer to the old projection.
+            if let Some(mut pending) = self.pending_scroll.get() {
+                pending.requested = false;
+                self.pending_scroll.set(Some(pending));
+            }
             let prefix = previous.iter().zip(&next).take_while(|(a,b)| a == b).count();
             let suffix = previous[prefix..].iter().rev().zip(next[prefix..].iter().rev())
                 .take_while(|(a,b)| a == b).count();
@@ -392,15 +628,23 @@ impl PlaylistTree {
             *previous = next;
         }
         let active = shell.navigation.routes.borrow().current().clone();
-        let retained = selected_occurrence.and_then(|(item, parent, route)| {
+        let restored = browsing.then(|| self.pending_scroll.get()).flatten()
+            .and_then(|pending| pending.saved.selected)
+            .and_then(|occurrence| occurrence.position(&previous))
+            .filter(|index| previous[*index as usize].route().as_ref() == Some(&active))
+            .map(|index| index as usize);
+        let retained = restored.or_else(|| selected_occurrence.and_then(|(item, parent, route)| {
             if route.as_ref() != Some(&active) { return None; }
             previous.iter().position(|row| row.entry.item == item && row.parent == parent)
-        });
+        }));
         drop(previous);
         if let Some(index) = retained {
             self.selection.set_selected(index as u32);
         } else {
             self.select_route(&active);
+        }
+        if browsing && self.pending_scroll.get().is_some() {
+            self.scroll_owner.queue_allocate();
         }
     }
 
@@ -459,6 +703,21 @@ impl PlaylistTree {
         }
         let position = rows.iter().position(|row| row.route().as_ref() == Some(route));
         self.selection.set_selected(position.map_or(gtk::INVALID_LIST_POSITION, |index| index as u32));
+    }
+}
+
+impl Shell {
+    // Reuse the native Windows minimize/restore transition, including cases
+    // where the window is minimized without GTK emitting an unmap.
+    pub(crate) fn prepare_sidebar_navigation_restore(&self) {
+        self.navigation_view.playlist_tree.prepare_geometry_restore();
+    }
+
+    pub(crate) fn resume_sidebar_navigation_restore(&self) {
+        let tree = &self.navigation_view.playlist_tree;
+        if tree.pending_scroll.get().is_some() && tree.root.is_visible() {
+            tree.scroll_owner.queue_allocate();
+        }
     }
 }
 
@@ -660,6 +919,57 @@ mod tests {
         assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 100.0), 180.0);
         assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 450.0), 50.0);
         assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 500.0), 0.0);
+    }
+
+    #[test]
+    fn freequency_panel_memory_playlist_contexts_are_independent_and_bounded() {
+        let a = ViewportKey { source: Some(SourceKey::from_raw(1)), profile: ActiveLayoutProfile::Default };
+        let narrow = ViewportKey { profile: ActiveLayoutProfile::Narrow, ..a };
+        let other = ViewportKey { source: Some(SourceKey::from_raw(2)), ..a };
+        let all = ViewportKey { source: None, ..a };
+        let mut memory = ViewportMemory::default();
+        for (key, value) in [(a, 20.0), (narrow, 80.0), (other, 120.0), (all, 180.0)] {
+            memory.remember(key, Viewport { value, ..Default::default() });
+        }
+        assert_eq!(memory.recall(a).unwrap().value, 20.0);
+        assert_eq!(memory.recall(narrow).unwrap().value, 80.0);
+        assert_eq!(memory.recall(other).unwrap().value, 120.0);
+        assert_eq!(memory.recall(all).unwrap().value, 180.0);
+        for id in 10..10 + VIEWPORT_MEMORY_CAPACITY as i64 - 1 {
+            memory.remember(ViewportKey { source: Some(SourceKey::from_raw(id)), ..a },
+                Viewport::default());
+        }
+        // Touch the most recent surviving context, then insert one more.
+        assert_eq!(memory.recall(all).unwrap().value, 180.0);
+        assert!(memory.recall(a).is_none());
+        memory.remember(a, Viewport { value: 42.0, ..Default::default() });
+        assert_eq!(memory.0.len(), VIEWPORT_MEMORY_CAPACITY);
+        assert_eq!(memory.recall(a).unwrap().value, 42.0);
+    }
+
+    #[test]
+    fn freequency_panel_memory_playlist_occurrence_survives_order_but_not_removal() {
+        let a = PlaylistFolderKey::from_raw(1);
+        let b = PlaylistFolderKey::from_raw(2);
+        let playlist = Item::Playlist(library::PlaylistKey::from_raw(3));
+        let entries = vec![entry(Item::PlaylistFolder(a), "A", vec![]),
+            entry(Item::PlaylistFolder(b), "B", vec![]),
+            entry(playlist, "Mix", vec![a,b])];
+        let mut settings = SidebarSettings {
+            expanded_playlist_folders: vec!["A".into(), "B".into()],
+            ..Default::default()
+        };
+        let rows = project(&entries, &settings, None, "");
+        let anchor = Occurrence::of(&rows[3]);
+        assert_eq!(anchor.parent, Some(b));
+        assert_eq!(anchor.position(&rows), Some(3));
+        assert!(settings.set_playlist_tree_order(None, None, vec!["folder:B".into(), "folder:A".into()]));
+        let reordered = project(&entries, &settings, None, "");
+        assert_eq!(anchor.position(&reordered), Some(1));
+        settings.expanded_playlist_folders = vec!["A".into()];
+        let collapsed = project(&entries, &settings, None, "");
+        assert_eq!(anchor.position(&collapsed), None);
+        assert!(collapsed.iter().any(|row| row.entry.item == playlist));
     }
 
 }

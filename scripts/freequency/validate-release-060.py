@@ -1935,9 +1935,8 @@ assert ".propagate_natural_height(true)" in tree and ".overlay_scrolling(true)" 
 assert "rows.min(2) as i32 * BROWSE_ROW_MIN_HEIGHT" in tree
 assert "self.scroller.set_min_content_height(minimum)" in tree
 assert "self.scroll_owner.set_visible(!next.is_empty())" in tree
-assert "tree.pending_scroll.set(Some(adjustment.value()))" in tree
-assert "tree.pending_scroll.set(Some(0.0))" in tree
-assert "tree.scroll_owner.set_after_allocate" in tree and "self.pending_scroll.take()" in tree
+assert "tree.remember_current()" in tree and "tree.recall_current()" in tree
+assert "tree.scroll_owner.set_after_allocate" in tree and "self.pending_scroll.set(None)" in tree
 assert "clamp_route_position(" in tree and "ResolvedLeftSidebarMode::Full" in tree
 assert "add_tick_callback" not in tree and "timeout_add" not in tree
 for test in ("freequency_sidebar_overflow_minimum_is_bounded_not_a_maximum",
@@ -1969,3 +1968,25 @@ for test, source in (
 assert "run_filter rufin-core freequency_panel_memory_" in test_runner
 assert "run_filter ui freequency_panel_memory_" in test_runner
 print("PASS: CP30-A independent profile widths, legacy inheritance, local state and gesture guards; Rust/Windows checks pending.")
+
+# CP30-B: session-scoped viewport memory and native occurrence restoration.
+assert "struct ViewportKey" in tree and "source: Option<SourceKey>" in tree
+assert "profile: ActiveLayoutProfile" in tree and "VIEWPORT_MEMORY_CAPACITY: usize = 64" in tree
+assert "while self.0.len() > VIEWPORT_MEMORY_CAPACITY" in tree
+assert "self.0.retain(|(candidate, _)| *candidate != key)" in tree
+assert "struct Occurrence" in tree and "Self::of(row) == self" in tree
+assert "NativeListScroll::new(list.clone()" in tree and "gtk::ListScrollFlags::NONE" in read("crates/ui/src/widgets/mounted_route.rs")
+assert "self.native_scroll.scroll_to(anchor.position)" in tree and "self.native_scroll.restore_offset(anchor)" in tree
+assert "pending.requested = true" in tree and "pending.requested = false" in tree
+assert "was_browsing && !browsing" in tree and "!was_browsing && browsing" in tree
+assert "tree.scope.set(Some(scope))" in tree and "tree.profile.set(Some(profile))" in tree
+assert "playlist_tree.profile_changed(resolved.profile)" in layout and "PlaylistTree::sync_for_profile(self, resolved.profile)" in layout
+assert 'connect_notify_local(Some("scale-factor")' in tree
+native_restore = read("crates/ui/src/shell/player/desktop/window_restore.rs")
+assert "shell.prepare_sidebar_navigation_restore();" in native_restore
+assert "shell.resume_sidebar_navigation_restore();" in native_restore
+assert "tree.root.connect_map" in tree and "window.connect_unmap" in tree
+for test in ("freequency_panel_memory_playlist_contexts_are_independent_and_bounded",
+             "freequency_panel_memory_playlist_occurrence_survives_order_but_not_removal"):
+    assert test in tree
+print("PASS: CP30-B bounded source/profile viewport memory, occurrence anchoring, search isolation and native restore hooks; GTK/Windows checks pending.")
