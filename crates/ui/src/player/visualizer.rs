@@ -11,6 +11,40 @@ use rufin_core::settings::visualizer::{
     visualizer_smoothed_level, visualizer_smoothing_weights, visualizer_spectrum_levels,
 };
 
+/// Reuse the analysis between samples; animation and peak decay still run per frame.
+#[derive(Default)]
+struct SpectrumProjection {
+    key: Option<(u64, bool, usize, VisualizerAppearance)>,
+    levels: Vec<f64>,
+}
+
+impl SpectrumProjection {
+    fn resolve(
+        &mut self,
+        generation: u64,
+        stale: bool,
+        targets: &mut [f64],
+        appearance: &VisualizerAppearance,
+    ) -> &[f64] {
+        let unchanged = self.key.as_ref().is_some_and(
+            |(old_generation, old_stale, len, old_appearance)| {
+                *old_generation == generation
+                    && *old_stale == stale
+                    && *len == targets.len()
+                    && old_appearance == appearance
+            },
+        );
+        if !unchanged {
+            if stale {
+                targets.fill(0.0);
+            }
+            self.levels = visualizer_spectrum_levels(targets, appearance);
+            self.key = Some((generation, stale, targets.len(), appearance.clone()));
+        }
+        &self.levels
+    }
+}
+
 pub struct VisualizerParts {
     pub sidebar_area: Visualizer,
     /// The fullscreen player's visualizer over the stage, and its part behind the bar: one
@@ -382,6 +416,37 @@ fn draw_dock_spectrum(
 #[cfg(test)]
 mod dock_spectrum_tests {
     use super::*;
+
+    #[test]
+    fn freequency_dock_spectrum_projection_reuses_analysis_and_invalidates() {
+        let mut projection = SpectrumProjection::default();
+        let mut appearance = VisualizerAppearance::default();
+        let mut raw = vec![0.15; 64];
+        let expected = visualizer_spectrum_levels(&raw, &appearance);
+        assert_eq!(projection.resolve(1, false, &mut raw, &appearance), expected.as_slice());
+        // Production replaces samples only together with a new generation.
+        // Deliberately hold it here to verify the cache does not reproject.
+        raw.fill(0.8);
+        assert_eq!(projection.resolve(1, false, &mut raw, &appearance), expected.as_slice());
+        let expected = visualizer_spectrum_levels(&raw, &appearance);
+        assert_eq!(projection.resolve(2, false, &mut raw, &appearance), expected.as_slice());
+        appearance.min_frequency = 100.0;
+        let expected = visualizer_spectrum_levels(&raw, &appearance);
+        assert_eq!(projection.resolve(2, false, &mut raw, &appearance), expected.as_slice());
+        assert_eq!(
+            projection.resolve(2, true, &mut raw, &appearance),
+            visualizer_spectrum_levels(&[0.0; 64], &appearance).as_slice()
+        );
+        assert!(raw.iter().all(|value| *value == 0.0));
+        raw.fill(0.5);
+        let expected = visualizer_spectrum_levels(&raw, &appearance);
+        assert_eq!(projection.resolve(3, false, &mut raw, &appearance), expected.as_slice());
+        raw.clear();
+        assert_eq!(
+            projection.resolve(3, false, &mut raw, &appearance),
+            visualizer_spectrum_levels(&[], &appearance).as_slice()
+        );
+    }
 
     #[test]
     fn freequency_dock_spectrum_bounds_nodes_and_handles_silence() {
@@ -1300,6 +1365,7 @@ impl crate::player::PlayerUi {
         let last_frame_time = Cell::new(None);
         let next_frame_time = Cell::new(None::<f64>);
         let last_limit = Cell::new(0);
+        let spectrum = RefCell::new(SpectrumProjection::default());
         let tick = host.add_tick_callback(move |_, clock| {
             let now = clock.frame_time();
             if shell.strong_count() == 0 {
@@ -1331,11 +1397,14 @@ impl crate::player::PlayerUi {
                 last_data_time.set(Some(now));
             }
             let stale = now - last_data_time.get().unwrap_or(now) >= VISUALIZER_STALE_MICROS;
-            if stale {
-                targets.borrow_mut().fill(0.0);
-            }
+            let mut spectrum = spectrum.borrow_mut();
+            let target = spectrum.resolve(
+                next_generation,
+                stale,
+                &mut targets.borrow_mut()[..],
+                &appearance,
+            );
             let mut current = levels.borrow_mut();
-            let target = visualizer_spectrum_levels(&targets.borrow(), &appearance);
             let len = target.len().max(current.len());
             current.resize(len, 0.0);
             let mut changed = false;

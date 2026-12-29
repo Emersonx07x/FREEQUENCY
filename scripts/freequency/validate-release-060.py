@@ -2011,3 +2011,23 @@ for test in ("freequency_sidebar_projection_stamp_rebuilds_only_for_relevant_inp
     assert test in tree
 assert "run_filter ui freequency_sidebar_" in test_runner
 print("PASS: CP31-A projection reuse, visible-only membership grouping/sorting, semantic catalog equality and scope guards; Rust/Windows checks pending.")
+
+# CP31-B: presentation-only reuse, preserve the sampling/smoothing path and
+# existing dock placement; native rendering and timing still need execution.
+assert "struct SpectrumProjection" in viz
+assert "*old_generation == generation" in viz and "*old_stale == stale" in viz
+assert "*len == targets.len()" in viz and "old_appearance == appearance" in viz
+assert "self.levels = visualizer_spectrum_levels(targets, appearance)" in viz
+assert "targets.fill(0.0);" in viz and "let target = spectrum.resolve(" in viz
+assert "visualizer_smoothing_weights(elapsed_frames, appearance.rise, appearance.fall)" in viz
+assert "freequency_dock_spectrum_projection_reuses_analysis_and_invalidates" in viz
+assert bottom.count("apply_bottom_seek_position(controls, live, displayed_seconds, duration_seconds);") == 2
+assert "if controls.progress.value() != value" in bottom
+assert "if controls.progress_stack.visible_child().as_ref() != Some(target)" in bottom
+assert "!super::widget_can_render(&self.views.player_controls.root)" in bottom
+assert "!super::widget_can_render(&player.root)" in dock
+assert "if aux.is_some() {\n                    let width = instrument.measure" in dock
+assert bottom.count("player.sync_dock_instrument_anchors();") >= 2
+assert "freequency_dock_seek_presentation_preserves_time_width_and_positions" in bottom
+assert "run_filter ui freequency_dock_" in test_runner
+print("PASS: CP31-B spectrum projection reuse, idempotent seek presentation and visible dock reflows; Rust/GTK/Windows checks pending.")

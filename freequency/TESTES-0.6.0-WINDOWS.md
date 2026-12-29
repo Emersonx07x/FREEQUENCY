@@ -535,3 +535,21 @@ pendentes nesta etapa.
   continuidade do áudio. Avaliar 500 itens com baseline comparável.
 - [ ] Executar testes freequency_sidebar_projection_ pelo filtro já
   existente freequency_sidebar_; manter todo o restante do runner.
+
+### CP31-B — Playback Bar e Quad Dock (pendente de execução nativa)
+
+- [ ] Comparar espectro com os mesmos dados de entrada e configuração;
+  mudança de frequência, ponderação, faixa dB, estilo, pausa, silêncio,
+  troca de faixa, retomada e alternância de host. Verificar suavização,
+  picos e FPS sem alterar processamento de áudio.
+- [ ] Conferir tempo, barra, waveform e tooltip em reprodução, seek,
+  pause/resume, transições, rádio, duração desconhecida e faixas longas;
+  comparar com o comportamento anterior e verificar continuidade do áudio.
+- [ ] Abrir os quatro painéis, alternar compacto/avançado, redimensionar
+  laterais independentemente, alternar DPI/perfil, minimizar/reaparecer
+  pela bandeja e restaurar janela. Validar altura constante e alinhamento
+  dos painéis, inclusive com o painel auxiliar fechado e reaberto.
+- [ ] Executar freequency_dock_spectrum_projection_reuses_analysis_and_invalidates
+  e freequency_dock_seek_presentation_preserves_time_width_and_positions
+  pelo filtro existente freequency_dock_. Medir baseline comparável;
+  verificar custo de atualização da UI, sem metas numéricas aprovadas.

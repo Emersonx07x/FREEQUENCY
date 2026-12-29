@@ -1745,21 +1745,7 @@ impl crate::player::PlayerUi {
         let displayed_seconds = self.seek_preview_seconds().unwrap_or(position_seconds);
         self.controls.updating_controls.set(true);
         let live = controls.live_stream.get();
-        let time_chars = time_width_chars(live, displayed_seconds, duration_seconds);
-        controls.elapsed.set_width_chars(time_chars);
-        controls.duration.set_width_chars(time_chars);
-        controls
-            .elapsed
-            .set_text(&format_duration(displayed_seconds));
-        controls
-            .progress
-            .set_value(progress_value(live, displayed_seconds, duration_seconds));
-        let position_fraction = if duration_seconds == 0 {
-            0.0
-        } else {
-            f64::from(displayed_seconds.min(duration_seconds)) / f64::from(duration_seconds)
-        };
-        controls.waveform.set_position_fraction(position_fraction);
+        apply_bottom_seek_position(controls, live, displayed_seconds, duration_seconds);
         self.controls.updating_controls.set(false);
     }
 
@@ -1850,14 +1836,11 @@ impl crate::player::PlayerUi {
 
         let preview_seconds = self.seek_preview_seconds();
         let displayed_seconds = preview_seconds.unwrap_or(position_seconds);
-        let time_chars = time_width_chars(live, displayed_seconds, duration_seconds);
-        controls.elapsed.set_width_chars(time_chars);
-        controls.duration.set_width_chars(time_chars);
-        controls
-            .elapsed
-            .set_text(&format_duration(displayed_seconds));
         let max = f64::from(duration_seconds.max(1));
-        controls.progress.set_range(0.0, max);
+        let adjustment = controls.progress.adjustment();
+        if adjustment.lower() != 0.0 || adjustment.upper() != max {
+            controls.progress.set_range(0.0, max);
+        }
         let can_seek = ruled.is_none()
             && player.is_some_and(|player| player.transport.can_seek && duration_seconds > 0);
         if !can_seek && controls.progress.is_sensitive() {
@@ -1865,15 +1848,7 @@ impl crate::player::PlayerUi {
         }
         controls.progress.set_sensitive(can_seek);
         controls.waveform.widget().set_sensitive(can_seek);
-        controls
-            .progress
-            .set_value(progress_value(live, displayed_seconds, duration_seconds));
-        let position_fraction = if duration_seconds == 0 {
-            0.0
-        } else {
-            f64::from(displayed_seconds.min(duration_seconds)) / f64::from(duration_seconds)
-        };
-        controls.waveform.set_position_fraction(position_fraction);
+        apply_bottom_seek_position(controls, live, displayed_seconds, duration_seconds);
         let waveform_enabled = shell
             .settings
             .current
@@ -1906,11 +1881,9 @@ impl crate::player::PlayerUi {
         }
         self.show_bottom_player_seekbar();
         if live {
-            controls.duration.set_text(&tr("LIVE"));
+            set_label_text_if_changed(&controls.duration, &tr("LIVE"));
         } else {
-            controls
-                .duration
-                .set_text(&format_duration(duration_seconds));
+            set_label_text_if_changed(&controls.duration, &format_duration(duration_seconds));
         }
 
         let (muted, volume) = player
@@ -2122,7 +2095,46 @@ fn time_width_chars(live: bool, displayed_seconds: u32, duration_seconds: u32) -
     } else {
         duration_seconds
     };
-    (format_duration(longest).chars().count() as i32).max(4)
+    ((longest / 60).checked_ilog10().unwrap_or(0) + 4) as i32
+}
+
+fn set_label_text_if_changed(label: &gtk::Label, text: &str) {
+    if label.text().as_str() != text {
+        label.set_text(text);
+    }
+}
+
+fn waveform_position_fraction(displayed_seconds: u32, duration_seconds: u32) -> f64 {
+    if duration_seconds == 0 {
+        0.0
+    } else {
+        f64::from(displayed_seconds.min(duration_seconds)) / f64::from(duration_seconds)
+    }
+}
+
+/// Both the transport tick and full view update use the same presentation.
+fn apply_bottom_seek_position(
+    controls: &PlayerControls,
+    live: bool,
+    displayed_seconds: u32,
+    duration_seconds: u32,
+) {
+    let time_chars = time_width_chars(live, displayed_seconds, duration_seconds);
+    if controls.elapsed.width_chars() != time_chars {
+        controls.elapsed.set_width_chars(time_chars);
+    }
+    if controls.duration.width_chars() != time_chars {
+        controls.duration.set_width_chars(time_chars);
+    }
+    set_label_text_if_changed(&controls.elapsed, &format_duration(displayed_seconds));
+    let value = progress_value(live, displayed_seconds, duration_seconds);
+    if controls.progress.value() != value {
+        controls.progress.set_value(value);
+    }
+    controls.waveform.set_position_fraction(waveform_position_fraction(
+        displayed_seconds,
+        duration_seconds,
+    ));
 }
 
 /// Where the seek bar stands: at the position, or full for a station, which has none.
@@ -2732,6 +2744,7 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
                             player.dismiss_seek_hover();
                         }
                         player.sync_visualizer_state();
+                        player.sync_dock_instrument_anchors();
                         if let Some(shell) = player.shell() {
                             shell.artwork.refresh_animation_visibility();
                         }
@@ -2747,6 +2760,7 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
         window.connect_map(move |_| {
             if let Some(player) = weak.upgrade() {
                 player.sync_visualizer_state();
+                player.sync_dock_instrument_anchors();
                 if let Some(shell) = player.shell() {
                     shell.artwork.refresh_animation_visibility();
                 }
@@ -3590,7 +3604,9 @@ impl crate::player::PlayerUi {
     /// Coordinate both columns using the real allocation. No playback tick
     /// or permanent frame callback is involved.
     fn reflow_dock_popovers(&self) {
-        if !self.quad_dock_active() {
+        if !self.quad_dock_active()
+            || !super::widget_can_render(&self.views.player_controls.root)
+        {
             return;
         }
         if let Some(popover) = self.visible_dock_extras() {
@@ -3607,9 +3623,11 @@ impl crate::player::PlayerUi {
             if let Some(instrument) = instrument.as_ref() {
                 Self::set_dock_popup_height(host, plan.instrument);
                 self.align_dock_instrument(instrument, right);
-                let width = instrument.measure(gtk::Orientation::Horizontal, -1).1;
-                let measured = instrument.measure(gtk::Orientation::Vertical, width.max(1)).1;
-                offset = offset.max(measured + super::dock_layout::GAP);
+                if aux.is_some() {
+                    let width = instrument.measure(gtk::Orientation::Horizontal, -1).1;
+                    let measured = instrument.measure(gtk::Orientation::Vertical, width.max(1)).1;
+                    offset = offset.max(measured + super::dock_layout::GAP);
+                }
             }
             if let Some(aux) = aux {
                 let height = plan.auxiliary.min((room - offset).max(0));
@@ -3634,6 +3652,7 @@ impl crate::player::PlayerUi {
     pub(crate) fn sync_dock_instrument_anchors(&self) {
         let player = &self.views.player_controls;
         if !self.quad_dock_active()
+            || !super::widget_can_render(&player.root)
             || (player.dock_popovers.iter().all(|popup| popup.borrow().is_none())
                 && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none()
                 && self.visible_dock_extras().is_none())
@@ -3837,19 +3856,18 @@ impl crate::player::PlayerUi {
     /// layout's edge, which keep the plain bar.
     fn show_bottom_player_seekbar(&self) {
         let controls = &self.views.player_controls;
-        if controls.waveform_key.borrow().is_some()
+        let target: &gtk::Widget = if controls.waveform_key.borrow().is_some()
             && !matches!(
                 controls.layout.get(),
                 BottomPlayerLayout::Strip | BottomPlayerLayout::Compact
             )
         {
-            controls
-                .progress_stack
-                .set_visible_child(controls.waveform.widget());
+            controls.waveform.widget().upcast_ref()
         } else {
-            controls
-                .progress_stack
-                .set_visible_child(&controls.progress);
+            controls.progress.upcast_ref()
+        };
+        if controls.progress_stack.visible_child().as_ref() != Some(target) {
+            controls.progress_stack.set_visible_child(target);
         }
     }
 
@@ -4001,6 +4019,20 @@ impl crate::player::PlayerUi {
 #[cfg(test)]
 mod tests {
     use playback::{PlaybackOutput, RemoteOutput, RemoteOutputProtocol};
+
+    #[test]
+    fn freequency_dock_seek_presentation_preserves_time_width_and_positions() {
+        for seconds in [0, 59, 60, 599, 600, 3599, 3600, 5999, 6000, u32::MAX] {
+            let expected = (super::format_duration(seconds).chars().count() as i32).max(4);
+            assert_eq!(super::time_width_chars(true, seconds, 0), expected);
+            assert_eq!(super::time_width_chars(false, 0, seconds), expected);
+        }
+        assert_eq!(super::progress_value(false, 80, 60), 60.0);
+        assert_eq!(super::progress_value(true, 80, 0), 1.0);
+        assert_eq!(super::waveform_position_fraction(30, 60), 0.5);
+        assert_eq!(super::waveform_position_fraction(80, 60), 1.0);
+        assert_eq!(super::waveform_position_fraction(80, 0), 0.0);
+    }
 
     fn remote_output(id: &str) -> RemoteOutput {
         RemoteOutput {

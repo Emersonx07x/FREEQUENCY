@@ -162,3 +162,12 @@ de escopo e não foi editado nesta ação.
   musical. Fonte/76 grupos estáticos; três testes Rust adicionados,
   não executados. Próximo CP31-B revisão de geometria/Quad Dock e
   recursos. Sem build/push, homologação e bloqueios anteriores preservados.
+- CP31-B: reutilização da transformação espectral por geração/aparência
+  e expiração, apresentação de seek sem notificações repetidas e reflow
+  do Quad Dock condicionado à visibilidade/necessidade. Fonte/77 grupos
+  estáticos, dois testes Rust adicionados e não executados; sem mudança
+  no DSP, quatro instrumentos ou geometria aprovada. CP31 consolidado
+  como código candidato, homologação e baseline pendentes. Próximo CP32
+  revisão pré-build conforme roadmap; guardar aprovação explícita para CI.
+  BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
+  bloqueios. Sem build, instalador, push ou release.

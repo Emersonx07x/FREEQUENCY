@@ -834,3 +834,28 @@ uma causa única comprovada no Windows.
   política de recursos, sem alterar DSP ou funcionalidades aprovadas.
   Sem build, CI, instalador, push ou release; BUG-050-011, estabilidade
   prolongada, atualizador e Vinil continuam bloqueados.
+
+### CP31-B — Playback Bar, Quad Dock e recursos visuais (29/12/2026)
+
+- Reutiliza a transformação existente do espectro entre amostras da
+  mesma geração, aparência, comprimento e estado de expiração. A nova
+  amostra, mudança de aparência, silêncio expirado ou limpeza invalidam
+  a projeção. Suavização, picos, cadência, observador e DSP inalterados.
+- Unifica apresentação de posição e duração da Playback Bar; evita
+  notificações de texto, largura, valor, intervalo e alternância de
+  seekbar que não mudaram. Mantém preview de seek, rádio ao vivo,
+  limites, waveform e formatação de tempo existentes.
+- Quad Dock usa o mesmo cálculo de geometria e idle coalescido, sem
+  medir altura do instrumento quando não há painel auxiliar; suspende
+  reflow quando a barra não pode renderizar e solicita sincronização
+  ao mapear/restaurar a janela. Não altera os quatro instrumentos,
+  altura da barra, posições, espaçamentos ou independência das laterais.
+- Fonte, 16 grupos 0.3.0, 77 grupos 0.6.0, sintaxe do runner e diff
+  aprovados estaticamente. Dois testes Rust adicionados ao filtro
+  freequency_dock_, não executados (toolchain ausente). Sem benchmark
+  ou afirmação de ganho quantitativo; baseline e validação nativa pendentes.
+- CP31 consolidado no código candidato, não homologado. Próximo CP32:
+  revisão de prontidão e regressões pré-build conforme roadmap, sem
+  liberar build, CI, instalador, push ou release sem aprovação.
+  BUG-050-011, estabilidade prolongada, atualizador e Vinil preservam
+  seus bloqueios; demais testes ainda pendentes não são aprovados.
