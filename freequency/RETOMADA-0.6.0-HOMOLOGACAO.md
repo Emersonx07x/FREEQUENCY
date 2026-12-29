@@ -1,0 +1,102 @@
+# FREEQUENCY — retomada da Music Experience (0.6.0)
+
+Data de consolidação: 28/12/2026 (Brasil). Fontes: roadmap oficial
+[atualizado](https://chatgpt.com/space/page_1e78b850e2848191925d68c80aa1f454),
+resultados recuperados da conversa "Revisão do roadmap" e checkpoint 22.
+
+## Escopo e estado
+
+- 0.5.0 permanece instalada como referência de homologação; não é declarada
+  integralmente homologada. Instalador gerado na CI anterior, não nesta etapa.
+- 0.6.0 — Music Experience incorpora o escopo antes reservado à 0.5.1.
+  Não publicar 0.5.1 separadamente, salvo nova decisão para hotfix crítico.
+- Recuperado o bundle checkpoint 22, commit 377de4b, branch
+  freequency-0.6.0-dev, checksum interno OK. 65 grupos estáticos registrados
+  no checkpoint, sem confirmação de execução dos testes Rust/GTK/Windows.
+  Não confundir essa contagem com as 65 especificações planejadas do roadmap.
+- Execução prolongada, regressões nativas, validação de geometria e
+  homologação das mudanças da 0.6.0 continuam pendentes. Sem push, CI ou build.
+- Preservar a checklist original, histórico Git, configurações, biblioteca,
+  dados do usuário, módulos aprovados e versões instaláveis anteriores.
+
+## Evidências recuperadas — 0.5.0
+
+| Verificação | Resultado recuperado | Situação |
+|---|---|---|
+| Instalação | Sobre exibe 0.5.0 (d0737c1-freequency-v0.5.0); job installer anterior concluído | Instalação confirmada; não comprova aceite de todos os recursos |
+| Teste 12 | Redimensionamento, laterais e EQ+dB funcionaram após restaurar pela bandeja | Aprovado apenas nos aspectos relatados; foco e renderização em restauração permanecem problemas distintos |
+| Teste 13 | Estabilidade prolongada ainda não concluída | Pendente |
+| Testes 1–11 | Conversa indica que 1–12 foram registrados, mas recuperação não trouxe a matriz individual | Evidência individual incompleta; não alterar nem inferir seus resultados |
+
+### Medições históricas recuperadas
+
+| Condição relatada | CPU | RAM | GPU |
+|---|---:|---:|---:|
+| Repouso | 0% | 179 MB | 0% |
+| Reprodução | 20,7% | 220,3 MB | 0% |
+| Painel recolhido | 7,8% | 209 MB | 0% |
+
+Valores relatados no histórico recuperado, não uma nova medição nem o
+resultado final de estabilidade. Protocolo/duração, origem da leitura,
+condições exatas e demais medições não recuperados: preservar valores,
+não generalizar nem usar para declarar ganho da 0.6.0. Retestar frio/quente,
+mesmo perfil, faixa, biblioteca, dispositivo, DPI, painéis e animações.
+A CI #15 anterior e seus 32 testes do núcleo sem falhas não substituem
+homologação funcional da versão instalada.
+
+## Correções a consolidar na 0.6.0
+
+Todos os itens abaixo são defeitos relatados da 0.5.0, não correções
+homologadas. A prioridade segue a decisão de estabilizar antes de adicionar
+novas funcionalidades.
+
+| ID | Sintoma recuperado | Critério de aceite proposto |
+|---|---|---|
+| BUG-050-002 | Lentidão inicial de capas e mudança de filtros | Medir carregamento frio/quente e alternâncias rápidas; última seleção prevalece, capas corretas, UI responsiva; sem serviço ou cache redundante |
+| BUG-050-003 | Alterar capa do álbum não atualiza faixas, fila e barra | Atualização coerente de álbum/faixas/fila/barra incluindo faixa atual, sem reinício obrigatório; testar cache e persistência sem perda de tags ou áudio |
+| BUG-050-004 | Falha no arraste e miniaturas flutuantes persistem após minimizar, desaparecendo apenas ao encerrar | Arraste continua funcional, miniatura acompanha gesto e desaparece no sucesso, cancelamento, drop inválido, Escape, minimização e fechamento; sem duplicação de fila |
+| BUG-050-008 | Artist Motion congela em Em execução durante hover/seleção e retoma ao sair; áudio/letras continuam | Vídeo silencioso não congela por hover/seleção, áudio/letras preservados; suspensão ao minimizar conforme configuração |
+| BUG-050-009 | Sair da tela cheia desloca/corta janela e prejudica maximização; bandeja recupera | Entrar/sair da tela cheia repetidamente, preservar estado, área útil e monitor/DPI; maximizar sem depender da bandeja |
+| BUG-050-010 | Restauração por bandeja exclusiva fica atrás das janelas abertas enquanto minimizada | Restaurar a instância existente e foco/Z-order conforme ação explícita do usuário, sem nova instância ou interrupção de áudio; respeitar os modos de janela |
+| Sem ID confirmado | Ao restaurar em Somente bandeja, elementos da UI ficam invisíveis e reaparecem com hover | Restaurar interface completa imediatamente, sem hover/resize obrigatório; testar repetição, tela cheia e mudanças de layout |
+
+BUG-050-005/006/007: descrições e evidências não recuperadas. Não inventar
+escopo nem declarar itens resolvidos. A mensagem de retomada termina em
+BUG-050-004: os itens posteriores acima foram recuperados da conversa,
+e o restante deverá ser confirmado antes de atribuir números.
+
+## Decisões de interface preservadas
+
+- SP-05B: barra de reprodução de altura constante; EQ/dB compactos crescem
+  somente horizontalmente, modos expandidos abrem para cima; preservar
+  posição vertical do progresso, altura do espectro, capa, controles e
+  margem inferior. Setas: dB à esquerda, EQ à direita; seta expande, botão
+  correspondente alterna visibilidade. Não declarar implementado integralmente.
+- Conteúdo e laterais até a margem inferior quando o dock está compacto;
+  painéis flutuantes ancorados à barra, ajustados por alocação, sem
+  sobreposição indevida e com área de rolagem útil.
+- Saída física de áudio no botão dedicado; Conectar mantém integrações
+  e dispositivos remotos. Preservar o escorpião, recolhimento integrado,
+  fila na barra, localização e atalhos aprovados.
+- Três modos de janela aprovados; modo padrão somente barra de tarefas,
+  sem ícone na bandeja; modo Somente bandeja deve restaurar corretamente.
+  Não alterar sem recuperar o nome/contrato do modo restante.
+- Vinil desabilitado/adiado; não reintroduzir por conta própria.
+- Letras locais em campos separados, tradução local prioritária; quaisquer
+  melhorias devem preservar tags/áudio e funcionalidades existentes.
+
+## Próxima sequência
+
+1. Consolidar evidência faltante (resultados 1–11 e BUG-050-005/006/007);
+   manter teste 13 pendente até sua conclusão real.
+2. Investigar e corrigir núcleo de biblioteca (002/003), ciclo de arraste
+   (004), Artist Motion (008), geometria/foco/renderização de janela
+   (009/010 e relato adicional), com regressões direcionadas.
+3. Core Optimization; completar SP-05B e Smart Panel System, identidade e
+   Music Experience conforme roadmap, sem escopo adicional sem aprovação.
+4. QA estática, testes nativos e homologação Windows. Rever resultados
+   e checklist, pedir autorização antes de qualquer push/CI/build GitHub.
+
+Esta retomada registra a evidência disponível; não altera comportamento
+do player e não atesta correções. O roadmap oficial permanece a referência
+de escopo e não foi editado nesta ação.

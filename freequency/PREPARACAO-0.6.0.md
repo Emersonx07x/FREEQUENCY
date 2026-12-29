@@ -1,5 +1,9 @@
 # FREEQUENCY 0.6.0-dev — Music Experience
 
+> Retomada: a 0.5.0 instalada continua em homologação. O escopo antes previsto
+> para 0.5.1 entra na 0.6.0; veja [registro de evidências e correções](RETOMADA-0.6.0-HOMOLOGACAO.md).
+> Esta decisão posterior prevalece sobre a estratégia inicial de branch abaixo.
+
 ## Checkpoint 1 — preparação paralela e Adaptive Library Grid
 
 Base local: `6ecdbd3` (árvore `ecc330952975e4c43d74be5a9c85aa3f72592d88`),

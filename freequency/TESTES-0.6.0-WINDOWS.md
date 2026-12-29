@@ -4,6 +4,10 @@ A checklist [0.5.0](TESTES-0.5.0-WINDOWS.md) permanece obrigatória, incluindo
 reprodução, letras bilíngues, dock, bandeja e persistência. Este documento
 acrescenta critérios da Music Experience, não substitui os anteriores.
 
+Os resultados recuperados e os novos defeitos da versão instalada estão no
+[registro de retomada](RETOMADA-0.6.0-HOMOLOGACAO.md). Teste 13 permanece
+pendente; os critérios abaixo não foram aprovados por inferência.
+
 ## Adaptive Library Grid — checkpoint 1
 
 - [ ] Testar os filtros `freequency_library_grid_` e
