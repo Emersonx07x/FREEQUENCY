@@ -553,3 +553,18 @@ pendentes nesta etapa.
   e freequency_dock_seek_presentation_preserves_time_width_and_positions
   pelo filtro existente freequency_dock_. Medir baseline comparável;
   verificar custo de atualização da UI, sem metas numéricas aprovadas.
+
+### CP32-A — BUG-050-008 / Artist Motion (pendente de execução nativa)
+
+- [ ] Comparar a mesma animação em Em execução, painel lateral e
+  página do artista; manter hover e seleção sobre letras e fila,
+  movimentar ponteiro continuamente, rolar e alternar apresentação.
+  A animação deve continuar sem travar; letras e áudio permanecem
+  sincronizados. Repetir com GIF/WebP e vídeo convertido.
+- [ ] Verificar cadência do clip em ritmo normal, atraso transitório
+  e atraso sustentado, sem pulso de catch-up ou aceleração prolongada.
+- [ ] Minimizar, restaurar, alternar tela cheia, desativar movimento
+  e mudar artista; garantir suspensão de alvos invisíveis, poster
+  estático quando solicitado e ausência de quadros obsoletos.
+- [ ] Executar os três filtros motion_clock/motion_cap, inclusive
+  o novo caso de expiração contínua, no runner Windows.

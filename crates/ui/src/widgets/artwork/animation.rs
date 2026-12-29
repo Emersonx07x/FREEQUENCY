@@ -12,6 +12,9 @@ use super::ArtworkTile;
 // 60 fps video converted to animated WebP must not become half-speed at 30 fps.
 const MOTION_PRESENT_INTERVAL: Duration = Duration::from_micros(33_334);
 const MOTION_MAX_LAG: Duration = Duration::from_millis(250);
+// A steadily late decoder/UI can otherwise keep dropping every expired frame,
+// even though the total timeline lag never crosses MOTION_MAX_LAG.
+const MOTION_MAX_PRESENT_GAP: Duration = Duration::from_millis(67);
 
 #[derive(Default)]
 struct MotionClock {
@@ -29,6 +32,17 @@ impl MotionClock {
                 now
             }
         };
+        let mut start = start;
+        if now >= start + duration
+            && self.next_presentation.is_some_and(|due|
+                now.saturating_duration_since(due) >= MOTION_MAX_PRESENT_GAP)
+        {
+            // Recover the visual clock at a decoded frame rather than waiting
+            // indefinitely for an on-time frame during continuous input/load.
+            // Keep the usual fractional cap for on-time frames.
+            start = now;
+            self.next_presentation = None;
+        }
         let end = start + duration;
         self.next_frame = Some(end);
         let due = self.next_presentation.unwrap_or(start);
@@ -330,6 +344,11 @@ impl Session {
             })
             .collect();
         for (picture, presenting_frame) in pictures {
+            // Map/visibility refreshes may send the currently displayed texture.
+            // Do not notify GtkPicture or resize its parent in that case.
+            if picture.paintable().as_ref() == Some(texture.upcast_ref::<gdk::Paintable>()) {
+                continue;
+            }
             presenting_frame.set(true);
             picture.set_paintable(Some(texture));
             presenting_frame.set(false);
@@ -372,6 +391,22 @@ mod tests {
             assert_eq!(end, origin + frame * (index + 1));
         }
         assert_eq!(displayed, 30);
+    }
+
+    #[test]
+    fn motion_clock_recovers_from_continuously_expired_frames() {
+        let origin = Instant::now();
+        let frame = Duration::from_millis(10);
+        let mut clock = MotionClock::default();
+        assert!(clock.advance(origin, frame).0);
+        // A stable 90 ms lag stays below the 250 ms stall threshold, but
+        // is long enough that all decoded frames would previously expire.
+        let late = origin + Duration::from_millis(100);
+        assert_eq!(clock.advance(late, frame), (false, origin + frame * 2));
+        let next = late + frame;
+        assert_eq!(clock.advance(next, frame), (true, next + frame));
+        // After rebasing, normal fractional presentation and deadlines return.
+        assert_eq!(clock.advance(next + frame, frame), (false, next + frame * 2));
     }
 
     #[test]

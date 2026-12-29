@@ -859,3 +859,41 @@ uma causa única comprovada no Windows.
   liberar build, CI, instalador, push ou release sem aprovação.
   BUG-050-011, estabilidade prolongada, atualizador e Vinil preservam
   seus bloqueios; demais testes ainda pendentes não são aprovados.
+
+### CP32-A — Estabilização de Artist Motion e portão de entrega (29/12/2026)
+
+- CP31-B confirmado no workspace, commit dcfc66d, bundle completo e
+  SHA-256 verificados. A consulta atual ao GitHub não encontrou
+  freequency-0.6.0-dev; o origin local é um bundle do CP22 e gh não
+  está autenticado. Não confundir commit local com publicação remota.
+- BUG-050-008: o relógio visual antes descartava quadros vencidos mesmo
+  se o atraso se repetisse abaixo do limite de recuperação de 250 ms.
+  A recuperação agora também ocorre se a janela de apresentação estiver
+  vencida por 67 ms ou mais e o quadro já estiver expirado. Realinha no
+  quadro decodificado; mantém o limite nominal de 30 FPS, a cadência
+  fracionária no percurso normal, filas limitadas e suspensão invisível.
+  O refresh da sessão não reaplica a mesma textura ao GtkPicture.
+- Alteração restrita à apresentação; não muda áudio, DSP, relógio das
+  letras, ArtworkTile, fonte, importação ou configurações. É um candidato
+  de correção para o congelamento observado durante hover/seleção, não
+  comprovação de causa única ou correção homologada.
+- Fonte, 16 grupos 0.3.0, 78 grupos 0.6.0, sintaxe do runner e diff
+  verificados. Novo teste Rust motion_clock_recovers_from_continuously_expired_frames
+  incluído no runner, sem executar Rust (toolchain ausente). Verificação
+  aritmética independente confirmou 30 apresentações/100 amostras de
+  10 ms e recuperação do atraso sustentado. Windows/GTK pendentes.
+- Escopo de entrega ainda não integral: CP32 deve conciliar a seção 17
+  com os componentes atuais. Smart Quick Settings (abas/reset), Smart
+  Sleep Timer (presets persistentes, memória e aviso/fade protegido),
+  Artist Experience/Media Manager, Recognition Dock, Radio Experience,
+  editores de metadados/letras/playlists, Folder Experience e demais
+  refinamentos musicais não podem ser declarados completos apenas
+  porque as funcionalidades-base existem. Preservar as aprovações;
+  resolver lacunas incrementais e dependências de fornecedor/prova
+  nativa antes da entrega; não antecipar 0.7.0 ou pós-1.0.0.
+- Autorização do usuário abrange desenvolvimento, regressões, build e
+  instalador candidato. Ela não substitui prova de homologação. Não
+  iniciar compilação com lacunas de escopo ainda não reconciliadas.
+  BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
+  bloqueios. Próximo CP32-B: completar integração dos controles
+  compartilhados e demais pendências 0.6.0 identificadas.

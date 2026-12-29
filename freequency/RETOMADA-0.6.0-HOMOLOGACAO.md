@@ -171,3 +171,11 @@ de escopo e não foi editado nesta ação.
   revisão pré-build conforme roadmap; guardar aprovação explícita para CI.
   BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
   bloqueios. Sem build, instalador, push ou release.
+- CP32-A: CP31-B íntegro; branch 0.6.0-dev não encontrada na consulta
+  remota. Correção candidata BUG-050-008: recuperação do relógio
+  visual após expirações consecutivas e supressão de reaplicação de
+  textura idêntica. Fonte/78 grupos estáticos, uma regressão Rust
+  preparada e não executada; hover/seleção/Windows pendentes.
+  Autorização de build recebida, mas escopo musical e controles
+  parciais ainda precisam de reconciliação. Nenhum push, CI ou
+  instalador nesta etapa. BUG-050-011 e demais bloqueios mantidos.

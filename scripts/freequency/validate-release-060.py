@@ -2031,3 +2031,16 @@ assert bottom.count("player.sync_dock_instrument_anchors();") >= 2
 assert "freequency_dock_seek_presentation_preserves_time_width_and_positions" in bottom
 assert "run_filter ui freequency_dock_" in test_runner
 print("PASS: CP31-B spectrum projection reuse, idempotent seek presentation and visible dock reflows; Rust/GTK/Windows checks pending.")
+
+# CP32-A: preserve the existing time base and cap; bound consecutive expired
+# frame suppression without new observers, timers or audio processing.
+motion_animation = read("crates/ui/src/widgets/artwork/animation.rs")
+assert "MOTION_MAX_PRESENT_GAP: Duration = Duration::from_millis(67)" in motion_animation
+assert "if now >= start + duration" in motion_animation
+assert "now.saturating_duration_since(due) >= MOTION_MAX_PRESENT_GAP" in motion_animation
+assert "start = now;" in motion_animation and "self.next_presentation = None;" in motion_animation
+assert "picture.paintable().as_ref() == Some(texture.upcast_ref::<gdk::Paintable>())" in motion_animation
+assert "motion_cap_preserves_source_timeline" in motion_animation
+assert "motion_clock_recovers_from_continuously_expired_frames" in motion_animation
+assert "run_filter ui motion_clock_recovers_from_continuously_expired_frames" in test_runner
+print("PASS: CP32-A bounded recovery from continuously expired Artist Motion frames and no duplicate texture presentation; native hover test pending.")
