@@ -234,6 +234,7 @@ pub async fn build(
         recognition_rail_indicator: gtk::Box,
         sidebar_modes: gtk::Overlay,
         normal_nav: gtk::Box,
+        normal_nav_brand: gtk::Overlay,
         normal_nav_routes: adw::Sidebar,
         playlist_tree_host: gtk::Box,
         normal_nav_tail_divider: gtk::Separator,
@@ -243,6 +244,13 @@ pub async fn build(
         compact_nav_scroller: gtk::ScrolledWindow,
         compact_nav: gtk::Box,
     });
+    // The fixed full-size brand must not raise the compact rail's minimum
+    // width. Reuse the shell's clipped allocation container during the morph.
+    normal_nav.remove(&normal_nav_brand);
+    let brand_width_owner = super::layout::ShellAllocationOwner::new(&normal_nav_brand);
+    brand_width_owner.set_minimum_size(Some(1), None);
+    brand_width_owner.set_vexpand(false);
+    normal_nav.prepend(&brand_width_owner);
     compact_nav_slot.set_width_request(COMPACT_RAIL_WIDTH);
     compact_nav_scroller.set_min_content_width(COMPACT_RAIL_WIDTH);
     compact_nav_scroller.set_max_content_width(COMPACT_RAIL_WIDTH);
@@ -333,8 +341,7 @@ pub async fn build(
     };
     tab_through_each_route(&normal_nav_routes);
     tab_through_each_route(&normal_nav_tail);
-    let playlist_tree = super::playlist_tree::PlaylistTree::new();
-    playlist_tree_host.append(&playlist_tree.root);
+    let playlist_tree = super::playlist_tree::PlaylistTree::new(playlist_tree_host);
     let navigation_view = NavigationWidgets {
         sidebar_modes,
         split_view,

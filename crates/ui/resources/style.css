@@ -5534,7 +5534,7 @@ button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
 .freequency-sidebar-tail list.navigation-sidebar {
   padding-top: 0;
 }
-.wide-sidebar > separator.freequency-sidebar-divider {
+.wide-sidebar-navigation > separator.freequency-sidebar-divider {
   min-height: 1px;
   background: var(--shell-separator-color);
   margin: 4px 8px;

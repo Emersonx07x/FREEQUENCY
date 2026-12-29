@@ -138,3 +138,8 @@ de escopo e não foi editado nesta ação.
   localizado, migração e proteção contra filtros/ausências implementados.
   72 grupos estáticos; testes Rust e Windows pendentes. CP28 código
   consolidado, próximo CP29 Adaptive Playlist Overflow. Sem build/push.
+- CP29: overflow inline por alocação nativa, sem máximo fixo; scroller
+  externo de fallback mantém logo fixo, rail protegido e scroll interno
+  restaurado após alocação. Fonte/73 grupos estáticos; Rust e Windows
+  pendentes. Próximo CP30 integração Adaptive Panel Memory, geometria/DPI.
+  Sem build/push, atualizador/Vinil e BUG-050-011 mantêm bloqueios.

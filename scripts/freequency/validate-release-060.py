@@ -1911,3 +1911,36 @@ for test in ("freequency_sidebar_tree_order_is_per_source_per_occurrence_and_fil
              "freequency_sidebar_tree_move_boundaries_and_identity"):
     assert test in tree
 print("PASS: CP28-B stable source/group-scoped custom navigation order, safe contextual moves, reset and occurrence selection; Rust/GTK/Windows checks pending.")
+
+# CP29: native minimum-policy viewport negotiates the available height. The
+# brand and controls are outside it; only navigation scrolls in the fallback.
+from xml.etree import ElementTree as ET
+nav_ui = ET.fromstring(read("crates/ui/resources/shell/navigation.ui"))
+def sidebar_ui_object(id):
+    return nav_ui.find(f".//object[@id='{id}']")
+full = sidebar_ui_object("normal_nav")
+outer = sidebar_ui_object("normal_nav_scroller")
+brand = sidebar_ui_object("normal_nav_brand")
+assert brand in list(full.findall("child/object")) and outer in list(full.findall("child/object"))
+assert outer.find(".//object[@id='brand_art']") is None
+assert outer.find(".//object[@id='playlist_tree_host']") is not None
+assert outer.find(".//object[@id='normal_nav_tail']") is not None
+assert outer.find(".//object[@id='normal_nav_pins']") is not None
+assert outer.find(".//object[@class='GtkViewport']/property[@name='vscroll-policy']").text == "minimum"
+assert outer.find("property[@name='propagate-natural-height']").text == "false"
+assert "brand_width_owner.set_minimum_size(Some(1), None)" in build
+assert "PlaylistTree::new(playlist_tree_host)" in build
+assert ".max_content_height(-1)" in tree and ".max_content_height(224)" not in tree
+assert ".propagate_natural_height(true)" in tree and ".overlay_scrolling(true)" in tree
+assert "rows.min(2) as i32 * BROWSE_ROW_MIN_HEIGHT" in tree
+assert "self.scroller.set_min_content_height(minimum)" in tree
+assert "self.scroll_owner.set_visible(!next.is_empty())" in tree
+assert "tree.pending_scroll.set(Some(adjustment.value()))" in tree
+assert "tree.pending_scroll.set(Some(0.0))" in tree
+assert "tree.scroll_owner.set_after_allocate" in tree and "self.pending_scroll.take()" in tree
+assert "clamp_route_position(" in tree and "ResolvedLeftSidebarMode::Full" in tree
+assert "add_tick_callback" not in tree and "timeout_add" not in tree
+for test in ("freequency_sidebar_overflow_minimum_is_bounded_not_a_maximum",
+             "freequency_sidebar_overflow_restored_offset_clamps_to_native_range"):
+    assert test in tree
+print("PASS: CP29 adaptive inline minimum/natural layout, fixed brand, independent native scrolling and bounded restoration; GTK/Windows allocation tests pending.")

@@ -172,7 +172,7 @@ impl ShellAllocationOwner {
             .replace(Some(Rc::new(before_allocate) as ShellAllocationCallback));
     }
 
-    fn set_after_allocate(&self, after_allocate: impl Fn(i32, i32) + 'static) {
+    pub(super) fn set_after_allocate(&self, after_allocate: impl Fn(i32, i32) + 'static) {
         use gtk::subclass::prelude::ObjectSubclassIsExt;
 
         self.imp()

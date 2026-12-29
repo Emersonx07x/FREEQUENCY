@@ -9,7 +9,7 @@ use localization::{msgid, tr};
 use sources::SourceId;
 use rufin_core::{route::Route, settings::{SidebarRouteItem, SidebarSettings}};
 use crate::widgets::{media_drag::{MediaDragSource, media_drag_source}, selection::PlayTarget, interactions::ContextMenuSurface};
-use super::{Shell, layout::ResolvedLeftSidebarMode};
+use super::{Shell, layout::{ResolvedLeftSidebarMode, ShellAllocationOwner}};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct TreeRow {
@@ -129,11 +129,22 @@ fn parent_id(entries: &[SidebarPlaylistEntry], parent: Option<PlaylistFolderKey>
     }
 }
 
+// The outer navigation may scroll below its minimum. Reserve at most two
+// compact logical rows for the inner list in that fallback, never a fixed maximum.
+const BROWSE_ROW_MIN_HEIGHT: i32 = 26;
+
+fn browse_min_height(rows: usize) -> i32 {
+    rows.min(2) as i32 * BROWSE_ROW_MIN_HEIGHT
+}
+
 /// One model and one virtualized view, retained while the sidebar is collapsed.
 pub(super) struct PlaylistTree {
     pub(super) root: gtk::Box,
     search: gtk::SearchEntry,
     list: gtk::ListView,
+    scroller: gtk::ScrolledWindow,
+    scroll_owner: ShellAllocationOwner,
+    pending_scroll: Cell<Option<f64>>,
     empty: gtk::Label,
     loaded: Cell<bool>,
     store: gio::ListStore,
@@ -147,8 +158,8 @@ pub(super) struct PlaylistTree {
 }
 
 impl PlaylistTree {
-    pub(super) fn new() -> Self {
-        let root = gtk::Box::new(gtk::Orientation::Vertical, 3);
+    pub(super) fn new(root: gtk::Box) -> Self {
+        root.set_spacing(3);
         root.add_css_class("freequency-playlist-tree");
         root.set_visible(false);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 3);
@@ -182,27 +193,45 @@ impl PlaylistTree {
         let list = gtk::ListView::new(Some(selection.clone()), None::<gtk::ListItemFactory>);
         list.set_single_click_activate(true);
         list.add_css_class("freequency-playlist-tree-list");
-        // CP29 replaces this bounded baseline with the adaptive space budget.
+        // The minimum-policy outer viewport allocates its actual available height.
+        // The list grows to its natural height when there is room, otherwise the
+        // inner scroller takes what the other navigation rows leave it.
+        list.set_vscroll_policy(gtk::ScrollablePolicy::Minimum);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .overlay_scrolling(true)
             .propagate_natural_height(true)
-            .max_content_height(224)
+            .min_content_height(0)
+            .max_content_height(-1)
             .vexpand(false)
             .child(&list)
             .build();
-        root.append(&scroller);
+        scroller.add_css_class("sidebar-scroller");
+        // Reuse the shell's post-allocation hook to restore a hidden tree's
+        // position once, after GTK has established the scroll range.
+        let scroll_owner = ShellAllocationOwner::new(&scroller);
+        scroll_owner.set_vexpand(false);
+        scroll_owner.set_visible(false);
+        root.append(&scroll_owner);
         let empty = gtk::Label::new(None);
         empty.add_css_class("dim-label");
         empty.set_visible(false);
         root.append(&empty);
-        Self { root, search, list, empty, loaded: Cell::new(false), store, selection, entries: RefCell::default(),
+        Self { root, search, list, scroller, scroll_owner, pending_scroll: Cell::new(None),
+            empty, loaded: Cell::new(false), store, selection, entries: RefCell::default(),
             projected: RefCell::default(), scope: Cell::new(None), revision: Cell::new(0),
             dirty: Cell::new(true), reading: Cell::new(false) }
     }
 
     pub(super) fn install(shell: &Rc<Shell>) {
         let tree = &shell.navigation_view.playlist_tree;
+        let weak = Rc::downgrade(shell);
+        tree.scroll_owner.set_after_allocate(move |_, height| {
+            if let Some(shell) = weak.upgrade() {
+                shell.navigation_view.playlist_tree.restore_scroll_after_allocate(height);
+            }
+        });
         let factory = gtk::SignalListItemFactory::new();
         let weak = Rc::downgrade(shell);
         factory.connect_bind(move |_, object| {
@@ -245,18 +274,44 @@ impl PlaylistTree {
     pub(super) fn sync(shell: &Rc<Shell>) {
         let tree = &shell.navigation_view.playlist_tree;
         let enabled = Self::enabled(shell);
-        tree.root.set_visible(enabled);
         if !enabled {
+            if tree.root.is_visible() && tree.pending_scroll.get().is_none()
+                && tree.scroll_owner.is_visible()
+            {
+                let adjustment = tree.scroller.vadjustment();
+                if adjustment.page_size() > 0.0 {
+                    tree.pending_scroll.set(Some(adjustment.value()));
+                }
+            }
+            tree.root.set_visible(false);
             return;
         }
         let scope = shell.products.source.selected_library().map(|selected| selected.source_key);
         if tree.scope.replace(Some(scope)) != Some(scope) {
             tree.loaded.set(false);
+            // Never apply a scroll offset from a different library.
+            tree.pending_scroll.set(Some(0.0));
             tree.entries.borrow_mut().clear();
             tree.invalidate();
         }
+        tree.root.set_visible(true);
         tree.render(shell);
         Self::read_if_needed(shell);
+    }
+
+    fn restore_scroll_after_allocate(&self, height: i32) {
+        if !self.root.is_visible() || !self.loaded.get() || height <= 0 {
+            return;
+        }
+        let adjustment = self.scroller.vadjustment();
+        if adjustment.page_size() <= 0.0 {
+            return;
+        }
+        if let Some(value) = self.pending_scroll.take() {
+            adjustment.set_value(super::route_position::clamp_route_position(
+                value, adjustment.lower(), adjustment.upper(), adjustment.page_size(),
+            ));
+        }
     }
 
     fn invalidate(&self) {
@@ -317,6 +372,11 @@ impl PlaylistTree {
             self.search.text().as_str());
         self.empty.set_label(&tr(if self.search.text().trim().is_empty() { "No playlists yet" } else { "No results" }));
         self.empty.set_visible(self.loaded.get() && next.is_empty());
+        let minimum = browse_min_height(next.len());
+        if self.scroller.min_content_height() != minimum {
+            self.scroller.set_min_content_height(minimum);
+        }
+        self.scroll_owner.set_visible(!next.is_empty());
         // Preserve unchanged prefix/suffix widgets and the scroller itself.
         let mut previous = self.projected.borrow_mut();
         let selected_occurrence = previous.get(self.selection.selected() as usize)
@@ -583,6 +643,23 @@ mod tests {
         assert_eq!(ids, vec!["a","c","b"]);
         assert!(move_sibling(&mut ids, "b", OrderChange::First));
         assert_eq!(ids, vec!["b","a","c"]);
+    }
+
+    #[test]
+    fn freequency_sidebar_overflow_minimum_is_bounded_not_a_maximum() {
+        assert_eq!(browse_min_height(0), 0);
+        assert_eq!(browse_min_height(1), BROWSE_ROW_MIN_HEIGHT);
+        for rows in [2, 5, 50, 500, usize::MAX] {
+            assert_eq!(browse_min_height(rows), 2 * BROWSE_ROW_MIN_HEIGHT);
+        }
+    }
+
+    #[test]
+    fn freequency_sidebar_overflow_restored_offset_clamps_to_native_range() {
+        use super::super::route_position::clamp_route_position;
+        assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 100.0), 180.0);
+        assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 450.0), 50.0);
+        assert_eq!(clamp_route_position(180.0, 0.0, 500.0, 500.0), 0.0);
     }
 
 }

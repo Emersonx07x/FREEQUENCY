@@ -475,3 +475,21 @@ pendentes nesta etapa.
   rolagem e compatibilidade com pins, drag de mídia e separadores.
 - [ ] Executar testes `freequency_sidebar_tree_order_`, `freequency_sidebar_tree_move_`
   via runner existente. Confirmar reprodução e estabilidade no Windows.
+
+### CP29 — Adaptive Playlist Overflow (pendente de execução nativa)
+- [ ] 0/5/50/500 playlists, pastas abertas/fechadas; lista curta termina
+  naturalmente antes do restante da navegação, longa usa rolagem própria.
+- [ ] Redimensionar altura e largura (incluindo perfil estreito e
+  ultrawide): sem teto de 224 px, sem espaço vazio indevido, sem
+  oscilações de barras nem truncamento inacessível.
+- [ ] Altura insuficiente para botões e mínimo da árvore: rolar navegação
+  externa por roda/barra/teclado e acessar Histórico, Pastas e pins.
+  Escorpião e controle recolher permanecem fixos; rail não aumenta.
+- [ ] Recolher/expandir árvore/lateral e ocultar/revelar; mesmo modelo,
+  seleção e offset válido quando volta; trocar biblioteca não reaplica
+  scroll da anterior. Verificar busca sem resultados e refresh de catálogo.
+- [ ] DPI 100%/125%/150%/200%, tela cheia, bandeja, redimensionamento
+  independente do painel direito e quatro docks. Verificar barra estável,
+  áudio contínuo e BUG-050-011, sem presumir homologação.
+- [ ] Executar testes `freequency_sidebar_overflow_` no runner existente,
+  além dos CP27/28. Medir baseline antes de afirmar ganho.

@@ -725,3 +725,33 @@ uma causa única comprovada no Windows.
   CP30: memória, geometria e DPI, incluindo validação da rolagem.
   Sem build, CI, instalador, push ou release. BUG-050-011, atualizador
   e Vinil mantêm os bloqueios anteriores.
+
+### CP29 — Adaptive Playlist Overflow (29/12/2026)
+
+- Removido o máximo provisório de 224 px. A árvore inline negocia altura
+  natural com a área útil da navegação por GtkBox + GtkViewport com policy
+  minimum, e mantém seu próprio GtkScrolledWindow e ListView virtualizado.
+  Quando há espaço a lista ocupa sua altura natural; quando falta, o
+  scroller interno recebe o espaço disponível. A navegação inteira pode
+  rolar quando a soma das alturas mínimas excede a área, sem ocultar
+  categorias. Fallback reserva até duas linhas compactas (26 px lógicos
+  por linha), não um teto. Lista vazia não reserva espaço de rolagem.
+- Escorpião e controle de recolhimento ficam fora do scroller externo.
+  Reutilizado ShellAllocationOwner para o mínimo horizontal do logo,
+  preservando rail compacto e morph. O host da árvore é a própria raiz,
+  sem espaçamento residual quando recolhida.
+- Mesma instância do modelo/lista, seleção por ocorrência herdada do CP28.
+  Captura do offset interno ao recolher/ocultar e restauração única após
+  alocação nativa (clamp ao novo intervalo); mudança de biblioteca limpa
+  offset anterior. Sem timer, polling, quinto painel ou regras de
+  alternância por breakpoint; scrollbars overlay evitam mudança de
+  largura por alternância. Memória completa por layout/DPI e ancoragem
+  exata após reordenação/resize ficam na validação CP30.
+- Validação estática: fonte, 16 grupos 0.3.0, 73 grupos 0.6.0,
+  sintaxe do runner e diff. Dois testes Rust novos preparados, não
+  executados (toolchain ausente). Layout/scroll nativos ainda não
+  homologados no Windows; não alegar medidas de desempenho ou visual.
+- Sem alterações de código à Playback Bar, motor de áudio, painéis
+  direitos, Quad Dock, gates atualizador/Vinil. Sem build, instalador,
+  CI, release ou push. Próximo CP30 memória/geometria/DPI e testes
+  de integração de bandeja e restauração; BUG-050-011 continua bloqueante.

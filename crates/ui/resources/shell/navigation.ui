@@ -13,105 +13,114 @@
       <class name="wide-sidebar-slot" />
     </style>
     <child>
-      <object class="GtkScrolledWindow" id="normal_nav_scroller">
-        <style>
-          <class name="sidebar-scroller" />
-        </style>
-        <property name="hscrollbar-policy">external</property>
-        <property name="vscrollbar-policy">automatic</property>
-        <property name="width-request">1</property>
-        <property name="min-content-width">1</property>
-        <property name="max-content-width">-1</property>
-        <property name="propagate-natural-width">false</property>
-        <property name="propagate-natural-height">false</property>
-        <property name="hexpand">false</property>
+      <object class="GtkBox" id="normal_nav">
+        <property name="orientation">vertical</property>
+        <property name="spacing">4</property>
+        <property name="hexpand">true</property>
         <property name="vexpand">true</property>
-        <property name="child">
-          <object class="GtkViewport">
-            <property name="vscroll-policy">natural</property>
-            <property name="child">
-              <object class="GtkBox" id="normal_nav">
-                <property name="orientation">vertical</property>
-                <property name="spacing">4</property>
-                <property name="hexpand">true</property>
-                <property name="vexpand">true</property>
-                <property name="width-request">1</property>
+        <property name="width-request">1</property>
+        <style><class name="wide-sidebar" /></style>
+        <child>
+          <object class="GtkOverlay" id="normal_nav_brand">
+            <property name="halign">center</property>
+            <property name="margin-top">10</property>
+            <property name="margin-bottom">10</property>
+            <property name="width-request">166</property>
+            <property name="height-request">166</property>
+            <child>
+              <object class="GtkDrawingArea" id="brand_neon">
+                <property name="can-target">false</property>
+                <property name="accessible-role">presentation</property>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkImage" id="brand_art">
+                <property name="icon-name">local.freequency.player</property>
+                <property name="pixel-size">144</property>
+                <property name="halign">center</property>
+                <property name="valign">center</property>
+                <property name="accessible-role">presentation</property>
+                <style><class name="freequency-brand"/></style>
+              </object>
+            </child>
+            <child type="overlay">
+              <object class="GtkButton" id="recognition_brand_button">
+                <property name="visible">false</property>
+                <property name="halign">fill</property>
+                <property name="valign">fill</property>
                 <style>
-                  <class name="wide-sidebar" />
+                  <class name="flat"/>
+                  <class name="freequency-recognition-brand"/>
                 </style>
-                <child>
-                  <object class="GtkOverlay">
-                    <property name="halign">center</property>
-                    <property name="margin-top">10</property>
-                    <property name="margin-bottom">10</property>
-                    <property name="width-request">166</property>
-                    <property name="height-request">166</property>
-                    <child>
-                      <object class="GtkDrawingArea" id="brand_neon">
-                        <property name="can-target">false</property>
-                        <property name="accessible-role">presentation</property>
-                      </object>
-                    </child>
-                    <child type="overlay">
-                      <object class="GtkImage" id="brand_art">
-                        <property name="icon-name">local.freequency.player</property>
-                        <property name="pixel-size">144</property>
-                        <property name="halign">center</property>
-                        <property name="valign">center</property>
-                        <property name="accessible-role">presentation</property>
-                        <style><class name="freequency-brand"/></style>
-                      </object>
-                    </child>
-                    <child type="overlay">
-                      <object class="GtkButton" id="recognition_brand_button">
-                        <property name="visible">false</property>
-                        <property name="halign">fill</property>
-                        <property name="valign">fill</property>
-                        <style>
-                          <class name="flat"/>
-                          <class name="freequency-recognition-brand"/>
-                        </style>
-                      </object>
-                    </child>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwSidebar" id="normal_nav_routes">
-                    <property name="mode">sidebar</property>
-                    <property name="vexpand">false</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkBox" id="playlist_tree_host">
-                    <property name="orientation">vertical</property>
-                    <property name="vexpand">false</property>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkSeparator" id="normal_nav_tail_divider">
-                    <property name="visible">false</property>
-                    <style><class name="freequency-sidebar-divider"/></style>
-                  </object>
-                </child>
-                <child>
-                  <object class="AdwSidebar" id="normal_nav_tail">
-                    <property name="mode">sidebar</property>
-                    <property name="vexpand">false</property>
-                    <property name="visible">false</property>
-                    <style><class name="freequency-sidebar-tail"/></style>
-                  </object>
-                </child>
-                <child>
-                  <object class="GtkBox" id="normal_nav_pins">
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkScrolledWindow" id="normal_nav_scroller">
+            <style><class name="sidebar-scroller" /></style>
+            <property name="overlay-scrolling">true</property>
+            <property name="hscrollbar-policy">external</property>
+            <property name="vscrollbar-policy">automatic</property>
+            <property name="width-request">1</property>
+            <property name="min-content-width">1</property>
+            <property name="max-content-width">-1</property>
+            <property name="propagate-natural-width">false</property>
+            <property name="propagate-natural-height">false</property>
+            <property name="hexpand">false</property>
+            <property name="vexpand">true</property>
+            <property name="child">
+              <object class="GtkViewport">
+                <!-- Allocate the viewport's actual space, not the tree's unbounded
+                     natural height. Outer scrolling is needed only below the minimum. -->
+                <property name="vscroll-policy">minimum</property>
+                <property name="child">
+                  <object class="GtkBox" id="normal_nav_content">
+                    <style><class name="wide-sidebar-navigation" /></style>
                     <property name="orientation">vertical</property>
                     <property name="spacing">4</property>
-                    <property name="vexpand">false</property>
+                    <property name="hexpand">true</property>
+                    <property name="vexpand">true</property>
+                    <property name="width-request">1</property>
+                    <child>
+                      <object class="AdwSidebar" id="normal_nav_routes">
+                        <property name="mode">sidebar</property>
+                        <property name="vexpand">false</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="playlist_tree_host">
+                        <property name="orientation">vertical</property>
+                        <property name="vexpand">false</property>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkSeparator" id="normal_nav_tail_divider">
+                        <property name="visible">false</property>
+                        <style><class name="freequency-sidebar-divider"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="AdwSidebar" id="normal_nav_tail">
+                        <property name="mode">sidebar</property>
+                        <property name="vexpand">false</property>
+                        <property name="visible">false</property>
+                        <style><class name="freequency-sidebar-tail"/></style>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkBox" id="normal_nav_pins">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">4</property>
+                        <property name="vexpand">false</property>
+                      </object>
+                    </child>
                   </object>
-                </child>
+                </property>
               </object>
             </property>
           </object>
-        </property>
+        </child>
       </object>
     </child>
   </object>
