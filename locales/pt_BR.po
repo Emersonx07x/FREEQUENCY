@@ -1459,7 +1459,7 @@ msgid "Choose folder"
 msgstr "Escolher pasta"
 
 msgid "Choose one or more folders to scan and play directly from this computer"
-msgstr ""
+msgstr "Escolha uma ou mais pastas para indexar e reproduzir diretamente deste computador"
 "Escolha uma ou mais pastas para escanear e reproduzir diretamente deste "
 "computador"
 
@@ -2255,7 +2255,7 @@ msgid "Drag the ruler, or pick a line as it starts"
 msgstr "Arraste a régua ou selecione uma linha quando ela começar"
 
 msgid "Drag to a folder"
-msgstr "Arraste para reordenar"
+msgstr "Arraste para uma pasta"
 
 msgid "Drag to reorder"
 msgstr "Arraste para reordenar"
@@ -2874,7 +2874,7 @@ msgid "Grids"
 msgstr "Grade"
 
 msgid "Group albums by folder"
-msgstr "Pasta de música local"
+msgstr "Agrupar álbuns por pasta"
 
 msgid "Grouping"
 msgstr "Agrupamento"
@@ -3023,7 +3023,7 @@ msgstr[0] "Excluir playlist {count}?"
 msgstr[1] "Excluir playlists {count}?"
 
 msgid "Imports files into the library, and watches added folders for changes."
-msgstr ""
+msgstr "Importa arquivos para a biblioteca e monitora alterações nas pastas adicionadas."
 "Importa arquivos para a biblioteca e monitora pastas adicionadas em busca de "
 "alterações."
 
@@ -7180,7 +7180,7 @@ msgid "months"
 msgstr "meses"
 
 msgid "not in the last"
-msgstr "Terminar a última faixa"
+msgstr "não nos últimos"
 
 msgid "now"
 msgstr "agora"
@@ -7189,7 +7189,7 @@ msgid "of these rules"
 msgstr "destas regras"
 
 msgid "of these"
-msgstr "Importar tema"
+msgstr "destas regras"
 
 msgid "percent"
 msgstr "por cento"
