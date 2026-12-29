@@ -1270,7 +1270,7 @@ impl ArtworkState {
 
     /// The folder-artwork pass for the directories a walk changed and those still owed. A
     /// resync reads every album's artwork again.
-    async fn pass(
+    pub(crate) async fn pass(
         &self,
         files: crate::file::artwork::ArtworkFiles<'_>,
         observation: &mut library::Observation<'_>,
@@ -1286,7 +1286,7 @@ impl ArtworkState {
         let read = files
             .acquire(observation, scope.as_deref(), cancelled)
             .await;
-        if matches!(read, Err(SourceError::Cancelled)) {
+        if read.is_err() {
             self.defer(directories);
         }
         read

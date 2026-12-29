@@ -534,6 +534,25 @@ async fn publish_saved_files(
     Ok(())
 }
 
+/// Publish the artwork of saved files before reporting an artwork edit complete. Only
+/// deferred directories are read; ordinary text-only saves retain their existing batching.
+async fn publish_saved_artwork(
+    source: &Source,
+    observation: &mut library::Observation<'_>,
+    cancelled: &(dyn Fn() -> bool + Send + Sync),
+) -> Result<(), Error> {
+    use crate::file::artwork::ArtworkFiles;
+    let (state, files) = match &source.implementation {
+        Implementation::Local(local) => (&local.artwork, ArtworkFiles::Local),
+        Implementation::Files(files) => (&files.artwork, ArtworkFiles::Remote(files)),
+        _ => return Ok(()),
+    };
+    state
+        .pass(files, observation, Default::default(), false, cancelled)
+        .await
+        .map_err(|error| Error::SavedRefreshFailed(error.to_string()))
+}
+
 /// What a tag save remembers: the server ids to read again, and the folders it wrote art to.
 #[derive(Default)]
 struct SaveWork {
@@ -957,6 +976,7 @@ impl FileEditSession {
             return Err(crate::SourceError::Cancelled.into());
         }
         let mut saved = false;
+        let mut artwork_saved = false;
         let mut mp4 = None;
         let mut pending = Vec::new();
         let mapped = self
@@ -1019,6 +1039,11 @@ impl FileEditSession {
                             edits.push((track_edit, String::new(), hint));
                         }
                         if tags_changed {
+                            let embedded_artwork = edits.iter().any(|(edit, _, _)| {
+                                edit.artwork.as_ref().is_some_and(|art| {
+                                    art.storage == crate::ArtworkStorage::Embedded
+                                })
+                            });
                             let prepared =
                                 file.prepare(expected.as_deref().or_else(|| {
                                     self.single.as_ref().and(self.expected.as_deref())
@@ -1040,6 +1065,7 @@ impl FileEditSession {
                                 Ok(committed) => committed,
                                 Err(error @ Error::PartiallySaved { .. }) => {
                                     saved = true;
+                                    artwork_saved |= embedded_artwork;
                                     if !mapped && let Some((source, observation)) = store.as_mut() {
                                         let path = match &file.location {
                                             FileLocation::Native(path) => {
@@ -1080,6 +1106,7 @@ impl FileEditSession {
                                 Err(error) => return Err(error),
                             };
                             saved = true;
+                            artwork_saved |= embedded_artwork;
                             if edits
                                 .iter()
                                 .any(|(edit, _, _)| edit.changes.contains_key(crate::RATING_FIELD))
@@ -1130,6 +1157,7 @@ impl FileEditSession {
                                     Ok(paths) => paths,
                                     Err(error @ Error::PartiallySaved { .. }) => {
                                         saved = true;
+                                        artwork_saved |= edit.artwork.is_some();
                                         if !mapped
                                             && let Some((source, observation)) = store.as_mut()
                                         {
@@ -1157,6 +1185,7 @@ impl FileEditSession {
                                     Err(error) => return Err(error),
                                 };
                                 saved = true;
+                                artwork_saved |= edit.artwork.is_some();
                                 if !mapped
                                     && !paths.is_empty()
                                     && let Some((source, observation)) = store.as_mut()
@@ -1196,7 +1225,12 @@ impl FileEditSession {
         .await;
         let publication = match store.as_mut() {
             Some((source, observation)) => {
-                publish_saved_files(source, observation, &mut pending).await
+                match publish_saved_files(source, observation, &mut pending).await {
+                    Ok(()) if artwork_saved && !mapped => {
+                        publish_saved_artwork(source, observation, &cancelled).await
+                    }
+                    result => result,
+                }
             }
             None => Ok(()),
         };

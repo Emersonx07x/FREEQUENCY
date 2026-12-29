@@ -24,6 +24,7 @@ run_filter() {
   filters[$package]+="$filter"$'\n'
 }
 run_filter rufin-core every_setting_is_a_choice_or_state
+run_filter rufin-core freequency_album_artwork_refresh_
 run_filter rufin-core freequency_connect_shortcuts_
 run_filter rufin-core freequency_shortcut_titles_
 run_filter rufin-core freequency_shortcut_dock_
@@ -116,6 +117,14 @@ for package in "${packages[@]}"; do
   done <<< "${filters[$package]}"
   printf 'Regression package %s: %ss\n' "$package" "$((SECONDS - started))"
 done
+# File-edit regression: a real temporary WAV album and PNG cover, no user library.
+album_artwork="freequency_album_artwork_save_publishes_without_a_rescan"
+listing="$(cargo test --locked --release -p sources --test local_changes -- --list)"
+if ! grep -F -- "$album_artwork: test" <<< "$listing" > /dev/null; then
+  echo 'No album artwork publication regression found.' >&2
+  exit 4
+fi
+cargo test --locked --release -p sources --test local_changes "$album_artwork"
 # Independently verify the default, std-only handshake configuration. No
 # candidate feature may be present here, even if it was tested above.
 handshake="relaunch_protocol_accepts_only_owned_status_messages"

@@ -8,12 +8,18 @@ use gtk::glib;
 use super::CoverSlot;
 
 const ARTWORK_RESIZE_STEP: i32 = 128;
+type RefreshBoundTile = dyn Fn(&Rc<super::ArtworkState>);
+
+struct RegisteredTile {
+    request: Weak<RefCell<Option<BoundRequest>>>,
+    refresh: Weak<RefreshBoundTile>,
+}
 
 thread_local! {
     // Every cover's picture follows this one's fit, so a change shows on every cover at once.
     static COVER_FIT: gtk::Picture = cover_picture(gtk::ContentFit::Cover);
     // The cover each frame is bound to, by the frame.
-    static BOUND: RefCell<HashMap<usize, Weak<RefCell<Option<BoundRequest>>>>> =
+    static BOUND: RefCell<HashMap<usize, RegisteredTile>> =
         RefCell::default();
 }
 
@@ -25,10 +31,24 @@ fn frame_id(frame: &impl IsA<gtk::Widget>) -> usize {
 /// picture.
 pub fn bound_cover(frame: &gtk::Widget) -> Option<rufin_core::artwork::ArtworkKey> {
     BOUND.with(|bound| {
-        let bound = bound.borrow().get(&frame_id(frame))?.upgrade()?;
+        let bound = bound.borrow().get(&frame_id(frame))?.request.upgrade()?;
         let key = bound.borrow().as_ref()?.key.clone();
         Some(key)
     })
+}
+
+/// Rebind only live tiles with obsolete image keys, without keeping widgets alive.
+pub(super) fn refresh_registered_tiles(owner: &Rc<super::ArtworkState>) {
+    let callbacks = BOUND.with(|bound| {
+        bound
+            .borrow()
+            .values()
+            .filter_map(|tile| tile.refresh.upgrade())
+            .collect::<Vec<_>>()
+    });
+    for refresh in callbacks {
+        refresh(owner);
+    }
 }
 
 /// Covers show whole inside their frames, or fill them.
@@ -429,10 +449,26 @@ impl ArtworkTile {
     }
 
     fn install_lifecycle(&self) {
+        let tile = self.downgrade();
+        let refresh: Rc<RefreshBoundTile> = Rc::new(move |owner| {
+            let Some(tile) = tile.upgrade() else { return };
+            let stale = tile.bound_request.borrow().as_ref().is_some_and(|bound| {
+                (tile.area.is_mapped() || bound.playback || bound.mirrors)
+                    && bound.owner.ptr_eq(&Rc::downgrade(owner))
+                    && owner.service.key(&bound.request) != bound.key
+            });
+            if stale {
+                tile.refresh_bound_artwork_size();
+            }
+        });
         BOUND.with(|bound| {
-            bound
-                .borrow_mut()
-                .insert(frame_id(&self.area), Rc::downgrade(&self.bound_request))
+            bound.borrow_mut().insert(
+                frame_id(&self.area),
+                RegisteredTile {
+                    request: Rc::downgrade(&self.bound_request),
+                    refresh: Rc::downgrade(&refresh),
+                },
+            )
         });
         let tile = self.downgrade();
         let reshape = move |_: &gtk::Picture| {
@@ -481,6 +517,8 @@ impl ArtworkTile {
         let transition = Rc::clone(&self.transition);
         let bound_request = Rc::clone(&self.bound_request);
         self.area.connect_destroy(move |area| {
+            // This signal owns the callback, while the registry keeps only a weak reference.
+            let _refresh = &refresh;
             BOUND.with(|bound| bound.borrow_mut().remove(&frame_id(area)));
             if let Some((surface, handler)) = scale_watch.borrow_mut().take()
                 && let Some(surface) = surface.upgrade()

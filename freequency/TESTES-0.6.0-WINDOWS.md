@@ -354,3 +354,21 @@ pendentes nesta etapa.
   reprodução sem regressão, mantendo preferências de privacidade.
 - [ ] Comparar CPU/RAM/GPU, responsividade e ausência de animações
   sobrepostas; conferir com redução de movimento ligada/desligada.
+
+## Checkpoint 24 — BUG-050-003 (pendente de homologação)
+
+- [ ] Executar `cargo test --locked --release -p sources --test local_changes freequency_album_artwork_save_publishes_without_a_rescan`
+  e `cargo test --locked --release -p rufin-core --lib freequency_album_artwork_refresh_`.
+- [ ] Em uma cópia de álbum local, com faixa em reprodução e outras na
+  fila, alterar capa do álbum incorporada e por arquivo de pasta, em
+  momentos distintos. Verificar álbum, cartões, faixas, fila flutuante,
+  barra e Em execução sem reiniciar, fazer nova varredura ou mudar de faixa.
+- [ ] Repetir com cache quente/frio, remover capa, mudar imagem duas
+  vezes seguidas, navegar e voltar e reabrir o app; conferir imagem
+  persistida. Conferir opção de capas individuais de faixas ativada e
+  desativada: não sobrescrever capas distintas sem intenção.
+- [ ] Conferir que título, artista, duração, áudio, letras, avaliações,
+  reprodução em andamento, ordem e posição da fila permanecem intactos.
+  Testar falha parcial ou arquivo bloqueado em uma cópia, preservando
+  aviso de falha e possibilidade de retry. Testar compartilhamento
+  de arquivos se disponível; não declarar suporte homologado sem teste.

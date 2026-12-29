@@ -549,3 +549,32 @@ uma causa única comprovada no Windows.
   medir tempos frios/quentes e executar regressões Rust/GTK/Windows ainda
   é obrigatório. Não declarar BUG-050-002 homologado ou ganho medido.
   Sem compilação, push, CI nem instalador. Próximo item: BUG-050-003.
+
+## Checkpoint 24 — BUG-050-003: propagação da alteração de capa
+
+- Edições de imagem salvas em fonte de arquivos publicam os fatos das
+  faixas e concluem a passagem de artwork dos diretórios pendentes
+  antes de retornar sucesso. Reutiliza o mecanismo de leitura por
+  escopo, não força varredura completa e mantém o processamento em
+  lotes. Falhas de passagem preservam diretórios para tentativa futura.
+  Edições exclusivamente de texto mantêm a política anterior.
+- A invalidação do cache de edições locais/arquivos mapeados ocorre após
+  a gravação/publicação, inclusive quando houve salvamento parcial ou
+  falha de atualização; uma imagem antiga não deve repovoar o cache
+  durante a gravação. Lotes deduplicam os vínculos anteriores. Aviso
+  emitido após a invalidação; servidor nativo mantém caminho próprio.
+- Junto aos pontos de atualização já existentes da faixa em reprodução,
+  os tiles GTK vivos da mesma instância verificam chaves obsoletas quando
+  muda a geração do cache. Vínculos fracos e descarte no destroy são
+  preservados; nada novo por tick de reprodução. Tiles fora da tela
+  continuam sendo avaliados ao mapear, respeitando o carregamento sob
+  demanda. Sem criação de outro cache ou alteração de prioridades de
+  capa distinta, arquivo/pasta ou gravação de áudio/tags.
+- Regressões adicionadas: edição real de duas faixas WAV silenciosas com
+  PNG temporário (duas vezes, sem rescan) e reidratação das capas das
+  ocorrências da fila sem alterar seleção ou ordem. Gate Windows inclui
+  o teste de integração local_changes e o filtro de fila.
+- Validadores estáticos executados; compilação e execução Rust/GTK,
+  confirmação da propagação visual e estabilidade prolongada seguem
+  pendentes. Nenhuma versão/instalador foi publicado. Próximo:
+  BUG-050-004, descarte de miniatura de arraste na minimização.

@@ -311,6 +311,9 @@ fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
         shell.player_ui.views.player_controls.cover.refresh_bound_artwork_size();
         shell.player_ui.views.fullscreen_player.cover.refresh_bound_artwork_size();
     }
+    if changed.all || !changed.sources.is_empty() {
+        shell.artwork.refresh_source_artwork();
+    }
     shell.search_session.apply_changed(changed);
     shell.show_activity_changes(changed);
     shell.shown_rows.borrow_mut().retain(|rows| {

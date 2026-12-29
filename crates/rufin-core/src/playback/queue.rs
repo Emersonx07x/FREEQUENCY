@@ -964,6 +964,40 @@ mod tests {
     }
 
     #[test]
+    fn freequency_album_artwork_refresh_keeps_queue_occurrences_and_selection() {
+        let mut s = Sequence::new();
+        let mut batch = page(0, 5);
+        let source = library::SourceKey::from_raw(1);
+        for row in &mut batch.rows[..4] {
+            let row = Arc::make_mut(row);
+            row.track.source_key = Some(source);
+            row.track.artwork_binding = Some(vec![1]);
+        }
+        s.add_page(batch, QueueReorderTarget::End, true);
+        let selected = s.selected().unwrap().occurrence_id;
+        let ids: Vec<_> = s.entries().iter().map(|row| row.occurrence_id).collect();
+        assert!(s.shows_source(source));
+        s.refresh_metadata();
+        let requested = s.read_request().unwrap();
+        let updated = requested.into_iter().map(|(id, entry)| {
+            let mut item = s.entries().iter().find(|row| row.track.track_key == entry.track_key)
+                .unwrap().track.clone();
+            if item.source_key == Some(source) {
+                item.artwork_binding = Some(vec![2]);
+            }
+            (id, item)
+        }).collect();
+        assert!(s.hydrate(updated));
+        assert_eq!(s.selected().unwrap().occurrence_id, selected);
+        assert_eq!(s.selected().unwrap().track.artwork_binding, Some(vec![2]));
+        assert_eq!(s.entries().iter().map(|row| row.occurrence_id).collect::<Vec<_>>(), ids);
+        for row in &s.entries()[..4] {
+            assert_eq!(row.track.artwork_binding, Some(vec![2]));
+        }
+        assert_eq!(s.entries()[4].track.artwork_binding, None);
+    }
+
+    #[test]
     fn restored_membership_hydrates_a_later_duplicate_on_navigation() {
         let mut s = Sequence::from_window(sequence(10_000).snapshot(), 1, 0).unwrap();
         assert!(s.activate_index(9999));

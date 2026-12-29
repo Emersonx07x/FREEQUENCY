@@ -1759,6 +1759,83 @@ async fn local_borrowed_album_cover_follows_replacement_and_removal() {
 }
 
 #[tokio::test]
+async fn freequency_album_artwork_save_publishes_without_a_rescan() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = [root.path().join("first.wav"), root.path().join("second.wav")];
+    for (index, path) in paths.iter().enumerate() {
+        write_tagged_wav(path, &format!("Track {index}"), "Artist", "Album", "Rock").unwrap();
+    }
+    let uris: Vec<_> = paths.iter().map(|path| {
+        url::Url::from_file_path(path.canonicalize().unwrap()).unwrap().to_string()
+    }).collect();
+    let store = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(store.path().join("library.sqlite")).await.unwrap();
+    let (configuration, source, _) = Source::connect(
+        SourceId::new("album-save"),
+        SourceSetup::Local { roots: vec![root.path().to_path_buf()] },
+        "",
+        None,
+    ).await.unwrap().into_parts();
+    catalog.reconcile_source(&configuration.source_id, &configuration.kind, &configuration.name)
+        .await.unwrap();
+    source.acquire_catalog(&catalog, &|_| {}, Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        sources::Refresh::Changed).await.unwrap();
+    catalog.set_distinct_track_covers(false);
+    let source = Arc::new(source);
+    let album_key = album_of(&catalog, &uris[0]).await;
+    let mut previous = album_view(&catalog, album_key, "Before").await.row.artwork_binding;
+    // Change both embedded covers twice. No scan, restart, or background watcher is used.
+    for color in [[220, 40, 20], [10, 90, 220]] {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(16, 16, image::Rgb(color)))
+            .write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let image = Arc::new(sources::ImageBytes {
+            bytes: png.into_inner(),
+            content_type: Some("image/png".into()),
+        });
+        let album = album_view(&catalog, album_key, "Before save").await;
+        let (editor, _) = sources::FileEditSession::open(
+            Some(source.clone()), &catalog, album.row.media_uri, sources::SourceEntityKind::Album,
+        ).await.unwrap();
+        editor.save_tracks(
+            &catalog,
+            Some(sources::MetadataEdit {
+                kind: sources::SourceEntityKind::Album,
+                changes: Default::default(),
+                artwork: Some(sources::ArtworkEdit {
+                    change: sources::ArtworkChange::Replace(image.clone()),
+                    storage: sources::ArtworkStorage::Embedded,
+                }),
+            }),
+            uris.clone(),
+            |_| async { Ok((sources::MetadataEdit {
+                kind: sources::SourceEntityKind::Track,
+                changes: Default::default(),
+                artwork: None,
+            }, None, None)) },
+            |_, _, outcome| async { outcome },
+        ).await.unwrap();
+        let album = album_view(&catalog, album_key, "Immediately after save").await;
+        let binding = album.row.artwork_binding.expect("album cover published");
+        assert_ne!(Some(&binding), previous.as_ref());
+        let rows = catalog.tracks_by_uris(&uris, &ReadCancellation::new()).await.unwrap();
+        assert_eq!(rows.len(), 2);
+        for row in rows {
+            assert_eq!(row.artwork_binding.as_ref(), Some(&binding));
+            assert_eq!(row.links.album_key, Some(album_key));
+            assert_eq!(row.metadata.album, "Album");
+        }
+        for path in &paths {
+            let tagged = Probe::open(path).unwrap().read().unwrap();
+            let tag = tagged.primary_tag().unwrap();
+            assert!(tag.pictures().iter().any(|picture| picture.data() == image.bytes.as_slice()));
+            assert_eq!(tag.artist().as_deref(), Some("Artist"));
+        }
+        previous = Some(binding);
+    }
+}
+
+#[tokio::test]
 async fn local_metadata_save_publishes_album_identity_changes() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap().join("café %.wav");

@@ -525,21 +525,19 @@ impl MetadataBatch {
             .and(self.scope.as_ref())
             .map(|scope| scope.title.as_str());
         let followups = Mutex::new(Vec::new());
-        let since = tokio::time::Instant::now();
-        let mut invalidated = false;
+        // Collect distinct old bindings during the save. Replacing a shared cover once
+        // is enough; defer invalidation until the files and their catalog facts are new.
+        let old_artwork = Mutex::new(HashSet::<Vec<u8>>::new());
         if artwork_changed
             && let Some(previous) = self
                 .scope
                 .as_ref()
                 .and_then(|scope| scope.session.previous_artwork.as_deref())
         {
-            invalidated = super::EditSession::invalidate_artwork(&self.source, previous)
-                .await
-                .map_err(Error::Write)?;
+            old_artwork.lock().insert(previous.to_vec());
         }
-        let invalidated = std::sync::atomic::AtomicBool::new(invalidated);
         let rating_in_tags = self.source.rating_in_tags(source);
-        let (pending, changed, invalidated) = (&followups, &changed, &invalidated);
+        let (pending, changed, previous_images) = (&followups, &changed, &old_artwork);
         let result = files
             .save_tracks(
                 &self.source.shared.catalog,
@@ -549,11 +547,8 @@ impl MetadataBatch {
                     let record = self.read(changed[position]).await?;
                     if (record.state.artwork.is_some() || record.scope_artwork)
                         && let Some(binding) = record.draft.artwork.binding.as_deref()
-                        && super::EditSession::invalidate_artwork(&self.source, binding)
-                            .await
-                            .map_err(Error::Write)?
                     {
-                        invalidated.store(true, std::sync::atomic::Ordering::Relaxed);
+                        previous_images.lock().insert(binding.to_vec());
                     }
                     let mut edit = record
                         .state
@@ -603,11 +598,29 @@ impl MetadataBatch {
                 },
             )
             .await;
-        if matches!(result, Ok(()) | Err(Error::PartiallySaved { .. })) {
-            if invalidated.load(std::sync::atomic::Ordering::Relaxed) {
-                super::EditSession::artwork_saved(&self.source, source, since);
+        let result = if matches!(
+            &result,
+            Ok(()) | Err(Error::PartiallySaved { .. } | Error::SavedRefreshFailed(_))
+        ) {
+            let mut invalidated = false;
+            let mut errors = Vec::new();
+            for binding in old_artwork.into_inner() {
+                match super::EditSession::invalidate_artwork(&self.source, &binding).await {
+                    Ok(done) => invalidated |= done,
+                    Err(error) => errors.push(Error::SavedRefreshFailed(error)),
+                }
             }
-        }
+            if invalidated {
+                super::EditSession::artwork_saved(&self.source, source, tokio::time::Instant::now());
+            }
+            if errors.is_empty() {
+                result
+            } else {
+                sources::finish_metadata_save(result, Error::combine(errors), true)
+            }
+        } else {
+            result
+        };
         let mut failures = Vec::new();
         for (index, artwork_changed) in followups.into_inner() {
             let mut record = self.read(index).await?;

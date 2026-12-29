@@ -48,6 +48,7 @@ pub struct ArtworkState {
     playback_ready: Box<dyn Fn()>,
     textures: RefCell<TextureCache>,
     animations: RefCell<animation::Animations>,
+    last_source_generation: RefCell<String>,
 }
 
 impl ArtworkState {
@@ -64,6 +65,7 @@ impl ArtworkState {
             playback_ready,
             textures: RefCell::new(Default::default()),
             animations: RefCell::new(Default::default()),
+            last_source_generation: RefCell::new(String::new()),
         });
         state.refresh_animation_policy();
         if let Some(gtk_settings) = gtk::Settings::default() {
@@ -89,6 +91,17 @@ impl ArtworkState {
         for session in sessions {
             session.set_enabled(enabled);
         }
+    }
+
+    /// Source notices can leave virtualized rows mounted with the same artwork binding.
+    /// Walk registered tiles only when a cache epoch or the artwork policy actually changes.
+    pub(crate) fn refresh_source_artwork(self: &Rc<Self>) {
+        let generation = self.service.generation(&self.settings.current.borrow().artwork_policy());
+        if *self.last_source_generation.borrow() == generation {
+            return;
+        }
+        self.last_source_generation.replace(generation);
+        tile::refresh_registered_tiles(self);
     }
 
     /// Recheck native-surface visibility on minimize/restore without reloading covers.

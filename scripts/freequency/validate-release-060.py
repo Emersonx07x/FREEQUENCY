@@ -1746,3 +1746,28 @@ assert "freequency_library_grid_identical_input_does_not_restart_pending_read" i
 assert "connect_list_search(&reread_search, &reads);" in read("crates/ui/src/library/playlist_detail.rs")
 assert "previous.pause();" in toolbar_filters and ".decorative_motion_reduced()" in toolbar_filters
 print("PASS: BUG-050-002 prepared-only ordinary covers, asynchronous fallback, input deduplication and visible filter transition; native tests and timing pending.")
+
+
+# BUG-050-003: final artwork publication, post-write cache invalidation, and
+# same-binding live tiles. The actual file/queue regressions run under Cargo.
+metadata = read("crates/sources/src/source/metadata.rs")
+walk = read("crates/sources/src/file/walk.rs")
+core_edit = read("crates/rufin-core/src/metadata.rs")
+batch_edit = read("crates/rufin-core/src/metadata/batch.rs")
+tile = read("crates/ui/src/widgets/artwork/tile.rs")
+assert "Ok(()) if artwork_saved && !mapped" in metadata
+assert "publish_saved_artwork(source, observation, &cancelled).await" in metadata
+assert ".pass(files, observation, Default::default(), false, cancelled)" in metadata
+assert "if read.is_err() {" in walk and "self.defer(directories);" in walk
+assert core_edit.index("let written = target.save(") < core_edit.index("let refresh = Self::invalidate_artwork(owner, previous)")
+assert "old_artwork = Mutex::new(HashSet::<Vec<u8>>::new())" in batch_edit
+assert batch_edit.index("files\n            .save_tracks(") < batch_edit.index("for binding in old_artwork.into_inner()")
+assert "last_source_generation" in ui_art and "tile::refresh_registered_tiles(self)" in ui_art
+assert "refresh: Weak<RefreshBoundTile>" in tile and "bound.owner.ptr_eq" in tile
+assert "owner.service.key(&bound.request) != bound.key" in tile
+assert "shell.artwork.refresh_source_artwork();" in read("crates/ui/src/shell/shell/events.rs")
+assert "freequency_album_artwork_save_publishes_without_a_rescan" in read("crates/sources/tests/local_changes.rs")
+assert "freequency_album_artwork_refresh_keeps_queue_occurrences_and_selection" in read("crates/rufin-core/src/playback/queue.rs")
+assert "run_filter rufin-core freequency_album_artwork_refresh_" in test_runner
+assert '--test local_changes "$album_artwork"' in test_runner
+print("PASS: BUG-050-003 scoped artwork publication, post-write invalidation and live-tile refresh; native file/queue and Windows tests pending.")

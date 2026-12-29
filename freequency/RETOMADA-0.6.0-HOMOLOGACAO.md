@@ -106,4 +106,8 @@ de escopo e não foi editado nesta ação.
 - BUG-050-002: alterações direcionadas implementadas no checkpoint 23,
   validação estática realizada. Critérios de homologação, testes nativos
   e medições comparativas permanecem pendentes; ver checklist 0.6.0.
+- BUG-050-003: alterações de publicação/cache e atualização dos tiles
+  implementadas no checkpoint 24, validação estática realizada. As
+  regressões de arquivo/fila e a homologação Windows seguem pendentes.
 - Demais defeitos: aguardam correções/revisão; nenhuma aprovação inferida.
+  Próximo item: BUG-050-004.

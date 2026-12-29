@@ -214,8 +214,8 @@ impl EditSession {
             draft,
         ))
     }
-    /// Drops the cached image of a binding a save replaces. A save does this before its
-    /// catalog Write, so that the Write's own Changed rereads the new image.
+    /// Drops the cached image of a binding a save replaces and advances its source epoch.
+    /// File saves invalidate after publication, so an old file cannot repopulate the cache.
     pub(super) async fn invalidate_artwork(
         owner: &SourceOwner,
         binding: &[u8],
@@ -263,12 +263,32 @@ impl EditSession {
         let result = async {
             match &self.destination {
                 EditDestination::Files(target) => {
-                    if let Some(previous) = previous_artwork {
-                        invalidated = Self::invalidate_artwork(owner, previous)
+                    let written = target.save(&owner.shared.catalog, edit).await;
+                    // A loading tile could repopulate an early invalidation with the old
+                    // file while tags are being written. Invalidate only after publication.
+                    if matches!(
+                        &written,
+                        Ok(()) | Err(SourceMetadataError::PartiallySaved { .. }
+                            | SourceMetadataError::SavedRefreshFailed(_))
+                    )
+                        && let Some(previous) = previous_artwork
+                    {
+                        let refresh = Self::invalidate_artwork(owner, previous)
                             .await
-                            .map_err(SourceMetadataError::Write)?;
+                            .map(|done| {
+                                if done {
+                                    Self::artwork_saved(owner, self.source.as_ref(), Instant::now());
+                                }
+                            })
+                            .map_err(SourceMetadataError::SavedRefreshFailed);
+                        if refresh.is_ok() {
+                            written
+                        } else {
+                            sources::finish_metadata_save(written, refresh, true)
+                        }
+                    } else {
+                        written
                     }
-                    target.save(&owner.shared.catalog, edit).await
                 }
                 EditDestination::Server { object, revision } => {
                     let source = self
