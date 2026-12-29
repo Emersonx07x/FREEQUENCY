@@ -113,7 +113,7 @@ fn artist_header_row(shell: &Rc<Shell>) -> adw::ComboRow {
     row
 }
 
-pub(super) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {
+pub(crate) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {
     let motion = adw::SwitchRow::builder()
         .title(localization::tr("Artist Motion"))
         .subtitle(localization::tr("Animate selected artist portraits; keep the still image when disabled."))

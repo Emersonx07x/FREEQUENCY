@@ -8793,3 +8793,11 @@ msgstr "Recolher pasta"
 
 msgid "Restore alphabetical order"
 msgstr "Restaurar ordem alfabética"
+
+#: crates/ui/src/player/playback_settings.rs
+msgid "Interface"
+msgstr "Interface"
+
+#: crates/ui/src/player/playback_settings.rs
+msgid "Quick settings"
+msgstr "Configurações rápidas"

@@ -32,6 +32,7 @@ mod search;
 pub mod source;
 mod storage;
 mod themes;
+pub(crate) use themes::artist_motion_row;
 
 use general::{equalizer_page, playback_page};
 

@@ -8299,3 +8299,11 @@ msgstr ""
 
 msgid "Restore alphabetical order"
 msgstr ""
+
+#: crates/ui/src/player/playback_settings.rs
+msgid "Interface"
+msgstr ""
+
+#: crates/ui/src/player/playback_settings.rs
+msgid "Quick settings"
+msgstr ""

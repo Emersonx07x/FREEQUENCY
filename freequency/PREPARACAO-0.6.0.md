@@ -897,3 +897,21 @@ uma causa única comprovada no Windows.
   BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
   bloqueios. Próximo CP32-B: completar integração dos controles
   compartilhados e demais pendências 0.6.0 identificadas.
+
+### CP32-B — Smart Quick Settings
+
+- Extras > Configurações rápidas passa a agrupar Reprodução, Áudio e
+  Interface em abas reais, reutilizando os controles e serviços existentes.
+  A interface de vídeo/legado mantém seu layout. Artist Motion usa a mesma
+  linha das preferências de tema; sem novo motor ou armazenamento.
+- Reset confirmado por aba de Reprodução (transição, crossfade, silêncio,
+  velocidade e tom) e Interface (painéis, combinação, vídeo lateral e
+  Artist Motion). Áudio conserva os controles e reset próprios do equalizador;
+  nenhuma restauração global de dispositivo, bit-perfect, ganho ou presets.
+  Larguras, ordem, playlists e mídias ficam fora do reset.
+- Sincronização dos valores confirmados sem realimentação dos callbacks;
+  rascunho de velocidade pendente cancelado no reset e protegido contra
+  sobrescrita de valor mais recente. Dois testes Rust específicos preparados.
+- Código candidato e validação estática; execução Rust/GTK e homologação
+  Windows pendentes. Próximo CP32-C: Smart Sleep Timer (persistência dos
+  presets e memória; aviso/fade condicionado à segurança de áudio).

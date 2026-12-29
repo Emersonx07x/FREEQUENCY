@@ -1721,7 +1721,7 @@ for token in ("panels && shell.dock_extras_active()", "install_dock_extras(",
               "player.prepare_dock_extras();", "player.align_dock_extras(popover);",
               "control.lend_editor(&host)", "control.restore_from_extras(&host)",
               "popover.connect_closed", "popover.connect_unmap",
-              'row(&tr("Sleep timer")', 'row("Configurações rápidas"'):
+              'row(&tr("Sleep timer")', 'row(&tr("Quick settings")'):
     assert token in extras, token
 for token in ("player.sleep_timer.set_active_indicator_only(extras)",
               'set_icon_name("rufin-more-symbolic")', "fn align_dock_extras",
@@ -2044,3 +2044,29 @@ assert "motion_cap_preserves_source_timeline" in motion_animation
 assert "motion_clock_recovers_from_continuously_expired_frames" in motion_animation
 assert "run_filter ui motion_clock_recovers_from_continuously_expired_frames" in test_runner
 print("PASS: CP32-A bounded recovery from continuously expired Artist Motion frames and no duplicate texture presentation; native hover test pending.")
+
+# CP32-B: real tabbed quick settings reuse the same controls and retain
+# non-dock layouts, explicit reset and committed-state signal guards.
+quick = read("crates/ui/src/player/playback_settings.rs")
+for name, title in (("playback", "Playback"), ("audio", "Audio"), ("interface", "Interface")):
+    assert f'tabs.add_titled({name}, Some("{name}"), &tr("{title}"))' in quick
+for row in ("audio_output", "bit_perfect", "equalizer"):
+    assert f"settings_group.remove(&{row});" in quick
+    assert f"audio_group.add(&{row});" in quick
+for row in ("queue", "lyrics", "visualizer", "combine", "video", "artist_motion"):
+    assert f"interface_group.add(&{row});" in quick
+assert "preferences::preferences::artist_motion_row(window)" in quick
+assert "cancel_rate_draft();" in quick and "player.update_playback_settings(reset_quick_playback);" in quick
+reset = quick.split("fn reset_quick_playback(", 1)[1].split("fn reset_quick_interface(", 1)[0]
+for field in ("transition_mode", "crossfade_seconds", "skip_silence_between_tracks", "playback_rate", "preserve_pitch"):
+    assert f"settings.{field} = defaults.{field};" in reset
+for unrelated in ("audio_output", "bit_perfect", "volume", "equalizer", "video_in_sidebar"):
+    assert f"settings.{unrelated} =" not in reset
+assert "following_interface.set(true);" in quick and "following_interface.set(false);" in quick
+assert "freequency_quick_settings_reset_is_scoped_to_visible_playback_fields" in quick
+assert "freequency_quick_settings_rate_draft_respects_newer_commits" in quick
+assert "apply_rate_draft(settings, base, rate);" in quick
+assert "run_filter ui freequency_quick_settings_" in test_runner
+assert pt[(None, "Interface")][1] == ["Interface"]
+assert pt[(None, "Quick settings")][1] == ["Configurações rápidas"]
+print("PASS: CP32-B three quick settings tabs, shared controls, scoped confirmed reset and guarded committed-state refresh; native checks pending.")

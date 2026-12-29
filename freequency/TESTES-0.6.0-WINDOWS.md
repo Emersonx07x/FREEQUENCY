@@ -568,3 +568,17 @@ pendentes nesta etapa.
   estático quando solicitado e ausência de quadros obsoletos.
 - [ ] Executar os três filtros motion_clock/motion_cap, inclusive
   o novo caso de expiração contínua, no runner Windows.
+
+### CP32-B — Smart Quick Settings (pendente de execução nativa)
+
+- [ ] Abrir Extras > Configurações rápidas, alternar as três abas; conferir
+  tradução pt-BR, navegação de retorno, ancoragem e altura em vários DPIs.
+- [ ] Alterar parâmetros em preferências e controles rápidos; valores devem
+  refletir o armazenamento confirmado sem escrita redundante ou salto visual.
+- [ ] Cancelar reset; confirmar reset durante ajuste de velocidade; verificar
+  somente os cinco campos de reprodução e ausência de sobrescrita tardia.
+- [ ] Restaurar Interface; confirmar atualização de Artist Motion e painéis,
+  manutenção de seleção, tamanhos, ordem, biblioteca e playlists.
+- [ ] Confirmar que saída selecionada, bit-perfect, volume, presets e ganho
+  não sofrem reset colateral. Testar saída local e casting, com bit-perfect.
+- [ ] Executar filtro Rust freequency_quick_settings_ no runner Windows.

@@ -91,6 +91,21 @@ fn playback_settings_popover(
     if extras {
         popover.set_has_arrow(false);
     }
+    let interface_group = if extras {
+        let audio_group = adw::PreferencesGroup::new();
+        // Move the original rows, retaining their device and EQ callbacks.
+        settings_group.remove(&audio_output);
+        settings_group.remove(&bit_perfect);
+        settings_group.remove(&equalizer);
+        audio_group.add(&audio_output);
+        audio_group.add(&bit_perfect);
+        audio_group.add(&equalizer);
+        let interface_group = adw::PreferencesGroup::new();
+        install_quick_settings_tabs(&settings_content, &settings_group, &audio_group, &interface_group);
+        interface_group
+    } else {
+        settings_group.clone()
+    };
     let timer_scroller = extras.then(|| install_dock_extras(
         shell, &popover, &pages, &settings_page, &settings_content,
     ));
@@ -213,11 +228,25 @@ fn playback_settings_popover(
         row.set_sensitive(local_output);
         settings_group.add(&row);
     }
-    let playback_rate =
-        playback_rate_row(shell, playback.playback_rate, PLAYBACK_SETTINGS_SCALE_WIDTH);
+    let (playback_rate, cancel_rate_draft) =
+        playback_rate_row_with_draft(shell, playback.playback_rate, PLAYBACK_SETTINGS_SCALE_WIDTH);
     settings_group.add(&playback_rate);
     let preserve_pitch = preserve_pitch_row(shell, playback.preserve_pitch);
     settings_group.add(&preserve_pitch);
+    if extras {
+        let reset = gtk::Button::with_label(&tr("Reset to defaults"));
+        reset.set_halign(gtk::Align::End);
+        reset.add_css_class("flat");
+        settings_group.set_title(&tr("Playback"));
+        settings_group.set_header_suffix(Some(&reset));
+        let player = Rc::downgrade(shell);
+        crate::widgets::settings::connect_confirmed_reset(&reset, None, move || {
+            if let Some(player) = player.upgrade() {
+                cancel_rate_draft();
+                player.update_playback_settings(reset_quick_playback);
+            }
+        });
+    }
     // Casting or a bit-perfect output leaves speed and pitch off and says why; the equalizer
     // applies to a receiver too.
     let processing = [
@@ -251,45 +280,54 @@ fn playback_settings_popover(
     if !panels {
         return popover;
     }
+    let following_interface = Rc::new(Cell::new(false));
     queue.set_active(settings.right_panel.queue_visible);
     let queue_shell = Rc::downgrade(shell);
+    let following = Rc::clone(&following_interface);
     queue.connect_active_notify(move |row| {
-        if let Some(shell) = queue_shell.upgrade() {
+        if !following.get() && let Some(shell) = queue_shell.upgrade() {
             shell.set_sidebar_queue_visible(row.is_active());
         }
     });
-    settings_group.add(&queue);
+    interface_group.add(&queue);
 
     lyrics.set_active(settings.lyrics_panel_visible);
     let lyrics_shell = Rc::clone(shell);
+    let following = Rc::clone(&following_interface);
     lyrics.connect_active_notify(move |row| {
+        if following.get() { return; }
         lyrics_shell.show_media_panels(
             row.is_active(),
             lyrics_shell.right_panel.visualizer_visible.get(),
         );
     });
-    settings_group.add(&lyrics);
+    interface_group.add(&lyrics);
     visualizer.set_active(settings.visualizer_panel_visible);
     visualizer.set_sensitive(local_output);
     let visualizer_shell = Rc::clone(shell);
+    let following = Rc::clone(&following_interface);
     visualizer.connect_active_notify(move |row| {
+        if following.get() { return; }
         visualizer_shell
             .show_media_panels(visualizer_shell.lyrics.panel_visible.get(), row.is_active());
     });
-    settings_group.add(&visualizer);
+    interface_group.add(&visualizer);
     combine.set_active(settings.right_panel.combined);
     let weak = Rc::downgrade(shell);
+    let following = Rc::clone(&following_interface);
     combine.connect_active_notify(move |row| {
-        if let Some(shell) = weak.upgrade() {
+        if !following.get() && let Some(shell) = weak.upgrade() {
             shell.set_right_panel_combined(row.is_active());
         }
     });
-    settings_group.add(&combine);
+    interface_group.add(&combine);
     // A video plays in the sidebar while videos are offered at all.
     video.set_visible(playback.show_video);
     video.set_active(playback.video_in_sidebar);
     let weak = Rc::downgrade(shell);
+    let following = Rc::clone(&following_interface);
     video.connect_active_notify(move |row| {
+        if following.get() { return; }
         let Some(player) = weak.upgrade() else {
             return;
         };
@@ -306,8 +344,108 @@ fn playback_settings_popover(
             });
         player.sync_picture();
     });
-    settings_group.add(&video);
+    interface_group.add(&video);
+    if extras {
+        let artist_motion = crate::preferences::preferences::artist_motion_row(window);
+        interface_group.add(&artist_motion);
+        let reset = gtk::Button::with_label(&tr("Reset to defaults"));
+        reset.set_halign(gtk::Align::End);
+        reset.add_css_class("flat");
+        interface_group.set_title(&tr("Interface"));
+        interface_group.set_header_suffix(Some(&reset));
+        let weak = Rc::downgrade(shell);
+        crate::widgets::settings::connect_confirmed_reset(&reset, None, move || {
+            if let Some(player) = weak.upgrade() {
+                reset_quick_interface(&player);
+            }
+        });
+    }
+    let rows = [&queue, &lyrics, &visualizer, &combine, &video]
+        .map(|row| row.downgrade());
+    window.settings.refresh_while_mapped(&popover, move |settings| {
+        let values = [
+            settings.right_panel.queue_visible,
+            settings.lyrics_panel_visible,
+            settings.visualizer_panel_visible,
+            settings.right_panel.combined,
+            settings.playback.video_in_sidebar,
+        ];
+        following_interface.set(true);
+        for (row, value) in rows.iter().zip(values) {
+            if let Some(row) = row.upgrade() {
+                row.set_active(value);
+            }
+        }
+        if let Some(video) = rows[4].upgrade() {
+            video.set_visible(settings.playback.show_video);
+        }
+        following_interface.set(false);
+    });
     popover
+}
+
+/// One settings surface, three views of its existing rows. Non-dock popovers
+/// keep the original flat layout; no second device selector or EQ engine.
+fn install_quick_settings_tabs(
+    content: &gtk::Box,
+    playback: &adw::PreferencesGroup,
+    audio: &adw::PreferencesGroup,
+    interface: &adw::PreferencesGroup,
+) {
+    content.remove(playback);
+    let tabs = gtk::Stack::builder().vhomogeneous(false).build();
+    tabs.add_titled(playback, Some("playback"), &tr("Playback"));
+    tabs.add_titled(audio, Some("audio"), &tr("Audio"));
+    tabs.add_titled(interface, Some("interface"), &tr("Interface"));
+    let switcher = gtk::StackSwitcher::new();
+    switcher.set_stack(Some(&tabs));
+    switcher.set_halign(gtk::Align::Center);
+    content.append(&switcher);
+    content.append(&tabs);
+}
+
+/// Only the five visible playback preferences, never the selected output,
+/// bit-perfect setup, normalization, volume, presets or video settings.
+fn reset_quick_playback(settings: &mut playback::PlaybackSettings) {
+    let defaults = playback::PlaybackSettings::default();
+    settings.transition_mode = defaults.transition_mode;
+    settings.crossfade_seconds = defaults.crossfade_seconds;
+    settings.skip_silence_between_tracks = defaults.skip_silence_between_tracks;
+    settings.playback_rate = defaults.playback_rate;
+    settings.preserve_pitch = defaults.preserve_pitch;
+}
+
+/// Restore only the preferences exposed by the Interface tab, through the
+/// existing panel actions. Leave widths, panel order, photos and playlists alone.
+fn reset_quick_interface(player: &Rc<PlayerUi>) {
+    let Some(window) = player.shell() else { return };
+    let defaults = rufin_core::settings::app::Settings::default();
+    let current = window.settings.current.borrow().clone();
+    if current.right_panel.queue_visible != defaults.right_panel.queue_visible {
+        player.set_sidebar_queue_visible(defaults.right_panel.queue_visible);
+    }
+    if current.lyrics_panel_visible != defaults.lyrics_panel_visible
+        || current.visualizer_panel_visible != defaults.visualizer_panel_visible
+    {
+        player.show_media_panels(defaults.lyrics_panel_visible, defaults.visualizer_panel_visible);
+    }
+    if current.right_panel.combined != defaults.right_panel.combined {
+        player.set_right_panel_combined(defaults.right_panel.combined);
+    }
+    if current.playback.video_in_sidebar != defaults.playback.video_in_sidebar {
+        player.update_playback_settings(|settings| {
+            settings.video_in_sidebar = defaults.playback.video_in_sidebar;
+        });
+        player.sync_picture();
+    }
+    if window.settings.set_app_setting(
+        "FREEQUENCY artist motion",
+        defaults.appearance.freequency_artist_motion,
+        |settings| &mut settings.appearance.freequency_artist_motion,
+    ).is_some() {
+        player.reload_freequency_artist();
+        window.refresh_mounted_catalog();
+    }
 }
 
 /// Add a real Extras landing page to the existing settings surface, and
@@ -331,7 +469,7 @@ fn install_dock_extras(
         row
     };
     let timer_row = row(&tr("Sleep timer"), "rufin-sleep-timer-symbolic");
-    let settings_row = row("Configurações rápidas", "rufin-mixer-sliders-symbolic");
+    let settings_row = row(&tr("Quick settings"), "rufin-mixer-sliders-symbolic");
     pages.add_child(&home);
 
     let back_button = || {
@@ -473,11 +611,21 @@ pub fn transition_rows(
     skip_silence.set_subtitle(&texts.skip_silence_subtitle);
     skip_silence.set_active(settings.skip_silence_between_tracks);
     let weak = Rc::downgrade(&shell.player_ui);
+    let following_silence = Rc::new(Cell::new(false));
+    let following = Rc::clone(&following_silence);
     skip_silence.connect_active_notify(move |row| {
-        if let Some(shell) = weak.upgrade() {
+        if !following.get() && let Some(shell) = weak.upgrade() {
             shell.update_playback_settings(|settings| {
                 settings.skip_silence_between_tracks = row.is_active()
             });
+        }
+    });
+    let silence_row = skip_silence.downgrade();
+    shell.settings.refresh_while_mapped(&mode, move |settings| {
+        if let Some(row) = silence_row.upgrade() {
+            following_silence.set(true);
+            row.set_active(settings.playback.skip_silence_between_tracks);
+            following_silence.set(false);
         }
     });
     // The options and the silence switch slide in and out together, so a behavior that swaps
@@ -601,7 +749,10 @@ fn crossfade_duration_row(
     }
     scale.set_value(f64::from(initial_seconds));
     let crossfade_shell = Rc::clone(shell);
+    let following = Rc::new(Cell::new(false));
+    let guard = Rc::clone(&following);
     scale.connect_value_changed(move |scale| {
+        if guard.get() { return; }
         let seconds = scale.value().round() as u8;
         crossfade_shell.update_playback_settings(|settings| settings.crossfade_seconds = seconds);
     });
@@ -612,6 +763,16 @@ fn crossfade_duration_row(
         f64::from(DEFAULT_CROSSFADE_SECONDS),
     );
     row.set_activatable_widget(Some(&scale));
+    if let Some(window) = shell.shell() {
+        let shown = scale.downgrade();
+        window.settings.refresh_while_mapped(&row, move |settings| {
+            if let Some(scale) = shown.upgrade() {
+                following.set(true);
+                scale.set_value(f64::from(settings.playback.crossfade_seconds));
+                following.set(false);
+            }
+        });
+    }
     row
 }
 
@@ -620,6 +781,14 @@ pub fn playback_rate_row(
     initial_rate: f64,
     scale_width: i32,
 ) -> adw::ActionRow {
+    playback_rate_row_with_draft(shell, initial_rate, scale_width).0
+}
+
+fn playback_rate_row_with_draft(
+    shell: &Rc<PlayerUi>,
+    initial_rate: f64,
+    scale_width: i32,
+) -> (adw::ActionRow, Rc<dyn Fn()>) {
     let title_text = tr(PLAYBACK_SPEED_TITLE);
     let row = adw::ActionRow::builder().title(&title_text).build();
     let scale = gtk::Scale::with_range(
@@ -642,22 +811,76 @@ pub fn playback_rate_row(
     row.set_activatable_widget(Some(&scale));
 
     let pending_rate = Rc::new(RefCell::new(None::<glib::SourceId>));
+    let following = Rc::new(Cell::new(false));
+    let rate_committed = Rc::new(Cell::new(initial_rate));
     let speed_shell = Rc::clone(shell);
     let pending_rate_for_change = Rc::clone(&pending_rate);
+    let guard = Rc::clone(&following);
+    let committed = Rc::clone(&rate_committed);
     scale.connect_value_changed(move |scale| {
+        if guard.get() { return; }
         let rate = scale.value();
         if let Some(source) = pending_rate_for_change.borrow_mut().take() {
             source.remove();
         }
+        let Some(window) = speed_shell.shell() else { return };
+        let base = window.settings.current.borrow().playback.playback_rate;
         let commit_shell = Rc::clone(&speed_shell);
         let commit_source = Rc::clone(&pending_rate_for_change);
+        let committed = Rc::clone(&committed);
         let source = glib::timeout_add_local_once(PLAYBACK_RATE_COMMIT_DELAY, move || {
             commit_source.borrow_mut().take();
-            commit_shell.update_playback_settings(|settings| settings.playback_rate = rate);
+            // Do not overwrite a rate committed by another editor since this
+            // gesture. An explicit reset also cancels this local draft.
+            commit_shell.update_playback_settings(|settings| {
+                apply_rate_draft(settings, base, rate);
+            });
+            if let Some(window) = commit_shell.shell() {
+                committed.set(window.settings.current.borrow().playback.playback_rate);
+            }
         });
         pending_rate_for_change.borrow_mut().replace(source);
     });
-    row
+    if let Some(window) = shell.shell() {
+        let shown = scale.downgrade();
+        let pending = Rc::clone(&pending_rate);
+        let guard = Rc::clone(&following);
+        let committed = Rc::clone(&rate_committed);
+        window.settings.refresh_while_mapped(&row, move |settings| {
+            let rate = settings.playback.playback_rate;
+            if let Some(scale) = shown.upgrade() {
+                let changed = committed.replace(rate) != rate;
+                if changed || pending.borrow().is_none() {
+                    if let Some(source) = pending.borrow_mut().take() {
+                        source.remove();
+                    }
+                    guard.set(true);
+                    scale.set_value(rate);
+                    guard.set(false);
+                }
+            }
+        });
+    }
+    let shown = scale.downgrade();
+    let cancel = move || {
+        if let Some(source) = pending_rate.borrow_mut().take() {
+            source.remove();
+        }
+        if let Some(scale) = shown.upgrade() {
+            following.set(true);
+            // The confirmed reset writes the new value separately. If the
+            // write fails, keep the last committed value rather than fake it.
+            scale.set_value(rate_committed.get());
+            following.set(false);
+        }
+    };
+    (row, Rc::new(cancel))
+}
+
+fn apply_rate_draft(settings: &mut playback::PlaybackSettings, base: f64, rate: f64) {
+    if settings.playback_rate == base {
+        settings.playback_rate = rate;
+    }
 }
 
 pub fn preserve_pitch_row(shell: &Rc<PlayerUi>, active: bool) -> adw::SwitchRow {
@@ -666,11 +889,24 @@ pub fn preserve_pitch_row(shell: &Rc<PlayerUi>, active: bool) -> adw::SwitchRow 
         .active(active)
         .build();
     let pitch_shell = Rc::clone(shell);
+    let following = Rc::new(Cell::new(false));
+    let guard = Rc::clone(&following);
     row.connect_active_notify(move |row| {
+        if guard.get() { return; }
         pitch_shell.update_playback_settings(|settings| {
             settings.preserve_pitch = row.is_active();
         });
     });
+    if let Some(window) = shell.shell() {
+        let shown = row.downgrade();
+        window.settings.refresh_while_mapped(&row, move |settings| {
+            if let Some(row) = shown.upgrade() {
+                following.set(true);
+                row.set_active(settings.playback.preserve_pitch);
+                following.set(false);
+            }
+        });
+    }
     row
 }
 
@@ -687,7 +923,42 @@ fn playback_rate_value(rate: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::playback_rate_value;
+    use super::{apply_rate_draft, playback_rate_value, reset_quick_playback};
+
+    #[test]
+    fn freequency_quick_settings_reset_is_scoped_to_visible_playback_fields() {
+        let defaults = playback::PlaybackSettings::default();
+        let mut settings = defaults.clone();
+        settings.transition_mode = playback::PlaybackTransitionMode::Fixed;
+        settings.crossfade_seconds = 9;
+        settings.skip_silence_between_tracks = true;
+        settings.playback_rate = 1.5;
+        settings.preserve_pitch = false;
+        settings.audio_output = Some("example-output".into());
+        settings.bit_perfect_outputs.push("example-output".into());
+        settings.video_in_sidebar = true;
+        settings.skip_same_album_crossfade = true;
+        let mut expected = settings.clone();
+        expected.transition_mode = defaults.transition_mode;
+        expected.crossfade_seconds = defaults.crossfade_seconds;
+        expected.skip_silence_between_tracks = defaults.skip_silence_between_tracks;
+        expected.playback_rate = defaults.playback_rate;
+        expected.preserve_pitch = defaults.preserve_pitch;
+        reset_quick_playback(&mut settings);
+        assert_eq!(settings, expected);
+    }
+
+    #[test]
+    fn freequency_quick_settings_rate_draft_respects_newer_commits() {
+        let mut settings = playback::PlaybackSettings::default();
+        settings.playback_rate = 1.0;
+        apply_rate_draft(&mut settings, 1.0, 1.5);
+        assert_eq!(settings.playback_rate, 1.5);
+        apply_rate_draft(&mut settings, 1.0, 0.75);
+        assert_eq!(settings.playback_rate, 1.5);
+        apply_rate_draft(&mut settings, 1.5, 1.0);
+        assert_eq!(settings.playback_rate, 1.0);
+    }
 
     #[test]
     fn playback_rate_value_keeps_a_clear_multiplier() {

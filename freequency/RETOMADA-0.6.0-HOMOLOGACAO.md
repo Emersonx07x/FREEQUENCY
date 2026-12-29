@@ -179,3 +179,9 @@ de escopo e não foi editado nesta ação.
   Autorização de build recebida, mas escopo musical e controles
   parciais ainda precisam de reconciliação. Nenhum push, CI ou
   instalador nesta etapa. BUG-050-011 e demais bloqueios mantidos.
+- CP32-B: Configurações rápidas com três abas reais, controles já existentes,
+  reset confirmado e restrito, sincronização de valores e proteção contra
+  rascunho de velocidade obsoleto. Dois testes Rust preparados; homologação
+  Windows e execução nativa pendentes. Sem redefinir dispositivos, presets,
+  ganho, dados de biblioteca ou geometria da barra. Próximo CP32-C Smart
+  Sleep Timer; não iniciar build antes de reconciliar o escopo restante.
