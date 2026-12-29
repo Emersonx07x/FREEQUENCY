@@ -493,3 +493,15 @@ pendentes nesta etapa.
   áudio contínuo e BUG-050-011, sem presumir homologação.
 - [ ] Executar testes `freequency_sidebar_overflow_` no runner existente,
   além dos CP27/28. Medir baseline antes de afirmar ganho.
+
+### CP30-A — Dimensões por perfil (pendente de execução nativa)
+- [ ] Atualizar configuração legada: padrão e estreito herdam medidas
+  existentes, inclusive layouts com lateral recolhida/oculta.
+- [ ] Ajustar esquerda/direita separadamente em ambos os perfis, cruzar
+  limiar, reiniciar e verificar restauração dos quatro valores.
+- [ ] Diminuir espaço disponível e restaurar: limites temporários não
+  sobrescrevem preferências. Cancelar drag e mudar perfil durante drag.
+- [ ] Verificar monitor/DPI, maximizar/restaurar, fullscreen, somente
+  bandeja, quatro Quad Dock e altura constante da barra; áudio contínuo.
+- [ ] Executar os quatro testes `freequency_panel_memory_` adicionados
+  ao runner. CP30-B e estabilidade prolongada continuam pendentes.

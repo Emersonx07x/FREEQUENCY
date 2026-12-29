@@ -102,6 +102,9 @@ pub struct LayoutSettings {
     pub connect_shortcuts: ConnectShortcuts,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
+    /// Missing values inherit the existing widths until either profile is edited.
+    pub narrow_left_sidebar_width: Option<i32>,
+    pub narrow_right_sidebar_width: Option<i32>,
 }
 impl Default for LayoutSettings {
     fn default() -> Self {
@@ -113,10 +116,65 @@ impl Default for LayoutSettings {
             connect_shortcuts: ConnectShortcuts::default(),
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
+            narrow_left_sidebar_width: None,
+            narrow_right_sidebar_width: None,
         }
     }
 }
 impl LayoutSettings {
+    /// Logical GTK widths, with legacy settings as the initial values of both profiles.
+    pub fn sidebar_widths(&self, narrow: bool) -> (i32, i32) {
+        let left = if narrow {
+            self.narrow_left_sidebar_width.unwrap_or(self.preferred_left_sidebar_width)
+        } else {
+            self.preferred_left_sidebar_width
+        };
+        let right = if narrow {
+            self.narrow_right_sidebar_width.unwrap_or(self.preferred_right_sidebar_width)
+        } else {
+            self.preferred_right_sidebar_width
+        };
+        (left.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH),
+         right.clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH))
+    }
+
+    /// Save only the explicitly resized side. Snapshot the old shared value
+    /// before the first default-profile change, so a legacy narrow profile is
+    /// not resized as a side effect.
+    pub fn set_left_sidebar_width(&mut self, narrow: bool, requested: i32) -> bool {
+        let width = requested.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH);
+        if self.sidebar_widths(narrow).0 == width {
+            return false;
+        }
+        if narrow {
+            self.narrow_left_sidebar_width = Some(width);
+        } else {
+            let previous = self.sidebar_widths(true).0;
+            if self.narrow_left_sidebar_width.is_none() {
+                self.narrow_left_sidebar_width = Some(previous);
+            }
+            self.preferred_left_sidebar_width = width;
+        }
+        true
+    }
+
+    pub fn set_right_sidebar_width(&mut self, narrow: bool, requested: i32) -> bool {
+        let width = requested.clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH);
+        if self.sidebar_widths(narrow).1 == width {
+            return false;
+        }
+        if narrow {
+            self.narrow_right_sidebar_width = Some(width);
+        } else {
+            let previous = self.sidebar_widths(true).1;
+            if self.narrow_right_sidebar_width.is_none() {
+                self.narrow_right_sidebar_width = Some(previous);
+            }
+            self.preferred_right_sidebar_width = width;
+        }
+        true
+    }
+
     pub fn sanitize(&mut self) {
         self.narrow_threshold = self
             .narrow_threshold
@@ -127,6 +185,10 @@ impl LayoutSettings {
         self.preferred_right_sidebar_width = self
             .preferred_right_sidebar_width
             .clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH);
+        self.narrow_left_sidebar_width = self.narrow_left_sidebar_width
+            .map(|width| width.clamp(MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH));
+        self.narrow_right_sidebar_width = self.narrow_right_sidebar_width
+            .map(|width| width.clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH));
     }
 }
 
@@ -1461,4 +1523,48 @@ mod freequency_connect_tests {
         let all = ConnectShortcuts { controller: true, casting: true, rooms: true };
         assert!(!all.has_grouped());
     }
+    #[test]
+    fn freequency_panel_memory_legacy_widths_and_independent_profile_changes() {
+        let mut old = serde_json::to_value(LayoutSettings {
+            preferred_left_sidebar_width: 270,
+            preferred_right_sidebar_width: 420,
+            ..Default::default()
+        }).unwrap();
+        old.as_object_mut().unwrap().remove("narrow_left_sidebar_width");
+        old.as_object_mut().unwrap().remove("narrow_right_sidebar_width");
+        let mut settings: LayoutSettings = serde_json::from_value(old).unwrap();
+        assert_eq!(settings.sidebar_widths(false), (270, 420));
+        assert_eq!(settings.sidebar_widths(true), (270, 420));
+        assert!(!settings.set_left_sidebar_width(false, 270));
+        assert_eq!(settings.narrow_left_sidebar_width, None);
+        assert!(settings.set_left_sidebar_width(false, 330));
+        assert_eq!(settings.sidebar_widths(false), (330, 420));
+        assert_eq!(settings.sidebar_widths(true), (270, 420));
+        assert!(settings.set_right_sidebar_width(true, 300));
+        assert_eq!(settings.sidebar_widths(false), (330, 420));
+        assert_eq!(settings.sidebar_widths(true), (270, 300));
+        assert!(settings.set_right_sidebar_width(false, 470));
+        assert!(settings.set_left_sidebar_width(true, 220));
+        assert_eq!(settings.sidebar_widths(false), (330, 470));
+        assert_eq!(settings.sidebar_widths(true), (220, 300));
+        let restored: LayoutSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored, settings);
+    }
+
+    #[test]
+    fn freequency_panel_memory_sanitizes_each_side_without_changing_modes() {
+        let mut settings = LayoutSettings {
+            narrow_left_sidebar_width: Some(-1),
+            narrow_right_sidebar_width: Some(i32::MAX),
+            ..Default::default()
+        };
+        let default_profile = settings.default_profile.clone();
+        let narrow_profile = settings.narrow_profile.clone();
+        settings.sanitize();
+        assert_eq!(settings.sidebar_widths(true), (MIN_LEFT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH));
+        assert_eq!(settings.default_profile, default_profile);
+        assert_eq!(settings.narrow_profile, narrow_profile);
+        assert_eq!(settings.sidebar_widths(false), (DEFAULT_LEFT_SIDEBAR_WIDTH, DEFAULT_RIGHT_SIDEBAR_WIDTH));
+    }
+
 }

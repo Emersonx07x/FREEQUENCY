@@ -419,6 +419,8 @@ const STATE: &[&str] = &[
     "/kept_room",
     "/layout/preferred_left_sidebar_width",
     "/layout/preferred_right_sidebar_width",
+    "/layout/narrow_left_sidebar_width",
+    "/layout/narrow_right_sidebar_width",
     "/library_lists",
     "/lyrics_cache_prompt_dismissed",
     "/lyrics_provider_settings_version",
@@ -804,6 +806,27 @@ mod tests {
         ).unwrap()).unwrap();
         assert!(state["layout"].get("connect_shortcuts").is_none());
         assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
+    fn freequency_panel_memory_profile_widths_round_trip_as_local_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "layout": {
+                "preferred_left_sidebar_width": 330,
+                "preferred_right_sidebar_width": 450,
+                "narrow_left_sidebar_width": 220,
+                "narrow_right_sidebar_width": 300
+            }
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert_eq!(state["layout"]["narrow_left_sidebar_width"], 220);
+        assert_eq!(state["layout"]["narrow_right_sidebar_width"], 300);
     }
 
     #[test]

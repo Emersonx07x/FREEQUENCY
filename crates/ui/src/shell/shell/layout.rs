@@ -256,6 +256,12 @@ pub(crate) enum ActiveLayoutProfile {
     Narrow,
 }
 
+impl ActiveLayoutProfile {
+    pub(crate) fn is_narrow(self) -> bool {
+        self == Self::Narrow
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ResolvedLeftSidebarMode {
     Full,
@@ -364,7 +370,7 @@ fn resolve_layout_for_profile(
         LeftSidebarMode::Compact => ResolvedLeftSidebarMode::Compact,
         LeftSidebarMode::Hidden => ResolvedLeftSidebarMode::Hidden,
     };
-    let preferred_left_width = settings.preferred_left_sidebar_width;
+    let (preferred_left_width, preferred_right_width) = settings.sidebar_widths(profile.is_narrow());
     let mut left_sidebar_width =
         configured_sidebar_width(configured.left_sidebar, preferred_left_width);
     let mut right_sidebar = configured.right_sidebar;
@@ -382,7 +388,7 @@ fn resolve_layout_for_profile(
                 - left_separator_width
                 - MIN_USEFUL_MAIN_WIDTH
                 - RIGHT_PANE_SEPARATOR_WIDTH;
-            fitted_right_sidebar_width(available, settings.preferred_right_sidebar_width)
+            fitted_right_sidebar_width(available, preferred_right_width)
         };
         if let Some(width) = fit_right(left_sidebar, left_sidebar_width) {
             right_sidebar_width = width;
@@ -482,11 +488,11 @@ fn resolve_layout_with_drag_previews(
     right_drag_width: Option<i32>,
 ) -> ResolvedLayout {
     let mut settings = settings.clone();
+    let active_profile = resolve_layout(&settings, window_width).profile;
     if let Some(right_drag_width) = right_drag_width {
-        settings.preferred_right_sidebar_width = right_drag_width;
+        settings.set_right_sidebar_width(active_profile.is_narrow(), right_drag_width);
     }
     if let Some(left_drag) = left_drag {
-        let active_profile = resolve_layout(&settings, window_width).profile;
         let profile = match active_profile {
             ActiveLayoutProfile::Default => &mut settings.default_profile,
             ActiveLayoutProfile::Narrow => &mut settings.narrow_profile,
@@ -495,7 +501,7 @@ fn resolve_layout_with_drag_previews(
         if left_drag.hide_right {
             profile.right_sidebar = RightSidebarMode::Hidden;
         }
-        settings.preferred_left_sidebar_width = left_drag.width;
+        settings.set_left_sidebar_width(active_profile.is_narrow(), left_drag.width);
     }
     settings.sanitize();
     resolve_layout(&settings, window_width)
@@ -540,6 +546,10 @@ pub(crate) fn route_content_width(shell: &Shell) -> i32 {
 }
 
 impl Shell {
+    pub(crate) fn active_layout_profile(&self) -> ActiveLayoutProfile {
+        resolve_layout(&self.settings.current.borrow().layout, self.layout_width()).profile
+    }
+
     pub(crate) fn left_sidebar_mode(&self) -> ResolvedLeftSidebarMode {
         if self.navigation_view.split_view.is_collapsed() {
             ResolvedLeftSidebarMode::Hidden
@@ -693,7 +703,7 @@ impl Shell {
                 .current
                 .borrow()
                 .layout
-                .preferred_left_sidebar_width
+                .sidebar_widths(resolved.profile.is_narrow()).0
         } else {
             left_width
         };
@@ -1040,12 +1050,9 @@ impl Shell {
             return allocated_width.clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH);
         }
 
-        self.settings
-            .current
-            .borrow()
-            .layout
-            .preferred_right_sidebar_width
-            .clamp(MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH)
+        let settings = self.settings.current.borrow();
+        let profile = resolve_layout(&settings.layout, self.layout_width()).profile;
+        settings.layout.sidebar_widths(profile.is_narrow()).1
     }
 
     pub(crate) fn preview_left_sidebar_width(&self, width: i32) {
@@ -1087,6 +1094,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
     let live_mode = Rc::new(Cell::new(LeftSidebarMode::Compact));
     let live_hide_right = Rc::new(Cell::new(false));
     let active = Rc::new(Cell::new(false));
+    let start_profile = Rc::new(Cell::new(None::<ActiveLayoutProfile>));
     let drag = gtk::GestureDrag::new();
     drag.set_button(1);
     drag.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -1097,8 +1105,10 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
     let drag_live_mode = Rc::clone(&live_mode);
     let drag_live_hide_right = Rc::clone(&live_hide_right);
     let drag_active = Rc::clone(&active);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_begin(move |gesture, start_x, start_y| {
         drag_active.set(false);
+        drag_profile.set(None);
         drag_shell.clear_left_sidebar_drag_preview();
         let handle = &drag_shell.navigation_view.left_resize_handle;
         let handle_start = f64::from(handle.margin_start());
@@ -1115,6 +1125,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         }
 
         drag_active.set(true);
+        drag_profile.set(Some(drag_shell.active_layout_profile()));
         gesture.set_state(gtk::EventSequenceState::Claimed);
         let width = resolve_layout(
             &drag_shell.settings.current.borrow().layout,
@@ -1139,8 +1150,15 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
     let drag_live_mode = Rc::clone(&live_mode);
     let drag_live_hide_right = Rc::clone(&live_hide_right);
     let drag_active = Rc::clone(&active);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_update(move |gesture, offset_x, _| {
         if !drag_active.get() {
+            return;
+        }
+        if drag_profile.get() != Some(drag_shell.active_layout_profile()) {
+            drag_active.set(false);
+            drag_profile.set(None);
+            drag_shell.clear_left_sidebar_drag_preview();
             return;
         }
         gesture.set_state(gtk::EventSequenceState::Claimed);
@@ -1188,8 +1206,13 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
     let drag_live_mode = Rc::clone(&live_mode);
     let drag_live_hide_right = Rc::clone(&live_hide_right);
     let drag_active = Rc::clone(&active);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_end(move |_, _, _| {
         if !drag_active.replace(false) {
+            return;
+        }
+        if drag_profile.take() != Some(drag_shell.active_layout_profile()) {
+            drag_shell.clear_left_sidebar_drag_preview();
             return;
         }
         let end_mode = drag_live_mode.get();
@@ -1212,6 +1235,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
     let cancel_shell = Rc::clone(shell);
     let cancel_active = Rc::clone(&active);
     drag.connect_cancel(move |_, _| {
+        start_profile.set(None);
         if cancel_active.replace(false) {
             cancel_shell.clear_left_sidebar_drag_preview();
         }
@@ -1235,6 +1259,7 @@ fn left_sidebar_drag_changed(
 
 fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
     let drag_start_width = Rc::new(Cell::new(None));
+    let start_profile = Rc::new(Cell::new(None::<ActiveLayoutProfile>));
     let drag_last_offset = Rc::new(Cell::new(0.0));
     let drag_exact_width = Rc::new(Cell::new(None::<f64>));
     let position_shell = Rc::clone(shell);
@@ -1256,8 +1281,10 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
     let drag_offset = Rc::clone(&drag_last_offset);
     let drag_exact = Rc::clone(&drag_exact_width);
     let drag_shell = Rc::clone(shell);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_begin(move |gesture, start_x, start_y| {
         drag_start.set(None);
+        drag_profile.set(None);
         drag_offset.set(0.0);
         drag_exact.set(None);
         if drag_shell.layout_state.right_drag_width.take().is_some() {
@@ -1280,6 +1307,7 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
         gesture.set_state(gtk::EventSequenceState::Claimed);
         let width = drag_shell.current_right_sidebar_width();
         drag_start.set(Some(width));
+        drag_profile.set(Some(drag_shell.active_layout_profile()));
         drag_exact.set(Some(f64::from(width)));
         drag_shell.layout_state.right_drag_width.set(Some(width));
     });
@@ -1287,10 +1315,19 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
     let drag_offset = Rc::clone(&drag_last_offset);
     let drag_exact = Rc::clone(&drag_exact_width);
     let drag_shell = Rc::clone(shell);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_update(move |_, offset_x, _| {
         let Some(_start_width) = drag_start.get() else {
             return;
         };
+        if drag_profile.get() != Some(drag_shell.active_layout_profile()) {
+            drag_start.set(None);
+            drag_profile.set(None);
+            drag_exact.set(None);
+            drag_shell.layout_state.right_drag_width.set(None);
+            drag_shell.update_layout();
+            return;
+        }
         let previous_offset = drag_offset.replace(offset_x);
         let current_width = drag_exact.get().unwrap_or_else(|| {
             f64::from(
@@ -1323,6 +1360,7 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
     let drag_end_start = Rc::clone(&drag_start_width);
     let drag_end_exact = Rc::clone(&drag_exact_width);
     let drag_end_shell = Rc::clone(shell);
+    let drag_profile = Rc::clone(&start_profile);
     drag.connect_drag_end(move |_, _, _| {
         drag_end_exact.set(None);
         let Some(start_width) = drag_end_start.take() else {
@@ -1333,7 +1371,9 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
             .right_drag_width
             .take()
             .unwrap_or(start_width);
-        if end_width != start_width {
+        if drag_profile.take() == Some(drag_end_shell.active_layout_profile())
+            && end_width != start_width
+        {
             drag_end_shell.save_preferred_right_sidebar_width(end_width);
         }
         drag_end_shell.update_layout();
@@ -1342,6 +1382,7 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
     let cancel_exact = Rc::clone(&drag_exact_width);
     let cancel_shell = Rc::clone(shell);
     drag.connect_cancel(move |_, _| {
+        start_profile.set(None);
         cancel_exact.set(None);
         if cancel_start.take().is_some() {
             cancel_shell.layout_state.right_drag_width.set(None);
@@ -1853,7 +1894,7 @@ mod tests {
     }
 
     #[test]
-    fn layout_uses_global_widths_with_profile_presentation() {
+    fn layout_inherits_legacy_widths_with_profile_presentation() {
         let mut settings = LayoutSettings::default();
         settings.default_profile.left_sidebar = LeftSidebarMode::Compact;
         settings.default_profile.right_sidebar = RightSidebarMode::Visible;
@@ -1877,4 +1918,31 @@ mod tests {
                 - RIGHT_PANE_SEPARATOR_WIDTH
         );
     }
+    #[test]
+    fn freequency_panel_memory_layout_resolves_saved_widths_without_cross_profile_writes() {
+        let mut settings = LayoutSettings {
+            narrow_threshold: 1600,
+            ..Default::default()
+        };
+        settings.narrow_profile.left_sidebar = LeftSidebarMode::Full;
+        assert!(settings.set_left_sidebar_width(false, 330));
+        assert!(settings.set_right_sidebar_width(false, 450));
+        assert!(settings.set_left_sidebar_width(true, 220));
+        assert!(settings.set_right_sidebar_width(true, 320));
+        let wide = resolve_layout(&settings, 1920);
+        assert_eq!(wide.profile, ActiveLayoutProfile::Default);
+        assert_eq!((wide.left_sidebar_width, wide.right_sidebar_width), (330, 450));
+        let narrow = resolve_layout(&settings, 1440);
+        assert_eq!(narrow.profile, ActiveLayoutProfile::Narrow);
+        assert_eq!((narrow.left_sidebar_width, narrow.right_sidebar_width), (220, 320));
+        let old = settings.clone();
+        let preview = resolve_layout_with_drag_previews(&settings, 1440, None, Some(350));
+        assert_eq!((preview.left_sidebar_width, preview.right_sidebar_width), (220, 350));
+        assert_eq!(settings, old);
+        let constrained = resolve_layout(&settings, 800);
+        assert!(constrained.main_width >= MIN_USEFUL_MAIN_WIDTH);
+        assert_eq!(resolve_layout(&settings, 1920), wide);
+        assert_eq!(resolve_layout(&settings, 1440), narrow);
+    }
+
 }

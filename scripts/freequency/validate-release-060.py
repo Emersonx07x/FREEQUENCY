@@ -1944,3 +1944,28 @@ for test in ("freequency_sidebar_overflow_minimum_is_bounded_not_a_maximum",
              "freequency_sidebar_overflow_restored_offset_clamps_to_native_range"):
     assert test in tree
 print("PASS: CP29 adaptive inline minimum/natural layout, fixed brand, independent native scrolling and bounded restoration; GTK/Windows allocation tests pending.")
+
+# CP30-A: legacy widths are inherited, then persisted per profile and side.
+panel_persistence = read("crates/ui/src/preferences/preferences/persistence.rs")
+local_state = settings_file.split("const STATE: &[&str] = &[", 1)[1].split("];", 1)[0]
+for side in ("left", "right"):
+    assert f"pub narrow_{side}_sidebar_width: Option<i32>" in layout_settings
+    assert f"narrow_{side}_sidebar_width: None" in layout_settings
+    assert f'"/layout/narrow_{side}_sidebar_width"' in local_state
+    assert f"pub fn set_{side}_sidebar_width" in layout_settings
+    assert f"settings.set_{side}_sidebar_width(active_profile.is_narrow()" in layout
+    assert f"settings.layout.set_{side}_sidebar_width(" in panel_persistence
+assert "settings.sidebar_widths(profile.is_narrow())" in layout
+assert layout.count("drag_profile.get() != Some(drag_shell.active_layout_profile())") == 2
+assert "drag_profile.take() != Some(drag_shell.active_layout_profile())" in layout
+assert "drag_profile.take() == Some(drag_end_shell.active_layout_profile())" in layout
+for test, source in (
+    ("freequency_panel_memory_legacy_widths_and_independent_profile_changes", layout_settings),
+    ("freequency_panel_memory_sanitizes_each_side_without_changing_modes", layout_settings),
+    ("freequency_panel_memory_profile_widths_round_trip_as_local_state", settings_file),
+    ("freequency_panel_memory_layout_resolves_saved_widths_without_cross_profile_writes", layout),
+):
+    assert test in source
+assert "run_filter rufin-core freequency_panel_memory_" in test_runner
+assert "run_filter ui freequency_panel_memory_" in test_runner
+print("PASS: CP30-A independent profile widths, legacy inheritance, local state and gesture guards; Rust/Windows checks pending.")

@@ -180,14 +180,7 @@ impl Shell {
                     changed = true;
                 }
                 if mode == LeftSidebarMode::Full {
-                    let width = width.clamp(
-                        rufin_core::settings::MIN_LEFT_SIDEBAR_WIDTH,
-                        rufin_core::settings::MAX_LEFT_SIDEBAR_WIDTH,
-                    );
-                    if settings.layout.preferred_left_sidebar_width != width {
-                        settings.layout.preferred_left_sidebar_width = width;
-                        changed = true;
-                    }
+                    changed |= settings.layout.set_left_sidebar_width(active_profile.is_narrow(), width);
                 }
                 changed
             });
@@ -195,17 +188,9 @@ impl Shell {
     }
 
     pub(crate) fn save_preferred_right_sidebar_width(&self, width: i32) {
-        self.settings
-            .update_app_settings("right sidebar width", |settings| {
-                let width = width.clamp(
-                    rufin_core::settings::MIN_RIGHT_SIDEBAR_WIDTH,
-                    rufin_core::settings::MAX_RIGHT_SIDEBAR_WIDTH,
-                );
-                if settings.layout.preferred_right_sidebar_width == width {
-                    return false;
-                }
-                settings.layout.preferred_right_sidebar_width = width;
-                true
-            });
+        let profile = resolve_layout(&self.settings.current.borrow().layout, self.layout_width()).profile;
+        self.settings.update_app_settings("right sidebar width", |settings| {
+            settings.layout.set_right_sidebar_width(profile.is_narrow(), width)
+        });
     }
 }

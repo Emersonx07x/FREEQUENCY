@@ -755,3 +755,22 @@ uma causa única comprovada no Windows.
   direitos, Quad Dock, gates atualizador/Vinil. Sem build, instalador,
   CI, release ou push. Próximo CP30 memória/geometria/DPI e testes
   de integração de bandeja e restauração; BUG-050-011 continua bloqueante.
+
+### CP30-A — Adaptive Panel Memory: dimensões por perfil (29/12/2026)
+
+- Perfis existentes padrão/estreito mantêm larguras independentes para
+  cada lateral, em pixels lógicos GTK. As configurações antigas são
+  herdadas por ambos; a primeira alteração explícita preserva o valor
+  anterior para o outro perfil. Limites existentes permanecem válidos.
+- Persistência no arquivo de estado local; sem modificar escolhas de
+  visibilidade ou renomear perfis. A resolução e as prévias de resize
+  consultam o perfil ativo; falta de espaço não grava dimensões reduzidas.
+  A mudança de perfil durante um gesto cancela a prévia/commit para evitar
+  gravação no contexto incorreto. Sem mudanças no DSP/Playback Bar/Quad Dock.
+- Fonte, 16 grupos 0.3.0, 74 grupos 0.6.0, sintaxe do runner e diff
+  verificados. Quatro testes Rust novos preparados, não executados
+  (toolchain ausente); integração GTK/DPI/bandeja e estabilidade Windows
+  pendentes. CP30-B permanece aberto: memória de rolagem/ocorrência por
+  fonte e perfil, restauração e integração de geometria/DPI.
+- Sem build, instalador, CI, push ou release. BUG-050-011, atualizador e
+  Vinil conservam bloqueios; não há novas medições de desempenho.

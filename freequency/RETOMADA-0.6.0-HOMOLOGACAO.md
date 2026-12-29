@@ -143,3 +143,9 @@ de escopo e não foi editado nesta ação.
   restaurado após alocação. Fonte/73 grupos estáticos; Rust e Windows
   pendentes. Próximo CP30 integração Adaptive Panel Memory, geometria/DPI.
   Sem build/push, atualizador/Vinil e BUG-050-011 mantêm bloqueios.
+- CP30-A: larguras independentes por lateral/perfil padrão ou estreito,
+  migração herdada, estado local e guardas de gesto em troca de perfil.
+  Fonte/74 grupos estáticos; quatro testes Rust preparados e não
+  executados, Windows pendente. Próximo CP30-B: memória de rolagem por
+  fonte/perfil, âncora por ocorrência, integração DPI/bandeja/restauração.
+  Sem build/push; bloqueios anteriores preservados.

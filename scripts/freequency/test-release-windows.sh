@@ -30,6 +30,8 @@ run_filter rufin-core freequency_shortcut_titles_
 run_filter rufin-core freequency_shortcut_dock_
 run_filter rufin-core every_default_parses_and_no_two_actions_share_a_default
 run_filter rufin-core freequency_sidebar_
+run_filter rufin-core freequency_panel_memory_
+run_filter ui freequency_panel_memory_
 run_filter ui freequency_sidebar_
 run_filter library freequency_sidebar_
 run_filter ui freequency_panel_edge_
