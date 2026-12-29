@@ -115,8 +115,11 @@ pub struct PastQueue {
 #[derive(Clone, Debug, Default)]
 pub struct QueueUpdate {
     /// A new queue takes the place of the saved one, which stays as a past queue when
-    /// something of it sounded.
+    /// something of it sounded, or tuning into radio must preserve a musical queue.
     pub replace: bool,
+    /// This replacement started with a live station. Retain the transition even if
+    /// more entries are added before the Store consumes the update.
+    pub station_tune: bool,
     /// With `replace`: what was still to save of the queue this one replaces, with where it
     /// stopped.
     pub before: Option<Box<QueueUpdate>>,
@@ -715,13 +718,32 @@ async fn forget_queue_on(connection: &mut sqlx::SqliteConnection, queue: i64) ->
 
 /// Another queue takes the place of the saved one: how many entries it held. It stays as a
 /// past queue when something of it sounded, in place of an earlier one out of the same
-/// context, and the oldest past queues beyond the limit leave.
-async fn retire_queue_on(connection: &mut sqlx::SqliteConnection) -> LibraryResult<u64> {
+/// context, and the oldest past queues beyond the limit leave. Tuning into a station also
+/// retains the most recent musical queue even if nothing of it sounded yet.
+async fn retire_queue_on(
+    connection: &mut sqlx::SqliteConnection,
+    into_station: bool,
+) -> LibraryResult<u64> {
     let Some((queue, played, entries)) = sqlx::query_as::<_, (i64, bool, i64)>("SELECT queue_key,played,(SELECT count(*) FROM queue_entries entry WHERE entry.queue_key=queues.queue_key) FROM queues ORDER BY queue_key DESC LIMIT 1")
         .fetch_optional(&mut *connection).await? else {
         return Ok(0);
     };
-    if !played || entries == 0 {
+    // Keep the latest musical queue in the existing bounded history while tuning
+    // stations. Station occurrences use a reserved media URI, not the provenance
+    // of a generated music mix. Mixed queues also contain recoverable music.
+    let protected = if into_station {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT q.queue_key FROM queues q WHERE EXISTS (
+                SELECT 1 FROM queue_entries e JOIN tracks t USING(track_key)
+                WHERE e.queue_key=q.queue_key AND t.media_uri NOT GLOB 'rufin:station/*'
+            ) ORDER BY q.queue_key DESC LIMIT 1",
+        )
+        .fetch_optional(&mut *connection)
+        .await?
+    } else {
+        None
+    };
+    if (!played && protected != Some(queue)) || entries == 0 {
         forget_queue_on(connection, queue).await?;
         return Ok(entries as u64);
     }
@@ -735,8 +757,21 @@ async fn retire_queue_on(connection: &mut sqlx::SqliteConnection) -> LibraryResu
     .bind(context)
     .execute(&mut *connection)
     .await?;
-    let gone = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!("SELECT queue_key FROM queues WHERE queue_key<>?1 AND context_key=?2 UNION SELECT queue_key FROM (SELECT queue_key FROM queues ORDER BY queue_key DESC LIMIT -1 OFFSET {QUEUE_HISTORY_LIMIT})")))
-        .bind(queue).bind(context).fetch_all(&mut *connection).await?;
+    // Reserve one slot for the protected queue; keep the normal cap and context
+    // deduplication for all other queues.
+    let reserved = if protected.is_some() { 1 } else { 0 };
+    let offset = (QUEUE_HISTORY_LIMIT - reserved) as i64;
+    let gone = sqlx::query_scalar::<_, i64>(
+        "SELECT queue_key FROM queues WHERE queue_key<>?1 AND context_key=?2 AND queue_key IS NOT ?3
+         UNION SELECT queue_key FROM (SELECT queue_key FROM queues WHERE queue_key IS NOT ?3
+             ORDER BY queue_key DESC LIMIT -1 OFFSET ?4)",
+    )
+    .bind(queue)
+    .bind(context)
+    .bind(protected)
+    .bind(offset)
+    .fetch_all(&mut *connection)
+    .await?;
     for queue in gone {
         forget_queue_on(connection, queue).await?;
     }
@@ -840,7 +875,20 @@ async fn apply_one_queue_update_on(
 ) -> LibraryResult<(u64, bool)> {
     let mut changed = 0;
     if update.replace {
-        changed += retire_queue_on(connection).await?;
+        let into_station = if update.station_tune {
+            true
+        } else if update.entries.len() == 1 {
+            // Also cover direct queue saves/restores that do not pass through Sequence.
+            let (entry, _) = update.entries.values().next().expect("one entry");
+            let uri = sqlx::query_scalar::<_, String>("SELECT media_uri FROM tracks WHERE track_key=?1")
+                .bind(entry.track_key.raw())
+                .fetch_optional(&mut *connection)
+                .await?;
+            uri.as_deref().and_then(crate::station_stream).is_some()
+        } else {
+            false
+        };
+        changed += retire_queue_on(connection, into_station).await?;
         sqlx::query("INSERT INTO queues DEFAULT VALUES")
             .execute(&mut *connection)
             .await?;

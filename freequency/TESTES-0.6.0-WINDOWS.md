@@ -759,3 +759,16 @@ pendentes nesta etapa.
 - [ ] CP32-G2B (não aprovado): preservação da fila musical original ao
       entrar em rádio, alternar estações, retornar e reiniciar. Entrada em
       rádio atual ainda substitui fila: não marcar aprovada até corrigir.
+
+### CP32-G2B1 — Preservação de fila durante rádio (pendente Windows)
+- Entrar em rádio com fila musical nunca ouvida e outra já em andamento;
+  comparar IDs, ocorrências duplicadas, ordem normal/aleatória, seleção,
+  posição e repeat com o histórico. Não marcar a fila inédita como ouvida.
+- Alternar mais de 20 estações distintas reproduzidas e reiniciar; confirmar
+  a última fila musical no histórico e limite de 20. Repetir com atualização
+  agrupada e faixa enfileirada logo após sintonizar; validar salvamento direto.
+- Substituir fila musical inédita por outra normalmente: descarte original
+  preservado. Verificar a recuperação pela interface existente, sem prometer
+  retorno automático ou estado integral até CP32-G2B2 e homologação.
+- Filtro preparado: `cargo test --locked --release -p rufin-core --lib freequency_radio_queue_`.
+  Não executado; nenhuma compilação iniciada neste checkpoint.

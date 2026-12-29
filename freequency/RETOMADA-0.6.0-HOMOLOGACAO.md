@@ -258,3 +258,11 @@ de escopo e não foi editado nesta ação.
   de entrada em rádio ainda substitui a fila musical, logo preservação/
   retorno/persistência e aceites restantes continuam pendentes. Sem build,
   push ou release; atualizador e Vinil bloqueados.
+- CP32-G2B1: conservação da fila musical no histórico existente inclusive
+  antes de tocar; uma vaga protegida entre as 20 durante trocas de estações,
+  preservando deduplicação normal e sem migração. 91 grupos estáticos, 16
+  legados e consultas SQLite isoladas aprovados; três testes Rust preparados
+  não executados. CP32-G2B2: reconciliar retorno, estado e guardas com o
+  mecanismo de recuperação já existente. Rádio restante e homologação
+  Windows/GTK, BUG-050-011, baseline e estabilidade pendentes. Sem build,
+  push, instalador ou release; atualizador e Vinil continuam bloqueados.

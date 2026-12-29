@@ -227,3 +227,131 @@ async fn queue_save_coalesces_membership_order_and_latest_scalar_state() {
         &sequence.snapshot(),
     );
 }
+
+async fn tune_test_station(sequence: &mut Sequence, catalog: &Catalog, station: usize) {
+    let page = crate::playback::PlayRequest::from_input(
+        library::QueueLoad::media_uris(
+            [library::station_media_uri(&format!(
+                "https://radio.example.test/{station}"
+            ))],
+            library::QueueProvenance::Manual,
+        ),
+        library::QueuePlacement::Replace { anchor_index: 0 },
+    )
+    .prepare(catalog, false, 0)
+    .await
+    .unwrap();
+    sequence.add_page(page, library::QueueReorderTarget::End, true);
+}
+
+#[tokio::test]
+async fn freequency_radio_queue_unplayed_music_survives_history_limit_and_restart() {
+    const HISTORY_LIMIT: usize = 20;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("queue.sqlite3");
+    let catalog = Catalog::open(path.clone()).await.unwrap();
+    let mut sequence = Sequence::new();
+    let page = crate::playback::PlayRequest::from_input(
+        library::QueueLoad::media_uris(
+            ["https://example.test/a", "https://example.test/b", "https://example.test/a"]
+                .map(str::to_owned),
+            library::QueueProvenance::Manual,
+        ),
+        library::QueuePlacement::Replace { anchor_index: 0 },
+    )
+    .prepare(&catalog, false, 0)
+    .await
+    .unwrap();
+    sequence.add_page(page, library::QueueReorderTarget::End, true);
+    sequence.shuffle(true, 19);
+    sequence.advance_index(false);
+    sequence.set_repeat_mode(QueueRepeatMode::All);
+    sequence.set_progress_millis(42_000);
+    sequence.persist_state();
+    let expected = sequence.snapshot();
+    assert!(!expected.played);
+    assert_eq!(expected.entries.len(), 3);
+    // The first explicit tune and prior unsaved music share one Store transaction.
+    tune_test_station(&mut sequence, &catalog, 0).await;
+    let update = sequence.take_persistence().unwrap();
+    assert!(update.station_tune);
+    catalog.apply_queue_update(&update).await.unwrap();
+    let history = catalog.queue_history().await.unwrap();
+    assert_eq!(history.len(), 1);
+    let music = history[0].key;
+    assert_restored_state(&catalog.past_queue(music).await.unwrap(), &expected);
+    // Repeated played stations exercise both retirement and bounded eviction.
+    for station in 1..=HISTORY_LIMIT + 3 {
+        sequence.mark_played();
+        tune_test_station(&mut sequence, &catalog, station).await;
+        catalog
+            .apply_queue_update(&sequence.take_persistence().unwrap())
+            .await
+            .unwrap();
+    }
+    drop(catalog);
+    let reopened = Catalog::open(path).await.unwrap();
+    let history = reopened.queue_history().await.unwrap();
+    assert_eq!(history.len(), HISTORY_LIMIT);
+    assert!(history.iter().any(|queue| queue.key == music));
+    let restored = reopened.past_queue(music).await.unwrap();
+    assert_restored_state(&restored, &expected);
+    assert!(!restored.played);
+    assert_eq!(reopened.restore_queue(false).await.unwrap().entries.len(), 1);
+}
+
+#[tokio::test]
+async fn freequency_radio_queue_transition_survives_coalesced_append() {
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(directory.path().join("queue.sqlite3"))
+        .await
+        .unwrap();
+    let mut sequence = Sequence::new();
+    replace_queue(&mut sequence, &catalog, 0, 3).await;
+    let expected = sequence.snapshot();
+    // Coalescing can grow the station queue before it is written.
+    let mut previous = sequence.take_persistence().unwrap();
+    tune_test_station(&mut sequence, &catalog, 0).await;
+    let page = crate::playback::PlayRequest::from_input(
+        library::QueueLoad::media_uris(
+            ["https://example.test/added".to_owned()],
+            library::QueueProvenance::Manual,
+        ),
+        library::QueuePlacement::End,
+    )
+    .prepare(&catalog, false, 0)
+    .await
+    .unwrap();
+    sequence.add_page(page, library::QueueReorderTarget::End, false);
+    // Exercise QueueUpdate coalescing separately from the playback worker channel.
+    previous.coalesce(sequence.take_persistence().unwrap());
+    assert!(previous.station_tune);
+    assert_eq!(previous.entries.len(), 2);
+    catalog.apply_queue_update(&previous).await.unwrap();
+    let history = catalog.queue_history().await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_restored_state(&catalog.past_queue(history[0].key).await.unwrap(), &expected);
+}
+
+#[tokio::test]
+async fn freequency_radio_queue_direct_save_and_ordinary_replacement() {
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(directory.path().join("queue.sqlite3"))
+        .await
+        .unwrap();
+    let mut sequence = Sequence::new();
+    replace_queue(&mut sequence, &catalog, 0, 2).await;
+    catalog.save_queue(&sequence.snapshot()).await.unwrap();
+    replace_queue(&mut sequence, &catalog, 1, 3).await;
+    let expected = sequence.snapshot();
+    catalog.save_queue(&expected).await.unwrap();
+    assert!(catalog.queue_history().await.unwrap().is_empty());
+    // Direct save has no station_tune marker, so it must recognize the URI.
+    tune_test_station(&mut sequence, &catalog, 0).await;
+    catalog.save_queue(&sequence.snapshot()).await.unwrap();
+    let history = catalog.queue_history().await.unwrap();
+    assert_eq!(history.len(), 1);
+    let restored = catalog.past_queue(history[0].key).await.unwrap();
+    assert_restored_state(&restored, &expected);
+    assert!(!restored.played);
+}

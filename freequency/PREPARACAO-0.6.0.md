@@ -1168,3 +1168,19 @@ uma causa única comprovada no Windows.
   persistência existentes antes de concluir Radio Experience. Abas, histórico,
   filtros e reconhecimento condicional restantes a reconciliar. Sem build,
   push, instalador ou release; não antecipar 0.7.0.
+
+### CP32-G2B1 — Conservação da fila musical (candidato local)
+- A entrada em uma estação arquiva a última fila com músicas mesmo quando
+  ainda não reproduzida; não altera o indicador real de reprodução. A fila
+  retém IDs de ocorrência, ordem, ranks, posição, repeat, shuffle e contexto
+  pelo Store existente. Sem tabela, migração ou motor adicional.
+- Protege uma vaga do histórico existente de 20 filas durante trocas de
+  estação; preserva a deduplicação e o limite, a regra normal de descarte
+  fora de rádio e a persistência de estações já ouvidas. O marcador transitório
+  sobrevive ao agrupamento de atualizações; salvamento direto identifica a URI.
+- 91 grupos estáticos, 16 legados, fonte, shell e diff aprovados. Consultas
+  SQLite reais verificadas isoladamente (25 trocas, limite e deduplicação).
+  Três testes Rust preparados, não executados. A recuperação usa o histórico
+  de Filas existente; o comando de retorno e sua guarda contra troca tardia
+  ainda exigem CP32-G2B2. Não declarar homologação, estabilidade ou recuperação
+  integral no Windows. Sem build, push, instalador ou release.

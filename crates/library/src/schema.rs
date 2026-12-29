@@ -483,7 +483,7 @@ CREATE TABLE queues (
     progress_millis INTEGER NOT NULL DEFAULT 0 CHECK (progress_millis >= 0),
     repeat_mode TEXT NOT NULL DEFAULT 'none' CHECK (repeat_mode IN ('none', 'one', 'all')),
     shuffled INTEGER NOT NULL DEFAULT 0 CHECK (shuffled IN (0, 1)),
-    -- Something of it sounded: only such a queue is kept once another takes its place.
+    -- Something of it sounded; radio tuning can also retain an unplayed musical queue.
     played INTEGER NOT NULL DEFAULT 0 CHECK (played IN (0, 1)),
     -- When another queue took its place, in unix milliseconds.
     stopped_at INTEGER,

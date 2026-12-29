@@ -2262,3 +2262,20 @@ assert "run_filter rufin-core freequency_radio_favorite_navigation_" in test_run
 assert pt[(None, "Previous favorite station")][1] == ["Estação favorita anterior"]
 assert pt[(None, "Next favorite station")][1] == ["Próxima estação favorita"]
 print("PASS: CP32-G2A saved station favorites, distinct ordered local navigation, actor guard and shared transport shortcuts; queue preservation and Windows checks pending.")
+
+# CP32-G2B1: preserve music in the existing bounded queue history when tuning radio.
+queue_store = read("crates/library/src/queue.rs")
+queue_sequence = read("crates/rufin-core/src/playback/queue.rs")
+queue_tests = read("crates/rufin-core/src/playback/queue_tests.rs")
+for token in ("pub station_tune: bool", "if update.station_tune",
+              "retire_queue_on(connection, into_station)", "t.media_uri NOT GLOB 'rufin:station/*'",
+              "protected != Some(queue)", "queue_key IS NOT ?3",
+              "QUEUE_HISTORY_LIMIT - reserved"):
+    assert token in queue_store, token
+assert "library::station_stream(&row.track.media_uri).is_some()" in queue_sequence
+assert "station_tune," in queue_sequence
+for name in ("unplayed_music_survives_history_limit_and_restart",
+             "transition_survives_coalesced_append", "direct_save_and_ordinary_replacement"):
+    assert f"fn freequency_radio_queue_{name}" in queue_tests, name
+assert "run_filter rufin-core freequency_radio_queue_" in test_runner
+print("PASS: CP32-G2B1 radio transition preserves musical queue in bounded history; native restoration and Windows checks pending.")

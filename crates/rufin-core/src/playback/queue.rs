@@ -492,6 +492,11 @@ impl Sequence {
             return;
         }
         if replacing {
+            let station_tune = page.entries.len() == 1
+                && page.rows.iter().any(|row| {
+                    row.position == page.current_index
+                        && library::station_stream(&row.track.media_uri).is_some()
+                });
             let before = Some(self.stopped());
             self.played = false;
             self.members = HashMap::with_capacity(page.entries.len());
@@ -500,6 +505,7 @@ impl Sequence {
             self.rows.clear();
             self.dirty = Some(library::QueueUpdate {
                 replace: true,
+                station_tune,
                 before,
                 ..Default::default()
             });
