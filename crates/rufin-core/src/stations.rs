@@ -742,6 +742,42 @@ pub async fn page(owner: &SourceOwner, playback: &PlaybackOwner) -> Result<Radio
     })
 }
 
+/// Recent stations from the existing bounded queue history, never a second log.
+pub async fn station_history(catalog: &library::Catalog) -> Result<Vec<library::PastQueue>, String> {
+    let history = catalog.queue_history().await.map_err(string_error)?;
+    let keys = history.iter().filter_map(|row| row.track_key).collect::<Vec<_>>();
+    let uris = catalog.track_media_uris(&keys).await.map_err(string_error)?;
+    let stations = uris.into_iter().filter_map(|(key, uri)| {
+        library::station_stream(&uri).map(|_| key)
+    }).collect::<std::collections::HashSet<_>>();
+    Ok(history.into_iter().filter(|row| {
+        row.track_key.is_some_and(|key| stations.contains(&key))
+    }).collect())
+}
+
+/// Retune only the historical station, not any music that was queued beside it.
+pub async fn replay_station_history(
+    owner: &SourceOwner, playback: &PlaybackOwner, key: i64,
+) -> Result<(), String> {
+    let catalog = &owner.shared.catalog;
+    let queue = catalog.past_queue(key).await.map_err(string_error)?;
+    let index = queue.current_index.unwrap_or(0);
+    let entry = queue.order.get(index).and_then(|member| queue.entries.get(*member as usize))
+        .cloned().ok_or_else(|| localization::tr("This queue is no longer kept"))?;
+    let rows = catalog.queue_rows_for_entries(&[(index, entry)], &library::ReadCancellation::new())
+        .await.map_err(string_error)?;
+    let track = &rows.first().ok_or_else(|| localization::tr("This queue is no longer kept"))?.track;
+    let stream = library::station_stream(&track.media_uri)
+        .ok_or_else(|| localization::tr("This queue is no longer kept"))?;
+    let saved = catalog.stations().await.map_err(string_error)?;
+    let row = saved.iter().find(|row| same_stream(&row.stream_url, &stream));
+    let mut station = station_of(owner, row, &stream, None);
+    if row.is_none() && !track.metadata.title.is_empty() {
+        station.name = track.metadata.title.clone();
+    }
+    start(playback, &station, &stream)
+}
+
 /// Reads the stations of every server that keeps some into the Store. One that does not
 /// answer keeps its copy, and its error is the one answered.
 pub async fn refresh(owner: &SourceOwner) -> Result<(), String> {

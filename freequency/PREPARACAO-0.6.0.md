@@ -1184,3 +1184,21 @@ uma causa única comprovada no Windows.
   de Filas existente; o comando de retorno e sua guarda contra troca tardia
   ainda exigem CP32-G2B2. Não declarar homologação, estabilidade ou recuperação
   integral no Windows. Sem build, push, instalador ou release.
+
+### CP32-G2B2 / G3 — Rádio e reconhecimento (bloco integrado)
+- Retorno pela ação existente de Filas: resolução antes da troca e validação
+  de identidade/revisão no ator; preserva posição, ordem, shuffle e repetição
+  salvos, sem recriar o backend. Consumo do histórico na mesma transação que
+  persiste a fila restaurada. Falha ou resultado atrasado não deve apagar a
+  recuperação.
+- Página Rádio: Minhas rádios, Favoritas, Descobrir e Histórico; pesquisa e
+  gênero a partir de metadados existentes. Histórico usa a fila persistida
+  limitada, sem duplicar armazenamento; retomar sintoniza a estação.
+- Reconhecimento manual de rádio pelo painel existente: somente metadados
+  anunciados e correspondência local explícita; fonte e faixa revalidadas.
+  Não é reconhecimento acústico. País/idioma indisponíveis no modelo atual;
+  captura acústica e demais aceites condicionais não concluídos.
+- 93 grupos estáticos, 16 legados, fonte e diff aprovados. Novos testes Rust
+  preparados, execução nativa e homologação Windows pendentes. Sem build,
+  push, instalador ou release. Próximo bloco: editores e integração restante,
+  preservando bloqueios do atualizador e do Vinil.

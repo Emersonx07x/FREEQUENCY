@@ -877,6 +877,42 @@ impl Player {
         Ok(())
     }
 
+    /// Restore a past queue from local radio without replacing the audio backend.
+    /// The revision and source are checked at the actor, after stream preparation.
+    pub(super) fn restore_station_history(
+        &mut self,
+        expected: &CurrentMediaId,
+        revision: u64,
+        key: i64,
+        queue: library::QueueRestore,
+        stream: PreparedStream,
+        sound: Option<Sound>,
+        playing: bool,
+        sample: &ClockSample,
+    ) -> Result<bool, SequenceError> {
+        if !self.can_step_station(expected)
+            || self.sequence.revision() != revision
+            || self.external.is_some()
+            || self.following.is_some()
+            || self.pending_hydration.is_some()
+        {
+            return Ok(false);
+        }
+        let sequence = Sequence::from_window(queue, revision + 1, self.sequence.next_id())?;
+        if sequence.selected().is_none() {
+            return Err(SequenceError::MissingSelectedEntry);
+        }
+        self.cancel_candidate_tasks(false);
+        self.deferred_queue.clear();
+        self.stop_queue_run(sample);
+        self.stop_leaving();
+        self.queue_transport = None;
+        self.restored_paused = false;
+        self.adopt_sequence(sequence, stream, sound, playing);
+        self.sequence.consume_restored_history(key);
+        Ok(true)
+    }
+
     fn adopt_sequence(
         &mut self,
         sequence: Sequence,

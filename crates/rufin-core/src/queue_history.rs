@@ -354,10 +354,24 @@ pub async fn restore(products: &ProductHandles, id: HistoryId) -> Result<(), Str
 async fn bring_back(products: &ProductHandles, id: HistoryId, playing: bool) -> Result<(), String> {
     match id {
         HistoryId::Queue { key } => {
+            // Capture the source before any asynchronous lookup. Only this local live
+            // source may be replaced by the delayed return.
+            let radio_return = products.playback.holds_own_queue().then(|| {
+                let projection = products.playback.current_projection()?;
+                let media = projection.view.transport.current.as_ref()?;
+                media.live.as_ref()?;
+                Some((media.id.clone(), projection.view.queue.revision))
+            }).flatten();
             let mut queue =
                 (products.library.past_queue(key).await).map_err(|error| error.to_string())?;
             if queue.entries.is_empty() {
                 return Err(tr("This queue is no longer kept"));
+            }
+            if let Some((expected, revision)) = radio_return {
+                if products.playback.restore_station_history(expected, revision, key, queue, playing).await? {
+                    return Ok(());
+                }
+                return Err(tr("Playback changed before the queue could be restored"));
             }
             if !products.playback.holds_own_queue() {
                 let entries = (queue.order.iter())

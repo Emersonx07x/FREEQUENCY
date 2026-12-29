@@ -243,6 +243,22 @@ impl Playback {
             player.adopt_local(queue, stream, sound, playing, listen, backend, sample)
         })
     }
+    pub(crate) fn restore_station_history(
+        &self,
+        expected: playback::CurrentMediaId,
+        revision: u64,
+        key: i64,
+        queue: library::QueueRestore,
+        stream: PreparedStream,
+        sound: Option<super::joins::Sound>,
+        playing: bool,
+    ) -> PlaybackResult<bool> {
+        self.request(move |player, sample| {
+            Ok(player.restore_station_history(
+                &expected, revision, key, queue, stream, sound, playing, sample,
+            )?)
+        })
+    }
     pub(crate) fn current_listen(&self) -> PlaybackResult<Option<ContinuedListen>> {
         self.request(|player, sample| Ok(player.current_listen(sample)))
     }

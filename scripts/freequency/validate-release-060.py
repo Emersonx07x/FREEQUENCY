@@ -611,7 +611,7 @@ for ident in ('recognition_brand_button', 'recognition_rail_button'):
 assert navigation_ui.find(".//object[@id='recognition_rail_button']/property[@name='height-request']").text == "48"
 for token in (
     'shell.settings.current.borrow().no_third_parties()',
-    'if state.running.borrow().is_some()', 'spawn_blocking(move || identify_external_sessions',
+    'if state.running.borrow().is_some()', 'spawn_blocking(move || {', 'identify_external_sessions(&worker_cancel)',
     'cancel.store(true, Ordering::Relaxed)', 'Arc::ptr_eq(current, &cancel)',
     'Rc::ptr_eq(&old, &current)', 'if blocked(&shell)', 'panel.clear_results()',
     'shell.search_session.set_mode(library::SearchMode::Title)',
@@ -2279,3 +2279,37 @@ for name in ("unplayed_music_survives_history_limit_and_restart",
     assert f"fn freequency_radio_queue_{name}" in queue_tests, name
 assert "run_filter rufin-core freequency_radio_queue_" in test_runner
 print("PASS: CP32-G2B1 radio transition preserves musical queue in bounded history; native restoration and Windows checks pending.")
+
+# CP32-G2B2: local radio history return, guarded adoption and transactional consumption.
+continuation = read("crates/rufin-core/src/playback/continuation.rs")
+history = read("crates/rufin-core/src/queue_history.rs")
+assert "restore_station_history(expected, revision, key, queue, playing)" in history
+assert "projection.view.queue.revision" in history
+assert "prepare_adoption_stream(row, request, None).await?" in continuation
+assert "active.restore_station_history(expected, revision, key, queue, stream, sound, playing)" in continuation
+assert "self.sequence.revision() != revision" in radio_state
+assert "self.sequence.consume_restored_history(key)" in radio_state
+assert "pub restored_history: Option<i64>" in queue_store
+assert "restored < queue" in queue_store
+assert "freequency_radio_queue_history_consumed_only_with_replacement_saved" in queue_tests
+assert "freequency_radio_queue_restore_rejects_stale_and_keeps_backend_and_position" in read("crates/rufin-core/src/playback/state_tests.rs")
+assert pt[(None, "Playback changed before the queue could be restored")][1][0]
+print("PASS: CP32-G2B2 guarded station-history return, same backend, saved repeat and transactional history consumption; native checks pending.")
+
+# Radio page and manual metadata identification reuse the station catalog and existing dock.
+radio_template = read("crates/ui/resources/routes/radio.ui")
+for identifier in ("saved_tab", "favorite_filter", "discover_tab", "history_tab", "genre_filter", "on_air_recognition"):
+    assert f'id="{identifier}"' in radio_template
+for token in ("fn station_matches", "fn apply_filter", "fn reread_history", "stations::station_history",
+              "stations::replay_station_history", "freequency_radio_page_search_and_exact_genre_use_station_metadata"):
+    assert token in radio_ui, token
+assert "catalog.track_media_uris(&keys)" in radio_core
+assert "pub async fn replay_station_history" in radio_core
+assert "freequency_radio_page_" in test_runner
+assert "fn radio_announcement" in recognition_panel
+assert "live.announced" in recognition_panel
+assert "radio_announcement(&shell) != announced" in recognition_panel
+assert "identify_radio_music" in radio_ui
+for name in ("My stations", "Discover stations", "All genres", "Song announced by the station (metadata)"):
+    assert pt[(None, name)][1][0]
+print("PASS: Radio tabs, real genre metadata/search, existing station history and explicit announced-song matching; capture, country/language and native checks pending.")

@@ -9035,3 +9035,31 @@ msgstr "Próxima estação favorita"
 
 msgid "Save the station before adding it to favorites"
 msgstr "Salve a estação antes de adicioná-la aos favoritos"
+
+#: crates/rufin-core/src/queue_history.rs
+msgid "Playback changed before the queue could be restored"
+msgstr "A reprodução mudou antes que a fila pudesse ser restaurada"
+
+#: crates/ui/src/library/radio.rs
+msgid "My stations"
+msgstr "Minhas rádios"
+
+#: crates/ui/src/library/radio.rs
+msgid "Discover stations"
+msgstr "Descobrir"
+
+#: crates/ui/src/library/radio.rs
+msgid "All genres"
+msgstr "Todos os gêneros"
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "The station has not announced a song. Acoustic identification is not available."
+msgstr "A rádio não anunciou nenhuma música. O reconhecimento acústico não está disponível."
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "The radio song changed. Try again."
+msgstr "A música da rádio mudou. Tente novamente."
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "Song announced by the station (metadata)"
+msgstr "Música anunciada pela rádio (metadados)"

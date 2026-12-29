@@ -266,3 +266,11 @@ de escopo e não foi editado nesta ação.
   mecanismo de recuperação já existente. Rádio restante e homologação
   Windows/GTK, BUG-050-011, baseline e estabilidade pendentes. Sem build,
   push, instalador ou release; atualizador e Vinil continuam bloqueados.
+- CP32-G2B2/G3: retorno guardado pelo ator, estado persistido e consumo
+  transacional do histórico; página Rádio organizada e reconhecimento manual
+  por metadados anunciados integrado ao painel existente. 93 grupos estáticos,
+  16 legados; testes Rust preparados, não executados. Captura acústica,
+  país/idioma sem dados e demais aceites condicionais continuam pendentes.
+  Próximo bloco de código: editores e integrações restantes, sem antecipar
+  0.7.0. Baseline, estabilidade prolongada e BUG-050-011 não homologados.
+  Sem build/push; atualizador e Vinil bloqueados.

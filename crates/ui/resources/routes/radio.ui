@@ -178,6 +178,15 @@
                           </object>
                         </child>
                         <child>
+                          <object class="GtkButton" id="on_air_recognition">
+                            <property name="visible">false</property>
+                            <property name="icon-name">rufin-search-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Identify music</property>
+                            <accessibility><property name="label" translatable="yes">Identify music</property></accessibility>
+                            <style><class name="detail-round"/></style>
+                          </object>
+                        </child>
+                        <child>
                           <object class="GtkButton" id="on_air_pin">
                             <property name="visible">false</property>
                             <property name="icon-name">rufin-bookmark-symbolic</property>
@@ -281,15 +290,6 @@
           </object>
         </child>
         <child>
-          <object class="GtkToggleButton" id="favorite_filter">
-            <property name="icon-name">rufin-heart-outline-symbolic</property>
-            <property name="valign">center</property>
-            <property name="tooltip-text" translatable="yes">Favorite stations only</property>
-            <accessibility><property name="label" translatable="yes">Favorite stations only</property></accessibility>
-            <style><class name="library-toolbar-icon-button"/></style>
-          </object>
-        </child>
-        <child>
           <object class="GtkButton" id="customize">
             <property name="icon-name">rufin-sliders-2-symbolic</property>
             <property name="valign">center</property>
@@ -298,6 +298,53 @@
             <style><class name="library-toolbar-icon-button"/></style>
           </object>
         </child>
+      </object>
+    </child>
+    <child>
+      <object class="AdwWrapBox" id="radio_tabs">
+        <property name="child-spacing">6</property>
+        <property name="line-spacing">6</property>
+        <child>
+          <object class="GtkToggleButton" id="saved_tab">
+            <property name="label" translatable="yes">My stations</property>
+            <property name="active">true</property>
+            <style><class name="pill"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkToggleButton" id="favorite_filter">
+            <property name="label" translatable="yes">Favorites</property>
+            <property name="group">saved_tab</property>
+            <style><class name="pill"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkToggleButton" id="discover_tab">
+            <property name="label" translatable="yes">Discover stations</property>
+            <property name="group">saved_tab</property>
+            <style><class name="pill"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkToggleButton" id="history_tab">
+            <property name="label" translatable="yes">History</property>
+            <property name="group">saved_tab</property>
+            <style><class name="pill"/></style>
+          </object>
+        </child>
+        <child>
+          <object class="GtkDropDown" id="genre_filter">
+            <property name="tooltip-text" translatable="yes">Genre</property>
+            <accessibility><property name="label" translatable="yes">Genre</property></accessibility>
+          </object>
+        </child>
+      </object>
+    </child>
+    <child>
+      <object class="GtkBox" id="station_history">
+        <property name="orientation">vertical</property>
+        <property name="spacing">4</property>
+        <property name="visible">false</property>
       </object>
     </child>
     <child>

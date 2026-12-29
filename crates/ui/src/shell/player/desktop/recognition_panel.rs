@@ -38,6 +38,7 @@ struct RecognitionPanel {
     cancel: gtk::Button,
     history: gtk::Button,
     history_mode: Cell<bool>,
+    radio_mode: Cell<bool>,
     pinned: Cell<bool>,
     hovered: Cell<bool>,
     auto_close_ready: Cell<bool>,
@@ -57,6 +58,26 @@ impl LocalRecognitionResult {
 
 fn recognition_query(track: &ExternalTrack) -> RecognitionQuery {
     RecognitionQuery { title: track.title.clone(), artist: track.artist.clone(), album: track.album.clone() }
+}
+
+/// Radio supplies announced metadata, not audio fingerprints. Never treat the
+/// station name or a missing announcement as a recognized song.
+fn radio_announcement(shell: &Shell) -> Option<(playback::CurrentMediaId, ExternalTrack)> {
+    let view = shell.player_ui.selected_playback()?;
+    let media = view.transport.current.as_ref()?;
+    let live = media.live.as_ref().filter(|live| live.announced)?;
+    let clean = |value: &str, limit: usize| {
+        value.chars().take(limit).map(|ch| if ch.is_control() { ' ' } else { ch })
+            .collect::<String>().trim().to_owned()
+    };
+    let title = clean(&media.row.track.metadata.title, 180);
+    if title.is_empty() { return None; }
+    Some((media.id.clone(), ExternalTrack {
+        source: clean(&live.station, 100),
+        title,
+        artist: clean(&media.row.track.metadata.artist, 120),
+        album: String::new(),
+    }))
 }
 
 /// Only the resident library is consulted; no server/plugin query, audio
@@ -135,7 +156,8 @@ impl RecognitionState {
         let state = &shell.desktop.recognition;
         let existing = state.panel.borrow().clone();
         if let Some(panel) = existing {
-            if panel.history_mode.get() && state.running.borrow().is_none() {
+            if (panel.history_mode.get() || panel.radio_mode.get()) && state.running.borrow().is_none() {
+                panel.radio_mode.set(false);
                 Self::start(shell);
             }
             panel.present(shell);
@@ -144,6 +166,22 @@ impl RecognitionState {
         let panel = RecognitionPanel::new(shell);
         *state.panel.borrow_mut() = Some(Rc::clone(&panel));
         Self::start(shell);
+        panel.present(shell);
+    }
+
+    pub(super) fn open_radio(shell: &Rc<Shell>) {
+        if shell.quitting.get() { return; }
+        let state = &shell.desktop.recognition;
+        let existing = state.panel.borrow().clone();
+        let panel = existing.unwrap_or_else(|| {
+            let panel = RecognitionPanel::new(shell);
+            *state.panel.borrow_mut() = Some(panel.clone());
+            panel
+        });
+        if state.running.borrow().is_none() {
+            panel.radio_mode.set(true);
+            Self::start(shell);
+        }
         panel.present(shell);
     }
 
@@ -179,12 +217,26 @@ impl RecognitionState {
             panel.set_status(&tr("Cancelling identification..."), false, false);
             return;
         }
+        let radio = panel.radio_mode.get();
+        let announced = if radio { radio_announcement(shell) } else { None };
+        if radio && announced.is_none() {
+            panel.set_status(&tr("The station has not announced a song. Acoustic identification is not available."), false, true);
+            return;
+        }
         let cancel = Arc::new(AtomicBool::new(false));
         *state.running.borrow_mut() = Some(Arc::clone(&cancel));
         shell.set_recognition_indicator(true);
         panel.set_status(&tr("Identifying music..."), true, false);
         let worker_cancel = Arc::clone(&cancel);
-        let worker = shell.products.runtime.spawn_blocking(move || identify_external_sessions(&worker_cancel));
+        let radio_track = announced.as_ref().map(|(_, track)| track.clone());
+        let worker = shell.products.runtime.spawn_blocking(move || {
+            if let Some(track) = radio_track {
+                if worker_cancel.load(Ordering::Relaxed) { return Err(RecognitionError::Cancelled); }
+                Ok(RecognitionBatch { tracks: vec![track], incomplete: false })
+            } else {
+                identify_external_sessions(&worker_cancel)
+            }
+        });
         let catalog = shell.products.library.clone();
         let runtime = shell.products.runtime.clone();
         let weak_shell = Rc::downgrade(shell);
@@ -221,6 +273,10 @@ impl RecognitionState {
                 || weak_panel.upgrade().is_none_or(|old| !Rc::ptr_eq(&old, &current))
             {
                 current.set_status(&tr("Identification cancelled"), false, true);
+                return;
+            }
+            if radio && radio_announcement(&shell) != announced {
+                current.set_status(&tr("The radio song changed. Try again."), false, true);
                 return;
             }
             match result {
@@ -366,7 +422,7 @@ impl RecognitionPanel {
         }
         let panel = Rc::new(Self {
             host, anchor: Cell::new(None), result_generation: Cell::new(0), status, results,
-            scroller, retry, cancel, history, history_mode: Cell::new(false),
+            scroller, retry, cancel, history, history_mode: Cell::new(false), radio_mode: Cell::new(false),
             pinned: Cell::new(false), hovered: Cell::new(false),
             auto_close_ready: Cell::new(false), close_timer: RefCell::new(None),
         });
@@ -577,12 +633,14 @@ impl RecognitionPanel {
     fn show_results(self: &Rc<Self>, shell: &Rc<Shell>, batch: RecognitionBatch, matches: Vec<LocalRecognitionResult>) {
         self.clear_results();
         self.set_status(
-            &match (batch.tracks.is_empty(), batch.incomplete) {
+            &if self.radio_mode.get() {
+                tr("Song announced by the station (metadata)")
+            } else { match (batch.tracks.is_empty(), batch.incomplete) {
                 (true, true) => tr("No identifiable title. Some media sessions could not be read."),
                 (true, false) => tr("No other active media session found"),
                 (false, true) => tr("Results from Windows media sessions (partial)"),
                 (false, false) => tr("Results from Windows media sessions"),
-            },
+            } },
             false,
             true,
         );
@@ -608,6 +666,7 @@ impl RecognitionPanel {
     fn show_history(self: &Rc<Self>, shell: &Rc<Shell>) {
         self.clear_results();
         self.history_mode.set(true);
+        self.radio_mode.set(false);
         self.retry.set_label(&tr("Identify music"));
         let entries = shell.settings.current.borrow().freequency_recognition.history.clone();
         self.set_status(&tr(if entries.is_empty() { "No saved discoveries" } else {

@@ -8541,3 +8541,31 @@ msgstr ""
 
 msgid "Save the station before adding it to favorites"
 msgstr ""
+
+#: crates/rufin-core/src/queue_history.rs
+msgid "Playback changed before the queue could be restored"
+msgstr ""
+
+#: crates/ui/src/library/radio.rs
+msgid "My stations"
+msgstr ""
+
+#: crates/ui/src/library/radio.rs
+msgid "Discover stations"
+msgstr ""
+
+#: crates/ui/src/library/radio.rs
+msgid "All genres"
+msgstr ""
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "The station has not announced a song. Acoustic identification is not available."
+msgstr ""
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "The radio song changed. Try again."
+msgstr ""
+
+#: crates/ui/src/shell/player/desktop/recognition_panel.rs
+msgid "Song announced by the station (metadata)"
+msgstr ""

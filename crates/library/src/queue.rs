@@ -120,6 +120,9 @@ pub struct QueueUpdate {
     /// This replacement started with a live station. Retain the transition even if
     /// more entries are added before the Store consumes the update.
     pub station_tune: bool,
+    /// Consume a restored history entry only within the transaction that saves
+    /// its replacement. A failed or delayed save must leave recovery possible.
+    pub restored_history: Option<i64>,
     /// With `replace`: what was still to save of the queue this one replaces, with where it
     /// stopped.
     pub before: Option<Box<QueueUpdate>>,
@@ -956,6 +959,11 @@ async fn apply_one_queue_update_on(
             .bind(serde_json::to_string(&rows)?).bind(queue).execute(&mut *connection).await?.rows_affected();
     }
     let state = update.state && save_settings(connection, queue, update).await? > 0;
+    if update.replace && let Some(restored) = update.restored_history
+        && restored < queue
+    {
+        forget_queue_on(connection, restored).await?;
+    }
     Ok((changed, state))
 }
 

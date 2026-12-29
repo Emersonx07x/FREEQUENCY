@@ -394,6 +394,7 @@ struct OnAirHeader {
     /// The station's name with the toggle, at the page's top once the header has scrolled away.
     strip: DetailStrip,
     pin: gtk::Button,
+    recognition: gtk::Button,
     edit: gtk::Button,
     homepage: gtk::Button,
     homepage_url: Rc<RefCell<String>>,
@@ -511,6 +512,7 @@ impl OnAirHeader {
         self.pin
             .set_visible(station.key.is_some() && station.pin.is_some());
         self.edit.set_visible(station.key.is_some());
+        self.recognition.set_visible(cfg!(target_os = "windows") && on_air.tuned);
         show_pin(&self.pin, station);
         self.station.replace(Some(station.clone()));
         // The song that plays is beside the picture; Heard lists the ones before it.
@@ -641,22 +643,32 @@ impl CardGrid {
         true
     }
 
-    /// Shows the cards whose station's name holds `query`, which is folded; whether any shows.
-    fn filter(&self, query: &str, favorites: Option<&BTreeSet<String>>) -> bool {
+    /// Search uses available station metadata; a genre selection is exact.
+    fn filter(&self, query: &str, genre: Option<&str>, favorites: Option<&BTreeSet<String>>) -> bool {
         let mut shown = false;
         for card in self.cards.borrow().iter() {
             let station = card.station.borrow();
-            let matches = (query.is_empty() || names::folded(&station.name).contains(query))
+            let matches = station_matches(&station, query, genre)
                 && favorites.is_none_or(|ids| {
                     station.key.is_some()
                         && ids.contains(&stations::favorite_identity(&station.stream_url))
                 });
-            card.drag.set_visible(query.is_empty() && favorites.is_none());
+            card.drag.set_visible(query.is_empty() && genre.is_none() && favorites.is_none());
             card.child.set_visible(matches);
             shown |= matches;
         }
         shown
     }
+}
+
+fn station_matches(station: &Station, query: &str, genre: Option<&str>) -> bool {
+    let text = query.is_empty()
+        || names::folded(&station.name).contains(query)
+        || names::folded(&station.description).contains(query)
+        || station.genres.iter().any(|name| names::folded(name).contains(query));
+    text && genre.is_none_or(|wanted| {
+        station.genres.iter().any(|name| names::folded(name) == wanted)
+    })
 }
 
 /// A section after the added stations, Suggested or a plugin's list, under its title.
@@ -677,7 +689,15 @@ struct RadioRoute {
     sections: RefCell<Vec<CardSection>>,
     filter: gtk::SearchEntry,
     filter_toggle: gtk::ToggleButton,
+    saved_tab: gtk::ToggleButton,
     favorite_filter: gtk::ToggleButton,
+    discover_tab: gtk::ToggleButton,
+    history_tab: gtk::ToggleButton,
+    genre_filter: gtk::DropDown,
+    genres: RefCell<Vec<String>>,
+    history: gtk::Box,
+    history_rows: RefCell<Vec<(gtk::Button, String)>>,
+    history_read: Cell<u64>,
     favorite_empty: gtk::Label,
     favorites: RefCell<BTreeSet<String>>,
     /// The stations' cards in the order the grid shows them, which a drag changes.
@@ -715,6 +735,7 @@ impl RadioRoute {
             on_air_toggle_icon: gtk::Image,
             on_air_toggle_text: gtk::Label,
             on_air_pin: gtk::Button,
+            on_air_recognition: gtk::Button,
             on_air_edit: gtk::Button,
             on_air_homepage: gtk::Button,
             heard: gtk::Box,
@@ -722,7 +743,12 @@ impl RadioRoute {
             filter: gtk::SearchEntry,
             add: gtk::Button,
             filter_toggle: gtk::ToggleButton,
+            saved_tab: gtk::ToggleButton,
             favorite_filter: gtk::ToggleButton,
+            discover_tab: gtk::ToggleButton,
+            history_tab: gtk::ToggleButton,
+            genre_filter: gtk::DropDown,
+            station_history: gtk::Box,
             favorite_empty: gtk::Label,
             customize: gtk::Button,
             stations: gtk::FlowBox,
@@ -769,6 +795,15 @@ impl RadioRoute {
             }
         });
 
+        #[cfg(target_os = "windows")]
+        {
+            let weak = Rc::downgrade(shell);
+            on_air_recognition.connect_clicked(move |_| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.identify_radio_music();
+                }
+            });
+        }
         on_air_edit.set_icon_name(EDIT_ICON);
         let on_air_station = Rc::new(RefCell::new(None::<Station>));
         let (pin_shell, pinned) = (Rc::downgrade(shell), Rc::clone(&on_air_station));
@@ -839,6 +874,7 @@ impl RadioRoute {
                     toggle_text: on_air_toggle_text,
                     strip,
                     pin: on_air_pin,
+                    recognition: on_air_recognition,
                     edit: on_air_edit,
                     homepage: on_air_homepage,
                     homepage_url,
@@ -852,7 +888,15 @@ impl RadioRoute {
                 sections: RefCell::new(Vec::new()),
                 filter,
                 filter_toggle,
+                saved_tab,
                 favorite_filter,
+                discover_tab,
+                history_tab,
+                genre_filter,
+                genres: RefCell::new(Vec::new()),
+                history: station_history,
+                history_rows: RefCell::new(Vec::new()),
+                history_read: Cell::new(0),
                 favorite_empty,
                 favorites: RefCell::new(BTreeSet::new()),
                 order,
@@ -922,8 +966,20 @@ impl RadioRoute {
                 route.apply_filter();
             }
         });
+        for tab in [&route.saved_tab, &route.favorite_filter, &route.discover_tab, &route.history_tab] {
+            let weak = Rc::downgrade(&route);
+            tab.connect_toggled(move |tab| {
+                if !tab.is_active() { return; }
+                if let Some(route) = weak.upgrade() {
+                    route.apply_filter();
+                    if route.history_tab.is_active() {
+                        route.reread_history();
+                    }
+                }
+            });
+        }
         let weak = Rc::downgrade(&route);
-        route.favorite_filter.connect_toggled(move |_| {
+        route.genre_filter.connect_selected_notify(move |_| {
             if let Some(route) = weak.upgrade() {
                 route.apply_filter();
             }
@@ -1099,6 +1155,13 @@ impl RadioRoute {
         }
         self.stations.grid.set_visible(!page.stations.is_empty());
         self.show_sections(&shell, &page, moved);
+        self.update_genres(&page);
+        if self.shown.borrow().is_none() && page.stations.is_empty()
+            && (!page.suggested.is_empty() || !page.sections.is_empty())
+            && self.saved_tab.is_active()
+        {
+            self.discover_tab.set_active(true);
+        }
         self.shown.replace(Some(page));
         self.apply_filter();
     }
@@ -1132,18 +1195,106 @@ impl RadioRoute {
         }
     }
 
-    /// Shows the cards whose station's name holds the search text, in every section; a section
-    /// shows while it has cards that do.
+    fn update_genres(&self, page: &RadioPage) {
+        let mut names = std::collections::BTreeMap::new();
+        for station in page.stations.iter().chain(&page.suggested)
+            .chain(page.sections.iter().flat_map(|section| &section.stations)) {
+            for genre in &station.genres {
+                if !genre.trim().is_empty() {
+                    names.entry(names::folded(genre)).or_insert_with(|| genre.clone());
+                }
+            }
+        }
+        let labels = names.into_values().collect::<Vec<_>>();
+        let selected = self.genre_filter.selected().checked_sub(1)
+            .and_then(|index| self.genres.borrow().get(index as usize).cloned());
+        if self.genres.borrow().as_slice() == labels.as_slice() && self.genre_filter.model().is_some() {
+            return;
+        }
+        let next = selected.as_ref().and_then(|name| labels.iter().position(|label| label == name))
+            .map_or(0, |index| index as u32 + 1);
+        self.genres.replace(labels.clone());
+        let all = tr(msgid("All genres"));
+        let refs = std::iter::once(all.as_str()).chain(labels.iter().map(String::as_str)).collect::<Vec<_>>();
+        self.genre_filter.set_model(Some(&gtk::StringList::new(&refs)));
+        self.genre_filter.set_selected(next);
+    }
+
+    /// Read the existing local station history only on request, not on playback ticks.
+    fn reread_history(self: &Rc<Self>) {
+        let Some(shell) = self.shell.upgrade() else { return; };
+        let read = self.history_read.get().wrapping_add(1);
+        self.history_read.set(read);
+        let catalog = shell.products.library.clone();
+        let weak = Rc::downgrade(self);
+        run(&shell, async move { stations::station_history(&catalog).await }, move |result| {
+            let Some(route) = weak.upgrade() else { return; };
+            if route.history_read.get() != read || !route.history_tab.is_active() { return; }
+            let Some(rows) = result else { return; };
+            while let Some(child) = route.history.first_child() {
+                route.history.remove(&child);
+            }
+            let mut buttons = Vec::new();
+            for row in rows {
+                let title = if row.title.is_empty() {
+                    row.context.as_ref().map(|context| context.title.to_string()).unwrap_or_default()
+                } else { row.title };
+                if title.is_empty() { continue; }
+                let text = names::folded(&title);
+                let when = glib::DateTime::from_unix_local(row.stopped_at / 1000)
+                    .and_then(|date| date.format("%x %H:%M"))
+                    .map(String::from).unwrap_or_default();
+                let label = if when.is_empty() { title } else { format!("{title} · {when}") };
+                let button = gtk::Button::with_label(&label);
+                button.set_halign(gtk::Align::Fill);
+                let weak = route.shell.clone();
+                let key = row.key;
+                button.connect_clicked(move |_| {
+                    if let Some(shell) = weak.upgrade() {
+                        let source = shell.products.source.clone();
+                        let playback = shell.products.playback.clone();
+                        run(&shell, async move {
+                            stations::replay_station_history(&source, &playback, key).await
+                        }, |_| {});
+                    }
+                });
+                route.history.append(&button);
+                buttons.push((button, text));
+            }
+            route.history_rows.replace(buttons);
+            route.apply_filter();
+        });
+    }
+
+    /// Four projections of the same station widgets and existing history.
     fn apply_filter(&self) {
         let query = names::folded(self.filter.text().trim());
         let favorites = self.favorites.borrow();
         let filtered = self.favorite_filter.is_active().then_some(&*favorites);
-        let any_saved = self.stations.filter(&query, filtered);
+        let genre = self.genre_filter.selected().checked_sub(1)
+            .and_then(|index| self.genres.borrow().get(index as usize).map(|genre| names::folded(genre)));
+        let history = self.history_tab.is_active();
+        let discover = self.discover_tab.is_active();
+        self.genre_filter.set_visible(!history);
+        let any_saved = !history && !discover && self.stations.filter(&query, genre.as_deref(), filtered);
         self.stations.grid.set_visible(any_saved);
-        self.favorite_empty.set_visible(filtered.is_some() && !any_saved);
+        let mut any_discover = false;
         for section in self.sections.borrow().iter() {
-            section.view.set_visible(section.cards.filter(&query, filtered));
+            let visible = discover && section.cards.filter(&query, genre.as_deref(), None);
+            section.view.set_visible(visible);
+            any_discover |= visible;
         }
+        let mut any_history = false;
+        for (button, title) in self.history_rows.borrow().iter() {
+            let visible = history && (query.is_empty() || title.contains(&query));
+            button.set_visible(visible);
+            any_history |= visible;
+        }
+        self.history.set_visible(history && any_history);
+        self.favorite_empty.set_text(&if filtered.is_some() {
+            tr(msgid("No favorite stations found"))
+        } else { tr(msgid("No results")) });
+        self.favorite_empty.set_visible(!any_saved && !any_discover && !any_history);
     }
 
     /// Lets a station be dragged by its handle to another's place. The card moves among the
@@ -1867,6 +2018,23 @@ fn build_edit_dialog(
 #[cfg(test)]
 mod freequency_radio_tests {
     use super::*;
+
+    #[test]
+    fn freequency_radio_page_search_and_exact_genre_use_station_metadata() {
+        let station = Station {
+            key: Some(1), listed: None, name: "Rádio Azul".into(),
+            description: "Independent broadcasting".into(),
+            genres: vec!["Rock".into(), "Jazz".into()],
+            homepage: String::new(), stream_url: "https://example.test/radio".into(),
+            channels: Vec::new(), artwork_binding: None, picture_chosen: false,
+            playing: false, pin: None, pinned: false, channel: None,
+        };
+        assert!(station_matches(&station, &names::folded("radio"), Some("jazz")));
+        assert!(station_matches(&station, "broadcast", None));
+        assert!(station_matches(&station, "rock", None));
+        assert!(!station_matches(&station, "radio", Some("rockabilly")));
+        assert!(!station_matches(&station, "unavailable", None));
+    }
 
     #[test]
     fn neutral_station_monograms_are_compact_and_use_station_names() {

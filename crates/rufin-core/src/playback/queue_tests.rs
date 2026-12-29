@@ -294,6 +294,9 @@ async fn freequency_radio_queue_unplayed_music_survives_history_limit_and_restar
     let history = reopened.queue_history().await.unwrap();
     assert_eq!(history.len(), HISTORY_LIMIT);
     assert!(history.iter().any(|queue| queue.key == music));
+    let stations = crate::stations::station_history(&reopened).await.unwrap();
+    assert_eq!(stations.len(), HISTORY_LIMIT - 1);
+    assert!(stations.iter().all(|queue| queue.key != music));
     let restored = reopened.past_queue(music).await.unwrap();
     assert_restored_state(&restored, &expected);
     assert!(!restored.played);
@@ -354,4 +357,30 @@ async fn freequency_radio_queue_direct_save_and_ordinary_replacement() {
     let restored = catalog.past_queue(history[0].key).await.unwrap();
     assert_restored_state(&restored, &expected);
     assert!(!restored.played);
+}
+
+#[tokio::test]
+async fn freequency_radio_queue_history_consumed_only_with_replacement_saved() {
+    let directory = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(directory.path().join("queue.sqlite3"))
+        .await
+        .unwrap();
+    let mut sequence = Sequence::new();
+    replace_queue(&mut sequence, &catalog, 0, 4).await;
+    let expected = sequence.snapshot();
+    tune_test_station(&mut sequence, &catalog, 0).await;
+    catalog.apply_queue_update(&sequence.take_persistence().unwrap()).await.unwrap();
+    let key = catalog.queue_history().await.unwrap()[0].key;
+    let mut restored = Sequence::from_window(
+        catalog.past_queue(key).await.unwrap(), sequence.revision() + 1, sequence.next_id(),
+    ).unwrap();
+    restored.persist_membership(Some(sequence.stopped()));
+    restored.consume_restored_history(key);
+    let update = restored.take_persistence().unwrap();
+    assert_eq!(update.restored_history, Some(key));
+    // Until the replacement is committed, the old history is still recoverable.
+    assert_restored_state(&catalog.past_queue(key).await.unwrap(), &expected);
+    catalog.apply_queue_update(&update).await.unwrap();
+    assert!(!catalog.queue_history().await.unwrap().iter().any(|row| row.key == key));
+    assert_restored_state(&catalog.restore_queue(false).await.unwrap(), &expected);
 }

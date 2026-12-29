@@ -350,6 +350,12 @@ impl Sequence {
         });
         self.changed(true);
     }
+    /// The restored history is consumed by the same Store transaction as this replacement.
+    pub(super) fn consume_restored_history(&mut self, key: i64) {
+        if let Some(update) = self.dirty.as_mut().filter(|update| update.replace) {
+            update.restored_history = Some(key);
+        }
+    }
     /// Saves the position with the rest: every ten seconds of play, on pause, stop, track
     /// change, seek and exit.
     pub(super) fn persist_state(&mut self) {

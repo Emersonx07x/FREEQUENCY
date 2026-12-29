@@ -772,3 +772,17 @@ pendentes nesta etapa.
   retorno automático ou estado integral até CP32-G2B2 e homologação.
 - Filtro preparado: `cargo test --locked --release -p rufin-core --lib freequency_radio_queue_`.
   Não executado; nenhuma compilação iniciada neste checkpoint.
+
+### CP32-G2B2/G3 — retorno e página Rádio (pendente)
+- Retornar por Filas enquanto rádio está ativa; conferir posição, ordem,
+  shuffle, repeat, reprodução/pausa, saída física e continuidade do backend.
+  Trocar estação ou fila enquanto a recuperação aguarda: resultado tardio
+  rejeitado; falha de gravação não deve consumir o histórico.
+- Verificar abas, pesquisa com acentos, gêneros, favoritos e reordenação
+  original sem filtros; conferir histórico somente de estações e ressintonia.
+- Reconhecer por anúncio real da rádio, sem anúncio e após troca de estação;
+  confirmar indicação de fonte, correspondência local e ausência de falso
+  reconhecimento acústico. Cancelamento e ações do painel já existente.
+- Filtros adicionais preparados: `freequency_radio_queue_` e
+  `freequency_radio_page_`. Verificações estáticas não substituem testes
+  Rust/GTK/Windows; nenhuma compilação iniciada.

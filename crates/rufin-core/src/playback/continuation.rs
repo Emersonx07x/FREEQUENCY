@@ -121,6 +121,30 @@ impl PlaybackOwner {
             playing,
             listen,
         } = adoption;
+        let (stream, sound) = self.prepare_adoption_stream(row, request, client).await?;
+        tokio::task::spawn_blocking(move || {
+            playback.adopt_local(queue, stream, sound, playing, listen, backend)
+        })
+        .await
+        .map_err(string_error)?
+        .map_err(string_error)
+    }
+
+    async fn prepare_adoption_stream(
+        &self,
+        row: Arc<playback::QueueRow>,
+        request: StreamRequest,
+        client: Option<Arc<sources::Source>>,
+    ) -> Result<(PreparedStream, Option<joins::Sound>), String> {
+        // Live URIs use the same station resolver as normal playback.
+        if let Some(address) = library::station_stream(&row.track.media_uri) {
+            let uri = crate::stations::resolve_stream(&address).await?;
+            let stream = PreparedStream::new(
+                audio_processing::ResolvedStream::new(uri),
+                Some(playback::TrackLoudness::default()),
+            ).with_row(row, None);
+            return Ok((stream, None));
+        }
         let playable = self
             .catalog
             .playable(row.track.track_key)
@@ -149,8 +173,41 @@ impl PlaybackOwner {
         .map_err(string_error)?;
         let sound = measured_sound(&self.catalog, &playable).await;
         let stream = prepare_media_stream(stream, super::track_loudness(&playable), row);
+        Ok((stream, sound))
+    }
+
+    /// Return through the existing local queue history. Prepare without touching the
+    /// current output; the actor rejects stale results and consumes history on save.
+    pub(crate) async fn restore_station_history(
+        &self,
+        expected: playback::CurrentMediaId,
+        revision: u64,
+        key: i64,
+        mut queue: library::QueueRestore,
+        playing: bool,
+    ) -> Result<bool, String> {
+        if !self.holds_own_queue() {
+            return Ok(false);
+        }
+        let active = self.active().ok_or("Playback is unavailable")?;
+        let current = queue.current_index.unwrap_or(0);
+        let entry = queue.order.get(current)
+            .and_then(|member| queue.entries.get(*member as usize))
+            .cloned()
+            .ok_or("The current track is unavailable")?;
+        queue.current_index = Some(current);
+        queue.rows = self.catalog
+            .queue_rows_for_entries(&[(current, entry)], &ReadCancellation::new())
+            .await
+            .map_err(string_error)?;
+        let row = queue.rows.first().cloned().ok_or("The current track is unavailable")?;
+        let request = StreamRequest::new(row.track.media_uri.clone(), self.settings.stream_quality());
+        let (stream, sound) = self.prepare_adoption_stream(row, request, None).await?;
+        if !self.holds_own_queue() {
+            return Ok(false);
+        }
         tokio::task::spawn_blocking(move || {
-            playback.adopt_local(queue, stream, sound, playing, listen, backend)
+            active.restore_station_history(expected, revision, key, queue, stream, sound, playing)
         })
         .await
         .map_err(string_error)?

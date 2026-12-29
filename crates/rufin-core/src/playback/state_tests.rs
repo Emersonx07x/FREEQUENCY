@@ -2455,3 +2455,59 @@ async fn freequency_radio_favorite_navigation_rejects_stale_source_and_pending_q
     };
     assert!(!music.can_step_station(&current_music));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_radio_queue_restore_rejects_stale_and_keeps_backend_and_position() {
+    let mut station = restored_item();
+    station.media_uri = library::station_media_uri("https://example.invalid/station");
+    let uri = station.media_uri.clone();
+    let (_directory, catalog, sequence, owner, commands, playback, _inbox) =
+        seeded(vec![(station, QueueProvenance::Manual)]).await;
+    let mut session = Player::new(
+        sequence, "station-return", PlaybackSettings::default(), PlaybackOutput::Local,
+        false, 3, Some(Box::new(IdleBackend(commands.clone()))), Arc::downgrade(&owner),
+        playback.downgrade(),
+    );
+    let mut music = Sequence::new();
+    let page = crate::playback::PlayRequest::from_input(
+        library::QueueLoad::items(vec![
+            batch_item(1, QueueProvenance::Manual),
+            batch_item(2, QueueProvenance::Manual),
+        ]),
+        QueuePlacement::Now,
+    ).prepare(&catalog, true, 7).await.unwrap();
+    music.add_page(page, library::QueueReorderTarget::End, true);
+    music.set_progress_millis(42_000);
+    music.set_repeat_mode(QueueRepeatMode::All);
+    let queue = music.snapshot();
+    let expected = CurrentMediaId { run: session.current_run(), media_uri: uri };
+    let revision = session.sequence.revision();
+    let stream = || audio_processing::ResolvedStream::new("https://example.test/return.flac").into();
+    let sample = skip_session_sample();
+    commands.lock().clear();
+    assert!(!session.restore_station_history(
+        &expected, revision + 1, 1, queue.clone(), stream(), None, true, &sample,
+    ).unwrap());
+    assert!(commands.lock().is_empty());
+    session.queue_loading = true;
+    assert!(!session.restore_station_history(
+        &expected, revision, 1, queue.clone(), stream(), None, true, &sample,
+    ).unwrap());
+    session.queue_loading = false;
+    assert!(session.restore_station_history(
+        &expected, revision, 1, queue.clone(), stream(), None, true, &sample,
+    ).unwrap());
+    let view = session.view();
+    assert_eq!(view.transport.position_millis, 42_000);
+    assert_eq!(view.controls.repeat_mode, QueueRepeatMode::All);
+    assert!(view.controls.shuffle_enabled);
+    assert_eq!(session.sequence.snapshot().ids, queue.ids);
+    assert_eq!(session.sequence.snapshot().order, queue.order);
+    assert!(commands.lock().iter().any(|command| matches!(
+        command, BackendCommand::Start { start_position_millis: 42_000, .. }
+    )));
+    assert_eq!(session.take_queue_persistence().unwrap().restored_history, Some(1));
+    assert!(!session.restore_station_history(
+        &expected, revision, 1, queue, stream(), None, true, &sample,
+    ).unwrap());
+}

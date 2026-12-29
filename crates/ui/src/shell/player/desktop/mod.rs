@@ -605,6 +605,11 @@ impl Shell {
     }
 
     #[cfg(target_os = "windows")]
+    pub(crate) fn identify_radio_music(self: &Rc<Self>) {
+        recognition_panel::RecognitionState::open_radio(self);
+    }
+
+    #[cfg(target_os = "windows")]
     pub(crate) fn recognition_history(self: &Rc<Self>) {
         recognition_panel::RecognitionState::open_history(self);
     }
