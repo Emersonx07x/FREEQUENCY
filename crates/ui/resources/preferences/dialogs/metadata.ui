@@ -86,7 +86,7 @@
                         <child>
                           <object class="GtkStackPage">
                             <property name="name">tags</property>
-                            <property name="title" translatable="yes">Tags</property>
+                            <property name="title" translatable="yes">General</property>
                             <property name="child">
                               <object class="GtkBox" id="fields">
                                 <property name="orientation">vertical</property>
