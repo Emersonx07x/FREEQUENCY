@@ -229,3 +229,9 @@ de escopo e não foi editado nesta ação.
   correspondência local e demais ações do reconhecimento; depois rádio.
   Captura acústica/provedor, homologação GUI/WinRT e estabilidade pendentes.
   Sem build, push ou release.
+- CP32-F2: Smart Library Match conservador, uma consulta residente limitada,
+  fontes Local, título/artista/álbum exatos quando informados, duplicatas sem
+  ação direta; PlayRequest explícito com revalidação de arquivo/key e geração.
+  87 grupos estáticos, 16 legados; três testes Rust preparados não executados.
+  Arte somente quando em cache. Histórico/fixação/fechamento e rádio seguem
+  pendentes, captura acústica condicional. Sem build/push/release.

@@ -8,6 +8,10 @@ use adw::prelude::*;
 use desktop_integration::recognition::{ExternalTrack, RecognitionBatch, RecognitionError, identify_external_sessions};
 use gtk::{gdk, gio, glib};
 use localization::tr;
+use library::{Catalog, RecognitionMatch, RecognitionQuery, TrackView};
+use rufin_core::playback::{PlayRequest, QueuePlacement};
+use rufin_core::artwork::ArtworkBinding;
+use std::time::Duration;
 
 use crate::shell::shell::Shell;
 
@@ -25,11 +29,71 @@ enum RecognitionHost {
 struct RecognitionPanel {
     host: RecognitionHost,
     anchor: Cell<Option<(i32, i32, i32, i32)>>,
+    result_generation: Cell<u64>,
     status: gtk::Label,
     results: gtk::Box,
     scroller: gtk::ScrolledWindow,
     retry: gtk::Button,
     cancel: gtk::Button,
+}
+
+struct LocalRecognitionResult {
+    status: RecognitionMatch,
+    track: Option<TrackView>,
+}
+
+impl LocalRecognitionResult {
+    fn unavailable() -> Self {
+        Self { status: RecognitionMatch::Unavailable, track: None }
+    }
+}
+
+fn recognition_query(track: &ExternalTrack) -> RecognitionQuery {
+    RecognitionQuery { title: track.title.clone(), artist: track.artist.clone(), album: track.album.clone() }
+}
+
+/// Only the resident library is consulted; no server/plugin query, audio
+/// fingerprint, artwork download or change to the current search session.
+async fn resolve_local_matches(
+    catalog: Arc<Catalog>, external: Vec<ExternalTrack>, cancelled: Arc<AtomicBool>,
+) -> Vec<LocalRecognitionResult> {
+    let unavailable = || (0..external.len()).map(|_| LocalRecognitionResult::unavailable()).collect();
+    if cancelled.load(Ordering::Relaxed)
+        || tokio::time::timeout(Duration::from_secs(2), catalog.loaded()).await.is_err()
+    { return unavailable(); }
+    let queries = external.iter().map(recognition_query).collect::<Vec<_>>();
+    let match_catalog = catalog.clone();
+    let match_cancelled = cancelled.clone();
+    let statuses = tokio::task::spawn_blocking(move ||
+        match_catalog.recognition_local_matches(&queries, || match_cancelled.load(Ordering::Relaxed))).await;
+    let Ok(statuses) = statuses else { return unavailable(); };
+    if cancelled.load(Ordering::Relaxed) { return unavailable(); }
+    let keys = statuses.iter().filter_map(|status| match status {
+        RecognitionMatch::Unique(key) => Some(*key),
+        _ => None,
+    }).collect::<Vec<_>>();
+    let read = library::ReadCancellation::new();
+    let tracks = if keys.is_empty() { Vec::new() } else {
+        match tokio::time::timeout(Duration::from_secs(2), catalog.tracks(&keys, &read)).await {
+            Ok(Ok(tracks)) => tracks,
+            _ => { read.cancel(); Vec::new() }
+        }
+    };
+    external.iter().zip(statuses).map(|(external, status)| {
+        let track = match status {
+            RecognitionMatch::Unique(key) => tracks.iter().find(|track| track.track_key == key)
+                .filter(|track| {
+                    let query = recognition_query(external);
+                    query.matches_metadata(&track.metadata.title, &track.metadata.artist, &track.metadata.album)
+                        && catalog.recognition_local_track_is_current(key, &query)
+                }).cloned(),
+            _ => None,
+        };
+        let status = if matches!(status, RecognitionMatch::Unique(_)) && track.is_none() {
+            RecognitionMatch::Unavailable
+        } else { status };
+        LocalRecognitionResult { status, track }
+    }).collect()
 }
 
 /// Logical size caps and a valid anchor even when the scorpion is unavailable
@@ -86,10 +150,20 @@ impl RecognitionState {
         panel.set_status(&tr("Identifying music..."), true, false);
         let worker_cancel = Arc::clone(&cancel);
         let worker = shell.products.runtime.spawn_blocking(move || identify_external_sessions(&worker_cancel));
+        let catalog = shell.products.library.clone();
+        let runtime = shell.products.runtime.clone();
         let weak_shell = Rc::downgrade(shell);
         let weak_panel = Rc::downgrade(&panel);
         glib::spawn_future_local(async move {
             let result = worker.await.unwrap_or(Err(RecognitionError::Unavailable));
+            let matches = if let Ok(batch) = &result {
+                if !cancel.load(Ordering::Relaxed) && !batch.tracks.is_empty() {
+                    let external = batch.tracks.clone();
+                    let local_cancel = cancel.clone();
+                    runtime.spawn(resolve_local_matches(catalog, external, local_cancel))
+                        .await.unwrap_or_default()
+                } else { Vec::new() }
+            } else { Vec::new() };
             let Some(shell) = weak_shell.upgrade() else { return };
             let state = &shell.desktop.recognition;
             let mut running = state.running.borrow_mut();
@@ -113,7 +187,7 @@ impl RecognitionState {
                 return;
             }
             match result {
-                Ok(batch) => current.show_results(&shell, batch),
+                Ok(batch) => current.show_results(&shell, batch, matches),
                 Err(RecognitionError::Cancelled) => current.set_status(&tr("Identification cancelled"), false, true),
                 Err(RecognitionError::TimedOut) => current.set_status(&tr("Media session lookup timed out"), false, true),
                 Err(RecognitionError::Unavailable) => current.set_status(&tr("Windows media sessions are unavailable"), false, true),
@@ -228,7 +302,7 @@ impl RecognitionPanel {
             RecognitionHost::Anchored(popover) => popover.set_child(Some(&root)),
             RecognitionHost::Tray(window) => window.set_child(Some(&root)),
         }
-        let panel = Rc::new(Self { host, anchor: Cell::new(None), status, results, scroller, retry, cancel });
+        let panel = Rc::new(Self { host, anchor: Cell::new(None), result_generation: Cell::new(0), status, results, scroller, retry, cancel });
 
         let weak = Rc::downgrade(shell);
         panel.retry.connect_clicked(move |_| {
@@ -323,6 +397,7 @@ impl RecognitionPanel {
     }
 
     fn clear_results(&self) {
+        self.result_generation.set(self.result_generation.get().wrapping_add(1));
         while let Some(row) = self.results.first_child() {
             self.results.remove(&row);
         }
@@ -336,7 +411,7 @@ impl RecognitionPanel {
         self.retry.set_visible(retry);
     }
 
-    fn show_results(self: &Rc<Self>, shell: &Rc<Shell>, batch: RecognitionBatch) {
+    fn show_results(self: &Rc<Self>, shell: &Rc<Shell>, batch: RecognitionBatch, matches: Vec<LocalRecognitionResult>) {
         self.clear_results();
         self.set_status(
             &match (batch.tracks.is_empty(), batch.incomplete) {
@@ -348,20 +423,82 @@ impl RecognitionPanel {
             false,
             true,
         );
+        let mut matches = matches.into_iter();
         for track in batch.tracks {
-            self.results.append(&self.result_card(shell, track));
+            let local = matches.next().unwrap_or_else(LocalRecognitionResult::unavailable);
+            self.results.append(&self.result_card(shell, track, local));
         }
         self.scroller.set_visible(self.results.first_child().is_some());
     }
 
-    fn result_card(self: &Rc<Self>, shell: &Rc<Shell>, track: ExternalTrack) -> gtk::Box {
+    fn connect_local_action(
+        self: &Rc<Self>, shell: &Rc<Shell>, button: &gtk::Button, query: RecognitionQuery,
+        key: library::TrackKey, placement: QueuePlacement, busy: Rc<Cell<bool>>,
+    ) {
+        let weak_shell = Rc::downgrade(shell);
+        let weak_panel = Rc::downgrade(self);
+        let generation = self.result_generation.get();
+        button.connect_clicked(move |button| {
+            let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+            if blocked(&shell) || panel.result_generation.get() != generation || busy.replace(true) { return; }
+            button.set_sensitive(false);
+            let catalog = shell.products.library.clone();
+            let query = query.clone();
+            let task = shell.products.runtime.spawn(async move {
+                // The catalog identity and local playable file must still exist.
+                let Ok(Ok(Some(playable))) = tokio::time::timeout(Duration::from_secs(2),
+                    catalog.playable(key)).await else { return false; };
+                if playable.source_kind.as_deref() != Some(library::SourceKind::Local.name()) { return false; }
+                let Some(path) = playable.local_uri().as_deref().and_then(library::file_media_path) else { return false; };
+                tokio::time::timeout(Duration::from_secs(3), tokio::task::spawn_blocking(move ||
+                    path.is_file() && catalog.recognition_local_track_is_current(key, &query)))
+                    .await.is_ok_and(|result| result.unwrap_or(false))
+            });
+            let weak_shell = weak_shell.clone();
+            let weak_panel = weak_panel.clone();
+            let button = button.downgrade();
+            let busy = busy.clone();
+            glib::spawn_future_local(async move {
+                let valid = task.await.unwrap_or(false);
+                busy.set(false);
+                if let Some(button) = button.upgrade() { button.set_sensitive(true); }
+                let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return; };
+                let current = shell.desktop.recognition.panel.borrow().as_ref()
+                    .is_some_and(|current| Rc::ptr_eq(current, &panel));
+                if blocked(&shell) || !current || panel.result_generation.get() != generation { return; }
+                if !valid {
+                    panel.set_status(&tr("Local track is no longer available or does not match"), false, true);
+                    return;
+                }
+                // Only an explicit click reaches the existing playback owner.
+                shell.products.playback.play_selection(PlayRequest::track(key, placement));
+                panel.set_status(&tr(if placement == QueuePlacement::End {
+                    "Queue request sent"
+                } else { "Playback requested" }), false, true);
+            });
+        });
+    }
+
+    fn result_card(self: &Rc<Self>, shell: &Rc<Shell>, track: ExternalTrack, local: LocalRecognitionResult) -> gtk::Box {
         let card = gtk::Box::new(gtk::Orientation::Vertical, 8);
         card.add_css_class("freequency-recognition-result");
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-        let icon = gtk::Image::from_icon_name("rufin-audio-x-generic-symbolic");
-        icon.set_pixel_size(32);
-        icon.set_valign(gtk::Align::Center);
-        row.append(&icon);
+        let texture = local.track.as_ref().and_then(|track| track.artwork_binding.as_deref())
+            .and_then(|binding| shell.artwork.drag_preview_texture(&ArtworkBinding::opaque(binding)));
+        if let Some(texture) = texture {
+            let cover = gtk::Picture::for_paintable(&texture);
+            cover.set_size_request(64, 64);
+            cover.set_can_shrink(true);
+            cover.set_content_fit(gtk::ContentFit::Cover);
+            cover.set_valign(gtk::Align::Start);
+            cover.add_css_class("card");
+            row.append(&cover);
+        } else {
+            let icon = gtk::Image::from_icon_name("rufin-audio-x-generic-symbolic");
+            icon.set_pixel_size(48);
+            icon.set_valign(gtk::Align::Center);
+            row.append(&icon);
+        }
         let metadata = gtk::Box::new(gtk::Orientation::Vertical, 2);
         metadata.set_hexpand(true);
         for (value, class) in [
@@ -379,8 +516,40 @@ impl RecognitionPanel {
             if !class.is_empty() { label.add_css_class(class); }
             metadata.append(&label);
         }
+        let match_label = gtk::Label::new(Some(&tr(match local.status {
+            RecognitionMatch::Unique(_) => "Exact metadata match in local library",
+            RecognitionMatch::MissingMetadata => "Insufficient metadata for a local match",
+            RecognitionMatch::NoMatch => "No exact match in local library",
+            RecognitionMatch::Ambiguous => "Multiple local matches — search to choose",
+            RecognitionMatch::Unavailable => "Local match could not be verified",
+        })));
+        match_label.set_wrap(true);
+        match_label.set_xalign(0.0);
+        match_label.add_css_class("dim-label");
+        metadata.append(&match_label);
+        if let Some(year) = local.track.as_ref().and_then(|track| track.metadata.year) {
+            let year = year.to_string();
+            let label = gtk::Label::new(Some(&localization::tr_with("Local release year: {year}", &[("year", &year)])));
+            label.set_xalign(0.0);
+            label.add_css_class("dim-label");
+            metadata.append(&label);
+        }
         row.append(&metadata);
         card.append(&row);
+        if let Some(matched) = &local.track {
+            let local_actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+            let play = gtk::Button::with_label(&tr("Play"));
+            let queue = gtk::Button::with_label(&tr("Add to queue"));
+            play.add_css_class("suggested-action");
+            let busy = Rc::new(Cell::new(false));
+            for (button, placement) in [(&play, QueuePlacement::Replace { anchor_index: 0 }),
+                (&queue, QueuePlacement::End)] {
+                self.connect_local_action(shell, button, recognition_query(&track), matched.track_key,
+                    placement, busy.clone());
+                local_actions.append(button);
+            }
+            card.append(&local_actions);
+        }
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         let search = gtk::Button::with_label(&tr("Search in library"));
         let save = gtk::Button::with_label(&tr("Save discovery"));
@@ -399,9 +568,10 @@ impl RecognitionPanel {
         });
         let weak_shell = Rc::downgrade(shell);
         let weak_panel = Rc::downgrade(self);
+        let generation = self.result_generation.get();
         save.connect_clicked(move |_| {
             let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return };
-            if blocked(&shell) { return; }
+            if blocked(&shell) || panel.result_generation.get() != generation { return; }
             let contents = format!("{}\n{}\n{}\n{}\n", track.title, track.artist, track.album, track.source);
             let weak_shell = weak_shell.clone();
             let weak_panel = weak_panel.clone();
@@ -417,10 +587,12 @@ impl RecognitionPanel {
                 let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return };
                 let current = shell.desktop.recognition.panel.borrow().as_ref().is_some_and(|current| Rc::ptr_eq(current, &panel));
                 if blocked(&shell) || !current || file.path().is_none() { return; }
+                if panel.result_generation.get() != generation { return; }
                 let result = file.replace_contents_future(
                     contents.into_bytes(), None, false, gio::FileCreateFlags::REPLACE_DESTINATION,
                 ).await;
-                if !blocked(&shell) && shell.desktop.recognition.running.borrow().is_none()
+                if !blocked(&shell) && panel.result_generation.get() == generation
+                    && shell.desktop.recognition.running.borrow().is_none()
                     && shell.desktop.recognition.panel.borrow().as_ref()
                     .is_some_and(|current| Rc::ptr_eq(current, &panel))
                 {

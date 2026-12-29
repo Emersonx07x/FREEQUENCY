@@ -8451,3 +8451,33 @@ msgstr ""
 
 msgid "Artist media added to gallery."
 msgstr ""
+
+msgid "Exact metadata match in local library"
+msgstr ""
+
+msgid "Insufficient metadata for a local match"
+msgstr ""
+
+msgid "No exact match in local library"
+msgstr ""
+
+msgid "Multiple local matches — search to choose"
+msgstr ""
+
+msgid "Local match could not be verified"
+msgstr ""
+
+msgid "Local release year: {year}"
+msgstr ""
+
+msgid "Add to queue"
+msgstr ""
+
+msgid "Local track is no longer available or does not match"
+msgstr ""
+
+msgid "Queue request sent"
+msgstr ""
+
+msgid "Playback requested"
+msgstr ""

@@ -693,3 +693,16 @@ pendentes nesta etapa.
 - [ ] Conferir busca e salvamento local explícito em ambos os hosts,
       inclusive cancelamento do seletor. Resultado somente de sessões de
       mídia Windows; nenhum áudio capturado ou enviado.
+
+### CP32-F2 — Correspondência local (pendente de homologação)
+- [ ] Sessão Windows com título/artista/álbum de faixa única local: confirmar
+      resultado, capa se em cache, ano local e ações de reprodução/fila.
+- [ ] Título igual com artista diferente, remix, acento distinto, álbum
+      diferente, artista ausente/truncado, fonte remota e duplicatas locais:
+      nunca escolher arbitrariamente; pesquisa permanece disponível.
+- [ ] Remover arquivo, editar metadados ou remover fonte depois do resultado:
+      solicitar reprodução/fila e conferir que ação inválida é recusada.
+- [ ] Fechar, cancelar, repetir ou mudar privacidade durante busca/ação;
+      nenhuma publicação ou ação obsoleta. Verificar saída e fila existentes.
+- [ ] Biblioteca grande (baseline pendente), áudio contínuo, sequência
+      de fila e reprodução só mediante ação explícita; nenhum upload/captura.

@@ -8945,3 +8945,33 @@ msgstr "Solte uma imagem ou um vídeo local compatível."
 
 msgid "Artist media added to gallery."
 msgstr "Mídia do artista adicionada à galeria."
+
+msgid "Exact metadata match in local library"
+msgstr "Correspondência exata de metadados na biblioteca local"
+
+msgid "Insufficient metadata for a local match"
+msgstr "Metadados insuficientes para correspondência local"
+
+msgid "No exact match in local library"
+msgstr "Nenhuma correspondência exata na biblioteca local"
+
+msgid "Multiple local matches — search to choose"
+msgstr "Várias correspondências locais — pesquise para escolher"
+
+msgid "Local match could not be verified"
+msgstr "Não foi possível verificar a correspondência local"
+
+msgid "Local release year: {year}"
+msgstr "Ano do lançamento local: {year}"
+
+msgid "Add to queue"
+msgstr "Adicionar à fila"
+
+msgid "Local track is no longer available or does not match"
+msgstr "A faixa local não está mais disponível ou não corresponde"
+
+msgid "Queue request sent"
+msgstr "Solicitação de adição à fila enviada"
+
+msgid "Playback requested"
+msgstr "Reprodução solicitada"

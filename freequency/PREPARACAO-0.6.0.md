@@ -1073,3 +1073,26 @@ uma causa única comprovada no Windows.
   precisam de reconciliação no próximo bloco.
 - Teste de geometria preparado; GTK/WinRT, ancoragem e transições reais
   precisam de homologação. Nenhuma alteração na qualidade do áudio.
+
+### CP32-F2 — Smart Library Match e ações explícitas
+
+- Reconcilia metadados externos com uma passagem limitada pelo catálogo
+  residente em worker, sem alterar a pesquisa atual, consultar servidores
+  ou criar índice/serviço residente. Até oito resultados da sessão; apenas
+  fontes Local e faixas indexadas. Título e artista obrigatórios; álbum
+  informado deve coincidir. Aceita diferenças de caixa e espaços, preserva
+  acentos/pontuação; recusa texto truncado. Duplicatas e leitura incompleta
+  não habilitam ações diretas.
+- Resultado distingue correspondência única, ambígua, ausente, metadados
+  insuficientes e verificação indisponível. Capa real quando já disponível
+  no cache, ano rotulado como lançamento local; sem consulta de arte externa.
+  Pesquisa manual e salvar descoberta continuam disponíveis.
+- Reproduzir/adicionar à fila usam o PlayRequest existente apenas após
+  clique, revalidação da identidade local e presença do arquivo reproduzível.
+  Ações pendentes não sobrevivem a fechamento, nova busca ou mudança de
+  privacidade. O modo de reprodução/saída atual continua sob o PlaybackOwner.
+- Testes de igualdade conservadora, duplicatas, isolamento local/remoto e
+  cancelamento preparados; execução nativa/Windows pendente. Reconhecimento
+  acústico continua condicionado à prova de conceito, consentimento e provedor.
+  Próximo: demais ações de Recognition Dock (histórico/fixação/fechamento)
+  e Radio Experience dentro do escopo aprovado.

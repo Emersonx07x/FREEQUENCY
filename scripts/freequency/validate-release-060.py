@@ -2175,3 +2175,18 @@ assert "shell.desktop.recognition.close_anchored(shell);" in tray_lifecycle
 assert "run_filter ui freequency_recognition_dock_" in test_runner
 assert "popover.freequency-recognition-dock > contents" in css
 print("PASS: CP32-F1 shared Windows metadata recognition dock, responsive scorpion anchor and tray fallback; native checks pending.")
+
+# CP32-F2: conservative local-only catalog match, explicit revalidated actions.
+recognition_search = read("crates/library/src/search.rs")
+for token in ("recognition_local_matches", "RecognitionMatch::Ambiguous", "record.indexed()",
+              "Some(crate::SourceKind::Local.name())", "recognition_text_equal",
+              "recognition_local_track_is_current", "freequency_recognition_local_catalog_excludes_remote_and_rechecks_identity"):
+    assert token in recognition_search, token
+for token in ("resolve_local_matches", "catalog.tracks(&keys, &read)", "catalog.recognition_local_matches",
+              "catalog.recognition_local_track_is_current(key, &query)", "path.is_file()",
+              "QueuePlacement::End", "play_selection(PlayRequest::track(key, placement))",
+              "panel.result_generation.get() != generation", "drag_preview_texture"):
+    assert token in recognition_panel, token
+assert "run_filter library freequency_recognition_local_" in test_runner
+assert pt[(None, "Add to queue")][1] == ["Adicionar à fila"]
+print("PASS: CP32-F2 exact local-only recognition matching, duplicate rejection, explicit revalidated playback/queue, cached artwork; native checks pending.")

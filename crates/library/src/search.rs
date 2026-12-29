@@ -142,6 +142,121 @@ pub struct SearchFound {
     pub lyrics: Option<Arc<crate::lyrics_search::LyricsFound>>,
 }
 
+/// External session metadata is not a fingerprint. Only exact, sufficiently
+/// complete metadata may enable a direct action on a local library track.
+#[derive(Clone, Debug)]
+pub struct RecognitionQuery {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RecognitionMatch {
+    MissingMetadata,
+    NoMatch,
+    Ambiguous,
+    Unique(TrackKey),
+    Unavailable,
+}
+
+impl RecognitionQuery {
+    fn eligible(&self) -> bool {
+        !self.title.trim().is_empty() && !self.artist.trim().is_empty()
+            // The Windows metadata reader uses an ellipsis for truncated text.
+            && [&self.title, &self.artist, &self.album].iter().all(|value| !value.ends_with('…'))
+    }
+
+    pub fn matches_metadata(&self, title: &str, artist: &str, album: &str) -> bool {
+        self.eligible() && recognition_text_equal(&self.title, title)
+            && recognition_text_equal(&self.artist, artist)
+            && (self.album.trim().is_empty() || recognition_text_equal(&self.album, album))
+    }
+}
+
+/// Unlike catalog search, preserve punctuation and diacritics. Case and
+/// whitespace differences alone are acceptable; no fuzzy or substring match.
+fn recognition_text_equal(left: &str, right: &str) -> bool {
+    if left == right { return true; }
+    let mut left = left.split_whitespace();
+    let mut right = right.split_whitespace();
+    loop {
+        match (left.next(), right.next()) {
+            (None, None) => return true,
+            (Some(a), Some(b)) if a.chars().flat_map(char::to_lowercase)
+                .eq(b.chars().flat_map(char::to_lowercase)) => {},
+            _ => return false,
+        }
+    }
+}
+
+fn accumulate_recognition_match(result: &mut RecognitionMatch, key: TrackKey) {
+    *result = match *result {
+        RecognitionMatch::NoMatch => RecognitionMatch::Unique(key),
+        RecognitionMatch::Unique(previous) if previous != key => RecognitionMatch::Ambiguous,
+        other => other,
+    };
+}
+
+impl Catalog {
+    /// Scan the resident catalog once for a small batch, off the UI thread.
+    /// Holding one snapshot makes uniqueness consistent. If the scan cannot
+    /// finish, even a candidate seen before timeout is not a unique match.
+    pub fn recognition_local_matches(
+        &self, queries: &[RecognitionQuery], cancelled: impl Fn() -> bool,
+    ) -> Vec<RecognitionMatch> {
+        use crate::catalog::snapshot::Packed;
+        use std::time::{Duration, Instant};
+        let queries = &queries[..queries.len().min(8)];
+        let mut results = queries.iter().map(|query| if query.eligible() {
+            RecognitionMatch::NoMatch
+        } else { RecognitionMatch::MissingMetadata }).collect::<Vec<_>>();
+        if results.iter().all(|result| *result == RecognitionMatch::MissingMetadata) { return results; }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let snapshot = self.snapshot();
+        let local = snapshot.sources.values()
+            .filter(|source| source.kind.as_deref() == Some(crate::SourceKind::Local.name()))
+            .filter_map(|source| snapshot.source_slot(source.key))
+            .collect::<std::collections::HashSet<_>>();
+        let mut interrupted = false;
+        for (index, (_, record)) in snapshot.tracks.iter().enumerate() {
+            if index % 256 == 0 && (cancelled() || Instant::now() >= deadline) {
+                interrupted = true;
+                break;
+            }
+            if !record.indexed() || !local.contains(&record.source) { continue; }
+            for (query, result) in queries.iter().zip(&mut results) {
+                if matches!(result, RecognitionMatch::NoMatch | RecognitionMatch::Unique(_))
+                    && query.matches_metadata(snapshot.text(record.title), snapshot.text(record.artist),
+                        snapshot.text(record.album_title))
+                {
+                    accumulate_recognition_match(result, TrackKey::from_raw(i64::from(record.key)));
+                }
+            }
+        }
+        if interrupted || cancelled() || Instant::now() >= deadline {
+            for result in &mut results {
+                if matches!(result, RecognitionMatch::NoMatch | RecognitionMatch::Unique(_)) {
+                    *result = RecognitionMatch::Unavailable;
+                }
+            }
+        }
+        results
+    }
+
+    /// Revalidate the exact key immediately before an explicit action.
+    pub fn recognition_local_track_is_current(&self, key: TrackKey, query: &RecognitionQuery) -> bool {
+        use crate::catalog::snapshot::Packed;
+        let snapshot = self.snapshot();
+        let Some(record) = snapshot.tracks.get(key.raw()) else { return false; };
+        record.indexed() && !record.deleted()
+            && snapshot.source_key(record.source).and_then(|key| snapshot.source(key))
+                .is_some_and(|source| source.kind.as_deref() == Some(crate::SourceKind::Local.name()))
+            && query.matches_metadata(snapshot.text(record.title), snapshot.text(record.artist),
+                snapshot.text(record.album_title))
+    }
+}
+
 /// A query's terms, each with whether it must be a whole word: a lone letter must, unless its
 /// script runs words together, as a kanji does inside a Japanese title.
 fn terms(query: &str) -> Vec<(&str, bool)> {
@@ -629,6 +744,74 @@ impl Catalog {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn freequency_recognition_local_metadata_requires_full_title_artist_and_supplied_album() {
+        use super::*;
+        let query = RecognitionQuery { title: "  Só  Você ".into(), artist: "ARTISTA".into(), album: "Ao Vivo".into() };
+        assert!(query.matches_metadata("só você", "Artista", "ao vivo"));
+        assert!(!query.matches_metadata("So Você", "Artista", "Ao Vivo"));
+        assert!(!query.matches_metadata("Só Você (Remix)", "Artista", "Ao Vivo"));
+        assert!(!query.matches_metadata("Só Você", "Outro Artista", "Ao Vivo"));
+        assert!(!query.matches_metadata("Só Você", "Artista", "Estúdio"));
+        let missing = RecognitionQuery { artist: String::new(), ..query.clone() };
+        assert!(!missing.matches_metadata("Só Você", "", "Ao Vivo"));
+        let truncated = RecognitionQuery { title: "Só…".into(), ..query };
+        assert!(!truncated.matches_metadata("Só…", "Artista", "Ao Vivo"));
+    }
+
+    #[test]
+    fn freequency_recognition_local_duplicate_keys_are_not_selected_arbitrarily() {
+        use super::*;
+        let a = TrackKey::from_raw(1);
+        let b = TrackKey::from_raw(2);
+        let mut result = RecognitionMatch::NoMatch;
+        accumulate_recognition_match(&mut result, a);
+        assert_eq!(result, RecognitionMatch::Unique(a));
+        accumulate_recognition_match(&mut result, a);
+        assert_eq!(result, RecognitionMatch::Unique(a));
+        accumulate_recognition_match(&mut result, b);
+        assert_eq!(result, RecognitionMatch::Ambiguous);
+        accumulate_recognition_match(&mut result, a);
+        assert_eq!(result, RecognitionMatch::Ambiguous);
+    }
+
+    #[tokio::test]
+    async fn freequency_recognition_local_catalog_excludes_remote_and_rechecks_identity() {
+        use super::*;
+        use crate::{CatalogBatch, SourceId, TrackMetadata, TrackObservation};
+        let directory = tempfile::tempdir().unwrap();
+        let catalog = Catalog::open(directory.path().join("recognition.sqlite3")).await.unwrap();
+        catalog.loaded().await;
+        for (source, kind, tracks) in [
+            ("local-source", "local", vec![("one", "Title", "Album A"), ("two", "Title", "Album B")]),
+            ("remote-source", "subsonic", vec![("three", "Title", "Album A"), ("four", "Remote", "Album C")]),
+        ] {
+            catalog.reconcile_source(&SourceId::new(source), kind, source).await.unwrap();
+            let mut observation = catalog.observe(source).await.unwrap();
+            observation.start_observation().await.unwrap();
+            let batch = CatalogBatch { tracks: tracks.into_iter().map(|(id, title, album)| TrackObservation {
+                object_id: id.into(),
+                metadata: TrackMetadata { title: title.into(), artist: "Artist".into(), album: album.into(),
+                    sort_text: title.to_lowercase(), ..Default::default() },
+                ..Default::default()
+            }).collect(), ..Default::default() };
+            observation.apply_catalog(&batch, true).await.unwrap();
+            observation.complete_source_observation(&["track"], None, None).await.unwrap();
+        }
+        let query = |title: &str, album: &str| RecognitionQuery {
+            title: title.into(), artist: "Artist".into(), album: album.into(),
+        };
+        let queries = [query("Title", "Album A"), query("Title", ""), query("Remote", "Album C")];
+        let matches = catalog.recognition_local_matches(&queries, || false);
+        let RecognitionMatch::Unique(key) = matches[0] else { panic!("expected unique local match"); };
+        assert_eq!(matches[1], RecognitionMatch::Ambiguous);
+        assert_eq!(matches[2], RecognitionMatch::NoMatch);
+        assert!(catalog.recognition_local_track_is_current(key, &queries[0]));
+        assert!(!catalog.recognition_local_track_is_current(key, &query("Title", "Album B")));
+        assert_eq!(catalog.recognition_local_matches(&queries, || true),
+            vec![RecognitionMatch::Unavailable; 3]);
+    }
+
     #[test]
     fn a_name_ranks_by_how_it_holds_the_query() {
         let rank = |name, query: &str| super::rank(name, query, &super::terms(query));
