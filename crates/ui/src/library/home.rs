@@ -1144,16 +1144,6 @@ fn home_showcase_page(
         })
     };
     let cover = home_album_cover_projection(shell, &album, ShowcaseShape::Home.cover_size(width));
-    let drag_album = album.clone();
-    let drag_target: gtk::Widget = cover.button().upcast();
-    let drag_artwork = cover.drag_paintable_source();
-    install_compact_media_drag_source(&drag_target, &drag_artwork, move || {
-        let source = MediaDragSource::capture_target(
-            crate::widgets::selection::PlayTarget::of_album(&drag_album),
-        );
-        Some((source, drag_album.title.clone()))
-    });
-
     let artist = view.set_detail(&album.artist);
     DetailLinkBinding::new(&artist, shell.route_navigation()).bind(album_row_artist_links(&album));
     view.replace_summary(&[

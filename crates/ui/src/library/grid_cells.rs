@@ -688,16 +688,6 @@ impl AlbumGridCell {
         let body = CollectionGridCardCell::new(shell, fields, &controls);
         let cover = ArtworkTile::new_elastic_square();
         controls.set_cover(&cover.slot());
-        let drag_current = Rc::clone(&current);
-        let drag_shell = Rc::downgrade(shell);
-        let drag_artwork = cover.drag_paintable_source();
-        install_compact_media_drag_source(&body.card, &drag_artwork, move || {
-            let _shell = drag_shell.upgrade()?;
-            let row = drag_current.borrow();
-            let row = row.as_ref()?;
-            let source = MediaDragSource::capture_target(PlayTarget::of_album(row));
-            Some((source, row.title.clone()))
-        });
         install_grid_context(
             shell,
             &current,
@@ -805,16 +795,6 @@ impl ArtistGridCell {
         let body = CollectionGridCardCell::new(shell, fields, &controls);
         let cover = ArtworkTile::new_elastic_square();
         controls.set_cover(&cover.slot());
-        let drag_current = Rc::clone(&current);
-        let drag_shell = Rc::downgrade(shell);
-        let drag_artwork = cover.drag_paintable_source();
-        install_compact_media_drag_source(&body.card, &drag_artwork, move || {
-            let _shell = drag_shell.upgrade()?;
-            let row = drag_current.borrow();
-            let row = row.as_ref()?;
-            let source = MediaDragSource::capture_target(PlayTarget::of_artist(row));
-            Some((source, row.name.clone()))
-        });
         install_grid_context(
             shell,
             &current,

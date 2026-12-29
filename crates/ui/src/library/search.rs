@@ -133,7 +133,10 @@ impl SearchItem {
         }
     }
     fn drag_source(&self, _: &CatalogUi) -> Option<MediaDragSource> {
-        Some(MediaDragSource::capture_target(self.play_target()))
+        match self {
+            Self::Track(row, _) => Some(MediaDragSource::capture_target(PlayTarget::of_track(row))),
+            Self::Album(_) | Self::Artist(_) => None,
+        }
     }
     fn play_target(&self) -> PlayTarget {
         match self {
@@ -306,7 +309,7 @@ struct SearchGridCell {
 }
 
 impl SearchGridCell {
-    fn new(shell: Rc<CatalogUi>, fields: &[LibraryField]) -> Self {
+    fn new(shell: Rc<CatalogUi>, fields: &[LibraryField], section: SearchSection) -> Self {
         let current = Rc::new(RefCell::new(None::<SearchItem>));
         let controls = cards::CollectionGridCoverView::new(msgid("Play"));
         let cover = ArtworkTile::new_elastic_square();
@@ -350,15 +353,17 @@ impl SearchGridCell {
         });
         let snippet = LyricsSnippetView::new();
         body.card.append(&snippet);
-        let drag_current = Rc::clone(&current);
-        let drag_shell = Rc::downgrade(&shell);
-        let drag_artwork = cover.drag_paintable_source();
-        install_compact_media_drag_source(&body.card, &drag_artwork, move || {
-            let shell = drag_shell.upgrade()?;
-            let item = drag_current.borrow();
-            let item = item.as_ref()?;
-            Some((item.drag_source(&shell)?, item.title().to_string()))
-        });
+        if section == SearchSection::Tracks {
+            let drag_current = Rc::clone(&current);
+            let drag_shell = Rc::downgrade(&shell);
+            let drag_artwork = cover.drag_paintable_source();
+            install_compact_media_drag_source(&body.card, &drag_artwork, move || {
+                let shell = drag_shell.upgrade()?;
+                let item = drag_current.borrow();
+                let item = item.as_ref()?;
+                Some((item.drag_source(&shell)?, item.title().to_string()))
+            });
+        }
         install_grid_context(
             &shell,
             &current,
@@ -1211,7 +1216,7 @@ fn search_collection(
                     model.clone(),
                     Some(selection.clone().upcast()),
                     &fields,
-                    move |fields| SearchGridCell::new(Rc::clone(&cell_shell), fields),
+                    move |fields| SearchGridCell::new(Rc::clone(&cell_shell), fields, section),
                     move |_, item: SearchItem| item.activate(&activate_shell),
                 );
                 LibraryPresentationProjection::Grid(grid)
@@ -1328,14 +1333,16 @@ fn search_column(
                 }
             }),
         );
-        let drag_item = item.downgrade();
-        let drag_shell = Rc::downgrade(&setup_shell);
-        install_media_drag_source(&cell, move || {
-            let shell = drag_shell.upgrade()?;
-            let item = drag_item.upgrade()?;
-            let row = item_at_from_item::<SearchItem>(&item)?;
-            Some((row.drag_source(&shell)?, row.title().to_string()))
-        });
+        if section == SearchSection::Tracks {
+            let drag_item = item.downgrade();
+            let drag_shell = Rc::downgrade(&setup_shell);
+            install_media_drag_source(&cell, move || {
+                let shell = drag_shell.upgrade()?;
+                let item = drag_item.upgrade()?;
+                let row = item_at_from_item::<SearchItem>(&item)?;
+                Some((row.drag_source(&shell)?, row.title().to_string()))
+            });
+        }
         item.set_child(Some(&cell));
     });
     let bind_playing = playing.clone();
@@ -1423,14 +1430,16 @@ fn search_merged_column(
                 }
             }),
         );
-        let drag_item = item.downgrade();
-        let drag_shell = Rc::downgrade(&setup_shell);
-        install_media_drag_source(&cell, move || {
-            let shell = drag_shell.upgrade()?;
-            let item = drag_item.upgrade()?;
-            let row = item_at_from_item::<SearchItem>(&item)?;
-            Some((row.drag_source(&shell)?, row.title().to_string()))
-        });
+        if section == SearchSection::Tracks {
+            let drag_item = item.downgrade();
+            let drag_shell = Rc::downgrade(&setup_shell);
+            install_media_drag_source(&cell, move || {
+                let shell = drag_shell.upgrade()?;
+                let item = drag_item.upgrade()?;
+                let row = item_at_from_item::<SearchItem>(&item)?;
+                Some((row.drag_source(&shell)?, row.title().to_string()))
+            });
+        }
         item.set_child(Some(&cell));
     });
     let bind_shell = Rc::clone(shell);

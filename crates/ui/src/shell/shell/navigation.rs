@@ -1715,7 +1715,11 @@ fn install_sidebar_pin_drag(
     shell: &Rc<Shell>,
     pin: &SidebarPinItem,
 ) {
-    let playback = pin.playback_target();
+    // Reordering a pinned album/artist still works, but it carries no media
+    // payload to the queue or playlists.
+    let playback = pin
+        .playback_target()
+        .filter(crate::widgets::media_drag::media_target_can_drag);
     let title = pin.title();
     let pin = pin.stored_pin();
     let payload = sidebar_pin_drag_variant(&pin);

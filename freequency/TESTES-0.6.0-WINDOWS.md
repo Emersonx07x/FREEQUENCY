@@ -372,3 +372,24 @@ pendentes nesta etapa.
   Testar falha parcial ou arquivo bloqueado em uma cópia, preservando
   aviso de falha e possibilidade de retry. Testar compartilhamento
   de arquivos se disponível; não declarar suporte homologado sem teste.
+
+## Checkpoint 25 — BUG-050-004 (escopo reduzido aprovado; homologação pendente)
+
+- [ ] Verificar ausência de arraste de mídia de álbum/artista em grade,
+  lista, busca, favoritos, Início (incluindo destaque) e discografia;
+  confirmar ausência de miniatura e de inclusão acidental na fila.
+- [ ] Menus contextuais e controles de toque/clique continuam permitindo
+  reproduzir, reproduzir a seguir, adicionar à fila/playlist, navegar e
+  selecionar múltiplos álbuns/artistas. Reordenar itens fixados sem
+  oferecer payload de álbum/artista à fila.
+- [ ] Arrastar faixa única/múltiplas, capa da faixa atual, filas e
+  playlists; reordenar sem duplicação. Validar destino aceito, inválido,
+  cancelamento por Escape, clique/soltura e nova tentativa imediata.
+- [ ] Durante arraste de faixa, minimizar normalmente (taskbar/atalho),
+  minimizar para bandeja, restaurar, ocultar/fechar e reabrir. Não pode
+  persistir miniatura fora da janela; confirmar que apenas a operação
+  ainda ativa é cancelada, sem perda/duplicação de itens aceitos.
+  Repetir em vários modos de janela e com troca de layout/filtro.
+- [ ] Executar o filtro Rust `freequency_media_drag_` em ui e
+  `native_drag_cover_is_bounded_for_all_aspect_ratios`. A inspeção
+  estática não comprova a ausência de superfície fantasma no Win32.

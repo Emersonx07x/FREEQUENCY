@@ -311,18 +311,6 @@ impl AlbumTableCell {
         };
         if field != LibraryField::RowIndex {
             let weak = cell.downgrade();
-            install_media_drag_source(view.widget(), move || {
-                let cell = weak.upgrade()?;
-                let row = cell.imp().row.borrow().clone()?;
-                let Row::Album(row) = row.as_ref() else {
-                    return None;
-                };
-                Some((
-                    MediaDragSource::capture_target(PlayTarget::of_album(&row)),
-                    row.title.clone(),
-                ))
-            });
-            let weak = cell.downgrade();
             install_context_menu_openers(
                 view.widget(),
                 Rc::new(move |target, position| {
@@ -825,12 +813,6 @@ fn install_artist_list_item_context_menu(
     shell: &Rc<CatalogUi>,
     item: &gtk::ListItem,
 ) {
-    install_collection_cell_drag(
-        target,
-        shell,
-        item,
-        Rc::new(move |artist: ArtistRow| Some((PlayTarget::of_artist(&artist), artist.name))),
-    );
     let item = item.downgrade();
     let shell = Rc::clone(shell);
     install_context_menu_openers(

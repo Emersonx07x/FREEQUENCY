@@ -170,6 +170,7 @@ impl Shell {
         info!(reason, "stopping Rufin");
         self.web_controller.stop();
         self.save_window_state();
+        crate::widgets::media_drag::cancel_native_media_drag_for_window(&self.chrome.window);
         self.chrome.window.set_visible(false);
         self.shutdown_tray();
         #[cfg(target_os = "windows")]
@@ -813,6 +814,11 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
         attach_minimize_to_tray(shell);
         desktop_integration::jump_list::publish();
     }
+    // Covers explicit hide, close-to-tray and teardown, including while a drag
+    // controller's row is recycled. A normal Windows minimize is covered below.
+    shell.chrome.window.connect_unmap(|window| {
+        crate::widgets::media_drag::cancel_native_media_drag_for_window(window);
+    });
     let close_shell = Rc::clone(shell);
     shell
         .chrome
@@ -884,6 +890,7 @@ fn attach_minimize_to_tray(shell: &Rc<Shell>) {
             if was_minimized.replace(minimized) || !minimized {
                 return;
             }
+            crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
             if !minimize_to_tray_requested(
                 &shell.settings.current.borrow(),
                 shell.chrome.window.is_visible(),
@@ -968,6 +975,7 @@ fn close_window(shell: &Rc<Shell>) -> glib::Propagation {
 /// The window goes, and on macOS its Dock icon with it: the menu bar item brings both back.
 fn hide_to_tray(shell: &Shell) {
     shell.save_window_state();
+    crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
     shell.chrome.window.set_visible(false);
     #[cfg(target_os = "macos")]
     desktop_integration::show_in_dock(false);

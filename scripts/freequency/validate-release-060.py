@@ -260,14 +260,20 @@ assert "active_icon: Rc<RefCell<Option<glib::WeakRef<gtk::DragIcon>>>>" in media
 for signal in ("connect_drag_end", "connect_drag_cancel", "connect_drop_performed", "connect_dnd_finished", "connect_cancel"):
     assert signal in media_drag, signal
 assert "dismiss_last_media_drag_icon();" in media_drag
-assert "media_drag_content_provider(capture_collection_selection(" in media_drag
+assert media_drag.count("let source = capture_collection_selection(source, &drag_widget)?;") == 2
+assert media_drag.count("Some(media_drag_content_provider(source))") == 2
 windows_drag = media_drag.split('if cfg!(target_os = "windows") {', 1)[1].split("\n            return;", 1)[0]
 assert "source.connect_drag_begin" in windows_drag and "source.set_icon(" in windows_drag
 assert "frozen_native_drag_preview" in windows_drag and "drag_preview_texture" in windows_drag
 assert "connect_drag_end" in windows_drag and "connect_drag_cancel" in windows_drag
 assert windows_drag.count("release_native_drag_preview(source)") == 2
 assert "DragIcon::for_drag" not in windows_drag
-assert media_drag.index('if cfg!(target_os = "windows") {') < media_drag.index("gtk::DragIcon::for_drag")
+# Native path may retrieve the icon during begin, but never during cleanup.
+native_track = media_drag.split("fn track_native_drag(", 1)[1].split("\n}", 1)[0]
+assert "gtk::DragIcon::for_drag(drag)" in native_track
+assert "track_native_drag(source, drag);" in windows_drag
+assert "ArtworkTile::new" not in windows_drag
+assert "DragIcon::for_drag" not in media_drag.split("fn finish_native_drag(", 1)[1].split("\n}", 1)[0]
 assert "const NATIVE_DRAG_SIZE: i32 = 64;" in media_drag
 assert "native_drag_cover_is_bounded_for_all_aspect_ratios" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows frozen native thumbnail, bounded size and cleanup; manual Windows drop check pending.")
@@ -1771,3 +1777,31 @@ assert "freequency_album_artwork_refresh_keeps_queue_occurrences_and_selection" 
 assert "run_filter rufin-core freequency_album_artwork_refresh_" in test_runner
 assert '--test local_changes "$album_artwork"' in test_runner
 print("PASS: BUG-050-003 scoped artwork publication, post-write invalidation and live-tile refresh; native file/queue and Windows tests pending.")
+
+
+# BUG-050-004 (approved scope reduction): no media drag from album/artist
+# cards or list cells, including mixed/virtualized paths and pinned items.
+grid = read("crates/ui/src/library/grid_cells.rs")
+assert "install_compact_media_drag_source" not in grid.split("impl AlbumGridCell", 1)[1]
+columns = read("crates/ui/src/library/columns.rs")
+assert "MediaDragSource::capture_target(PlayTarget::of_album" not in columns
+artist_context = columns.split("fn install_artist_list_item_context_menu(", 1)[1].split("\nfn install_collection_cell_drag", 1)[0]
+assert "install_collection_cell_drag" not in artist_context
+assert "present_row_menu" in artist_context
+assert "let drag_album = album.clone()" not in read("crates/ui/src/library/home.rs")
+search_drag = read("crates/ui/src/library/search.rs").split("fn drag_source(", 1)[1].split("fn play_target(", 1)[0]
+assert "Self::Album(_) | Self::Artist(_) => None" in search_drag
+assert "if !media_source_can_drag(&source)" in media_drag
+assert "media_source_can_drag(&selection).then_some(selection)" in media_drag
+assert ".filter(crate::widgets::media_drag::media_target_can_drag)" in read("crates/ui/src/shell/shell/navigation.rs")
+assert "native_drag_should_cancel(preview.drop_performed" in media_drag
+assert "drag.connect_drop_performed(native_drop_performed)" in media_drag
+assert "drag.connect_dnd_finished(finish_native_drag)" in media_drag
+assert "source.drag_cancel();" in media_drag
+desktop = read("crates/ui/src/shell/player/desktop/mod.rs")
+assert desktop.count("cancel_native_media_drag_for_window(") >= 4
+assert "window.connect_unmap" in desktop
+assert "install_track_drag_source(" in read("crates/ui/src/library/track_selection.rs")
+assert "MediaDragSource::Queue" in read("crates/ui/src/player/queue.rs")
+assert "run_filter ui freequency_media_drag_" in test_runner
+print("PASS: BUG-050-004 approved album/artist drag removal, track/queue preservation, scoped native preview cancellation; Windows verification pending.")

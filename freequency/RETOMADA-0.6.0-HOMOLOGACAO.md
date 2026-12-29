@@ -109,5 +109,10 @@ de escopo e não foi editado nesta ação.
 - BUG-050-003: alterações de publicação/cache e atualização dos tiles
   implementadas no checkpoint 24, validação estática realizada. As
   regressões de arquivo/fila e a homologação Windows seguem pendentes.
+- BUG-050-004: redução de escopo aprovada pelo usuário, removendo arraste
+  de álbum/artista como mídia e mantendo faixas, fila e menus. Checkpoint
+  25 implementa a política e limpeza da miniatura nativa no Windows;
+  validação estática realizada. Testes nativos e homologação pendentes.
 - Demais defeitos: aguardam correções/revisão; nenhuma aprovação inferida.
-  Próximo item: BUG-050-004.
+  Próximo item confirmado: BUG-050-008. Não atribuir escopo aos IDs
+  005–007 sem recuperar as evidências.

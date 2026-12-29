@@ -1969,10 +1969,6 @@ impl MediaCoverProjection {
         self.button.clone()
     }
 
-    pub fn drag_paintable_source(&self) -> gtk::Picture {
-        self.tile.drag_paintable_source()
-    }
-
     pub fn resize(&self, size: i32) {
         let size = size.max(1);
         if self.size.replace(size) == size {

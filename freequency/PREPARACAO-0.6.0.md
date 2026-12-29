@@ -578,3 +578,32 @@ uma causa única comprovada no Windows.
   confirmação da propagação visual e estabilidade prolongada seguem
   pendentes. Nenhuma versão/instalador foi publicado. Próximo:
   BUG-050-004, descarte de miniatura de arraste na minimização.
+
+## Checkpoint 25 — BUG-050-004: simplificação aprovada do arraste
+
+- Removido o arraste de álbuns e artistas como mídia, incluindo grades,
+  linhas, busca e destaque do Início. Cartões reutilizados rejeitam a
+  operação antes de capturar a imagem, inclusive seleção múltipla que
+  contenha álbum/artista. Não há mudança na seleção normal, reprodução,
+  menus contextuais, Reproduzir a seguir, adicionar à fila/playlist ou
+  atalhos. Itens fixados podem continuar sendo reordenados internamente
+  sem carregar o álbum/artista como mídia para outros destinos.
+- Mantidos arrastes de faixas, fila, entradas de playlist e demais
+  tarefas de reordenação. Na plataforma Windows a miniatura estática
+  continua limitada a 64 pixels, utilizando imagem residente/cache
+  sem busca online adicional.
+- Acompanhar o ícone nativo já associado ao GDK drag com referências
+  fracas e identidade da janela e do gesto. Esconder e retirar conteúdo
+  no drop, conclusão e cancelamento; não procurar um ícone depois do
+  fim do gesto. A animação de retorno de uma falha fica suprimida no
+  Windows após a limpeza do ícone.
+- Minimização da janela pelo sistema/taskbar, unmap e ocultação/saída
+  limpam o ícone do arraste daquela janela. Cancelar apenas se o gesto
+  ainda estiver ativo e o drop não tiver sido efetuado. Não alterar
+  destinos, armazenamento de fila, ações COPY/MOVE ou política da bandeja.
+- Regressões direcionadas para política de mídia (incluindo álbum/artista
+  nas listas selecionadas) e cancelamento por identidade/fase do gesto,
+  incorporadas ao gate Windows. 68 grupos estáticos passaram; sem
+  Rust/GTK local, a correção de miniaturas persistentes permanece
+  pendente de validação real. Nenhum push/CI/instalador. Próximo
+  BUG-050-008 (Artist Motion); IDs 005–007 ainda sem evidência confirmada.

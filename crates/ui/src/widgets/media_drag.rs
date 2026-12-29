@@ -309,6 +309,118 @@ fn native_drag_cover_size(aspect_ratio: f64) -> (f64, f64) {
     (size * ratio.max(1.0), size / ratio.min(1.0))
 }
 
+/// Windows can leave the native icon surface alive even after the controller
+/// forgets its paintable. Keep weak identities for the drag and the icon GTK
+/// has already created, not the source cell or a new icon at completion.
+struct NativeDragPreview {
+    drag: glib::WeakRef<gtk::gdk::Drag>,
+    source: glib::WeakRef<gtk::DragSource>,
+    owner: Option<glib::WeakRef<gtk::Window>>,
+    icon: glib::WeakRef<gtk::DragIcon>,
+    drop_performed: bool,
+}
+
+thread_local! {
+    static NATIVE_MEDIA_DRAG: RefCell<Option<NativeDragPreview>> =
+        const { RefCell::new(None) };
+}
+
+fn hide_native_preview(preview: &NativeDragPreview) {
+    if let Some(icon) = preview.icon.upgrade() {
+        dismiss_drag_icon(&icon);
+    }
+}
+
+fn finish_native_drag(drag: &gtk::gdk::Drag) {
+    let preview = NATIVE_MEDIA_DRAG.with(|active| {
+        let mut active = active.borrow_mut();
+        if active
+            .as_ref()
+            .is_some_and(|preview| preview.drag.upgrade().as_ref() == Some(drag))
+        {
+            active.take()
+        } else {
+            None
+        }
+    });
+    if let Some(preview) = preview {
+        hide_native_preview(&preview);
+    }
+}
+
+fn native_drop_performed(drag: &gtk::gdk::Drag) {
+    let icon = NATIVE_MEDIA_DRAG.with(|active| {
+        let mut active = active.borrow_mut();
+        let preview = active.as_mut()?;
+        if preview.drag.upgrade().as_ref() != Some(drag) {
+            return None;
+        }
+        preview.drop_performed = true;
+        preview.icon.upgrade()
+    });
+    if let Some(icon) = icon {
+        dismiss_drag_icon(&icon);
+    }
+}
+
+fn track_native_drag(source: &gtk::DragSource, drag: &gtk::gdk::Drag) {
+    // set_icon already uses this native GTK drag icon. Never create a live
+    // ArtworkTile here or request an icon after the GDK drag has finished.
+    let icon = gtk::DragIcon::for_drag(drag);
+    let owner = source
+        .widget()
+        .and_then(|widget| widget.root())
+        .and_downcast::<gtk::Window>()
+        .map(|window| window.downgrade());
+    let preview = NativeDragPreview {
+        drag: drag.downgrade(),
+        source: source.downgrade(),
+        owner,
+        icon: icon.downgrade(),
+        drop_performed: false,
+    };
+    if let Some(previous) = NATIVE_MEDIA_DRAG.with(|active| active.replace(Some(preview))) {
+        hide_native_preview(&previous);
+    }
+    // A successful drop only dismisses the preview. It must never cancel
+    // GDK's accepted action or repeat the queue insertion.
+    drag.connect_drop_performed(native_drop_performed);
+    drag.connect_dnd_finished(finish_native_drag);
+    drag.connect_cancel(|drag, _| finish_native_drag(drag));
+}
+
+/// A taskbar minimize need not unmap a GTK widget. Explicitly cancel an active
+/// drag belonging to this window before it can leave a floating native surface.
+/// Removing the registry entry first makes cancel/end/unmap reentrancy safe.
+pub(crate) fn cancel_native_media_drag_for_window(window: &impl IsA<gtk::Window>) {
+    let preview = NATIVE_MEDIA_DRAG.with(|active| {
+        let mut active = active.borrow_mut();
+        if active.as_ref().is_some_and(|preview| {
+            preview
+                .owner
+                .as_ref()
+                .and_then(|owner| owner.upgrade())
+                .as_ref()
+                == Some(window.as_ref())
+        }) {
+            active.take()
+        } else {
+            None
+        }
+    });
+    let Some(preview) = preview else { return };
+    hide_native_preview(&preview);
+    if let (Some(source), Some(drag)) = (preview.source.upgrade(), preview.drag.upgrade())
+        && native_drag_should_cancel(preview.drop_performed, source.drag().as_ref() == Some(&drag))
+    {
+        source.drag_cancel();
+    }
+}
+
+fn native_drag_should_cancel(drop_performed: bool, same_drag: bool) -> bool {
+    !drop_performed && same_drag
+}
+
 fn release_native_drag_preview(source: &gtk::DragSource) {
     let weak = source.downgrade();
     // The source owns the icon until GDK finishes the drag. Reset on the next
@@ -325,6 +437,54 @@ fn release_native_drag_preview(source: &gtk::DragSource) {
 #[cfg(test)]
 mod native_drag_tests {
     use super::*;
+
+    #[test]
+    fn freequency_media_drag_lifecycle_never_cancels_a_drop_or_a_new_gesture() {
+        assert!(native_drag_should_cancel(false, true));
+        assert!(!native_drag_should_cancel(true, true));
+        assert!(!native_drag_should_cancel(false, false));
+        assert!(!native_drag_should_cancel(true, false));
+    }
+
+    #[test]
+    fn freequency_media_drag_policy_keeps_tracks_and_playlists_not_albums_or_artists() {
+        use rufin_core::route::Route;
+        let blocked = [
+            Route::AlbumDetail("album".into()),
+            Route::ArtistDetail("artist".into()),
+            Route::AlbumArtistDetail("artist".into()),
+            Route::ArtistDiscography("artist".into()),
+            Route::AlbumArtistDiscography("artist".into()),
+        ];
+        for route in blocked {
+            let target = PlayTarget::Route(route);
+            assert!(!media_target_can_drag(&target));
+            assert!(!media_source_can_drag(&MediaDragSource::capture_target(target)));
+        }
+        let track = PlayTarget::Track(library::TrackKey::from_raw(1));
+        let playlist = PlayTarget::Route(Route::PlaylistDetail(library::PlaylistKey::from_raw(1)));
+        assert!(media_target_can_drag(&track));
+        assert!(media_target_can_drag(&playlist));
+        assert!(media_source_can_drag(&MediaDragSource::media_uris(["track".to_string()])));
+        let mixed = MediaDragSource::Targets {
+            targets: CollectionTargets::Ready(vec![
+                playlist,
+                PlayTarget::Route(Route::AlbumDetail("album".into())),
+            ]),
+        };
+        assert!(!media_source_can_drag(&mixed));
+        for (kind, allowed) in [
+            (library::ListKind::Albums, false),
+            (library::ListKind::Artists { album_artist: true }, false),
+            (library::ListKind::Playlists { now: 0 }, true),
+        ] {
+            let read = library::ListRead::new(kind, None, library::LibraryField::Title);
+            let source = MediaDragSource::Targets {
+                targets: CollectionTargets::Parents(vec![(read, vec![0..2])]),
+            };
+            assert_eq!(media_source_can_drag(&source), allowed);
+        }
+    }
 
     #[test]
     fn native_drag_cover_is_bounded_for_all_aspect_ratios() {
@@ -347,7 +507,7 @@ impl MediaDragPreviewBinding {
         // icon lifetime; the existing payload and targets remain unchanged.
         if cfg!(target_os = "windows") {
             let prepared = Rc::clone(&self.prepared);
-            source.connect_drag_begin(move |source, _| {
+            source.connect_drag_begin(move |source, drag| {
                 let Some(widget) = source.widget() else { return };
                 let artwork = prepared.borrow().as_ref().and_then(|preview| {
                     match &preview.artwork {
@@ -363,17 +523,21 @@ impl MediaDragPreviewBinding {
                 });
                 let icon = frozen_native_drag_preview(&widget, artwork.as_ref());
                 source.set_icon(Some(&icon), NATIVE_DRAG_SIZE / 2, NATIVE_DRAG_SIZE / 2);
+                track_native_drag(source, drag);
             });
             let finished = self.clone();
-            source.connect_drag_end(move |source, _, _| {
+            source.connect_drag_end(move |source, drag, _| {
+                finish_native_drag(drag);
                 finished.clear();
                 release_native_drag_preview(source);
             });
             let cancelled = self.clone();
-            source.connect_drag_cancel(move |source, _, _| {
+            source.connect_drag_cancel(move |source, drag, _| {
+                finish_native_drag(drag);
                 cancelled.clear();
                 release_native_drag_preview(source);
-                false
+                // Suppress GTK's failed-drag return animation: the icon is already hidden.
+                true
             });
             return;
         }
@@ -519,6 +683,40 @@ impl MediaDragSource {
     }
 }
 
+/// Album and artist cards no longer start media drags. This is deliberately separate
+/// from playback targets, which are also used by context menus and keyboard actions.
+pub(crate) fn media_target_can_drag(target: &PlayTarget) -> bool {
+    use rufin_core::route::Route;
+    !matches!(
+        target,
+        PlayTarget::Route(
+            Route::AlbumDetail(_)
+                | Route::ArtistDetail(_)
+                | Route::AlbumArtistDetail(_)
+                | Route::ArtistDiscography(_)
+                | Route::AlbumArtistDiscography(_)
+        )
+    )
+}
+
+fn media_source_can_drag(source: &MediaDragSource) -> bool {
+    match source {
+        MediaDragSource::Target { target } => media_target_can_drag(target),
+        MediaDragSource::Targets {
+            targets: CollectionTargets::Ready(targets),
+        } => targets.iter().all(media_target_can_drag),
+        MediaDragSource::Targets {
+            targets: CollectionTargets::Parents(reads),
+        } => reads.iter().all(|(read, _)| {
+            !matches!(
+                read.kind.rows(),
+                library::CatalogKind::Album | library::CatalogKind::Artist
+            )
+        }),
+        _ => true,
+    }
+}
+
 pub fn media_drag_content_provider(source: MediaDragSource) -> gtk::gdk::ContentProvider {
     let payload = glib::BoxedAnyObject::new(source);
     gtk::gdk::ContentProvider::for_value(&payload.to_value())
@@ -545,6 +743,7 @@ pub fn install_compact_media_drag_source(
     source.connect_prepare(move |_, _, _| {
         prepare_preview.clear();
         let (source, title) = current()?;
+        let source = capture_collection_selection(source, &drag_widget)?;
         let artwork = weak_artwork.upgrade().and_then(|artwork| {
             match artwork.downcast::<gtk::Picture>() {
                 Ok(picture) => picture.paintable(),
@@ -553,10 +752,7 @@ pub fn install_compact_media_drag_source(
             }
         });
         prepare_preview.prepare(title, artwork);
-        Some(media_drag_content_provider(capture_collection_selection(
-            source,
-            &drag_widget,
-        )))
+        Some(media_drag_content_provider(source))
     });
     preview.connect(&source);
     target.as_ref().add_controller(source);
@@ -576,11 +772,9 @@ pub fn install_media_drag_source(
     source.connect_prepare(move |_, _, _| {
         prepare_preview.clear();
         let (source, title) = current()?;
+        let source = capture_collection_selection(source, &drag_widget)?;
         prepare_preview.prepare(title, None);
-        Some(media_drag_content_provider(capture_collection_selection(
-            source,
-            &drag_widget,
-        )))
+        Some(media_drag_content_provider(source))
     });
     preview.connect(&source);
     target.as_ref().add_controller(source);
@@ -589,16 +783,20 @@ pub fn install_media_drag_source(
 fn capture_collection_selection(
     source: MediaDragSource,
     widget: &glib::WeakRef<gtk::Widget>,
-) -> MediaDragSource {
+) -> Option<MediaDragSource> {
+    if !media_source_can_drag(&source) {
+        return None;
+    }
     let MediaDragSource::Target { target } = &source else {
-        return source;
+        return Some(source);
     };
     let Some(widget) = widget.upgrade() else {
-        return source;
+        return Some(source);
     };
-    selected_collection_targets(&widget, target)
+    let selection = selected_collection_targets(&widget, target)
         .map(|targets| MediaDragSource::Targets { targets })
-        .unwrap_or(source)
+        .unwrap_or(source);
+    media_source_can_drag(&selection).then_some(selection)
 }
 
 pub fn selected_collection_targets(
