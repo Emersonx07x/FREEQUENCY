@@ -426,3 +426,22 @@ pendentes nesta etapa.
 - [ ] Executar filtros Rust `freequency_window_restore_` e
   `freequency_window_fullscreen_` e regressões existentes de
   bandeja, Dock e janela. Não encerrar bugs sem validação no Windows.
+
+### CP27 — verificação Smart Sidebar: ordem e separadores
+
+- [ ] Perfil novo/restaurar padrão: Em execução | Favoritos, Artistas,
+  Álbuns, Faixas, Gêneros | Rádio, Playlists | Histórico, Pastas;
+  Início na topbar, Playlists inteligentes acessível pelo menu de Playlists.
+- [ ] Perfil legado e customizado: mesmas rotas/visibilidade/pins/ordem,
+  sem separadores novos forçados. Restaurar padrão não apaga pins.
+- [ ] Adicionar/remover e transferir divisores, mover rotas, ocultar todos
+  e reativar; reiniciar e verificar persistência e PT-BR.
+- [ ] Ocultar âncora, grupos inteiros e última rota: sem linhas duplicadas
+  ou grupos vazios; seleção e Alt+1–0 seguem apenas as rotas visíveis.
+- [ ] Lateral recolhida/expandida, redimensionamento e morph, DPI e temas:
+  conferir divisores nativos, alinhamento, rolagem e foco; tocar uma faixa
+  enquanto personaliza, com quatro Quad Dock alternados.
+- [ ] Confirmar acesso a Início e Playlists inteligentes também em perfis
+  compartilhados com o controlador web; não classificar como validado.
+- [ ] Executar filtros existentes freequency_sidebar_ (core/UI).
+  Validação de fonte não substitui estes testes Windows.

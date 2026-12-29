@@ -25,6 +25,13 @@
         <accessibility><property name="label" translatable="yes">Forward</property></accessibility>
         <style><class name="flat"/><class name="topbar-button"/></style>
       </object></child>
+      <child><object class="GtkButton" id="home">
+        <property name="icon-name">rufin-home-symbolic</property>
+        <property name="action-name">win.navigate-home</property>
+        <property name="tooltip-text" translatable="yes">Home</property>
+        <accessibility><property name="label" translatable="yes">Home</property></accessibility>
+        <style><class name="flat"/><class name="topbar-button"/></style>
+      </object></child>
       <child><object class="GtkBox" id="playback_targets">
         <property name="spacing">2</property>
         <child><object class="GtkBox" id="pinned_targets">

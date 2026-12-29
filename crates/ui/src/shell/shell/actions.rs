@@ -64,6 +64,15 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
     go_forward.connect_activate(move |_, _| go_forward_shell.go_forward());
     shell.chrome.window.add_action(&go_forward);
 
+    add_window_action(shell, "navigate-home", {
+        let shell = Rc::clone(shell);
+        move || navigation::activate_sidebar_item(&shell, rufin_core::settings::SidebarRouteItem::Home)
+    });
+    add_window_action(shell, "navigate-smart-playlists", {
+        let shell = Rc::clone(shell);
+        move || navigation::activate_sidebar_item(&shell, rufin_core::settings::SidebarRouteItem::SmartPlaylists)
+    });
+
     add_window_action(shell, "troubleshooting", {
         let shell = Rc::clone(shell);
         move || super::diagnostics::present_diagnostics(&shell)

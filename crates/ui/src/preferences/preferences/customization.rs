@@ -253,6 +253,25 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
             saved_shell.rebuild_sidebar_navigation();
         }
     });
+    let separators_row = adw::SwitchRow::builder()
+        .title(tr("Show sidebar separators"))
+        .active(settings.sidebar.route_separators_visible)
+        .build();
+    sidebar_group.add(&separators_row);
+    let separator_shell = Rc::downgrade(shell);
+    separators_row.connect_active_notify(move |row| {
+        let Some(shell) = separator_shell.upgrade() else { return };
+        let visible = row.is_active();
+        if shell.settings.update_app_settings("sidebar separators visibility", |settings| {
+            if settings.sidebar.route_separators_visible == visible {
+                return false;
+            }
+            settings.sidebar.route_separators_visible = visible;
+            true
+        }).is_some() {
+            shell.rebuild_sidebar_navigation();
+        }
+    });
     let weak = Rc::downgrade(shell);
     shell.settings.bind_section_reset(
         &sidebar_group,
@@ -270,7 +289,7 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
         rows: RefCell::default(),
         shown: RefCell::default(),
     });
-    sidebar_items.show(&settings.sidebar.route_items);
+    sidebar_items.show(&settings.sidebar);
 
     // Home
     let home = &settings.application.home;
@@ -417,6 +436,7 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
         .bind_section_reset(&menu_group, &menu_reset, SettingsSection::ItemMenus, || {});
 
     let saved_row = saved_row.downgrade();
+    let separators_row = separators_row.downgrade();
     shell
         .settings
         .refresh_while_mapped(&appearance_page, move |settings: &Settings| {
@@ -425,7 +445,10 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
             if let Some(saved_row) = saved_row.upgrade() {
                 saved_row.set_active(settings.sidebar.pins_visible);
             }
-            sidebar_items.show(&settings.sidebar.route_items);
+            if let Some(separators_row) = separators_row.upgrade() {
+                separators_row.set_active(settings.sidebar.route_separators_visible);
+            }
+            sidebar_items.show(&settings.sidebar);
             home_blocks.sync();
             quick_mix.refresh();
             let menu = &settings.application.context_menu;
@@ -506,16 +529,19 @@ struct SidebarItems {
     group: adw::PreferencesGroup,
     rows: RefCell<Vec<adw::ActionRow>>,
     /// The entries the rows show.
-    shown: RefCell<Vec<rufin_core::settings::SidebarRouteItemSettings>>,
+    shown: RefCell<(Vec<rufin_core::settings::SidebarRouteItemSettings>, Vec<SidebarRouteItem>)>,
 }
 
 impl SidebarItems {
     /// Lists `items`, unless the rows show them already.
-    fn show(self: &Rc<Self>, items: &[rufin_core::settings::SidebarRouteItemSettings]) {
-        if *self.shown.borrow() == items {
+    fn show(self: &Rc<Self>, settings: &rufin_core::settings::SidebarSettings) {
+        let items = &settings.route_items;
+        let anchors = &settings.route_separators_before;
+        let shown = (items.to_vec(), anchors.to_vec());
+        if *self.shown.borrow() == shown {
             return;
         }
-        self.shown.replace(items.to_vec());
+        self.shown.replace(shown);
         for row in self.rows.borrow_mut().drain(..) {
             self.group.remove(&row);
         }
@@ -538,7 +564,7 @@ impl SidebarItems {
                         return false;
                     };
                     items.shell.rebuild_sidebar_navigation();
-                    items.show(&committed.sidebar.route_items);
+                    items.show(&committed.sidebar);
                     true
                 }
             };
@@ -554,6 +580,7 @@ impl SidebarItems {
                     commit(&|sidebar| sidebar.move_route(item, delta));
                 }
             };
+            let separator_commit = commit.clone();
             let on_drop = move |source: String, after| {
                 let Some(source) = SidebarRouteItem::from_stable_id(&source) else {
                     return false;
@@ -580,6 +607,29 @@ impl SidebarItems {
                 on_move,
                 on_drop,
             );
+            // A divider is anchored before this route, so moving a route carries its
+            // boundary. To relocate just a divider, remove it here and add it at the target.
+            let has_separator = anchors.contains(&item);
+            let separator_label = if has_separator {
+                tr("Remove separator before this item")
+            } else {
+                tr("Add separator before this item")
+            };
+            let separator = gtk::Button::builder()
+                .icon_name(if has_separator {
+                    "rufin-list-remove-symbolic"
+                } else {
+                    "rufin-list-add-symbolic"
+                })
+                .tooltip_text(&separator_label)
+                .valign(gtk::Align::Center)
+                .css_classes(["flat"])
+                .build();
+            separator.update_property(&[gtk::accessible::Property::Label(&separator_label)]);
+            separator.connect_clicked(move |_| {
+                separator_commit(&|sidebar| sidebar.set_route_separator_before(item, !has_separator));
+            });
+            row.add_suffix(&separator);
             self.group.add(&row);
             self.rows.borrow_mut().push(row);
         }

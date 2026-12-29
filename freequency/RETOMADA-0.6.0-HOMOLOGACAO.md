@@ -124,3 +124,8 @@ de escopo e não foi editado nesta ação.
   Retomada de estabilidade tratou os candidatos 009, 010 e 011
   (prioridade do roadmap 18/19); testes Windows pendentes.
   A etapa CP27 de Smart Sidebar segue separada, numeração provisória.
+- CP27: implementada ordem nova com Rádio antes de Playlists, divisores
+  personalizáveis persistentes, restauração padrão e compatibilidade com
+  perfis legados, acesso Início na topbar e Playlists inteligentes pelo
+  menu de Playlists. Validações estáticas verdes (16/70); aguardam Rust e
+  Windows. CP28: árvore inline e ações; CP29: overflow sem painel extra.

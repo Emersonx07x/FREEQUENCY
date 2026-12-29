@@ -8769,3 +8769,12 @@ msgstr "Expandir equalizador"
 
 msgid "Return equalizer to compact mode"
 msgstr "Recolher equalizador"
+
+msgid "Show sidebar separators"
+msgstr "Mostrar separadores da barra lateral"
+
+msgid "Add separator before this item"
+msgstr "Adicionar separador antes deste item"
+
+msgid "Remove separator before this item"
+msgstr "Remover separador antes deste item"

@@ -61,7 +61,7 @@ impl SidebarRouteItem {
     }
 
     fn default_visible(self) -> bool {
-        !matches!(self, Self::Search | Self::Moods)
+        !matches!(self, Self::Search | Self::Moods | Self::Home | Self::AlbumArtists | Self::SmartPlaylists)
     }
 }
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -76,6 +76,11 @@ pub use library::SidebarPin;
 pub struct SidebarSettings {
     #[serde(default = "default_sidebar_route_items")]
     pub route_items: Vec<SidebarRouteItemSettings>,
+    /// A boundary belongs to the route after it; legacy profiles have no boundaries.
+    #[serde(default)]
+    pub route_separators_before: Vec<SidebarRouteItem>,
+    #[serde(default = "default_true")]
+    pub route_separators_visible: bool,
     #[serde(default = "default_true")]
     pub pins_visible: bool,
     #[serde(default)]
@@ -89,6 +94,12 @@ impl Default for SidebarSettings {
     fn default() -> Self {
         Self {
             route_items: default_sidebar_route_items(),
+            route_separators_before: vec![
+                SidebarRouteItem::Favorites,
+                SidebarRouteItem::Radio,
+                SidebarRouteItem::History,
+            ],
+            route_separators_visible: true,
             pins_visible: true,
             pins: Vec::new(),
             playlist_pin_imported_sources: Vec::new(),
@@ -114,6 +125,40 @@ impl SidebarSettings {
                 .pins
                 .iter()
                 .any(|pin| matches!(pin, SidebarPin::Station { .. }))
+    }
+
+    /// Partition visible routes without empty or repeated visual boundaries. A hidden
+    /// anchor carries its boundary to the next visible route; leading/trailing gaps vanish.
+    pub fn visible_route_groups(&self) -> Vec<Vec<&SidebarRouteItemSettings>> {
+        let mut groups: Vec<Vec<&SidebarRouteItemSettings>> = Vec::new();
+        let mut boundary = false;
+        for entry in &self.route_items {
+            boundary |= self.route_separators_visible
+                && self.route_separators_before.contains(&entry.item);
+            if !entry.visible {
+                continue;
+            }
+            if groups.is_empty() || boundary {
+                groups.push(Vec::new());
+            }
+            groups.last_mut().expect("a group was created").push(entry);
+            boundary = false;
+        }
+        groups
+    }
+
+    pub fn set_route_separator_before(&mut self, item: SidebarRouteItem, present: bool) -> bool {
+        if !self.route_items.iter().any(|entry| entry.item == item)
+            || self.route_separators_before.contains(&item) == present
+        {
+            return false;
+        }
+        if present {
+            self.route_separators_before.push(item);
+        } else {
+            self.route_separators_before.retain(|anchor| *anchor != item);
+        }
+        true
     }
 
     pub fn set_route_visible(&mut self, item: SidebarRouteItem, visible: bool) -> bool {
@@ -247,6 +292,9 @@ impl SidebarSettings {
             home.visible = true;
         }
         self.route_items = sanitized;
+        let mut seen_boundaries = HashSet::new();
+        self.route_separators_before
+            .retain(|anchor| seen_boundaries.insert(*anchor));
         // A Rufin playlist belongs to no source, whatever source a release saved its pin with.
         for pin in &mut self.pins {
             if let SidebarPin::Playlist {
@@ -404,6 +452,8 @@ fn insert_sidebar_route_item_in_default_order(
     items: &mut Vec<SidebarRouteItemSettings>,
     entry: SidebarRouteItemSettings,
 ) {
+    // Keep the historical insertion order when repairing older saved profiles.
+    // In particular a missing desktop action must not reorder existing entries.
     let default_order = SidebarRouteItem::all();
     let Some(entry_index) = default_order.iter().position(|item| *item == entry.item) else {
         items.push(entry);
@@ -421,7 +471,11 @@ fn insert_sidebar_route_item_in_default_order(
     items.insert(insert_index, entry);
 }
 fn default_sidebar_route_items() -> Vec<SidebarRouteItemSettings> {
-    SidebarRouteItem::all()
+    use SidebarRouteItem::*;
+    [
+        NowPlaying, Favorites, Artists, Albums, Tracks, Genres, Radio, Playlists,
+        History, Folders, Home, Search, AlbumArtists, Moods, SmartPlaylists,
+    ]
         .into_iter()
         .map(|item| SidebarRouteItemSettings {
             item,
@@ -443,7 +497,11 @@ mod tests {
                 .iter()
                 .map(|entry| entry.item)
                 .collect::<Vec<_>>(),
-            SidebarRouteItem::all()
+            [SidebarRouteItem::NowPlaying, SidebarRouteItem::Favorites, SidebarRouteItem::Artists,
+                SidebarRouteItem::Albums, SidebarRouteItem::Tracks, SidebarRouteItem::Genres,
+                SidebarRouteItem::Radio, SidebarRouteItem::Playlists, SidebarRouteItem::History,
+                SidebarRouteItem::Folders, SidebarRouteItem::Home, SidebarRouteItem::Search,
+                SidebarRouteItem::AlbumArtists, SidebarRouteItem::Moods, SidebarRouteItem::SmartPlaylists]
         );
         assert_eq!(
             defaults
@@ -452,7 +510,8 @@ mod tests {
                 .filter(|entry| !entry.visible)
                 .map(|entry| entry.item)
                 .collect::<Vec<_>>(),
-            [SidebarRouteItem::Search, SidebarRouteItem::Moods]
+            [SidebarRouteItem::Home, SidebarRouteItem::Search, SidebarRouteItem::AlbumArtists,
+                SidebarRouteItem::Moods, SidebarRouteItem::SmartPlaylists]
         );
 
         let mut saved = defaults.clone();
@@ -466,7 +525,9 @@ mod tests {
     #[test]
     fn freequency_sidebar_now_playing_migrates_and_persists_order_and_visibility() {
         let mut settings = SidebarSettings::default();
-        settings.route_items.retain(|entry| entry.item != SidebarRouteItem::NowPlaying);
+        settings.route_items = SidebarRouteItem::all().into_iter()
+            .filter(|item| *item != SidebarRouteItem::NowPlaying)
+            .map(|item| SidebarRouteItemSettings { item, visible: true }).collect();
         settings.route_items.rotate_left(4);
         settings.route_items[0].visible = false;
         let legacy = settings.route_items.clone();
@@ -498,12 +559,81 @@ mod tests {
     #[test]
     fn freequency_sidebar_library_clients_skip_desktop_action_when_moving() {
         let mut settings = SidebarSettings::default();
+        // Historical custom order with a desktop-only action inserted between library routes.
+        settings.route_items = SidebarRouteItem::all().into_iter()
+            .map(|item| SidebarRouteItemSettings { item, visible: true }).collect();
         assert!(settings.reorder_route(SidebarRouteItem::NowPlaying, SidebarRouteItem::Home, true));
         assert!(settings.move_library_route(SidebarRouteItem::Search, -1));
         assert_eq!(settings.route_items[0].item, SidebarRouteItem::Search);
         assert_eq!(settings.route_items[1].item, SidebarRouteItem::NowPlaying);
         assert_eq!(settings.route_items[2].item, SidebarRouteItem::Home);
         assert!(!settings.move_library_route(SidebarRouteItem::NowPlaying, -1));
+    }
+
+    #[test]
+    fn freequency_sidebar_default_groups_and_reset_order() {
+        use SidebarRouteItem::*;
+        let mut settings = crate::settings::app::Settings::default();
+        let groups = |sidebar: &SidebarSettings| sidebar.visible_route_groups().into_iter()
+            .map(|group| group.into_iter().map(|entry| entry.item).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let expected = vec![
+            vec![NowPlaying], vec![Favorites, Artists, Albums, Tracks, Genres],
+            vec![Radio, Playlists], vec![History, Folders],
+        ];
+        assert_eq!(groups(&settings.sidebar), expected);
+        settings.sidebar.set_route_separator_before(Albums, true);
+        settings.sidebar.route_separators_visible = false;
+        settings.sidebar.move_route(Radio, 1);
+        settings.reset_section(crate::settings::SettingsSection::SidebarItems);
+        assert_eq!(groups(&settings.sidebar), expected);
+    }
+
+    #[test]
+    fn freequency_sidebar_legacy_separator_migration_and_roundtrip() {
+        use SidebarRouteItem::*;
+        let mut old = SidebarSettings::default();
+        old.route_items.rotate_left(7);
+        old.route_items[0].visible = false;
+        let mut value = serde_json::to_value(&old).unwrap();
+        value.as_object_mut().unwrap().remove("route_separators_before");
+        value.as_object_mut().unwrap().remove("route_separators_visible");
+        let mut restored: SidebarSettings = serde_json::from_value(value).unwrap();
+        restored.sanitize();
+        assert_eq!(restored.route_items, old.route_items);
+        assert!(restored.route_separators_before.is_empty());
+        assert!(restored.set_route_separator_before(Radio, true));
+        assert!(!restored.set_route_separator_before(Radio, true));
+        restored.route_separators_before.push(Radio);
+        restored.sanitize();
+        assert_eq!(restored.route_separators_before, vec![Radio]);
+        restored.route_separators_visible = false;
+        let mut decoded: SidebarSettings = serde_json::from_str(
+            &serde_json::to_string(&restored).unwrap()).unwrap();
+        decoded.sanitize();
+        assert_eq!(restored, decoded);
+        assert!(decoded.set_route_separator_before(Radio, false));
+        assert!(decoded.route_separators_before.is_empty());
+    }
+
+    #[test]
+    fn freequency_sidebar_hidden_anchors_and_reordering_never_create_empty_groups() {
+        use SidebarRouteItem::*;
+        let mut settings = SidebarSettings::default();
+        settings.set_route_visible(NowPlaying, false);
+        settings.set_route_visible(Radio, false);
+        settings.set_route_separator_before(Playlists, true);
+        settings.set_route_separator_before(SmartPlaylists, true);
+        assert_eq!(settings.visible_route_groups().iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![5, 1, 2]);
+        assert!(settings.reorder_route(Playlists, Artists, false));
+        assert!(settings.visible_route_groups().iter().all(|group| !group.is_empty()));
+        let flat = settings.visible_route_groups().into_iter().flatten()
+            .map(|entry| entry.item).collect::<Vec<_>>();
+        assert_eq!(flat, settings.route_items.iter().filter(|entry| entry.visible)
+            .map(|entry| entry.item).collect::<Vec<_>>());
+        settings.route_separators_visible = false;
+        assert_eq!(settings.visible_route_groups().len(), 1);
     }
 
     fn pin(id: &str) -> SidebarPin {

@@ -159,13 +159,16 @@ pub(super) fn sidebar_travellers(
         &|widget| widget.is::<gtk::Image>(),
         &mut icons,
     );
-    if icons.len() > rail.len() {
+    let route_rail = rail.iter().filter(|widget|
+        SidebarRouteItem::from_stable_id(widget.widget_name().as_str()).is_some()
+    ).collect::<Vec<_>>();
+    if icons.len() != route_rail.len() {
         return Vec::new();
     }
     let theme = gtk::IconTheme::for_display(&view.morph.display());
     let mut travellers = icons
         .iter()
-        .zip(&rail)
+        .zip(route_rail.iter().copied())
         .filter_map(|(list, button)| {
             let name = list.downcast_ref::<gtk::Image>()?.icon_name()?;
             let icon = theme.lookup_icon(
@@ -189,7 +192,10 @@ pub(super) fn sidebar_travellers(
         view.normal_nav_pins.clone().upcast::<gtk::Widget>(),
     );
     let (mut rail_covers, mut list_covers) = (Vec::new(), Vec::new());
-    for widget in rail.iter().skip(icons.len()) {
+    for widget in rail.iter().filter(|widget|
+        SidebarRouteItem::from_stable_id(widget.widget_name().as_str()).is_none()
+            && !widget.has_css_class("freequency-sidebar-divider")
+    ) {
         all_of(
             widget,
             &|widget| widget.has_css_class("cover-tile") && shown_in(widget, &rail_root),
@@ -222,39 +228,36 @@ pub(super) fn sidebar_travellers(
 }
 
 pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
-    let section = adw::SidebarSection::new();
-    for entry in shell
-        .settings
-        .current
-        .borrow()
-        .sidebar
-        .route_items
-        .iter()
-        .filter(|entry| entry.visible)
     {
-        let descriptor = rufin_core::route::sidebar_route_descriptor(entry.item);
-        let sidebar_item = adw::SidebarItem::new(&tr(descriptor.title));
-        sidebar_item.set_icon_name(Some(descriptor.icon_name));
-        section.append(sidebar_item);
+        let settings = shell.settings.current.borrow();
+        for group in settings.sidebar.visible_route_groups() {
+            let section = adw::SidebarSection::new();
+            for entry in group {
+                let descriptor = rufin_core::route::sidebar_route_descriptor(entry.item);
+                let sidebar_item = adw::SidebarItem::new(&tr(descriptor.title));
+                sidebar_item.set_icon_name(Some(descriptor.icon_name));
+                section.append(sidebar_item);
+            }
+            shell.navigation_view.normal_nav_routes.append(section);
+        }
     }
-    shell.navigation_view.normal_nav_routes.append(section);
     append_sidebar_pins(shell);
 }
 
 pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
-    for entry in shell
-        .settings
-        .current
-        .borrow()
-        .sidebar
-        .route_items
-        .iter()
-        .filter(|entry| entry.visible)
     {
-        shell
-            .navigation_view
-            .compact_nav
-            .append(&rail_button(shell, entry.item));
+        let settings = shell.settings.current.borrow();
+        for (index, group) in settings.sidebar.visible_route_groups().into_iter().enumerate() {
+            if index > 0 {
+                let line = gtk::Separator::new(gtk::Orientation::Horizontal);
+                line.add_css_class("freequency-sidebar-divider");
+                line.set_can_focus(false);
+                shell.navigation_view.compact_nav.append(&line);
+            }
+            for entry in group {
+                shell.navigation_view.compact_nav.append(&rail_button(shell, entry.item));
+            }
+        }
     }
     append_compact_sidebar_pins(shell);
     shell.navigation_view.compact_nav.append(&sidebar_spacer());
@@ -2377,8 +2380,26 @@ mod tests {
     }
 
     #[test]
+    fn freequency_sidebar_default_digit_order_ignores_dividers_and_hidden_routes() {
+        use SidebarRouteItem::*;
+        let mut settings = rufin_core::settings::SidebarSettings::default();
+        let expected = [NowPlaying, Favorites, Artists, Albums, Tracks, Genres,
+            Radio, Playlists, History, Folders];
+        for (index, item) in expected.into_iter().enumerate() {
+            assert_eq!(sidebar_item_at_position_in(&settings.route_items, index + 1), Some(item));
+        }
+        settings.set_route_separator_before(Albums, true);
+        settings.set_route_visible(Radio, false);
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 7), Some(Playlists));
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 10), None);
+    }
+
+    #[test]
     fn freequency_sidebar_now_playing_follows_reordered_visible_position() {
         let mut settings = rufin_core::settings::SidebarSettings::default();
+        settings.route_items = SidebarRouteItem::all().into_iter().map(|item|
+            rufin_core::settings::SidebarRouteItemSettings { item, visible: item != SidebarRouteItem::Search }
+        ).collect();
         assert!(settings.reorder_route(SidebarRouteItem::NowPlaying, SidebarRouteItem::Home, false));
         assert_eq!(sidebar_item_at_position_in(&settings.route_items, 1), Some(SidebarRouteItem::NowPlaying));
         assert_eq!(sidebar_item_at_position_in(&settings.route_items, 2), Some(SidebarRouteItem::Home));

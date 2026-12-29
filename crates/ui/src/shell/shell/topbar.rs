@@ -26,6 +26,7 @@ pub(crate) struct Topbar {
     player_host: gtk::Box,
     back: gtk::Button,
     forward: gtk::Button,
+    home: gtk::Button,
     actions: gtk::Box,
     source: gtk::MenuButton,
     controller: gtk::MenuButton,
@@ -136,6 +137,7 @@ impl Topbar {
             player_host: gtk::Box,
             back: gtk::Button,
             forward: gtk::Button,
+            home: gtk::Button,
             actions: gtk::Box,
             source: gtk::MenuButton,
             controller: gtk::MenuButton,
@@ -221,6 +223,7 @@ impl Topbar {
             player_host,
             back,
             forward,
+            home,
             actions,
             source,
             controller,
@@ -450,6 +453,7 @@ impl Topbar {
         self.player_host.set_visible(!library);
         self.back.set_visible(library && !mini);
         self.forward.set_visible(library && !mini);
+        self.home.set_visible(library && !mini);
         self.source.set_visible(library);
         self.navigation.set_visible(true); // Connect stays accessible in mini.
         self.actions.set_visible(!mini);

@@ -422,6 +422,16 @@ overlay-split-view > .sidebar-pane {
   padding: 8px 0;
 }
 
+/* Full AdwSidebar sections supply their native separators; the compact rail
+   uses an explicit line with the same theme-aware color. */
+.wide-sidebar sidebar list.navigation-sidebar separator,
+.compact-rail separator.freequency-sidebar-divider {
+  min-height: 1px;
+  background: var(--shell-separator-color);
+  margin: 4px 8px;
+  padding: 0;
+}
+
 .main-area,
 .route-content {
   background: var(--shell-panel-bg-color);

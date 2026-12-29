@@ -1845,3 +1845,25 @@ assert "if self.generation != generation" in window_state
 for name in ("freequency_window_restore_", "freequency_window_fullscreen_"):
     assert "run_filter ui " + name in read("scripts/freequency/test-release-windows.sh")
 print("PASS: bounded window restoration, explicit tray foreground request, guarded fullscreen return; Windows tests pending.")
+
+# CP27: grouped native sidebar with stable keyboard positions and non-destructive migration.
+assert "pub route_separators_before: Vec<SidebarRouteItem>" in sidebar_settings
+assert "pub route_separators_visible: bool" in sidebar_settings
+assert "NowPlaying, Favorites, Artists, Albums, Tracks, Genres, Radio, Playlists," in sidebar_settings
+assert "History, Folders, Home, Search, AlbumArtists, Moods, SmartPlaylists," in sidebar_settings
+assert nav.count("settings.sidebar.visible_route_groups()") == 2
+assert "route_rail.iter().copied()" in nav
+assert "freequency-sidebar-divider" in nav and "freequency-sidebar-divider" in css
+assert "freequency_sidebar_default_digit_order_ignores_dividers_and_hidden_routes" in nav
+for test in ("default_groups_and_reset_order", "legacy_separator_migration_and_roundtrip",
+             "hidden_anchors_and_reordering_never_create_empty_groups"):
+    assert "freequency_sidebar_" + test in sidebar_settings
+customization = read("crates/ui/src/preferences/preferences/customization.rs")
+assert "sidebar.set_route_separator_before(item, !has_separator)" in customization
+assert "settings.sidebar.route_separators_visible = visible" in customization
+assert "sidebar.route_separators_before, sidebar.route_separators_visible" in read("crates/rufin-core/src/settings/sections.rs")
+assert 'win.navigate-home' in read("crates/ui/resources/shell/topbar.ui")
+assert 'win.navigate-smart-playlists' in read("crates/ui/resources/routes/playlist_commands.ui")
+for label in ("Show sidebar separators", "Add separator before this item", "Remove separator before this item"):
+    assert pt[(None, label)][1]
+print("PASS: CP27 default order (Radio before Playlists), persisted separator anchors, native/compact groups, legacy settings, topbar Home and smart-playlist access; Windows/Rust checks pending.")

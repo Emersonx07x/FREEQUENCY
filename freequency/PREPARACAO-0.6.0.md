@@ -649,3 +649,28 @@ uma causa única comprovada no Windows.
   documental, numeração provisória), após revisão da estabilidade.
   Manter árvore e overflow inline sem painel extra, preservar CP26,
   configurações antigas e as quatro ferramentas Quad Dock.
+
+### CP27 — Smart Sidebar 2.1: ordem, separadores e migração (29/12/2026)
+
+- Ordem padrão aprovada: Em execução | Favoritos, Artistas, Álbuns, Faixas,
+  Gêneros | Rádio, Playlists | Histórico, Pastas. Rádio precede a árvore
+  expansível futura; Início na topbar; Pesquisa, Artistas do álbum, Humores
+  e Playlists inteligentes continuam configuráveis, ocultos no padrão.
+- Rotas existentes, IDs, ordem, visibilidade e pins persistidos são mantidos.
+  Perfis legados sem separadores permanecem sem separadores até personalizar
+  ou restaurar padrão. A ação de restaurar padrão restaura os divisores;
+  não altera pins existentes, áudio, biblioteca ou geometria de painéis.
+- Divisores ancorados antes da rota: adicionar/remover por linha, mover
+  junto da rota ou transferir removendo e adicionando no destino; ocultar
+  todos com chave independente sem apagar âncoras. A projeção elimina
+  grupos vazios/duplicados e não conta separadores como posições Alt+n.
+  Reutiliza AdwSidebarSection e o rail; morph ignora separadores.
+- Início tem ação de navegação na topbar. A página Playlists oferece acesso
+  a Playlists inteligentes no menu de comandos até a árvore do CP28.
+  Clientes não GTK ainda não homologados; preferências compartilhadas
+  continuam permitindo habilitar as antigas entradas, sem apagar rotas.
+- Quatro testes de regressão adicionais registrados; três em core e um
+  em UI, aproveitando os filtros existentes. Fonte, 16 grupos 0.3.0 e
+  70 grupos 0.6.0 aprovados estaticamente. Sem Rust/GTK executado, build,
+  instalador, release, CI ou push. CP28/29, regressão Windows e BUG-050-011
+  continuam pendentes; Vinil e atualizador permanecem bloqueados.

@@ -8275,3 +8275,12 @@ msgstr ""
 
 msgid "Return equalizer to compact mode"
 msgstr ""
+
+msgid "Show sidebar separators"
+msgstr ""
+
+msgid "Add separator before this item"
+msgstr ""
+
+msgid "Remove separator before this item"
+msgstr ""

@@ -105,7 +105,7 @@ impl Settings {
                 playback.visualizer_ignore_volume,
             ),
             SettingsSection::SidebarItems => {
-                restore!(self, defaults, sidebar.route_items, sidebar.pins_visible)
+                restore!(self, defaults, sidebar.route_items, sidebar.route_separators_before, sidebar.route_separators_visible, sidebar.pins_visible)
             }
             SettingsSection::HomeBlocks => restore!(
                 self,
