@@ -272,6 +272,7 @@ pub struct PlayerControls {
     station_icon: gtk::Image,
     /// A radio station plays.
     live_stream: Cell<bool>,
+    radio_status: gtk::Label,
     pub now_playing_wall: gtk::Box,
     /// What is playing: the cover and its text.
     now_playing: gtk::Box,
@@ -696,6 +697,18 @@ pub fn build_bottom_player(
         duration,
     } = build_transport_controls(&builder, resource);
 
+    // Radio is a third presentation of the same progress surface, never a seek control.
+    let radio_status = gtk::Label::builder()
+        .single_line_mode(true)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .max_width_chars(1)
+        .hexpand(true)
+        .can_target(false)
+        .focusable(false)
+        .build();
+    radio_status.add_css_class("freequency-radio-status");
+    progress_stack.add_named(&radio_status, Some("radio-status"));
+
     now_playing_wall.append(&now_playing);
     now_playing_wall.append(&view_seat);
 
@@ -877,6 +890,7 @@ pub fn build_bottom_player(
         live,
         station_icon,
         live_stream: Cell::new(false),
+        radio_status,
         now_playing_wall,
         now_playing,
         identity_actions,
@@ -1218,6 +1232,7 @@ fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
         hover.time.clone(),
         move |widget, x, y| {
             let player = weak_player.upgrade()?;
+            if player.views.player_controls.live_stream.get() { return None; }
             let stack = widget.downcast_ref::<gtk::Stack>()?;
             let scale = weak_scale.upgrade()?;
             let child = stack.visible_child().filter(|child| child.is_sensitive())?;
@@ -1778,6 +1793,30 @@ impl crate::player::PlayerUi {
         self.controls.updating_controls.set(true);
         let live = current.is_some_and(|media| media.live.is_some());
         let live_changed = controls.live_stream.replace(live) != live;
+        if live_changed && live {
+            self.dismiss_seek_hover();
+            self.controls.seek_pointer_active.set(false);
+            self.set_seek_preview_seconds(None);
+        }
+        if let Some(stream) = current.and_then(|media| media.live.as_ref()) {
+            let state_text = tr(radio_status_message(state));
+            let details = radio_stream_details(stream.codec.as_deref(), stream.bitrate);
+            let text = if details.is_empty() { state_text.clone() } else {
+                format!("{state_text} · {details}")
+            };
+            set_label_text_if_changed(&controls.radio_status, &text);
+            set_label_text_if_changed(&controls.live, &state_text);
+            if state == TransportStatus::Playing {
+                controls.radio_status.add_css_class("on-air");
+                controls.live.add_css_class("player-live");
+            } else {
+                controls.radio_status.remove_css_class("on-air");
+                controls.live.remove_css_class("player-live");
+            }
+            if controls.live.tooltip_text().as_deref() != Some(text.as_str()) {
+                controls.live.set_tooltip_text(Some(&text));
+            }
+        }
 
         if let Some(presentation) = presentation {
             let format = current.filter(|media| media.live.is_none())
@@ -1805,20 +1844,25 @@ impl crate::player::PlayerUi {
         controls
             .previous_button
             .set_sensitive(!live && ruled.is_none());
-        show_skip_vote(&controls.next_button, ruled.as_ref());
+        show_skip_vote(&controls.next_button, if live { None } else { ruled.as_ref() });
 
-        set_play_icon(
-            &controls.play_icon,
-            &controls.play_ring,
-            matches!(
-                state,
-                TransportStatus::Resolving | TransportStatus::Playing | TransportStatus::Buffering
-            ),
-            player.is_some_and(|player| player.transport.refilling()),
-        );
-        controls
-            .play_button
-            .set_tooltip_text(Some(&playback_state_label(state)));
+        let active = transport_is_active(state);
+        let refilling = player.is_some_and(|player| player.transport.refilling());
+        let transport_label = if live {
+            let icon = if active { "rufin-media-playback-stop-symbolic" } else {
+                "rufin-media-playback-start-symbolic"
+            };
+            if controls.play_icon.icon_name().as_deref() != Some(icon) {
+                controls.play_icon.set_icon_name(Some(icon));
+            }
+            controls.play_ring.set_refilling(refilling);
+            tr(if active { "Stop" } else { "Play" })
+        } else {
+            set_play_icon(&controls.play_icon, &controls.play_ring, active, refilling);
+            playback_state_label(state)
+        };
+        controls.play_button.set_tooltip_text(Some(&transport_label));
+        controls.play_button.update_property(&[gtk::accessible::Property::Label(&transport_label)]);
 
         let shuffle_enabled = player.is_some_and(|player| player.controls.shuffle_enabled);
         let auto_dj_enabled = player.is_some_and(|player| player.controls.auto_dj_enabled);
@@ -1841,7 +1885,7 @@ impl crate::player::PlayerUi {
         if adjustment.lower() != 0.0 || adjustment.upper() != max {
             controls.progress.set_range(0.0, max);
         }
-        let can_seek = ruled.is_none()
+        let can_seek = !live && ruled.is_none()
             && player.is_some_and(|player| player.transport.can_seek && duration_seconds > 0);
         if !can_seek && controls.progress.is_sensitive() {
             self.dismiss_seek_hover();
@@ -1880,9 +1924,7 @@ impl crate::player::PlayerUi {
             *controls.waveform_peaks.borrow_mut() = waveform_peaks;
         }
         self.show_bottom_player_seekbar();
-        if live {
-            set_label_text_if_changed(&controls.duration, &tr("LIVE"));
-        } else {
+        if !live {
             set_label_text_if_changed(&controls.duration, &format_duration(duration_seconds));
         }
 
@@ -1921,8 +1963,8 @@ impl crate::player::PlayerUi {
         self.show_bottom_player_live();
     }
 
-    /// Shows a station as live: Live where the duration was, a full seek bar, and in the
-    /// compact layout, which shows no times, Live beside the station on the last row.
+    /// Radio keeps the same transport geometry. Its status replaces the seek row,
+    /// or follows the station name in the legacy compact layout.
     fn show_bottom_player_live(&self) {
         let controls = &self.views.player_controls;
         let live = controls.live_stream.get();
@@ -1934,6 +1976,19 @@ impl crate::player::PlayerUi {
                 widget.add_css_class("player-live");
             } else {
                 widget.remove_css_class("player-live");
+            }
+        }
+        if live {
+            controls.elapsed.set_visible(false);
+            controls.duration.set_visible(false);
+            for button in [&controls.shuffle_button, &controls.repeat_button,
+                &controls.dj_button, &controls.mix_button] {
+                button.set_visible(false);
+                button.set_sensitive(false);
+            }
+        } else {
+            for button in [&controls.shuffle_button, &controls.repeat_button, &controls.mix_button] {
+                button.set_sensitive(true);
             }
         }
         // A station without a picture shows the radio icon on the fallback tile.
@@ -1950,8 +2005,12 @@ impl crate::player::PlayerUi {
         controls
             .station_icon
             .set_visible(live && !controls.album.text().is_empty());
-        let beside_station = live && controls.layout.get() == BottomPlayerLayout::Compact;
+        let beside_station = live && !controls.progress_stack.is_visible();
         controls.live.set_visible(beside_station);
+        if beside_station {
+            controls.live.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            controls.live.set_max_width_chars(14);
+        }
         // The station's name takes its own width, so Live follows it.
         controls.album_fade.set_hexpand(!beside_station);
         controls.album_slide.set_hexpand(!beside_station);
@@ -2119,6 +2178,8 @@ fn apply_bottom_seek_position(
     displayed_seconds: u32,
     duration_seconds: u32,
 ) {
+    // A station has no user-seekable position. Don't update hidden time widgets on its clock.
+    if live { return; }
     let time_chars = time_width_chars(live, displayed_seconds, duration_seconds);
     if controls.elapsed.width_chars() != time_chars {
         controls.elapsed.set_width_chars(time_chars);
@@ -2137,13 +2198,39 @@ fn apply_bottom_seek_position(
     ));
 }
 
-/// Where the seek bar stands: at the position, or full for a station, which has none.
+/// The file seek bar's position. Live streams never present a progress fraction.
 fn progress_value(live: bool, displayed_seconds: u32, duration_seconds: u32) -> f64 {
     if live {
-        f64::from(duration_seconds.max(1))
+        0.0
     } else {
         f64::from(displayed_seconds.min(duration_seconds))
     }
+}
+
+fn transport_is_active(state: TransportStatus) -> bool {
+    matches!(state, TransportStatus::Resolving | TransportStatus::Playing | TransportStatus::Buffering)
+}
+
+fn radio_status_message(state: TransportStatus) -> &'static str {
+    match state {
+        TransportStatus::Resolving => "Connecting to radio",
+        TransportStatus::Buffering => "Buffering radio",
+        TransportStatus::Playing => "LIVE",
+        TransportStatus::Paused => "Paused",
+        TransportStatus::Stopped => "Radio stopped",
+        TransportStatus::Failed => "Unavailable",
+    }
+}
+
+fn radio_stream_details(codec: Option<&str>, bitrate: Option<u32>) -> String {
+    let mut details = Vec::new();
+    if let Some(codec) = codec.map(str::trim).filter(|codec| !codec.is_empty()) {
+        details.push(codec.chars().take(48).collect::<String>());
+    }
+    if let Some(bitrate) = bitrate.filter(|rate| *rate >= 1_000) {
+        details.push(format!("{} kbps", bitrate / 1_000));
+    }
+    details.join(" · ")
 }
 
 pub(super) fn playback_state_label(state: TransportStatus) -> String {
@@ -2658,7 +2745,7 @@ pub fn preview_player_seek_fraction(shell: &Rc<crate::player::PlayerUi>, positio
         };
         let duration_seconds =
             (player.transport.duration_millis / 1_000).min(u64::from(u32::MAX)) as u32;
-        if player.transport.current.is_none() || duration_seconds == 0 {
+        if !player.transport.can_seek || !player.transport.current.as_ref().is_some_and(|media| media.live.is_none()) || duration_seconds == 0 {
             return;
         }
         duration_seconds
@@ -2674,7 +2761,11 @@ pub fn commit_player_seek_preview_now(shell: &Rc<crate::player::PlayerUi>) {
     let Some(seconds) = shell.seek_preview_seconds() else {
         return;
     };
-    app.products.playback.seek_seconds(seconds);
+    if shell.selected_playback().as_deref().is_some_and(|player| {
+        player.transport.can_seek && player.transport.current.as_ref().is_some_and(|media| media.live.is_none())
+    }) {
+        app.products.playback.seek_seconds(seconds);
+    }
 }
 
 impl crate::player::PlayerUi {
@@ -3160,10 +3251,10 @@ impl crate::player::PlayerUi {
         player
             .progress_stack
             .set_visible(seek_bar && !(compact && live));
-        player.elapsed.set_visible(seek_bar && !compact);
+        player.elapsed.set_visible(seek_bar && !compact && !live);
         player
             .duration
-            .set_visible((seek_bar || controls && live) && !compact);
+            .set_visible(seek_bar && !compact && !live);
         // The strip puts the seek bar above its single row of buttons.
         if strip {
             player.progress_row.add_css_class("above-controls");
@@ -3856,7 +3947,9 @@ impl crate::player::PlayerUi {
     /// layout's edge, which keep the plain bar.
     fn show_bottom_player_seekbar(&self) {
         let controls = &self.views.player_controls;
-        let target: &gtk::Widget = if controls.waveform_key.borrow().is_some()
+        let target: &gtk::Widget = if controls.live_stream.get() {
+            controls.radio_status.upcast_ref()
+        } else if controls.waveform_key.borrow().is_some()
             && !matches!(
                 controls.layout.get(),
                 BottomPlayerLayout::Strip | BottomPlayerLayout::Compact
@@ -3994,6 +4087,7 @@ impl crate::player::PlayerUi {
     /// A sideways swipe over what is playing steps through the queue like the skip buttons.
     pub fn swipe_track(&self, dx: f64) {
         let controls = &self.views.player_controls;
+        if controls.live_stream.get() { return; }
         if (dx < 0.0) != (controls.root.direction() == gtk::TextDirection::Rtl) {
             controls.next_button.emit_clicked();
         } else {
@@ -4028,10 +4122,30 @@ mod tests {
             assert_eq!(super::time_width_chars(false, 0, seconds), expected);
         }
         assert_eq!(super::progress_value(false, 80, 60), 60.0);
-        assert_eq!(super::progress_value(true, 80, 0), 1.0);
+        assert_eq!(super::progress_value(true, 80, 0), 0.0);
         assert_eq!(super::waveform_position_fraction(30, 60), 0.5);
         assert_eq!(super::waveform_position_fraction(80, 60), 1.0);
         assert_eq!(super::waveform_position_fraction(80, 0), 0.0);
+    }
+
+    #[test]
+    fn freequency_radio_mode_uses_observed_state_and_real_stream_details() {
+        use playback::TransportStatus::*;
+        for (state, text, active) in [
+            (Resolving, "Connecting to radio", true),
+            (Buffering, "Buffering radio", true),
+            (Playing, "LIVE", true),
+            (Paused, "Paused", false),
+            (Stopped, "Radio stopped", false),
+            (Failed, "Unavailable", false),
+        ] {
+            assert_eq!(super::radio_status_message(state), text);
+            assert_eq!(super::transport_is_active(state), active);
+        }
+        assert_eq!(super::radio_stream_details(Some(" AAC "), Some(128_000)), "AAC · 128 kbps");
+        assert_eq!(super::radio_stream_details(None, Some(0)), "");
+        assert_eq!(super::radio_stream_details(Some(" "), Some(64_000)), "64 kbps");
+        assert_eq!(super::radio_stream_details(Some("MP3"), None), "MP3");
     }
 
     fn remote_output(id: &str) -> RemoteOutput {
@@ -4468,7 +4582,7 @@ pub(super) fn connect_seek_scale(shell: &Rc<crate::player::PlayerUi>, scale: &gt
             };
             let duration_seconds =
                 (player.transport.duration_millis / 1_000).min(u64::from(u32::MAX)) as u32;
-            if player.transport.current.is_none()
+            if !player.transport.current.as_ref().is_some_and(|media| media.live.is_none())
                 || !player.transport.can_seek
                 || duration_seconds == 0
             {
@@ -4551,25 +4665,43 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
         shell.route_navigation(),
     )));
     let transport = app.products.playback.clone();
+    let weak_player = Rc::downgrade(shell);
     shell
         .views
         .player_controls
         .previous_button
-        .connect_clicked(move |_| transport.previous());
+        .connect_clicked(move |_| {
+            if weak_player.upgrade().is_some_and(|player| !player.views.player_controls.live_stream.get()) {
+                transport.previous();
+            }
+        });
 
     let transport = app.products.playback.clone();
+    let weak_player = Rc::downgrade(shell);
     shell
         .views
         .player_controls
         .play_button
-        .connect_clicked(move |_| transport.play_pause());
+        .connect_clicked(move |_| {
+            let Some(player) = weak_player.upgrade() else { return; };
+            let stop_live = player.selected_playback().as_deref().is_some_and(|view| {
+                view.transport.current.as_ref().is_some_and(|media| media.live.is_some())
+                    && transport_is_active(view.transport.effective_state())
+            });
+            if stop_live { transport.stop(); } else { transport.play_pause(); }
+        });
 
     let transport = app.products.playback.clone();
+    let weak_player = Rc::downgrade(shell);
     shell
         .views
         .player_controls
         .next_button
-        .connect_clicked(move |_| transport.next());
+        .connect_clicked(move |_| {
+            if weak_player.upgrade().is_some_and(|player| !player.views.player_controls.live_stream.get()) {
+                transport.next();
+            }
+        });
 
     let feedback_shell = Rc::clone(shell);
     shell

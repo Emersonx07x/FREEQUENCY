@@ -724,3 +724,18 @@ pendentes nesta etapa.
       painel/tentativa por timer antigo; áudio e layout preservados.
 - [ ] Avaliar dimensões/legibilidade e desempenho em DPI 100/125/150/200%,
       tela estreita/ultrawide, quatro Quad Dock, com 0/1/50 descobertas.
+
+### CP32-G1 — Modo Rádio na barra (pendente de homologação)
+- [ ] Iniciar rádio e visitar biblioteca, letras e outras páginas; contexto
+      acompanha a fonte, não a navegação. Verificar estados reais, ausência
+      de duração e posição falsas, codec/bitrate somente quando informados.
+- [ ] Tentar seek por clique, mouse, arraste e gesto durante rádio, inclusive
+      após seek iniciado na música; não avançar nem reter tooltip obsoleto.
+- [ ] Parar e retomar estação, inclusive conectando/carregando e em falha;
+      verificar áudio contínuo quando não houver ação de transporte.
+- [ ] Voltar à música; restaurar progresso e controles compatíveis sem
+      resetar preferências; confirmar fila e seleção, sem perda de dados.
+- [ ] Janela estreita, ultrawide, DPI 100/125/150/200%, laterais independentes,
+      barra compacta/expandida e quatro Quad Dock; estado legível, sem
+      sobreposição nem mudança indevida da altura. Espectro real e áudio
+      mantidos. Reconexão não deve ser inferida de estado não exposto.

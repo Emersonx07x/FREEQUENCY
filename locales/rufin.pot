@@ -8523,3 +8523,12 @@ msgstr ""
 
 msgid "Identify music — right click for discovery history"
 msgstr ""
+
+msgid "Connecting to radio"
+msgstr ""
+
+msgid "Buffering radio"
+msgstr ""
+
+msgid "Radio stopped"
+msgstr ""

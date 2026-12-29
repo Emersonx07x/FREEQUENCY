@@ -1125,3 +1125,21 @@ uma causa única comprovada no Windows.
   aprovados; quatro testes Rust preparados (não executados nesta máquina).
   Windows/GTK, instalação, baseline e estabilidade prolongada pendentes.
   Próximo: Radio Experience e reconciliação dos aceites musicais restantes.
+
+### CP32-G1 — Radio Mode / Adaptive Source Context
+- Candidato: barra de reprodução identifica a fonte efetivamente selecionada,
+  independentemente da página visitada. A superfície de progresso passa a
+  mostrar estado real da transmissão (conectando, carregando, ao vivo,
+  pausado, parado ou indisponível), codec e bitrate quando fornecidos.
+  Em largura insuficiente, estado compacto junto à estação. Reutiliza o
+  espectro real, sem posição, duração, progresso ou atividade fictícios.
+- O botão principal apresenta Reproduzir/Parar para rádio; bloqueia gestos
+  de seek e ações de faixa incompatíveis na barra, oculta aleatório,
+  repetição, Auto DJ e mix, sem alterar preferências musicais.
+  A geometria existente, Quad Dock e motor de áudio permanecem.
+- 89 grupos estáticos, 16 legados, fonte, shell e diff aprovados; teste
+  Rust preparado, não executado. A reconexão não tem estado separado no
+  contrato atual: não é simulada. Navegação/favoritos de estação,
+  reconciliação dos atalhos e preservação/retorno à fila, página Rádio
+  e demais critérios ficam para CP32-G2 e homologação. Sem reconhecimento
+  acústico alegado, build, instalador, push ou release.

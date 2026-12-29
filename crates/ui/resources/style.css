@@ -5556,3 +5556,14 @@ button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
     border-radius: 12px;
     padding: 2px;
 }
+
+/* One non-interactive live source projection in the existing progress row. */
+label.freequency-radio-status {
+  font-size: 0.9em;
+  color: var(--window-fg-color);
+  font-weight: 500;
+}
+label.freequency-radio-status.on-air {
+  color: var(--accent-color);
+  font-weight: 600;
+}

@@ -9017,3 +9017,12 @@ msgstr "Confirmar limpeza do histórico"
 
 msgid "Identify music — right click for discovery history"
 msgstr "Identificar música — clique direito para ver o histórico de descobertas"
+
+msgid "Connecting to radio"
+msgstr "Conectando à rádio"
+
+msgid "Buffering radio"
+msgstr "Carregando transmissão"
+
+msgid "Radio stopped"
+msgstr "Rádio interrompida"

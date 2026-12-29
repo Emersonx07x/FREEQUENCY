@@ -2222,3 +2222,18 @@ assert "recognition_panel::RecognitionState::open_history(self)" in tray_lifecyc
 assert pt[(None, "Discovery history")][1] == ["Histórico de descobertas"]
 assert pt[(None, "Keep open")][1] == ["Manter aberto"]
 print("PASS: CP32-F3 bounded local recognition history, shared secondary access, temporary pin and cancellable success-only auto-close; native checks pending.")
+
+# CP32-G1: live transport status without fabricated position, using existing controls.
+radio_bottom = read("crates/ui/src/player/bottom.rs")
+for token in ("radio_status_message", "radio_stream_details", "media.live.is_some()",
+              'progress_stack.add_named(&radio_status, Some("radio-status"))',
+              "let can_seek = !live", "controls.elapsed.set_visible(false)",
+              "controls.duration.set_visible(false)", "transport.stop()",
+              "freequency_radio_mode_uses_observed_state_and_real_stream_details"):
+    assert token in radio_bottom, token
+assert "run_filter ui freequency_radio_mode_" in test_runner
+assert "label.freequency-radio-status" in css
+for string in ("Connecting to radio", "Buffering radio", "Radio stopped"):
+    assert pt[(None, string)][1][0]
+assert "svg" in read("resources/icons/hicolor/scalable/actions/rufin-media-playback-stop-symbolic.svg")
+print("PASS: CP32-G1 observed live source status, no fake seek, native stop and existing docks; Windows checks pending.")

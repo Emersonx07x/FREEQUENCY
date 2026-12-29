@@ -242,3 +242,11 @@ de escopo e não foi editado nesta ação.
   Windows/GTK, baseline, BUG-050-011 e estabilidade prolongada pendentes.
   Próximo: Radio Experience e reconciliação dos critérios restantes.
   Sem build, push, instalador ou release; atualizador e Vinil bloqueados.
+- CP32-G1: contexto de rádio na Playback Bar, estado observado e informações
+  técnicas disponíveis, sem seek/progresso fictício, Reproduzir/Parar,
+  proteção de gestos e controles incompatíveis; mesmos motor e Quad Dock.
+  89 grupos estáticos e 16 legados aprovados; um teste Rust preparado não
+  executado, homologação Windows e estabilidade ainda pendentes. Próximo:
+  CP32-G2, navegação/favoritos de estação, reconciliação dos atalhos,
+  página Rádio e continuidade da fila conforme os critérios aprovados.
+  Sem build/push/release; atualizador e Vinil continuam bloqueados.
