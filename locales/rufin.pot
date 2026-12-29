@@ -8532,3 +8532,12 @@ msgstr ""
 
 msgid "Radio stopped"
 msgstr ""
+
+msgid "Previous favorite station"
+msgstr ""
+
+msgid "Next favorite station"
+msgstr ""
+
+msgid "Save the station before adding it to favorites"
+msgstr ""

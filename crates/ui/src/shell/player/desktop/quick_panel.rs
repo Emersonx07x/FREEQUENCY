@@ -187,9 +187,9 @@ impl QuickPanel {
             cover_pending: Cell::new(false), attempted_cover: RefCell::new(None),
         });
 
-        bind_action(&panel.play, shell, |shell| shell.products.playback.play_pause());
-        bind_action(&panel.previous, shell, |shell| shell.products.playback.previous());
-        bind_action(&panel.next, shell, |shell| shell.products.playback.next());
+        bind_action(&panel.play, shell, |shell| shell.source_play_pause());
+        bind_action(&panel.previous, shell, |shell| shell.source_step(false));
+        bind_action(&panel.next, shell, |shell| shell.source_step(true));
         bind_action(&panel.favorite, shell, |shell| shell.toggle_tray_favorite());
         bind_action(&panel.mute, shell, |shell| {
             crate::shell::shell::actions::toggle_mute_shortcut(shell);
@@ -254,13 +254,17 @@ impl QuickPanel {
         self.album.set_text(&media.album);
         self.album.set_visible(!media.album.is_empty());
         *self.media.borrow_mut() = Some(media);
-        self.play.set_icon_name(if controls.playing { "rufin-media-playback-pause-symbolic" } else { "rufin-media-playback-start-symbolic" });
-        let play_label = tr(if controls.playing { "Pause" } else { "Play" });
+        let live = player.and_then(|player| player.transport.current.as_ref()).is_some_and(|media| media.live.is_some());
+        self.play.set_icon_name(if controls.playing && controls.live { "rufin-media-playback-stop-symbolic" }
+            else if controls.playing { "rufin-media-playback-pause-symbolic" }
+            else { "rufin-media-playback-start-symbolic" });
+        let play_label = tr(if controls.playing && controls.live { "Stop" } else if controls.playing { "Pause" } else { "Play" });
         self.play.set_tooltip_text(Some(&play_label));
         self.play.update_property(&[gtk::accessible::Property::Label(&play_label)]);
-        let live = player.and_then(|player| player.transport.current.as_ref()).is_some_and(|media| media.live.is_some());
-        self.previous.set_sensitive(player.is_some() && !live);
-        self.next.set_sensitive(player.is_some() && !live);
+        let radio_step = !private && shell.player_ui.radio_step_allowed(
+            player.and_then(|player| player.transport.current.as_ref()));
+        self.previous.set_sensitive(player.is_some() && (!live || radio_step));
+        self.next.set_sensitive(player.is_some() && (!live || radio_step));
         self.favorite.set_sensitive(controls.favorite.is_some());
         let favorite = controls.favorite == Some(true);
         self.favorite.set_icon_name(if favorite { crate::favorites::FAVORITE_REMOVE_ICON } else { crate::favorites::FAVORITE_ADD_ICON });

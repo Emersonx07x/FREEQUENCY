@@ -1826,25 +1826,27 @@ impl crate::player::PlayerUi {
             self.update_freequency_artist(player);
             self.apply_bottom_now_playing(presentation);
         }
-        // A station plays alone and is no library track: nothing to skip to or keep.
-        for button in [
-            &controls.previous_button,
-            &controls.next_button,
-            &controls.favorite_button,
-        ] {
-            button.set_sensitive(!live);
-        }
+        // Station navigation is available only inside the saved favorite sequence.
+        let radio_step = self.radio_step_allowed(current);
+        controls.favorite_button.set_sensitive(current.is_some());
         // A room's Auto DJ is its host's to turn on and off.
-        controls
-            .dj_button
-            .set_sensitive((self.room.borrow().as_ref()).is_none_or(|room| room.hosting));
-        // In a room without control, going back and seeking are the host's, and skipping is a
-        // vote.
+        controls.dj_button.set_sensitive((self.room.borrow().as_ref()).is_none_or(|room| room.hosting));
         let ruled = (self.room.borrow().clone()).filter(|room| !room.can_control);
-        controls
-            .previous_button
-            .set_sensitive(!live && ruled.is_none());
+        controls.previous_button.set_sensitive((!live || radio_step) && ruled.is_none());
+        controls.next_button.set_sensitive(!live || (radio_step && ruled.is_none()));
         show_skip_vote(&controls.next_button, if live { None } else { ruled.as_ref() });
+        for (button, label) in [
+            (&controls.previous_button, if live { msgid("Previous favorite station") } else { msgid("Previous") }),
+            (&controls.next_button, if live { msgid("Next favorite station") } else { msgid("Next") }),
+        ] {
+            if live || ruled.is_none() {
+                let label = tr(label);
+                if button.tooltip_text().as_deref() != Some(label.as_str()) {
+                    button.set_tooltip_text(Some(&label));
+                    button.update_property(&[gtk::accessible::Property::Label(&label)]);
+                }
+            }
+        }
 
         let active = transport_is_active(state);
         let refilling = player.is_some_and(|player| player.transport.refilling());
@@ -1961,6 +1963,18 @@ impl crate::player::PlayerUi {
             self.apply_bottom_player_layout();
         }
         self.show_bottom_player_live();
+    }
+
+    pub(crate) fn radio_step_allowed(&self, current: Option<&playback::CurrentMedia>) -> bool {
+        let Some(shell) = self.shell() else { return false; };
+        let settings = shell.settings.current.borrow();
+        matches!(shell.products.playback.playback_output(), playback::PlaybackOutput::Local)
+            && self.room.borrow().is_none()
+            && settings.freequency_radio_favorites.len() >= 2
+            && current.filter(|media| media.live.is_some())
+                .and_then(|media| library::station_stream(&media.id.media_uri))
+                .is_some_and(|stream| settings.freequency_radio_favorites
+                    .contains(&rufin_core::stations::favorite_identity(&stream)))
     }
 
     /// Radio keeps the same transport geometry. Its status replaces the seek row,
@@ -4634,9 +4648,7 @@ fn watch_seek_release(shell: &Rc<crate::player::PlayerUi>, widget: &gtk::Widget)
 }
 
 fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
-    let Some(app) = shell.shell() else {
-        return;
-    };
+    if shell.shell().is_none() { return; }
     connect_bottom_player_scale(shell);
     connect_seek_hover(shell);
     let fullscreen = &shell.views.fullscreen_player;
@@ -4664,44 +4676,21 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
         &controls.album,
         shell.route_navigation(),
     )));
-    let transport = app.products.playback.clone();
-    let weak_player = Rc::downgrade(shell);
-    shell
-        .views
-        .player_controls
-        .previous_button
-        .connect_clicked(move |_| {
-            if weak_player.upgrade().is_some_and(|player| !player.views.player_controls.live_stream.get()) {
-                transport.previous();
+    for (button, next) in [(&shell.views.player_controls.previous_button, false),
+        (&shell.views.player_controls.next_button, true)] {
+        let weak_player = Rc::downgrade(shell);
+        button.connect_clicked(move |_| {
+            if let Some(app) = weak_player.upgrade().and_then(|player| player.shell()) {
+                app.source_step(next);
             }
         });
-
-    let transport = app.products.playback.clone();
+    }
     let weak_player = Rc::downgrade(shell);
-    shell
-        .views
-        .player_controls
-        .play_button
-        .connect_clicked(move |_| {
-            let Some(player) = weak_player.upgrade() else { return; };
-            let stop_live = player.selected_playback().as_deref().is_some_and(|view| {
-                view.transport.current.as_ref().is_some_and(|media| media.live.is_some())
-                    && transport_is_active(view.transport.effective_state())
-            });
-            if stop_live { transport.stop(); } else { transport.play_pause(); }
-        });
-
-    let transport = app.products.playback.clone();
-    let weak_player = Rc::downgrade(shell);
-    shell
-        .views
-        .player_controls
-        .next_button
-        .connect_clicked(move |_| {
-            if weak_player.upgrade().is_some_and(|player| !player.views.player_controls.live_stream.get()) {
-                transport.next();
-            }
-        });
+    shell.views.player_controls.play_button.connect_clicked(move |_| {
+        if let Some(app) = weak_player.upgrade().and_then(|player| player.shell()) {
+            app.source_play_pause();
+        }
+    });
 
     let feedback_shell = Rc::clone(shell);
     shell
@@ -4712,6 +4701,7 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
             let Some(app) = feedback_shell.shell() else {
                 return;
             };
+            if app.current_radio_id().is_some() { return; }
             let Some(enabled) = feedback_shell
                 .selected_playback()
                 .as_deref()
@@ -4731,7 +4721,7 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
             let Some(app) = feedback_shell.shell() else {
                 return;
             };
-            if feedback_shell.selected_playback().is_none() {
+            if app.current_radio_id().is_some() || feedback_shell.selected_playback().is_none() {
                 return;
             }
             app.products.playback.cycle_repeat();
@@ -4746,7 +4736,7 @@ fn connect_transport_controls(shell: &Rc<crate::player::PlayerUi>) {
             let Some(app) = feedback_shell.shell() else {
                 return;
             };
-            if feedback_shell.selected_playback().is_none() {
+            if app.current_radio_id().is_some() || feedback_shell.selected_playback().is_none() {
                 return;
             }
             app.products.playback.toggle_auto_dj();
@@ -4853,6 +4843,22 @@ impl Shell {
                 .set_current_rating_and_favorite(false, None, false);
             return;
         };
+        if current.live.is_some() {
+            let favorite = library::station_stream(&current.id.media_uri).is_some_and(|stream| {
+                self.settings.current.borrow().freequency_radio_favorites
+                    .contains(&rufin_core::stations::favorite_identity(&stream))
+            });
+            self.player_ui.set_current_rating_and_favorite(favorite, None, false);
+            let button = &self.player_ui.views.player_controls.favorite_button;
+            let label = tr(if favorite { "Remove station from favorites" } else { "Favorite station" });
+            button.set_tooltip_text(Some(&label));
+            button.update_property(&[gtk::accessible::Property::Label(&label)]);
+            return;
+        }
+        let button = &self.player_ui.views.player_controls.favorite_button;
+        let label = tr("Favorite");
+        button.set_tooltip_text(Some(&label));
+        button.update_property(&[gtk::accessible::Property::Label(&label)]);
         let track = &current.row.track;
         self.player_ui.set_current_rating_and_favorite(
             track.state.favorite,

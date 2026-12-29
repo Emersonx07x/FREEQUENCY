@@ -548,7 +548,7 @@ mod native {
             // Muda treats ampersands as Windows menu mnemonics; metadata is
             // plain text, never an accelerator.
             self.summary.set_text(view.summary.replace('&', "&&"));
-            self.play_pause.set_text(tr(if view.playing { "Pause" } else { "Play" }));
+            self.play_pause.set_text(tr(if view.playing && view.live { "Stop" } else if view.playing { "Pause" } else { "Play" }));
             self.favorite.set_text(tr(match view.favorite {
                 Some(true) => "Remove from Favorites",
                 Some(false) => "Add to Favorites",

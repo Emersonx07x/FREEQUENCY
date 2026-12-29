@@ -739,3 +739,23 @@ pendentes nesta etapa.
       barra compacta/expandida e quatro Quad Dock; estado legível, sem
       sobreposição nem mudança indevida da altura. Espectro real e áudio
       mantidos. Reconexão não deve ser inferida de estado não exposto.
+
+### CP32-G2A — Favoritos e ações contextuais (pendente de homologação)
+- [ ] 0/1/2/50 favoritas, estação atual fora da lista, canais duplicados,
+      estação removida, reordenação; Anterior/Próxima seguem ordem real
+      e retornam ao início/fim somente quando há duas distintas.
+- [ ] Trocar estação por barra, atalhos, painel rápido e bandeja; testar
+      repetição de cliques e busca pendente seguida de seleção musical.
+      Resultado obsoleto não pode substituir fila/seleção nova.
+- [ ] Favoritar/desfavoritar estação salva pelo coração e atalho; conferir
+      cartões, persistência, mudança de canal; não marcar faixa anunciada,
+      nem adicionar favorito órfão de estação ainda não salva.
+- [ ] Rádio: Play/Stop, seek inclusive zero bloqueado, atalhos de shuffle,
+      repeat, Auto DJ e rating sem modificar preferências de música; trocar
+      para música e conferir restauração de ações e atalhos.
+- [ ] Salas, saída remota, privacidade, tecla multimídia, janela minimizada,
+      rede instável e quatro Quad Dock; não usar navegação local quando
+      incompatível. Nenhuma regressão sonora ou alteração de dados.
+- [ ] CP32-G2B (não aprovado): preservação da fila musical original ao
+      entrar em rádio, alternar estações, retornar e reiniciar. Entrada em
+      rádio atual ainda substitui fila: não marcar aprovada até corrigir.

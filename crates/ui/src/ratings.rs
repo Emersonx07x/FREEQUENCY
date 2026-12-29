@@ -235,6 +235,7 @@ impl crate::shell::shell::Shell {
     }
 
     pub(crate) fn set_current_track_rating(&self, rating: Option<u8>) {
+        if self.current_radio_id().is_some() { return; }
         let track = self
             .player_ui
             .selected_playback()

@@ -1128,6 +1128,16 @@ impl Player {
         self.dirty = true;
     }
 
+    pub(super) fn can_step_station(&self, expected: &CurrentMediaId) -> bool {
+        !self.queue_loading()
+            && matches!(self.playback_output, PlaybackOutput::Local)
+            && self.current_run() == expected.run
+            && self.sequence.selected().is_some_and(|entry| {
+                entry.track.media_uri == expected.media_uri
+                    && library::station_stream(&entry.track.media_uri).is_some()
+            })
+    }
+
     pub(super) fn auto_dj_enabled(&self) -> bool {
         self.auto_dj_enabled
     }
@@ -2749,6 +2759,9 @@ impl Player {
     }
 
     fn seek(&mut self, position_millis: u64) {
+        if self.sequence.selected().is_some_and(|entry| library::station_stream(&entry.track.media_uri).is_some()) {
+            return;
+        }
         let Some(run) = self.current_run.as_ref() else {
             self.sequence.set_progress_millis(position_millis);
 

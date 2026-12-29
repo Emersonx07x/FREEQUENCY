@@ -2423,3 +2423,35 @@ async fn a_measurement_that_lands_while_tracks_play_moves_the_gain_and_the_join(
         } if *run == next
     )));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_radio_favorite_navigation_rejects_stale_source_and_pending_queue() {
+    let mut station = restored_item();
+    station.media_uri = library::station_media_uri("https://example.invalid/station");
+    let uri = station.media_uri.clone();
+    let (_directory, _catalog, sequence, owner, commands, playback, _inbox) =
+        seeded(vec![(station, QueueProvenance::Manual)]).await;
+    let mut session = Player::new(
+        sequence, "station-step", PlaybackSettings::default(), PlaybackOutput::Local,
+        false, 3, Some(Box::new(IdleBackend(commands))), Arc::downgrade(&owner),
+        playback.downgrade(),
+    );
+    let expected = CurrentMediaId { run: session.current_run(), media_uri: uri };
+    assert!(session.can_step_station(&expected));
+    session.queue_loading = true;
+    assert!(!session.can_step_station(&expected));
+    session.queue_loading = false;
+    let stale = CurrentMediaId {
+        run: session.current_run(),
+        media_uri: library::station_media_uri("https://example.invalid/other"),
+    };
+    assert!(!session.can_step_station(&stale));
+    let (_dir, _cat, music, _owner, _commands, _playback, _inbox) =
+        active_two_track_session().await;
+    assert!(!music.can_step_station(&expected));
+    let current_music = CurrentMediaId {
+        run: music.current_run(),
+        media_uri: music.sequence.selected().unwrap().track.media_uri.clone(),
+    };
+    assert!(!music.can_step_station(&current_music));
+}

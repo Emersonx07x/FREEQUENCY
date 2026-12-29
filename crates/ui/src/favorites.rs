@@ -151,6 +151,10 @@ pub fn favorite_button_is_active(button: &gtk::Button) -> bool {
 
 impl Shell {
     pub(crate) fn toggle_current_track_favorite(self: &Rc<Self>) {
+        if let Some(id) = self.current_radio_id() {
+            self.toggle_current_station_favorite(id);
+            return;
+        }
         let Some(media_uri) = self
             .player_ui
             .selected_playback()

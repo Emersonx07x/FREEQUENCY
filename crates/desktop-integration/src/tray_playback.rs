@@ -6,6 +6,7 @@ use playback::{CurrentMedia, PlaybackView, TransportStatus};
 pub struct TrayPlayback {
     pub summary: String,
     pub playing: bool,
+    pub live: bool,
     pub favorite: Option<bool>,
     // Outer None: unavailable (private, radio, empty); inner None: unrated.
     pub rating: Option<Option<u8>>,
@@ -83,6 +84,8 @@ impl TrayPlayback {
                 player.transport.effective_state(),
                 TransportStatus::Resolving | TransportStatus::Buffering | TransportStatus::Playing
             )),
+            live: !private && player.and_then(|player| player.transport.current.as_ref())
+                .is_some_and(|media| media.live.is_some()),
             favorite: Self::favorite_target(player, private).map(|(_, favorite)| favorite),
             rating: Self::favorite_target(player, private).map(|_| {
                 current

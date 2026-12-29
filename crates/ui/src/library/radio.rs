@@ -233,6 +233,75 @@ pub(crate) fn play_station(
     );
 }
 
+impl Shell {
+    pub(crate) fn current_radio_id(&self) -> Option<playback::CurrentMediaId> {
+        let playback = self.player_ui.selected_playback()?;
+        let media = playback.transport.current.as_ref()?;
+        media.live.as_ref()?;
+        Some(media.id.clone())
+    }
+
+    pub(crate) fn source_play_pause(self: &Rc<Self>) {
+        let stop_live = self.player_ui.selected_playback().as_deref().is_some_and(|view| {
+            view.transport.current.as_ref().is_some_and(|media| media.live.is_some())
+                && matches!(view.transport.effective_state(), playback::TransportStatus::Playing
+                    | playback::TransportStatus::Resolving | playback::TransportStatus::Buffering)
+        });
+        if stop_live { self.products.playback.stop(); }
+        else { self.products.playback.play_pause(); }
+    }
+
+    /// Global transport actions share the same live-source routing as the main bar.
+    pub(crate) fn source_step(self: &Rc<Self>, next: bool) {
+        let Some(expected) = self.current_radio_id() else {
+            if next { self.products.playback.next(); }
+            else { self.products.playback.previous(); }
+            return;
+        };
+        if !self.player_ui.radio_step_allowed(
+            self.player_ui.selected_playback().as_deref().and_then(|view| view.transport.current.as_ref())
+        ) || self.player_ui.controls.radio_step_pending.replace(true) { return; }
+        let source = self.products.source.clone();
+        let playback = self.products.playback.clone();
+        let weak = Rc::downgrade(self);
+        run(self, async move { stations::step_favorite(&source, &playback, expected, next).await },
+            move |_| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.player_ui.controls.radio_step_pending.set(false);
+                }
+            });
+    }
+
+    /// Uses the same local preference and identity as the station cards.
+    pub(crate) fn toggle_current_station_favorite(self: &Rc<Self>, expected: playback::CurrentMediaId) {
+        let source = self.products.source.clone();
+        let uri = expected.media_uri.clone();
+        let weak = Rc::downgrade(self);
+        run(self, async move { stations::saved_favorite_identity(&source, &uri).await },
+            move |result| {
+                let Some(shell) = weak.upgrade() else { return; };
+                if shell.current_radio_id().as_ref() != Some(&expected) { return; }
+                let Some(result) = result else { return; };
+                let Some(identity) = result else {
+                    shell.control_feedback.show_feedback_toast(tr(msgid("Save the station before adding it to favorites")));
+                    return;
+                };
+                if shell.settings.update_app_settings("FREEQUENCY radio favorite", |settings| {
+                    if !settings.freequency_radio_favorites.remove(&identity) {
+                        settings.freequency_radio_favorites.insert(identity);
+                    }
+                    true
+                }).is_some() {
+                    shell.player_ui.update_bottom_player_transport();
+                    shell.refresh_bottom_player_owner_details();
+                    shell.refresh_mounted_radio();
+                } else {
+                    shell.control_feedback.show_feedback_toast(tr(msgid("Could not save station favorite")));
+                }
+            });
+    }
+}
+
 /// Whether two reads show the same card, apart from what plays and what is pinned.
 fn same_card(shown: &Station, read: &Station) -> bool {
     let still = |station: &Station| Station {
@@ -425,7 +494,7 @@ impl OnAirHeader {
         self.format_fact.set_visible(!format.is_empty());
         self.show_genres(&station.genres);
         let (icon, label) = if on_air.playing {
-            ("rufin-media-playback-pause-symbolic", tr(msgid("Pause")))
+            ("rufin-media-playback-stop-symbolic", tr(msgid("Stop")))
         } else {
             (crate::widgets::controls::PLAY_ICON, tr(msgid("Play")))
         };
@@ -803,8 +872,8 @@ impl RadioRoute {
             match ready {
                 Some(station) => route.play(&station, None),
                 None => {
-                    if let Some(shell) = route.shell.upgrade() {
-                        shell.products.playback.play_pause();
+                    if let Some(shell) = route.shell.upgrade() && shell.current_radio_id().is_some() {
+                        shell.source_play_pause();
                     }
                 }
             }
@@ -1224,6 +1293,8 @@ pub(crate) fn station_card(
             });
             if let Some(settings) = updated {
                 show_station_favorite(button, settings.freequency_radio_favorites.contains(&identity));
+                shell.player_ui.update_bottom_player_transport();
+                shell.refresh_bottom_player_owner_details();
                 shell.refresh_mounted_radio();
             } else {
                 shell.control_feedback.show_feedback_toast(tr(msgid("Could not save station favorite")));

@@ -540,7 +540,7 @@ for token in [
     'let window = gtk::Window::builder()',
     'connect_close_request',
     'gdk::Key::Escape',
-    'shell.products.playback.play_pause()',
+    'shell.source_play_pause()',
     'shell.toggle_tray_favorite()',
     'shell.player_ui.apply_user_volume(scale.value() / 100.0)',
     '!panel.syncing_volume.get()',
@@ -2228,7 +2228,7 @@ radio_bottom = read("crates/ui/src/player/bottom.rs")
 for token in ("radio_status_message", "radio_stream_details", "media.live.is_some()",
               'progress_stack.add_named(&radio_status, Some("radio-status"))',
               "let can_seek = !live", "controls.elapsed.set_visible(false)",
-              "controls.duration.set_visible(false)", "transport.stop()",
+              "controls.duration.set_visible(false)", "app.source_play_pause()",
               "freequency_radio_mode_uses_observed_state_and_real_stream_details"):
     assert token in radio_bottom, token
 assert "run_filter ui freequency_radio_mode_" in test_runner
@@ -2237,3 +2237,28 @@ for string in ("Connecting to radio", "Buffering radio", "Radio stopped"):
     assert pt[(None, string)][1][0]
 assert "svg" in read("resources/icons/hicolor/scalable/actions/rufin-media-playback-stop-symbolic.svg")
 print("PASS: CP32-G1 observed live source status, no fake seek, native stop and existing docks; Windows checks pending.")
+
+
+# CP32-G2A: station favorites and conditional local skip share existing radio transport.
+radio_core = read("crates/rufin-core/src/stations.rs")
+radio_ui = read("crates/ui/src/library/radio.rs")
+radio_owner = read("crates/rufin-core/src/playback.rs")
+radio_state = read("crates/rufin-core/src/playback/state.rs")
+for token in ("fn favorite_neighbor", "seen.insert(identity.clone())",
+              "pub async fn saved_favorite_identity", "step_station_if_current(expected",
+              "freequency_radio_favorite_navigation_uses_distinct_saved_stations_in_order"):
+    assert token in radio_core, token
+assert "player.can_step_station(&expected)" in radio_owner
+assert "self.current_run() == expected.run" in radio_state
+assert "pub(super) fn can_step_station" in radio_state
+for token in ("source_play_pause", "source_step", "radio_step_pending.replace(true)",
+              "stations::step_favorite", "stations::saved_favorite_identity",
+              "shell.current_radio_id().as_ref() != Some(&expected)"):
+    assert token in radio_ui, token
+assert "self.toggle_current_station_favorite(id)" in read("crates/ui/src/favorites.rs")
+assert "app.source_step(next)" in radio_bottom and "radio_step_allowed" in radio_bottom
+assert "shell.source_step(false)" in read("crates/ui/src/shell/shell/actions.rs")
+assert "run_filter rufin-core freequency_radio_favorite_navigation_" in test_runner
+assert pt[(None, "Previous favorite station")][1] == ["Estação favorita anterior"]
+assert pt[(None, "Next favorite station")][1] == ["Próxima estação favorita"]
+print("PASS: CP32-G2A saved station favorites, distinct ordered local navigation, actor guard and shared transport shortcuts; queue preservation and Windows checks pending.")

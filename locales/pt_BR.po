@@ -9026,3 +9026,12 @@ msgstr "Carregando transmissão"
 
 msgid "Radio stopped"
 msgstr "Rádio interrompida"
+
+msgid "Previous favorite station"
+msgstr "Estação favorita anterior"
+
+msgid "Next favorite station"
+msgstr "Próxima estação favorita"
+
+msgid "Save the station before adding it to favorites"
+msgstr "Salve a estação antes de adicioná-la aos favoritos"

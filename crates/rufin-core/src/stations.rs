@@ -1006,6 +1006,57 @@ pub async fn delete(owner: &SourceOwner, key: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Select a distinct saved favorite in catalogue order, grouping listed channels by identity.
+fn favorite_neighbor<'a>(
+    rows: &'a [StationRow],
+    favorites: &std::collections::BTreeSet<String>,
+    stream: &str,
+    next: bool,
+) -> Option<&'a StationRow> {
+    let current = favorite_identity(stream);
+    let mut seen = std::collections::BTreeSet::new();
+    let stations: Vec<_> = rows.iter().filter_map(|row| {
+        let identity = favorite_identity(&row.stream_url);
+        (favorites.contains(&identity) && seen.insert(identity.clone())).then_some((identity, row))
+    }).collect();
+    if stations.len() < 2 {
+        return None;
+    }
+    let index = stations.iter().position(|(identity, _)| identity == &current)?;
+    let target = if next { (index + 1) % stations.len() }
+        else { (index + stations.len() - 1) % stations.len() };
+    Some(stations[target].1)
+}
+
+/// A favorite is a saved station, not a track or an unsaved discovery.
+pub async fn saved_favorite_identity(owner: &SourceOwner, uri: &str) -> Result<Option<String>, String> {
+    let Some(stream) = library::station_stream(uri) else { return Ok(None); };
+    let identity = favorite_identity(&stream);
+    let rows = owner.shared.catalog.stations().await.map_err(string_error)?;
+    Ok(rows.iter().any(|row| favorite_identity(&row.stream_url) == identity).then_some(identity))
+}
+
+/// A user-requested step, never a timer or network discovery. Check the current run
+/// again after reading the saved stations, so a change of source cancels the request.
+pub async fn step_favorite(
+    owner: &SourceOwner,
+    playback: &PlaybackOwner,
+    expected: playback::CurrentMediaId,
+    next: bool,
+) -> Result<bool, String> {
+    let Some(stream) = library::station_stream(&expected.media_uri) else { return Ok(false); };
+    let rows = owner.shared.catalog.stations().await.map_err(string_error)?;
+    let settings = owner.shared.settings.load();
+    let Some(row) = favorite_neighbor(&rows, &settings.ui.freequency_radio_favorites, &stream, next) else {
+        return Ok(false);
+    };
+    if !playback.current_media().is_some_and(|media| media.live.is_some() && media.id == expected) {
+        return Ok(false);
+    }
+    let station = station_of(owner, Some(row), &row.stream_url, None);
+    Ok(playback.step_station_if_current(expected, station_request(&station, &row.stream_url)))
+}
+
 /// Plays a station, alone in the queue: an added one by its key, a suggested one by its list
 /// id. `channel` names the channel of a station with several; without it the first shown plays.
 pub async fn play(
@@ -1065,6 +1116,11 @@ pub async fn play(
 
 /// Plays `stream` of `station`, alone in the queue.
 fn start(playback: &PlaybackOwner, station: &Station, stream: &str) -> Result<(), String> {
+    playback.play_selection(station_request(station, stream));
+    Ok(())
+}
+
+fn station_request(station: &Station, stream: &str) -> PlayRequest {
     let item = station.item(stream);
     let provenance = QueueProvenance::Context {
         context_id: format!("station:{stream}").into(),
@@ -1074,11 +1130,10 @@ fn start(playback: &PlaybackOwner, station: &Station, stream: &str) -> Result<()
         })),
         source_rank: 0,
     };
-    playback.play_selection(PlayRequest::from_input(
+    PlayRequest::from_input(
         library::QueueLoad::items(vec![(item, provenance)]),
         QueuePlacement::Replace { anchor_index: 0 },
-    ));
-    Ok(())
+    )
 }
 
 pub(crate) fn client() -> Result<reqwest::Client, String> {
@@ -1449,6 +1504,29 @@ impl Heard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_radio_favorite_navigation_uses_distinct_saved_stations_in_order() {
+        let make = |key, stream: &str| StationRow {
+            station_key: key, source_key: None, object_id: String::new(), name: String::new(),
+            stream_url: stream.to_owned(), homepage: String::new(),
+            cover: None, logo: None, picture: None,
+        };
+        let listed = listed().iter().find(|station| station.channels.len() > 1).unwrap();
+        let first = &listed.channels[0].stream;
+        let other_channel = &listed.channels[1].stream;
+        let second = "https://example.invalid/radio";
+        let stale = "https://example.invalid/deleted";
+        let rows = vec![make(1, first), make(2, other_channel), make(3, second),
+            make(4, "https://example.invalid/unfavorited")];
+        let favorites = [first.as_str(), second, stale].into_iter().map(favorite_identity).collect();
+        assert_eq!(favorite_neighbor(&rows, &favorites, other_channel, true).map(|row| row.station_key), Some(3));
+        assert_eq!(favorite_neighbor(&rows, &favorites, second, true).map(|row| row.station_key), Some(1));
+        assert_eq!(favorite_neighbor(&rows, &favorites, first, false).map(|row| row.station_key), Some(3));
+        assert!(favorite_neighbor(&rows, &favorites, stale, true).is_none());
+        assert!(favorite_neighbor(&rows[..2], &favorites, first, true).is_none());
+        assert!(favorite_neighbor(&rows, &Default::default(), first, true).is_none());
+    }
 
     #[test]
     fn favorite_identity_is_shared_by_channels_and_not_a_plain_url() {

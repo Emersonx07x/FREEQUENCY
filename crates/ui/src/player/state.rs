@@ -16,6 +16,7 @@ pub struct PlaybackState {
     pub restoring: Cell<bool>,
     pub updating_controls: Cell<bool>,
     pub seek_pointer_active: Cell<bool>,
+    pub radio_step_pending: Cell<bool>,
     pub volume_persist_source: RefCell<Option<glib::SourceId>>,
     /// This host's audio devices, as last listed.
     pub audio_outputs: RefCell<Vec<playback::AudioOutput>>,

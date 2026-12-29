@@ -1143,3 +1143,28 @@ uma causa única comprovada no Windows.
   reconciliação dos atalhos e preservação/retorno à fila, página Rádio
   e demais critérios ficam para CP32-G2 e homologação. Sem reconhecimento
   acústico alegado, build, instalador, push ou release.
+
+### CP32-G2A — Favoritos de rádio e comandos contextuais
+- Candidato: Anterior/Próxima seguem a ordem das estações salvas favoritas,
+  ciclicamente; canais de uma mesma estação não se repetem. Exige pelo menos
+  duas identidades distintas realmente disponíveis e a estação atual
+  favorita. Uma consulta ao catálogo por ação, sem descoberta remota,
+  polling ou segundo estado de reprodução; não usa URLs como preferências.
+- Comando validado na publicação e no ator local (mesma URI/run e nenhuma
+  fila em carregamento). Impede que uma resposta tardia substitua seleção
+  musical nova; não aplica navegação em sala/saída remota. Favorito da barra
+  e atalho referem-se à estação salva, não à faixa anunciada; estações não
+  salvas pedem inclusão antes. Usa preferência existente; cartões e barra
+  atualizados sem reconstruir todas as superfícies.
+- Barra, cabeçalho de rádio, atalhos, bandeja e painel rápido compartilham
+  Play/Stop/Anterior/Próxima; seek do ator bloqueado inclusive em zero,
+  atalhos de repetição/aleatório/Auto DJ e rating musical protegidos.
+  A bandeja conserva guardas de privacidade e o favorito musical desativado
+  durante rádio; integração de teclas multimídia externas ainda a validar.
+- 90 grupos estáticos, 16 legados, fonte, shell e diff aprovados; dois testes
+  Rust preparados, não executados. Limite importante: a entrada inicial em
+  rádio do serviço existente ainda usa Replace; não declarar preservação da
+  fila musical anterior. CP32-G2B deve corrigir essa transição com a fila e
+  persistência existentes antes de concluir Radio Experience. Abas, histórico,
+  filtros e reconhecimento condicional restantes a reconciliar. Sem build,
+  push, instalador ou release; não antecipar 0.7.0.

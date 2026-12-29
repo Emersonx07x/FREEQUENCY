@@ -180,8 +180,8 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
     shell.chrome.window.add_action(&fullscreen);
 
     add_window_action(shell, "play-pause", {
-        let transport = shell.products.playback.clone();
-        move || transport.play_pause()
+        let shell = Rc::clone(shell);
+        move || shell.source_play_pause()
     });
     let navigate_sidebar =
         gio::SimpleAction::new("navigate-sidebar", Some(glib::VariantTy::UINT32));
@@ -198,24 +198,24 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
     });
     shell.chrome.window.add_action(&navigate_sidebar);
     add_window_action(shell, "previous-track", {
-        let transport = shell.products.playback.clone();
-        move || transport.previous()
+        let shell = Rc::clone(shell);
+        move || shell.source_step(false)
     });
     add_window_action(shell, "next-track", {
-        let transport = shell.products.playback.clone();
-        move || transport.next()
+        let shell = Rc::clone(shell);
+        move || shell.source_step(true)
     });
     add_window_action(shell, "seek-backward", {
         let shell = Rc::clone(shell);
-        move || shell.products.playback.seek_by(-KEY_SEEK_MILLIS)
+        move || { if shell.current_radio_id().is_none() { shell.products.playback.seek_by(-KEY_SEEK_MILLIS); } }
     });
     add_window_action(shell, "seek-forward", {
         let shell = Rc::clone(shell);
-        move || shell.products.playback.seek_by(KEY_SEEK_MILLIS)
+        move || { if shell.current_radio_id().is_none() { shell.products.playback.seek_by(KEY_SEEK_MILLIS); } }
     });
     add_window_action(shell, "toggle-shuffle", {
         let shell = Rc::clone(shell);
-        move || shell.products.playback.toggle_shuffle()
+        move || { if shell.current_radio_id().is_none() { shell.products.playback.toggle_shuffle(); } }
     });
     add_window_action(shell, "cycle-repeat", {
         let shell = Rc::clone(shell);
@@ -608,14 +608,14 @@ fn refresh_selected_library(shell: &Shell) {
 }
 
 fn cycle_repeat_shortcut(shell: &Shell) {
-    if shell.player_ui.selected_playback().is_none() {
+    if shell.current_radio_id().is_some() || shell.player_ui.selected_playback().is_none() {
         return;
     }
     shell.products.playback.cycle_repeat();
 }
 
 fn toggle_auto_dj_shortcut(shell: &Shell) {
-    if shell.player_ui.selected_playback().is_none() {
+    if shell.current_radio_id().is_some() || shell.player_ui.selected_playback().is_none() {
         return;
     }
     shell.products.playback.toggle_auto_dj();

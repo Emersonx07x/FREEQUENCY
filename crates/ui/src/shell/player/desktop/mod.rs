@@ -751,13 +751,13 @@ impl Shell {
                         crate::preferences::preferences::present_preferences_dialog(&shell);
                     }
                     desktop_integration::TrayIntent::PlayPause => {
-                        shell.products.playback.play_pause();
+                        shell.source_play_pause();
                     }
                     desktop_integration::TrayIntent::PreviousTrack => {
-                        shell.products.playback.previous();
+                        shell.source_step(false);
                     }
                     desktop_integration::TrayIntent::NextTrack => {
-                        shell.products.playback.next();
+                        shell.source_step(true);
                     }
                     #[cfg(target_os = "windows")]
                     desktop_integration::TrayIntent::ToggleFavorite => shell.toggle_tray_favorite(),

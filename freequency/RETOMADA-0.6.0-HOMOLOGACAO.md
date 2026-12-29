@@ -250,3 +250,11 @@ de escopo e não foi editado nesta ação.
   CP32-G2, navegação/favoritos de estação, reconciliação dos atalhos,
   página Rádio e continuidade da fila conforme os critérios aprovados.
   Sem build/push/release; atualizador e Vinil continuam bloqueados.
+- CP32-G2A: navegação em favoritas salvas por ordem e identidades distintas,
+  proteção no ator local contra URI/run obsoletos e carregamento concorrente,
+  ações de barra/atalhos/bandeja/painel rápido compartilhadas, favorito de
+  estação separado de faixa anunciada. 90 grupos estáticos, 16 legados;
+  dois testes Rust preparados não executados. Próximo CP32-G2B: o serviço
+  de entrada em rádio ainda substitui a fila musical, logo preservação/
+  retorno/persistência e aceites restantes continuam pendentes. Sem build,
+  push ou release; atualizador e Vinil bloqueados.

@@ -1619,6 +1619,27 @@ impl PlaybackOwner {
             }
         });
     }
+    /// Favorite-station skip is local and conditional; never replace a newly selected
+    /// musical queue with the result of an older asynchronous station lookup.
+    pub(crate) fn step_station_if_current(
+        &self,
+        expected: playback::CurrentMediaId,
+        request: PlayRequest,
+    ) -> bool {
+        if self.room().is_some() || !matches!(self.playback_output(), playback::PlaybackOutput::Local) {
+            return false;
+        }
+        let Some(active) = self.active() else { return false; };
+        active.post(move |player, sample| {
+            if player.can_step_station(&expected) {
+                if let Err(error) = player.play(request, sample) {
+                    player.report_error(error.to_string());
+                }
+            }
+        });
+        true
+    }
+
     pub fn insert(&self, input: library::MemberSelection, target: QueueReorderTarget) {
         self.insert_load(library::QueueLoad::tracks(input), target);
     }
