@@ -668,3 +668,15 @@ pendentes nesta etapa.
   sessões, reprodução contínua; medir o custo da troca de faixa.
 - [ ] Executar filtros freequency_artist_media_ e regressões existentes
   de artwork, fila e letras. Arrastar arquivos ao Dock e YouTube pendentes.
+
+### CP32-E3B — Importação de mídia (pendente de homologação)
+- [ ] Arrastar foto, GIF/WebP e MP4/WebM válidos do Explorer para o destino
+      dedicado; verificar galeria, sem diálogo de importação musical.
+- [ ] Arrastar múltiplos arquivos, áudio, URL, pasta ou imagem inválida;
+      nenhum registro indevido; vídeo longo/arquivo excessivo rejeitado.
+- [ ] Repetir referência local, conferir favoritos, alterações de área não
+      aplicadas e principal intactos; reiniciar para confirmar persistência.
+- [ ] Fechar durante conversão, conferir ausência de alterações/derivados
+      órfãos; reabrir e importar novamente. Conferir áudio contínuo.
+- [ ] Fora do gerenciador, importação normal de áudio/playlists permanece;
+      arraste de álbuns continua bloqueado conforme decisão aprovada.

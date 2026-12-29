@@ -11,8 +11,10 @@ use super::Shell;
 pub(super) fn install(shell: &Rc<Shell>) {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
     target.set_propagation_phase(gtk::PropagationPhase::Capture);
+    target.connect_accept(|_, _| !crate::library::artist_photo::artist_drop_dialog_mapped());
     let weak = Rc::downgrade(shell);
     target.connect_drop(move |_, value, _, _| {
+        if crate::library::artist_photo::artist_drop_dialog_mapped() { return false; }
         let Ok(files) = value.get::<gdk::FileList>() else {
             return false;
         };

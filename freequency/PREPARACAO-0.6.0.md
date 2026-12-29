@@ -1030,3 +1030,24 @@ uma causa única comprovada no Windows.
   aplicativo captura FileList para biblioteca/playlists, precisa de
   isolamento do destino dedicado sem restaurar o arraste de álbuns. Avaliar
   também YouTube somente após verificar viabilidade/provedores e privacidade.
+
+### CP32-E3B — Importação local dedicada de mídia do artista
+
+- Destino dentro do Gerenciador de mídia: um arquivo local compatível por vez;
+  fotos PNG/JPG/etc., GIF/WebP estáticos ou animados e MP4/WebM pelo conversor
+  local existente (até 15 s). Validação real, limites existentes e worker
+  compartilhado; fechamento do diálogo invalida a conclusão antes de persistir.
+- Enquanto o diálogo estiver mapeado, o importador global de biblioteca/fila
+  de arquivos não intercepta FileList; não reabilita arraste de álbuns.
+  Galeria recebe referência sem alterar foto principal, favoritos, associações
+  ou arquivos originais. Seleções ainda não aplicadas continuam intactas.
+  Arquivo derivado não referenciado é removido em falha de salvamento.
+- YouTube: viabilidade revisada pelas políticas oficiais e API IFrame
+  (https://developers.google.com/youtube/terms/developer-policies e
+  https://developers.google.com/youtube/terms/required-minimum-functionality).
+  O player embutido requer superfície visível e controles não obstruídos,
+  não permite download/cache ou reprodução de fundo fora dos requisitos.
+  Não equivale ao Artist Motion local decorativo. Não implementar extração,
+  conversão, cache ou embed oculto. Alternativa visível exigiria nova aprovação
+  e validação de privacidade/arquitetura; pendência explicitamente registrada.
+- Próximo bloco: revisar reconhecimento/rádio dentro do escopo aprovado.

@@ -856,6 +856,17 @@ impl AppearancePreferences {
         self.freequency_artist_gallery.insert(identity.to_owned(), entries.clone()).as_ref() != Some(&entries)
     }
 
+    /// Import a reference without changing any principal or scoped selection.
+    pub fn add_artist_gallery_media(&mut self, identity: &str, media: ArtistMediaOverride) -> bool {
+        let mut entries = self.artist_gallery(identity);
+        if media == ArtistMediaOverride::Automatic || entries.iter().any(|entry| entry.media == media) {
+            return false;
+        }
+        entries.push(ArtistMediaGalleryEntry { media, favorite: false });
+        self.freequency_artist_gallery.insert(identity.to_owned(), entries);
+        true
+    }
+
     pub fn set_artist_gallery_favorite(&mut self, identity: &str, media: &ArtistMediaOverride, favorite: bool) -> bool {
         let mut entries = self.artist_gallery(identity);
         let Some(entry) = entries.iter_mut().find(|entry| &entry.media == media) else { return false; };
@@ -2034,6 +2045,31 @@ mod freequency_artist_media_tests {
         assert_eq!(legacy.appearance.artist_framing(identity, ArtistMediaArea::Lyrics), ArtistMediaFraming::default());
         assert!(restored.appearance.set_artist_framing(identity, ArtistMediaArea::Lyrics, ArtistMediaFraming::default()));
         assert!(restored.appearance.freequency_artist_framing.is_empty());
+    }
+
+    #[test]
+    fn freequency_artist_media_drop_adds_reference_without_replacing_associations() {
+        let mut settings = Settings::default();
+        let identity = "artist:example";
+        let original = ArtistMediaOverride::Still("original.png".into());
+        let imported = ArtistMediaOverride::Motion("imported.webp".into());
+        let appearance = &mut settings.appearance;
+        appearance.freequency_artist_images.insert(identity.into(), "original.png".into());
+        appearance.freequency_artist_media_areas.entry(identity.into()).or_default()
+            .insert(ArtistMediaArea::Lyrics, original.clone());
+        assert!(appearance.set_artist_gallery_favorite(identity, &original, true));
+        assert!(appearance.add_artist_gallery_media(identity, imported.clone()));
+        assert!(!appearance.add_artist_gallery_media(identity, imported.clone()));
+        assert!(!appearance.add_artist_gallery_media(identity, original.clone()));
+        assert!(!appearance.add_artist_gallery_media(identity, ArtistMediaOverride::Automatic));
+        assert_eq!(appearance.freequency_artist_images[identity], "original.png");
+        assert_eq!(appearance.freequency_artist_media_areas[identity][&ArtistMediaArea::Lyrics], original);
+        assert!(appearance.artist_gallery("album-artist:example").is_empty());
+        let restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        let gallery = restored.appearance.artist_gallery(identity);
+        assert_eq!(gallery.len(), 2);
+        assert!(gallery[0].favorite);
+        assert_eq!(gallery[1].media, imported);
     }
 
     #[test]

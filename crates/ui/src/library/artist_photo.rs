@@ -314,6 +314,13 @@ struct PendingMotion {
 thread_local! {
     // One bounded background import at a time; a reset invalidates its result.
     static PENDING_MOTION: RefCell<Option<PendingMotion>> = const { RefCell::new(None) };
+    static ARTIST_DROP_DIALOG: RefCell<Option<gtk::glib::WeakRef<adw::Dialog>>> = const { RefCell::new(None) };
+}
+
+/// A local file drop must never fall through to music import while this modal is mapped.
+pub(crate) fn artist_drop_dialog_mapped() -> bool {
+    ARTIST_DROP_DIALOG.with(|current| current.borrow().as_ref()
+        .and_then(|dialog| dialog.upgrade()).is_some_and(|dialog| dialog.is_mapped()))
 }
 
 enum PreparedMotion {
@@ -367,6 +374,123 @@ fn prepare_motion(path: PathBuf) -> Result<PreparedMotion, MotionImportError> {
         return Err(MotionImportError::Video(audio_processing::ArtistMotionError::Decode));
     }
     Ok(PreparedMotion::Imported(imported))
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GalleryDropKind {
+    Still,
+    MaybeAnimated,
+    Video,
+}
+
+fn gallery_drop_kind(path: &Path) -> Option<GalleryDropKind> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "gif" | "webp" => Some(GalleryDropKind::MaybeAnimated),
+        "mp4" | "webm" => Some(GalleryDropKind::Video),
+        "jpg" | "jpeg" | "png" | "bmp" | "tif" | "tiff" | "jxl" => Some(GalleryDropKind::Still),
+        _ => None,
+    }
+}
+
+enum PreparedGalleryDrop {
+    Still(PathBuf),
+    Motion(PreparedMotion),
+}
+
+fn prepare_gallery_drop(path: PathBuf, kind: GalleryDropKind) -> Result<PreparedGalleryDrop, MotionImportError> {
+    if kind == GalleryDropKind::Video {
+        return prepare_motion(path).map(PreparedGalleryDrop::Motion);
+    }
+    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= IMAGE_LIMIT) {
+        return Err(MotionImportError::InvalidImage);
+    }
+    if kind == GalleryDropKind::MaybeAnimated && valid_motion(&path) {
+        return Ok(PreparedGalleryDrop::Motion(PreparedMotion::Original(path)));
+    }
+    Ok(PreparedGalleryDrop::Still(path))
+}
+
+fn install_gallery_drop(
+    shell: &Rc<Shell>, dialog: &adw::Dialog, identity: String, zone: &gtk::Box,
+    on_import: impl Fn(&Rc<Shell>, ArtistMediaOverride) + 'static,
+) {
+    let target = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+    let weak = Rc::downgrade(shell);
+    let dialog = dialog.downgrade();
+    let on_import = Rc::new(on_import);
+    target.connect_drop(move |_, value, _, _| {
+        let Some(shell) = weak.upgrade() else { return false; };
+        let path = value.get::<gtk::gdk::FileList>().ok().and_then(|list| {
+            let files = list.files();
+            if files.len() == 1 { files[0].path() } else { None }
+        });
+        let Some((path, kind)) = path.and_then(|path| gallery_drop_kind(&path).map(|kind| (path, kind))) else {
+            shell.control_feedback.show_feedback_toast(localization::tr("Drop one supported local image or video."));
+            return true;
+        };
+        let started = PENDING_MOTION.with(|pending| {
+            let mut pending = pending.borrow_mut();
+            if pending.is_some() { return false; }
+            *pending = Some(PendingMotion { identity: identity.clone(), cancelled: false });
+            true
+        });
+        if !started {
+            shell.control_feedback.show_feedback_toast(localization::tr("Another artist animation is being prepared."));
+            return true;
+        }
+        let weak = Rc::downgrade(&shell);
+        let identity = identity.clone();
+        let dialog = dialog.clone();
+        let on_import = on_import.clone();
+        let task = shell.products.runtime.spawn(async move {
+            tokio::task::spawn_blocking(move || prepare_gallery_drop(path, kind)).await
+                .unwrap_or(Err(MotionImportError::Save))
+        });
+        gtk::glib::spawn_future_local(async move {
+            let result = task.await.unwrap_or(Err(MotionImportError::Save));
+            let active = PENDING_MOTION.with(|pending| pending.borrow_mut().take()
+                .is_some_and(|request| !request.cancelled));
+            let Some(shell) = weak.upgrade() else { return; };
+            if !active || !dialog.upgrade().is_some_and(|dialog| dialog.is_mapped()) { return; }
+            let (media, derived) = match result {
+                Ok(PreparedGalleryDrop::Still(path)) => {
+                    if gtk::gdk::Texture::from_file(&gtk::gio::File::for_path(&path)).is_err() {
+                        shell.control_feedback.show_feedback_toast(localization::tr("Invalid image or image larger than 32 MB."));
+                        return;
+                    }
+                    (ArtistMediaOverride::Still(path.to_string_lossy().into_owned()), None)
+                }
+                Ok(PreparedGalleryDrop::Motion(PreparedMotion::Original(path))) =>
+                    (ArtistMediaOverride::Motion(path.to_string_lossy().into_owned()), None),
+                Ok(PreparedGalleryDrop::Motion(PreparedMotion::Imported(file))) => match file.keep() {
+                    Ok((_, path)) => (ArtistMediaOverride::Motion(path.to_string_lossy().into_owned()), Some(path)),
+                    Err(_) => {
+                        shell.control_feedback.show_feedback_toast(MotionImportError::Save.message());
+                        return;
+                    }
+                },
+                Err(MotionImportError::InvalidImage) => {
+                    shell.control_feedback.show_feedback_toast(localization::tr("Invalid image or image larger than 32 MB."));
+                    return;
+                }
+                Err(error) => { shell.control_feedback.show_feedback_toast(error.message()); return; }
+            };
+            // A duplicate is a successful no-op; never delete an original file.
+            let saved = shell.settings.update_app_settings("FREEQUENCY artist gallery drop", |settings|
+                settings.appearance.add_artist_gallery_media(&identity, media.clone()));
+            let present = shell.settings.current.borrow().appearance.artist_gallery(&identity)
+                .iter().any(|entry| entry.media == media);
+            if saved.is_none() && !present {
+                if let Some(path) = derived { let _ = std::fs::remove_file(path); }
+                shell.control_feedback.show_feedback_toast(localization::tr("Could not save artist image"));
+                return;
+            }
+            on_import(&shell, media);
+            shell.control_feedback.show_feedback_toast(localization::tr("Artist media added to gallery."));
+        });
+        true
+    });
+    zone.add_controller(target);
 }
 
 pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
@@ -652,8 +776,36 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
         group.add(&row);
         rows.push((area, initial, choices, row));
     }
-    content.append(&gallery_group(shell, &identity, &gallery));
+    let gallery_host = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    gallery_host.append(&gallery_group(shell, &identity, &gallery));
+    content.append(&gallery_host);
+    let zone = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    zone.add_css_class("card");
+    let drop_label = gtk::Label::new(Some(&tr("Drop one supported local image or video.")));
+    drop_label.set_wrap(true);
+    drop_label.set_margin_top(12);
+    drop_label.set_margin_bottom(12);
+    zone.append(&drop_label);
+    content.append(&zone);
     content.append(&group);
+    let rows = Rc::new(RefCell::new(rows));
+    let drop_rows = rows.clone();
+    let drop_identity = identity.clone();
+    install_gallery_drop(shell, &dialog, identity.clone(), &zone, move |shell, media| {
+        let gallery = shell.settings.current.borrow().appearance.artist_gallery(&drop_identity);
+        if let Some(child) = gallery_host.first_child() { gallery_host.remove(&child); }
+        gallery_host.append(&gallery_group(shell, &drop_identity, &gallery));
+        // Keep already staged choices and append the new reference without resetting the rows.
+        for (_, _, choices, row) in drop_rows.borrow_mut().iter_mut() {
+            if choices.iter().any(|(choice, _)| choice.as_ref() == Some(&media)) { continue; }
+            let label = gallery_label(&media);
+            let label = localization::tr_with("Assigned media: {name}", &[("name", label.as_str())]);
+            if let Some(model) = row.model().and_downcast::<gtk::StringList>() {
+                choices.push((Some(media.clone()), label.clone()));
+                model.append(&label);
+            }
+        }
+    });
     let hint = gtk::Label::new(Some(&tr("Artist motion follows the global performance setting; library thumbnails stay static.")));
     hint.set_wrap(true);
     hint.set_xalign(0.0);
@@ -672,7 +824,7 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
     apply.connect_clicked(move |_| {
         let Some(shell) = weak.upgrade() else { return };
         // Apply only the edited areas; preserve a concurrent change elsewhere.
-        let edits = rows.iter().filter_map(|(area, initial, choices, row)| {
+        let edits = rows.borrow().iter().filter_map(|(area, initial, choices, row)| {
             let choice = &choices.get(row.selected() as usize)?.0;
             (choice != initial).then(|| (*area, choice.clone()))
         }).collect::<Vec<_>>();
@@ -702,6 +854,7 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
         }
         if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
     });
+    ARTIST_DROP_DIALOG.with(|current| *current.borrow_mut() = Some(dialog.downgrade()));
     dialog.present(Some(&shell.chrome.window));
 }
 
@@ -1087,6 +1240,23 @@ mod tests {
         std::fs::write(&corrupt, b"not a video").unwrap();
         assert!(matches!(audio_processing::artist_motion_webp(&corrupt),
             Err(audio_processing::ArtistMotionError::InvalidFile)));
+    }
+
+    #[test]
+    fn freequency_artist_media_drop_accepts_only_supported_local_media_types() {
+        use super::*;
+        assert_eq!(gallery_drop_kind(Path::new("photo.PNG")), Some(GalleryDropKind::Still));
+        assert_eq!(gallery_drop_kind(Path::new("animated.WebP")), Some(GalleryDropKind::MaybeAnimated));
+        assert_eq!(gallery_drop_kind(Path::new("clip.MP4")), Some(GalleryDropKind::Video));
+        for path in ["song.flac", "music.mp3", "playlist.m3u", "image.png.exe", "directory"] {
+            assert_eq!(gallery_drop_kind(Path::new(path)), None);
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let invalid = directory.path().join("directory.png");
+        std::fs::create_dir(&invalid).unwrap();
+        assert!(matches!(prepare_gallery_drop(invalid, GalleryDropKind::Still), Err(MotionImportError::InvalidImage)));
+        assert!(matches!(prepare_gallery_drop(directory.path().join("missing.webp"),
+            GalleryDropKind::MaybeAnimated), Err(MotionImportError::InvalidImage)));
     }
 
     #[test]

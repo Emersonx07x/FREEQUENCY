@@ -2149,3 +2149,15 @@ assert "artist_context.borrow() == context" in right_panel
 assert "artist_generation.get() != generation" in right_panel
 assert "artist_gallery_cursor.borrow_mut().select" in right_panel
 print("PASS: CP32-E3A scoped lyrics media and opt-in track-boundary gallery rotation, fixed override and generation guards; native checks pending.")
+
+# CP32-E3B: artist-only local drop; ordinary library/playlist file import stays separate.
+drop_import = read("crates/ui/src/shell/shell/drop_import.rs")
+assert "connect_accept(|_, _| !crate::library::artist_photo::artist_drop_dialog_mapped())" in drop_import
+assert "if crate::library::artist_photo::artist_drop_dialog_mapped()" in drop_import
+for token in ("gallery_drop_kind", "prepare_gallery_drop", "install_gallery_drop",
+              "files.len() == 1", "ARTIST_DROP_DIALOG", "dialog.is_mapped()",
+              "add_artist_gallery_media(&identity, media.clone())", "model.append(&label)",
+              "freequency_artist_media_drop_accepts_only_supported_local_media_types"):
+    assert token in artist_media, token
+assert "freequency_artist_media_drop_adds_reference_without_replacing_associations" in artist_settings
+print("PASS: CP32-E3B dedicated local artist gallery drop, global import isolation and staged selection preservation; native checks pending.")

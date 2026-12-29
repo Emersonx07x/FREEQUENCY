@@ -8939,3 +8939,9 @@ msgstr "Ativar alternância"
 
 msgid "Disable rotation"
 msgstr "Desativar alternância"
+
+msgid "Drop one supported local image or video."
+msgstr "Solte uma imagem ou um vídeo local compatível."
+
+msgid "Artist media added to gallery."
+msgstr "Mídia do artista adicionada à galeria."

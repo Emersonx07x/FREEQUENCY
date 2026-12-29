@@ -8445,3 +8445,9 @@ msgstr ""
 
 msgid "Disable rotation"
 msgstr ""
+
+msgid "Drop one supported local image or video."
+msgstr ""
+
+msgid "Artist media added to gallery."
+msgstr ""

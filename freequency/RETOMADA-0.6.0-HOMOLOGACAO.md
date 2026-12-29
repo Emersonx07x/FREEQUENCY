@@ -216,3 +216,9 @@ de escopo e não foi editado nesta ação.
   homologação nativa e baseline pendentes. Próximo CP32-E3B: destino
   dedicado de mídia por drag/drop e viabilidade de YouTube; não reabrir
   arraste de álbuns ou antecipar release.
+- CP32-E3B: candidato de importação dedicada de arquivos de mídia local
+  na galeria, sem importar músicas nem substituir associações. YouTube
+  decorativo não integrado por incompatibilidade com requisitos oficiais;
+  alternativa visível depende de aprovação. Testes Rust preparados,
+  validação GUI/Explorer, baseline e estabilidade prolongada pendentes.
+  Próximo: reconhecimento/rádio, sem build/push/release.
