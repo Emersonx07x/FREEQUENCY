@@ -680,3 +680,16 @@ pendentes nesta etapa.
       órfãos; reabrir e importar novamente. Conferir áudio contínuo.
 - [ ] Fora do gerenciador, importação normal de áudio/playlists permanece;
       arraste de álbuns continua bloqueado conforme decisão aprovada.
+
+### CP32-F1 — Recognition Dock (pendente de homologação)
+- [ ] Acionar pelo escorpião expandido e compacto; confirmar apenas uma
+      superfície, ancoragem à esquerda e nenhuma mudança na geometria.
+- [ ] Recolher/expandir/redimensionar lateral e janela com dock aberto;
+      conferir alinhamento, rolagem, DPI e acesso por teclado.
+- [ ] Cancelar, fechar, repetir e alternar privacidade durante consulta;
+      impedir resultados antigos e workers duplicados.
+- [ ] Minimizar com dock aberto, chamar reconhecimento pela bandeja,
+      restaurar a janela; garantir um controlador e áudio contínuo.
+- [ ] Conferir busca e salvamento local explícito em ambos os hosts,
+      inclusive cancelamento do seletor. Resultado somente de sessões de
+      mídia Windows; nenhum áudio capturado ou enviado.

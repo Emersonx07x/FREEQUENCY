@@ -1,6 +1,6 @@
 //! One on-demand recognition controller for all three entry points. This stage
 //! reads active Windows media-session metadata; it does not record audio.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
@@ -17,13 +17,33 @@ pub(super) struct RecognitionState {
     running: RefCell<Option<Arc<AtomicBool>>>,
 }
 
+enum RecognitionHost {
+    Anchored(gtk::Popover),
+    Tray(gtk::Window),
+}
+
 struct RecognitionPanel {
-    window: gtk::Window,
+    host: RecognitionHost,
+    anchor: Cell<Option<(i32, i32, i32, i32)>>,
     status: gtk::Label,
     results: gtk::Box,
     scroller: gtk::ScrolledWindow,
     retry: gtk::Button,
     cancel: gtk::Button,
+}
+
+/// Logical size caps and a valid anchor even when the scorpion is unavailable
+/// (hidden sidebar, fullscreen or an allocation still settling).
+fn dock_geometry(
+    parent_width: i32, parent_height: i32, anchor: Option<(i32, i32, i32, i32)>,
+) -> ((i32, i32, i32, i32), i32, i32) {
+    let parent_width = parent_width.max(1);
+    let parent_height = parent_height.max(1);
+    let (x, y, width, height) = anchor.unwrap_or((8, 42, 1, 1));
+    let x = x.clamp(0, parent_width - 1);
+    let y = y.clamp(0, parent_height - 1);
+    let point = (x, y, width.clamp(1, parent_width - x), height.clamp(1, parent_height - y));
+    (point, 420.min((parent_width - 24).max(1)), 380.min((parent_height - 170).max(1)))
 }
 
 fn blocked(shell: &Shell) -> bool {
@@ -36,14 +56,15 @@ impl RecognitionState {
             return;
         }
         let state = &shell.desktop.recognition;
-        if let Some(panel) = state.panel.borrow().as_ref() {
-            panel.window.present();
+        let existing = state.panel.borrow().clone();
+        if let Some(panel) = existing {
+            panel.present(shell);
             return;
         }
         let panel = RecognitionPanel::new(shell);
         *state.panel.borrow_mut() = Some(Rc::clone(&panel));
         Self::start(shell);
-        panel.window.present();
+        panel.present(shell);
     }
 
     fn start(shell: &Rc<Shell>) {
@@ -119,8 +140,21 @@ impl RecognitionState {
         let panel = self.panel.borrow_mut().take();
         if let Some(panel) = panel {
             panel.clear_results();
-            panel.window.destroy();
+            panel.dismiss();
         }
+    }
+
+    pub(super) fn place(&self, shell: &Shell) {
+        let panel = self.panel.borrow().clone();
+        if let Some(panel) = panel {
+            panel.place(shell);
+        }
+    }
+
+    pub(super) fn close_anchored(&self, shell: &Shell) {
+        let anchored = self.panel.borrow().as_ref().is_some_and(|panel|
+            matches!(&panel.host, RecognitionHost::Anchored(_)));
+        if anchored { self.close(shell); }
     }
 
     pub(super) fn privacy_changed(&self, shell: &Shell) {
@@ -132,20 +166,35 @@ impl RecognitionState {
 
 impl RecognitionPanel {
     fn new(shell: &Rc<Shell>) -> Rc<Self> {
-        // Like the tray playback panel, this is not an activation target for
-        // the app or a transient of a hidden player.
-        let window = gtk::Window::builder()
-            .title(format!("FREEQUENCY · {}", tr("Identify music")))
-            .default_width(440)
-            .resizable(true)
-            .build();
-        window.add_css_class("freequency-recognition-panel");
-        window.set_titlebar(Some(&gtk::HeaderBar::new()));
+        // The ordinary player uses its own surface; only a hidden or
+        // minimized player needs the independent tray companion window.
+        let host = if shell.tray_window_open() {
+            let popover = gtk::Popover::new();
+            popover.set_autohide(false);
+            popover.set_position(gtk::PositionType::Right);
+            popover.set_has_arrow(true);
+            popover.add_css_class("freequency-recognition-dock");
+            popover.set_parent(&shell.chrome.topbar.window_content);
+            RecognitionHost::Anchored(popover)
+        } else {
+            let window = gtk::Window::builder()
+                .title(format!("FREEQUENCY · {}", tr("Identify music")))
+                .default_width(440)
+                .resizable(true)
+                .build();
+            window.add_css_class("freequency-recognition-panel");
+            window.set_titlebar(Some(&gtk::HeaderBar::new()));
+            RecognitionHost::Tray(window)
+        };
         let root = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        root.set_margin_top(16);
-        root.set_margin_bottom(16);
-        root.set_margin_start(16);
-        root.set_margin_end(16);
+        root.set_margin_top(12);
+        root.set_margin_bottom(12);
+        root.set_margin_start(12);
+        root.set_margin_end(12);
+        let heading = gtk::Label::new(Some(&tr("Identify music")));
+        heading.add_css_class("title-3");
+        heading.set_xalign(0.0);
+        root.append(&heading);
         let description = gtk::Label::new(Some(&tr("Reads music information shared by active Windows apps. No audio is recorded or uploaded.")));
         description.set_wrap(true);
         description.set_xalign(0.0);
@@ -175,8 +224,11 @@ impl RecognitionPanel {
         buttons.append(&retry);
         buttons.append(&close);
         root.append(&buttons);
-        window.set_child(Some(&root));
-        let panel = Rc::new(Self { window, status, results, scroller, retry, cancel });
+        match &host {
+            RecognitionHost::Anchored(popover) => popover.set_child(Some(&root)),
+            RecognitionHost::Tray(window) => window.set_child(Some(&root)),
+        }
+        let panel = Rc::new(Self { host, anchor: Cell::new(None), status, results, scroller, retry, cancel });
 
         let weak = Rc::downgrade(shell);
         panel.retry.connect_clicked(move |_| {
@@ -186,33 +238,88 @@ impl RecognitionPanel {
         panel.cancel.connect_clicked(move |_| {
             if let Some(shell) = weak.upgrade() { shell.desktop.recognition.cancel(&shell); }
         });
-        let weak = panel.window.downgrade();
+        let weak = Rc::downgrade(shell);
         close.connect_clicked(move |_| {
-            if let Some(window) = weak.upgrade() { window.close(); }
+            if let Some(shell) = weak.upgrade() { shell.desktop.recognition.close(&shell); }
         });
         let weak = Rc::downgrade(shell);
-        panel.window.connect_close_request(move |window| {
-            if let Some(shell) = weak.upgrade() {
-                let state = &shell.desktop.recognition;
-                let belongs = state.panel.borrow().as_ref().is_some_and(|panel| &panel.window == window);
-                if belongs {
-                    state.cancel(&shell);
-                    *state.panel.borrow_mut() = None;
-                }
+        let weak_panel = Rc::downgrade(&panel);
+        match &panel.host {
+            RecognitionHost::Anchored(popover) => {
+                popover.connect_closed(move |_| {
+                    let (Some(shell), Some(panel)) = (weak.upgrade(), weak_panel.upgrade()) else { return; };
+                    let belongs = shell.desktop.recognition.panel.borrow().as_ref()
+                        .is_some_and(|current| Rc::ptr_eq(current, &panel));
+                    if belongs { shell.desktop.recognition.close(&shell); }
+                });
             }
-            glib::Propagation::Proceed
-        });
+            RecognitionHost::Tray(window) => {
+                window.connect_close_request(move |_| {
+                    let (Some(shell), Some(panel)) = (weak.upgrade(), weak_panel.upgrade()) else {
+                        return glib::Propagation::Proceed;
+                    };
+                    let state = &shell.desktop.recognition;
+                    let belongs = state.panel.borrow().as_ref().is_some_and(|current| Rc::ptr_eq(current, &panel));
+                    if belongs {
+                        state.cancel(&shell);
+                        *state.panel.borrow_mut() = None;
+                    }
+                    glib::Propagation::Proceed
+                });
+            }
+        }
         let keys = gtk::EventControllerKey::new();
-        let weak = panel.window.downgrade();
+        let weak = Rc::downgrade(shell);
         keys.connect_key_pressed(move |_, key, _, _| {
             if key == gdk::Key::Escape {
-                if let Some(window) = weak.upgrade() { window.close(); }
+                if let Some(shell) = weak.upgrade() { shell.desktop.recognition.close(&shell); }
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed
         });
-        panel.window.add_controller(keys);
+        root.add_controller(keys);
         panel
+    }
+
+    fn present(&self, shell: &Shell) {
+        match &self.host {
+            RecognitionHost::Anchored(popover) => {
+                self.place(shell);
+                popover.popup();
+            }
+            RecognitionHost::Tray(window) => window.present(),
+        }
+    }
+
+    /// Reuse the shell's existing allocation pass; no polling or frame timer.
+    fn place(&self, shell: &Shell) {
+        let RecognitionHost::Anchored(popover) = &self.host else { return; };
+        let parent = &shell.chrome.topbar.window_content;
+        let (point, width, height) = dock_geometry(
+            parent.width(), parent.height(), shell.recognition_anchor_bounds());
+        if self.anchor.replace(Some(point)) != Some(point) {
+            let (x, y, width, height) = point;
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(x, y, width, height)));
+        }
+        if popover.width_request() != width { popover.set_width_request(width); }
+        if self.scroller.max_content_height() != height { self.scroller.set_max_content_height(height); }
+    }
+
+    fn dismiss(&self) {
+        match &self.host {
+            RecognitionHost::Anchored(popover) => {
+                popover.popdown();
+                if popover.parent().is_some() { popover.unparent(); }
+            }
+            RecognitionHost::Tray(window) => window.destroy(),
+        }
+    }
+
+    fn dialog_parent(&self, shell: &Shell) -> gtk::Window {
+        match &self.host {
+            RecognitionHost::Anchored(_) => shell.chrome.window.clone().upcast(),
+            RecognitionHost::Tray(window) => window.clone(),
+        }
     }
 
     fn clear_results(&self) {
@@ -226,6 +333,7 @@ impl RecognitionPanel {
         self.status.set_text(message);
         self.cancel.set_visible(running);
         self.retry.set_sensitive(retry);
+        self.retry.set_visible(retry);
     }
 
     fn show_results(self: &Rc<Self>, shell: &Rc<Shell>, batch: RecognitionBatch) {
@@ -302,7 +410,10 @@ impl RecognitionPanel {
                     .title(tr("Save discovery"))
                     .initial_name("FREEQUENCY-descoberta.txt")
                     .build();
-                let Ok(file) = chooser.save_future(Some(&panel.window)).await else { return };
+                let Some(shell) = weak_shell.upgrade() else { return; };
+                let parent = panel.dialog_parent(&shell);
+                drop(shell);
+                let Ok(file) = chooser.save_future(Some(&parent)).await else { return };
                 let (Some(shell), Some(panel)) = (weak_shell.upgrade(), weak_panel.upgrade()) else { return };
                 let current = shell.desktop.recognition.panel.borrow().as_ref().is_some_and(|current| Rc::ptr_eq(current, &panel));
                 if blocked(&shell) || !current || file.path().is_none() { return; }
@@ -321,5 +432,22 @@ impl RecognitionPanel {
         actions.append(&save);
         card.append(&actions);
         card
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dock_geometry;
+
+    #[test]
+    fn freequency_recognition_dock_anchor_tracks_sidebar_and_stays_bounded() {
+        let full = dock_geometry(1920, 1080, Some((12, 40, 180, 144)));
+        let rail = dock_geometry(1920, 1080, Some((12, 40, 48, 48)));
+        assert_eq!(full, ((12, 40, 180, 144), 420, 380));
+        assert_eq!(rail, ((12, 40, 48, 48), 420, 380));
+        assert_eq!(dock_geometry(3440, 1440, None), ((8, 42, 1, 1), 420, 380));
+        assert_eq!(dock_geometry(280, 240, Some((265, -10, 50, 500))),
+            ((265, 0, 15, 240), 256, 70));
+        assert_eq!(dock_geometry(0, 0, None), ((0, 0, 1, 1), 1, 1));
     }
 }

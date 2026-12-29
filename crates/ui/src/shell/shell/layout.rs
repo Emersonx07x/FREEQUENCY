@@ -1421,6 +1421,8 @@ fn connect_layout_allocation_owner(shell: &Rc<Shell>) {
     owner.set_after_allocate(move |_, _| {
         if let Some(shell) = after_shell.upgrade() {
             shell.chrome.topbar.allocate_search_popup();
+            #[cfg(target_os = "windows")]
+            shell.allocate_recognition_dock();
             if let Some(lyrics) = shell.player_ui.selected_lyrics() {
                 lyrics.right_pane.restore_active_row_resize_anchor();
             }

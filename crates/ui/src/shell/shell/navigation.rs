@@ -330,6 +330,24 @@ pub(super) fn rebuild_navigation(shell: &Rc<Shell>) {
 }
 
 impl Shell {
+    /// The two scorpion buttons are projections of a single recognition anchor.
+    /// During a sidebar transition choose the targetable projection, not an
+    /// invisible but still allocated widget.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn recognition_anchor_bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let view = &self.navigation_view;
+        if self.fullscreen_player_visible() || !view.split_view.shows_sidebar() { return None; }
+        let button = if view.compact_nav_slot.can_target() {
+            &view.recognition_rail_button
+        } else {
+            &view.recognition_brand_button
+        };
+        if !button.is_mapped() { return None; }
+        let bounds = button.compute_bounds(&self.chrome.topbar.window_content)?;
+        Some((bounds.x().round() as i32, bounds.y().round() as i32,
+            (bounds.width().round() as i32).max(1), (bounds.height().round() as i32).max(1)))
+    }
+
     pub(crate) fn refresh_brand_glow(&self) {
         self.navigation_view.brand_neon.queue_draw();
     }

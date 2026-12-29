@@ -5420,6 +5420,12 @@ button.freequency-recognition-rail.scorpion-neon.recognition-active image {
   background: var(--shell-frame-bg-color);
   color: var(--window-fg-color);
 }
+popover.freequency-recognition-dock > contents {
+  padding: 0;
+  border-radius: 12px;
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+}
 .freequency-recognition-result {
   padding: 10px;
   border: 1px solid var(--shell-separator-color);

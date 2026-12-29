@@ -564,6 +564,7 @@ impl Shell {
             && self.settings.current.borrow().window_behavior() == Mode::TrayOnly;
         drop(tray);
         self.desktop.media_controls.set_taskbar_hidden(hidden);
+        if !self.tray_window_open() { self.desktop.recognition.close_anchored(self); }
     }
 
     #[cfg(target_os = "windows")]
@@ -601,6 +602,11 @@ impl Shell {
     #[cfg(target_os = "windows")]
     pub(crate) fn identify_music(self: &Rc<Self>) {
         recognition_panel::RecognitionState::open(self);
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn allocate_recognition_dock(&self) {
+        self.desktop.recognition.place(self);
     }
 
     #[cfg(target_os = "windows")]
@@ -988,6 +994,8 @@ fn close_window(shell: &Rc<Shell>) -> glib::Propagation {
 
 /// The window goes, and on macOS its Dock icon with it: the menu bar item brings both back.
 fn hide_to_tray(shell: &Shell) {
+    #[cfg(target_os = "windows")]
+    shell.desktop.recognition.close_anchored(shell);
     shell.save_window_state();
     crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
     shell.chrome.window.set_visible(false);

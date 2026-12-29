@@ -222,3 +222,10 @@ de escopo e não foi editado nesta ação.
   alternativa visível depende de aprovação. Testes Rust preparados,
   validação GUI/Explorer, baseline e estabilidade prolongada pendentes.
   Próximo: reconhecimento/rádio, sem build/push/release.
+- CP32-F1: Recognition Dock ancorado ao escorpião com fallback da bandeja,
+  mesmo controlador Windows de metadados, cancelamento/privacidade e
+  posicionamento na alocação existente; 86 grupos estáticos, 16 legados,
+  um teste Rust preparado e não executado. Próximo CP32-F2: reconciliar
+  correspondência local e demais ações do reconhecimento; depois rádio.
+  Captura acústica/provedor, homologação GUI/WinRT e estabilidade pendentes.
+  Sem build, push ou release.

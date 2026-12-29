@@ -1051,3 +1051,25 @@ uma causa única comprovada no Windows.
   conversão, cache ou embed oculto. Alternativa visível exigiria nova aprovação
   e validação de privacidade/arquitetura; pendência explicitamente registrada.
 - Próximo bloco: revisar reconhecimento/rádio dentro do escopo aprovado.
+
+### CP32-F1 — Recognition Dock: ancoragem e apresentação
+
+- O controlador de sessões de mídia Windows mantém uma única instância e
+  worker cancelável. Com janela principal visível, o mesmo conteúdo é
+  hospedado em GtkPopover no contêiner estável da janela, ancorado à
+  projeção ativa do escorpião (expandida/recolhida). Usa a alocação
+  existente, sem timer de layout, recalculando apenas valores alterados;
+  altura de resultados limitada, fallback superior esquerdo sem escorpião.
+- Com janela oculta/minimizada, a janela acompanhante existente permanece
+  como alternativa para o comando da bandeja; minimizar fecha o dock
+  ancorado e cancela a tentativa. Há uma única superfície por vez; não
+  modifica laterais, Quad Dock, área útil ou reprodução. Cancelar, fechar,
+  ESC, nova tentativa, busca e salvamento explícito continuam disponíveis.
+- Não grava áudio nem consulta provedores; a identificação ainda depende
+  de metadados compartilhados pelas sessões externas. Não simula espectro
+  ou progresso. Captura acústica permanece sujeita à prova de conceito,
+  consentimento e provedor. Correspondência local, histórico, fixação,
+  fechamento automático configurável, resultado com arte e rádio ainda
+  precisam de reconciliação no próximo bloco.
+- Teste de geometria preparado; GTK/WinRT, ancoragem e transições reais
+  precisam de homologação. Nenhuma alteração na qualidade do áudio.

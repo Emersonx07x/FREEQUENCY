@@ -615,7 +615,7 @@ for token in (
     'cancel.store(true, Ordering::Relaxed)', 'Arc::ptr_eq(current, &cancel)',
     'Rc::ptr_eq(&old, &current)', 'if blocked(&shell)', 'panel.clear_results()',
     'shell.search_session.set_mode(library::SearchMode::Title)',
-    'shell.search_session.submit()', 'chooser.save_future(Some(&panel.window))',
+    'shell.search_session.submit()', 'chooser.save_future(Some(&parent))',
     'if blocked(&shell) || !current || file.path().is_none()',
     'file.replace_contents_future(', 'gdk::Key::Escape',
 ):
@@ -2161,3 +2161,17 @@ for token in ("gallery_drop_kind", "prepare_gallery_drop", "install_gallery_drop
     assert token in artist_media, token
 assert "freequency_artist_media_drop_adds_reference_without_replacing_associations" in artist_settings
 print("PASS: CP32-E3B dedicated local artist gallery drop, global import isolation and staged selection preservation; native checks pending.")
+
+# CP32-F1: reuse the metadata controller with one anchored surface or tray fallback.
+for token in ("enum RecognitionHost", "RecognitionHost::Anchored(popover)", "RecognitionHost::Tray(window)",
+              "popover.set_parent(&shell.chrome.topbar.window_content)", "popover.set_pointing_to",
+              "dock_geometry(", "self.anchor.replace(Some(point))", "fn dialog_parent",
+              "fn close_anchored", "freequency_recognition_dock_anchor_tracks_sidebar_and_stays_bounded"):
+    assert token in recognition_panel, token
+assert "shell.recognition_anchor_bounds()" in recognition_panel
+assert "view.compact_nav_slot.can_target()" in nav
+assert "shell.allocate_recognition_dock();" in read("crates/ui/src/shell/shell/layout.rs")
+assert "shell.desktop.recognition.close_anchored(shell);" in tray_lifecycle
+assert "run_filter ui freequency_recognition_dock_" in test_runner
+assert "popover.freequency-recognition-dock > contents" in css
+print("PASS: CP32-F1 shared Windows metadata recognition dock, responsive scorpion anchor and tray fallback; native checks pending.")
