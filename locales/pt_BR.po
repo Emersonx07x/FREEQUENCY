@@ -8876,3 +8876,39 @@ msgstr "Foto"
 
 msgid "Animation"
 msgstr "Animação"
+
+msgid "Follow default framing"
+msgstr "Seguir enquadramento padrão"
+
+msgid "Fill frame"
+msgstr "Preencher quadro"
+
+msgid "Fit entire image"
+msgstr "Ajustar imagem inteira"
+
+msgid "Image fit"
+msgstr "Enquadramento da imagem"
+
+msgid "Zoom (%)"
+msgstr "Zoom (%)"
+
+msgid "Horizontal position (%)"
+msgstr "Posição horizontal (%)"
+
+msgid "Vertical position (%)"
+msgstr "Posição vertical (%)"
+
+msgid "Image opacity (%)"
+msgstr "Opacidade da imagem (%)"
+
+msgid "Image blur (px)"
+msgstr "Desfoque da imagem (px)"
+
+msgid "Artist framing"
+msgstr "Enquadramento do artista"
+
+msgid "Adjust each surface independently. Original files are unchanged. Blur is disabled in reduced-motion mode."
+msgstr "Ajuste cada área independentemente. Os arquivos originais não são alterados. O desfoque é desativado no modo de movimento reduzido."
+
+msgid "Reset framing"
+msgstr "Restaurar enquadramento"

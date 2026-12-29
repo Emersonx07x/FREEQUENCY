@@ -4,7 +4,7 @@ use crate::shell::shell::Shell;
 use adw::prelude::*;
 use library::{ArtistRow, ArtworkCandidate, ArtworkImage, SourceId};
 use rufin_core::artwork::ArtworkBinding;
-use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaGalleryEntry, ArtistMediaOverride, AppearancePreferences};
+use rufin_core::settings::app::{ArtistMediaArea, ArtistMediaFit, ArtistMediaFraming, ArtistMediaGalleryEntry, ArtistMediaOverride, AppearancePreferences};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -24,6 +24,14 @@ pub(crate) fn has_custom(shell: &Shell, uri: &str, album_artist: bool) -> bool {
         .appearance
         .freequency_artist_images
         .contains_key(&key(uri, album_artist))
+}
+
+pub(crate) fn framing(shell: &Shell, uri: &str, album_artist: bool, area: ArtistMediaArea) -> ArtistMediaFraming {
+    let settings = shell.settings.current.borrow();
+    let mut framing = settings.appearance.artist_framing(&key(uri, album_artist), area);
+    // The preference stays intact; the economic policy suppresses only the effect.
+    if settings.application.decorative_motion_reduced() { framing.blur = 0; }
+    framing
 }
 
 pub(crate) fn motion_enabled(shell: &Shell) -> bool {
@@ -571,6 +579,150 @@ pub(crate) fn open_media_manager(shell: &Rc<Shell>, uri: &str, album_artist: boo
     dialog.present(Some(&shell.chrome.window));
 }
 
+/// The framing editor is shared by all contextual docks. Changes are staged
+/// until Apply; restoring defaults only touches the chosen area.
+struct FramingRows {
+    area: ArtistMediaArea,
+    initial: ArtistMediaFraming,
+    fit: adw::ComboRow,
+    zoom: adw::SpinRow,
+    horizontal: adw::SpinRow,
+    vertical: adw::SpinRow,
+    opacity: adw::SpinRow,
+    blur: adw::SpinRow,
+}
+
+impl FramingRows {
+    fn new(area: ArtistMediaArea, initial: ArtistMediaFraming, group: &adw::PreferencesGroup) -> Self {
+        use localization::tr;
+        let fit_labels = [tr("Follow default framing"), tr("Fill frame"), tr("Fit entire image")];
+        let fit = adw::ComboRow::builder().title(tr("Image fit"))
+            .model(&gtk::StringList::new(&fit_labels.iter().map(String::as_str).collect::<Vec<_>>())).build();
+        group.add(&fit);
+        let spin = |title: &'static str, min: f64, max: f64, step: f64| {
+            let row = adw::SpinRow::with_range(min, max, step);
+            row.set_title(&tr(title));
+            group.add(&row);
+            row
+        };
+        let zoom = spin("Zoom (%)", 100.0, 250.0, 5.0);
+        let horizontal = spin("Horizontal position (%)", -100.0, 100.0, 5.0);
+        let vertical = spin("Vertical position (%)", -100.0, 100.0, 5.0);
+        let opacity = spin("Image opacity (%)", 10.0, 100.0, 5.0);
+        let blur = spin("Image blur (px)", 0.0, 12.0, 1.0);
+        let rows = Self { area, initial, fit, zoom, horizontal, vertical, opacity, blur };
+        rows.set(initial);
+        rows
+    }
+
+    fn set(&self, framing: ArtistMediaFraming) {
+        self.fit.set_selected(match framing.fit {
+            ArtistMediaFit::FollowDefault => 0,
+            ArtistMediaFit::Fill => 1,
+            ArtistMediaFit::Contain => 2,
+        });
+        self.zoom.set_value(f64::from(framing.zoom));
+        self.horizontal.set_value(f64::from(framing.horizontal));
+        self.vertical.set_value(f64::from(framing.vertical));
+        self.opacity.set_value(f64::from(framing.opacity));
+        self.blur.set_value(f64::from(framing.blur));
+    }
+
+    fn value(&self) -> ArtistMediaFraming {
+        ArtistMediaFraming {
+            fit: match self.fit.selected() {
+                1 => ArtistMediaFit::Fill,
+                2 => ArtistMediaFit::Contain,
+                _ => ArtistMediaFit::FollowDefault,
+            },
+            zoom: self.zoom.value().round() as u16,
+            horizontal: self.horizontal.value().round() as i16,
+            vertical: self.vertical.value().round() as i16,
+            opacity: self.opacity.value().round() as u16,
+            blur: self.blur.value().round() as u16,
+        }.normalized()
+    }
+}
+
+fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) {
+    use localization::tr;
+    let identity = key(uri, album_artist);
+    let dialog = adw::Dialog::builder().title(tr("Artist framing")).content_width(530)
+        .content_height(580).build();
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    let hint = gtk::Label::new(Some(&tr("Adjust each surface independently. Original files are unchanged. Blur is disabled in reduced-motion mode.")));
+    hint.set_wrap(true);
+    hint.set_xalign(0.0);
+    hint.add_css_class("dim-label");
+    content.append(&hint);
+    let mut rows = Vec::new();
+    // StackSwitcher shows only one area's controls, with no duplicated previews.
+    let stack = gtk::Stack::new();
+    let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).build();
+    content.append(&switcher);
+    for (area, name, title) in [
+        (ArtistMediaArea::Library, "library", "Library"),
+        (ArtistMediaArea::ArtistPage, "artist-page", "Artist page"),
+        (ArtistMediaArea::Lyrics, "lyrics", "Lyrics"),
+    ] {
+        let initial = shell.settings.current.borrow().appearance.artist_framing(&identity, area);
+        let group = adw::PreferencesGroup::new();
+        group.set_title(artist);
+        let controls = Rc::new(FramingRows::new(area, initial, &group));
+        let reset = gtk::Button::with_label(&tr("Reset framing"));
+        reset.set_halign(gtk::Align::End);
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 8);
+        page.append(&group);
+        page.append(&reset);
+        let reset_rows = controls.clone();
+        reset.connect_clicked(move |_| reset_rows.set(ArtistMediaFraming::default()));
+        stack.add_titled(&page, Some(name), &tr(title));
+        rows.push(controls);
+    }
+    content.append(&stack);
+    let apply = gtk::Button::with_label(&tr("Apply"));
+    apply.add_css_class("suggested-action");
+    apply.set_halign(gtk::Align::End);
+    content.append(&apply);
+    let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&content).build();
+    toolbar.set_content(Some(&scroll));
+    dialog.set_child(Some(&toolbar));
+    let weak = Rc::downgrade(shell);
+    let dialog_weak = dialog.downgrade();
+    apply.connect_clicked(move |_| {
+        let Some(shell) = weak.upgrade() else { return };
+        let edits = rows.iter().filter_map(|row| {
+            let value = row.value();
+            (value != row.initial).then_some((row.area, value))
+        }).collect::<Vec<_>>();
+        if !edits.is_empty() {
+            let saved = shell.settings.update_app_settings("FREEQUENCY artist framing", |settings| {
+                let mut changed = false;
+                for (area, value) in edits {
+                    changed |= settings.appearance.set_artist_framing(&identity, area, value);
+                }
+                changed
+            });
+            if saved.is_none() {
+                shell.control_feedback.show_feedback_toast(tr("Could not save artist image"));
+                return;
+            }
+            // No reload of the currently decoded artist animation, only a redraw.
+            shell.player_ui.refresh_freequency_artist_photo();
+            shell.refresh_mounted_catalog();
+        }
+        if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
+    });
+    dialog.present(Some(&shell.chrome.window));
+}
+
 /// Context-menu entry for lists and compact grids with occupied cover corners.
 pub(crate) fn present_media_dock(
     shell: &Rc<Shell>, anchor: &gtk::Widget, uri: &str, album_artist: bool, artist: &str,
@@ -604,6 +756,7 @@ pub(crate) fn media_dock_content(
         ("rufin-view-refresh-symbolic", "Use automatic artist image", true),
         ("rufin-preferences-system-symbolic", "Artist media manager", true),
         ("rufin-edit-clear-symbolic", "Remove animated artist image", has_motion(shell, uri, album_artist)),
+        ("rufin-zoom-fit-best-symbolic", "Artist framing", true),
     ];
     for (index, (icon, title, visible)) in actions.into_iter().enumerate() {
         if !visible { continue; }
@@ -631,6 +784,7 @@ pub(crate) fn media_dock_content(
                 }
                 4 => open_media_manager(&shell, &uri, album_artist, &artist),
                 5 => reset_motion(&shell, &uri, album_artist),
+                6 => open_framing(&shell, &uri, album_artist, &artist),
                 _ => {}
             }
         });

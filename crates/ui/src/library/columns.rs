@@ -926,14 +926,17 @@ pub fn artist_image_column(shell: &Rc<CatalogUi>) -> gtk::ColumnViewColumn {
             return;
         };
         let cover = cell.artwork();
-        let Some(artwork) = item.item().and_then(|object| {
+        let Some((artwork, framing)) = item.item().and_then(|object| {
             object_item::<ArtistRow, _>(object, |row| {
-                super::artist_photo::binding(&bind_shell, row)
+                (super::artist_photo::binding(&bind_shell, row),
+                    super::artist_photo::framing(&bind_shell, &row.media_uri, row.album_artist,
+                        rufin_core::settings::app::ArtistMediaArea::Library))
             })
         }) else {
             set_cover_placeholder(&bind_shell, &cover, true);
             return;
         };
+        cover.set_artist_framing(framing);
         set_cover_placeholder(&bind_shell, &cover, false);
         bind_shell.artwork.bind_artwork_tile(&cover, artwork, 48);
     });

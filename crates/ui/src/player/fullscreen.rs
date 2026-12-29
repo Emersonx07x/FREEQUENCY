@@ -151,6 +151,7 @@ pub struct FullscreenPlayerParts {
     pub(crate) lyrics_host: gtk::Box,
     lyrics_layer: gtk::Overlay,
     pub(super) artist_lyrics_background: gtk::Picture,
+    pub(super) artist_lyrics_frame: crate::widgets::artwork::artist_frame::ArtistFrame,
     pub cover: ArtworkTile,
     vinyl: Option<super::vinyl::Vinyl>,
     vinyl_button: Option<gtk::Button>,
@@ -760,7 +761,7 @@ pub fn build_fullscreen_player(
         lyrics_host: gtk::Box,
         visualizer_panel: gtk::Box,
     });
-    let (lyrics_layer, artist_lyrics_background) = super::right_panel::artist_lyrics_layer(&lyrics_host);
+    let (lyrics_layer, artist_lyrics_background, artist_lyrics_frame) = super::right_panel::artist_lyrics_layer(&lyrics_host);
     let background = crate::player::fullscreen_background::FullscreenBackground::new();
     root.set_child(Some(&background));
     // The visualizer is the bottom layer, under everything the player shows. It runs from
@@ -877,6 +878,7 @@ pub fn build_fullscreen_player(
         lyrics_host,
         lyrics_layer,
         artist_lyrics_background,
+        artist_lyrics_frame,
         cover,
         vinyl,
         vinyl_button,

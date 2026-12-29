@@ -413,6 +413,9 @@ impl Shell {
             self.player_ui.refresh_freequency_artist_photo();
             self.publish_controller_appearance();
         }
+        if previous.appearance.freequency_artist_framing != current.appearance.freequency_artist_framing {
+            self.refresh_mounted_catalog();
+        }
         if previous.application.decorative_motion_reduced() != current.application.decorative_motion_reduced()
             || previous.appearance.freequency_artist_motion != current.appearance.freequency_artist_motion
             || previous.appearance.freequency_artist_motion_images != current.appearance.freequency_artist_motion_images

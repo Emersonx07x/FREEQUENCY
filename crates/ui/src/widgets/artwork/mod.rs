@@ -12,6 +12,7 @@ use crate::widgets::settings::SettingsState;
 
 pub const THUMB_COVER_SIZE: u32 = 96;
 mod animation;
+pub(crate) mod artist_frame;
 mod cover_group;
 mod slot;
 mod texture_cache;

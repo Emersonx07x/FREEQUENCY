@@ -8382,3 +8382,39 @@ msgstr ""
 
 msgid "Animation"
 msgstr ""
+
+msgid "Follow default framing"
+msgstr ""
+
+msgid "Fill frame"
+msgstr ""
+
+msgid "Fit entire image"
+msgstr ""
+
+msgid "Image fit"
+msgstr ""
+
+msgid "Zoom (%)"
+msgstr ""
+
+msgid "Horizontal position (%)"
+msgstr ""
+
+msgid "Vertical position (%)"
+msgstr ""
+
+msgid "Image opacity (%)"
+msgstr ""
+
+msgid "Image blur (px)"
+msgstr ""
+
+msgid "Artist framing"
+msgstr ""
+
+msgid "Adjust each surface independently. Original files are unchanged. Blur is disabled in reduced-motion mode."
+msgstr ""
+
+msgid "Reset framing"
+msgstr ""

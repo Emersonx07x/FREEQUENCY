@@ -66,6 +66,8 @@ pub struct RightPanelWidgets {
     lyrics_layer: gtk::Overlay,
     artist_background: gtk::Picture,
     artist_preview: gtk::Picture,
+    artist_background_frame: crate::widgets::artwork::artist_frame::ArtistFrame,
+    artist_preview_frame: crate::widgets::artwork::artist_frame::ArtistFrame,
     artist_photo_menu: gtk::MenuButton,
     artist_identity: RefCell<Option<(String, bool)>>,
     artist_generation: Cell<u64>,
@@ -139,7 +141,10 @@ pub(crate) fn build_right_panel(
     artist_banner.append(&artist_tile.widget());
     let artist_preview = gtk::Picture::builder().content_fit(gtk::ContentFit::Cover)
         .can_shrink(true).height_request(138).visible(false).build();
-    artist_banner.append(&artist_preview);
+    let preview_layer = gtk::Overlay::new();
+    preview_layer.set_child(Some(&artist_preview));
+    let artist_preview_frame = crate::widgets::artwork::artist_frame::ArtistFrame::attach(&preview_layer, &artist_preview);
+    artist_banner.append(&preview_layer);
     let artist_photo_menu = gtk::MenuButton::builder().icon_name("rufin-image-x-generic-symbolic")
         .tooltip_text("Imagem do artista").has_frame(false).build();
     // The header belongs to the module, not the optional portrait. It remains
@@ -177,7 +182,7 @@ pub(crate) fn build_right_panel(
     let popup = gtk::Popover::new();
     popup.set_child(Some(&lyrics_overflow));
     lyrics_more.set_popover(Some(&popup));
-    let (lyrics_layer, artist_background) = artist_lyrics_layer(&lyrics_host);
+    let (lyrics_layer, artist_background, artist_background_frame) = artist_lyrics_layer(&lyrics_host);
     // Each module clips its own content. Only the split owns the divider region.
     media_overlay.add_overlay(visualizer_area);
     media_overlay.add_overlay(&video);
@@ -229,6 +234,8 @@ pub(crate) fn build_right_panel(
         lyrics_layer,
         artist_background,
         artist_preview,
+        artist_background_frame,
+        artist_preview_frame,
         artist_photo_menu,
         artist_identity: RefCell::new(None),
         artist_generation: Cell::new(0),
@@ -448,7 +455,7 @@ impl RightPanelWidgets {
 }
 
 /// A photo behind the lyrics; its own size must never change the pane's allocation.
-pub(super) fn artist_lyrics_layer(content: &gtk::Box) -> (gtk::Overlay, gtk::Picture) {
+pub(super) fn artist_lyrics_layer(content: &gtk::Box) -> (gtk::Overlay, gtk::Picture, crate::widgets::artwork::artist_frame::ArtistFrame) {
     let layer = gtk::Overlay::builder().hexpand(true).vexpand(true)
         .overflow(gtk::Overflow::Hidden).build();
     // The content determines the natural size. The photo is drawn beneath it.
@@ -457,9 +464,10 @@ pub(super) fn artist_lyrics_layer(content: &gtk::Box) -> (gtk::Overlay, gtk::Pic
     layer.set_child(Some(&gtk::Box::new(gtk::Orientation::Vertical, 0)));
     layer.add_overlay(&picture);
     layer.set_measure_overlay(&picture, false);
+    let frame = crate::widgets::artwork::artist_frame::ArtistFrame::attach(&layer, &picture);
     layer.add_overlay(content);
     layer.set_measure_overlay(content, true);
-    (layer, picture)
+    (layer, picture, frame)
 }
 
 impl crate::player::PlayerUi {
@@ -467,6 +475,14 @@ impl crate::player::PlayerUi {
         let Some(shell) = self.shell() else { return };
         let settings = shell.settings.current.borrow();
         let panel = &self.right_panel;
+        let mut framing = panel.artist_identity.borrow().as_ref().map(|(uri, album_artist)| {
+            settings.appearance.artist_framing(&crate::library::artist_photo::key(uri, *album_artist),
+                rufin_core::settings::app::ArtistMediaArea::Lyrics)
+        }).unwrap_or_default();
+        if settings.application.decorative_motion_reduced() { framing.blur = 0; }
+        panel.artist_preview_frame.set_framing(framing);
+        panel.artist_background_frame.set_framing(framing);
+        self.views.fullscreen_player.artist_lyrics_frame.set_framing(framing);
         let has_image = panel.artist_background.paintable().is_some();
         let video = panel.video.is_visible();
         let lyrics_visible = self.lyrics.panel_visible.get();

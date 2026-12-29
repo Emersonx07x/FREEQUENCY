@@ -2118,3 +2118,18 @@ assert '"/freequency_artist_gallery"' in read("crates/rufin-core/src/settings/fi
 assert "freequency_artist_media_gallery_retains_replaced_assets_and_favorites" in artist_settings
 assert "remember_artist_gallery" in read("crates/ui/src/library/artist_web.rs")
 print("PASS: CP32-E persistent artist gallery references, lazy legacy merge, favorites and single static cached preview; native checks pending.")
+
+# CP32-E2: shared presentation-only artist framing, explicit bounded settings.
+artist_frame = read("crates/ui/src/widgets/artwork/artist_frame.rs")
+for token in ("framed_rect(", "snapshot.push_clip", "snapshot.push_blur", "snapshot.append_texture",
+              "source.set_opacity", "set_measure_overlay(&frame, false)", "freequency_artist_media_framing_geometry_fill_contain_zoom_edges"):
+    assert token in artist_frame, token
+assert '"/freequency_artist_framing"' in read("crates/rufin-core/src/settings/file.rs")
+assert "freequency_artist_media_framing_is_independent_and_bounded" in artist_settings
+for file in ("grid_cells", "columns", "artist"):
+    assert "set_artist_framing" in read(f"crates/ui/src/library/{file}.rs")
+assert "artist_lyrics_frame.set_framing" in right_panel
+assert "framing.blur = 0" in artist_media and "framing.blur = 0" in right_panel
+assert "open_framing(" in artist_media and "ArtistMediaArea::ALL" in artist_media
+assert "artist_framed()" in read("crates/ui/src/widgets/artwork/tile.rs")
+print("PASS: CP32-E2 artist-only presentation frame, bounded independent edits, reduced-motion blur guard and shared texture path; native checks pending.")

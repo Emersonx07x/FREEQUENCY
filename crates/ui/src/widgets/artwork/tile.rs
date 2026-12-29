@@ -116,6 +116,7 @@ pub struct ArtworkTile {
     transition_pending: Rc<Cell<bool>>,
     transition: Rc<RefCell<Option<CoverReveal>>>,
     animated: Rc<Cell<bool>>,
+    artist_framed: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
     animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -146,6 +147,7 @@ pub struct ArtworkTileWeak {
     transition_pending: Rc<Cell<bool>>,
     transition: Rc<RefCell<Option<CoverReveal>>>,
     animated: Rc<Cell<bool>>,
+    artist_framed: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
     animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -228,6 +230,7 @@ impl ArtworkTile {
             transition_pending: Rc::new(Cell::new(false)),
             transition: Rc::new(RefCell::new(None)),
             animated: Rc::new(Cell::new(false)),
+            artist_framed: Rc::new(Cell::new(false)),
             presenting_frame: Rc::new(Cell::new(false)),
             animation_mirrors: Rc::default(),
             video: Rc::default(),
@@ -439,6 +442,7 @@ impl ArtworkTile {
             transition_pending: Rc::clone(&self.transition_pending),
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
+            artist_framed: Rc::clone(&self.artist_framed),
             presenting_frame: Rc::clone(&self.presenting_frame),
             animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),
@@ -706,6 +710,34 @@ impl ArtworkTile {
         }
     }
 
+    fn artist_frame(&self) -> Option<super::artist_frame::ArtistFrame> {
+        let mut child = self.area.first_child();
+        while let Some(widget) = child {
+            child = widget.next_sibling();
+            if let Ok(frame) = widget.downcast::<super::artist_frame::ArtistFrame>() {
+                return Some(frame);
+            }
+        }
+        None
+    }
+
+    /// Only artist surfaces opt in. All album/track tiles keep their native path.
+    pub(crate) fn set_artist_framing(&self, framing: rufin_core::settings::app::ArtistMediaFraming) {
+        let framing = framing.normalized();
+        let frame = self.artist_frame().or_else(|| {
+            (framing != Default::default()).then(|| super::artist_frame::ArtistFrame::attach(&self.area, &self.image))
+        });
+        if let Some(frame) = frame {
+            self.finish_transition();
+            frame.set_framing(framing);
+            self.artist_framed.set(frame.active());
+        }
+    }
+
+    fn artist_framed(&self) -> bool {
+        self.artist_framed.get()
+    }
+
     /// Lets the tile play an animated cover. It then asks for the original image, which is the
     /// one known to keep its animation on every source.
     pub fn set_animated(&self, animated: bool) {
@@ -898,6 +930,7 @@ impl ArtworkTile {
                 self.release_held();
             }
         }
+        if self.artist_framed() { return true; }
         match before {
             Some(before) if reveal => self.fade_from(&before, TRACK_FADE_MS, true),
             Some(preview) => self.fade_from(&preview, COVER_FADE_MS, false),
@@ -910,7 +943,7 @@ impl ArtworkTile {
     /// Lays `preview` over the cover and fades it out.
     fn fade_from(&self, preview: &gtk::gdk::Paintable, duration: u32, leaving: bool) {
         self.finish_transition();
-        if !self.area.is_mapped() || !self.area.settings().is_gtk_enable_animations() {
+        if self.artist_framed() || !self.area.is_mapped() || !self.area.settings().is_gtk_enable_animations() {
             return;
         }
         let over = cover_picture(self.image.content_fit());
@@ -1128,6 +1161,7 @@ impl ArtworkTileWeak {
             transition_pending: Rc::clone(&self.transition_pending),
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
+            artist_framed: Rc::clone(&self.artist_framed),
             presenting_frame: Rc::clone(&self.presenting_frame),
             animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),

@@ -851,6 +851,8 @@ impl ReusableCollectionGridCell<ArtistRow> for ArtistGridCell {
         };
         self.body
             .bind_playing_target(&shell, Some(PlayTarget::of_artist(&row)));
+        self.cover.set_artist_framing(super::artist_photo::framing(&shell, &row.media_uri, row.album_artist,
+            rufin_core::settings::app::ArtistMediaArea::Library));
         shell.artwork.bind_artwork_tile(
             &self.cover,
             super::artist_photo::binding(&shell, &row),

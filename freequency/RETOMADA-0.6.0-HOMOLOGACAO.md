@@ -204,3 +204,9 @@ de escopo e não foi editado nesta ação.
   aprovada; testes Rust/Windows e baseline pendentes. Próximo CP32-E2:
   enquadramento não destrutivo por área; demais refinamentos Artist Media
   continuam abertos. Sem build, instalador, push ou release.
+- CP32-E2: candidato de enquadramento do artista por área (fit, zoom,
+  posição, opacidade e desfoque) no Dock existente, estado local e camada
+  visual compartilhando textura. 83 grupos estáticos, 16 legados; 2 testes
+  Rust preparados sem execução nativa. Sem homologação GUI, baseline ou
+  estabilidade prolongada. Próximo CP32-E3: alternância da galeria e
+  reconciliação do drag/drop/associações; YouTube sujeito à viabilidade.

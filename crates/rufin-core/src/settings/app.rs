@@ -656,6 +656,45 @@ pub enum ArtistMediaOverride {
 
 pub type ArtistMediaAreas = std::collections::BTreeMap<ArtistMediaArea, ArtistMediaOverride>;
 
+/// Presentation only: no crop or effect is written into the source file.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtistMediaFit {
+    #[default]
+    FollowDefault,
+    Fill,
+    Contain,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct ArtistMediaFraming {
+    pub fit: ArtistMediaFit,
+    pub zoom: u16,
+    pub horizontal: i16,
+    pub vertical: i16,
+    pub opacity: u16,
+    pub blur: u16,
+}
+
+impl Default for ArtistMediaFraming {
+    fn default() -> Self {
+        Self { fit: ArtistMediaFit::FollowDefault, zoom: 100, horizontal: 0,
+            vertical: 0, opacity: 100, blur: 0 }
+    }
+}
+
+impl ArtistMediaFraming {
+    pub fn normalized(self) -> Self {
+        Self { fit: self.fit, zoom: self.zoom.clamp(100, 250),
+            horizontal: self.horizontal.clamp(-100, 100),
+            vertical: self.vertical.clamp(-100, 100),
+            opacity: self.opacity.clamp(10, 100), blur: self.blur.min(12) }
+    }
+}
+
+pub type ArtistMediaFramingAreas = std::collections::BTreeMap<ArtistMediaArea, ArtistMediaFraming>;
+
 /// A gallery entry is a local reference, never an additional media file.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ArtistMediaGalleryEntry {
@@ -691,6 +730,9 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     freequency_artist_media_areas: std::collections::BTreeMap<String, ArtistMediaAreas> = Default::default();
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     freequency_artist_gallery: std::collections::BTreeMap<String, Vec<ArtistMediaGalleryEntry>> = Default::default();
+    /// Independent non-destructive presentation preferences, local to this device.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    freequency_artist_framing: std::collections::BTreeMap<String, ArtistMediaFramingAreas> = Default::default();
     #[serde(default = "default_true")]
     freequency_artist_motion: bool = true;
     #[serde(default)]
@@ -707,6 +749,25 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
 });
 
 impl AppearancePreferences {
+    pub fn artist_framing(&self, identity: &str, area: ArtistMediaArea) -> ArtistMediaFraming {
+        self.freequency_artist_framing.get(identity).and_then(|areas| areas.get(&area))
+            .copied().unwrap_or_default().normalized()
+    }
+
+    pub fn set_artist_framing(&mut self, identity: &str, area: ArtistMediaArea, value: ArtistMediaFraming) -> bool {
+        let value = value.normalized();
+        if value == self.artist_framing(identity, area) { return false; }
+        if value == ArtistMediaFraming::default() {
+            if let Some(areas) = self.freequency_artist_framing.get_mut(identity) {
+                areas.remove(&area);
+                if areas.is_empty() { self.freequency_artist_framing.remove(identity); }
+            }
+        } else {
+            self.freequency_artist_framing.entry(identity.to_owned()).or_default().insert(area, value);
+        }
+        true
+    }
+
     /// Merge old preferences lazily. Opening a gallery need not write settings.
     pub fn artist_gallery(&self, identity: &str) -> Vec<ArtistMediaGalleryEntry> {
         let mut entries: Vec<ArtistMediaGalleryEntry> = Vec::new();
@@ -1879,6 +1940,29 @@ mod freequency_sleep_timer_tests {
 #[cfg(test)]
 mod freequency_artist_media_tests {
     use super::*;
+
+    #[test]
+    fn freequency_artist_media_framing_is_independent_and_bounded() {
+        let identity = "artist:example";
+        let mut settings = Settings::default();
+        let framing = ArtistMediaFraming { fit: ArtistMediaFit::Contain, zoom: 900,
+            horizontal: -300, vertical: 300, opacity: 200, blur: 900 };
+        assert!(settings.appearance.set_artist_framing(identity, ArtistMediaArea::Lyrics, framing));
+        let bounded = settings.appearance.artist_framing(identity, ArtistMediaArea::Lyrics);
+        assert_eq!((bounded.zoom, bounded.horizontal, bounded.vertical, bounded.opacity, bounded.blur),
+            (250, -100, 100, 100, 12));
+        assert_eq!(settings.appearance.artist_framing(identity, ArtistMediaArea::ArtistPage), ArtistMediaFraming::default());
+        assert_eq!(settings.appearance.artist_framing("artist:other", ArtistMediaArea::Lyrics), ArtistMediaFraming::default());
+        let mut restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.appearance.artist_framing(identity, ArtistMediaArea::Lyrics), bounded);
+        assert_eq!(ArtistMediaFraming { opacity: 0, zoom: 0, ..Default::default() }.normalized().opacity, 10);
+        let mut legacy = serde_json::to_value(&restored).unwrap();
+        legacy.as_object_mut().unwrap().remove("freequency_artist_framing");
+        let legacy: Settings = serde_json::from_value(legacy).unwrap();
+        assert_eq!(legacy.appearance.artist_framing(identity, ArtistMediaArea::Lyrics), ArtistMediaFraming::default());
+        assert!(restored.appearance.set_artist_framing(identity, ArtistMediaArea::Lyrics, ArtistMediaFraming::default()));
+        assert!(restored.appearance.freequency_artist_framing.is_empty());
+    }
 
     #[test]
     fn freequency_artist_media_gallery_retains_replaced_assets_and_favorites() {

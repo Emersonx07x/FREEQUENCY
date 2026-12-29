@@ -981,3 +981,27 @@ uma causa única comprovada no Windows.
   desfoque por área, alternância automática, drag/drop e associação por
   música/álbum; YouTube depende de viabilidade. Galeria não equivale à aba
   Galeria completa da página. Próximo subcheckpoint CP32-E2: enquadramento.
+
+### CP32-E2 — Artist Framing (candidato de código)
+
+- Dock universal ganha ação Enquadramento, com edição independente para
+  biblioteca (grade/lista), página do artista e letras (retrato e fundos
+  lateral/fullscreen). Aplicar confirma alterações; restaurar afeta apenas
+  a aba selecionada, cancelar descarta a edição. Sem alterar mídias ou tags.
+- Seguir enquadramento padrão, preencher ou ajustar imagem inteira;
+  zoom 100–250%, âncoras horizontal/vertical -100–100%, opacidade relativa
+  10–100%, desfoque 0–12 px. Valores iniciais preservam comportamento antigo,
+  incluindo a opacidade de fundo das letras. Limites conservadores sujeitos
+  à homologação de legibilidade e desempenho.
+- Um widget de apresentação reutiliza a textura/paintable disponível, sem
+  nova decodificação, recorte gravado ou motor. Sem redimensionar o quadro,
+  alterar cores do tema, controles ou arte de álbum/faixa. Evita transições
+  de prévia sem enquadramento nas miniaturas personalizadas. O modo de
+  movimento reduzido desativa o desfoque sem apagar o ajuste persistido.
+- Estado local por artista/área, com defaults retrocompatíveis e normalização
+  de limites; geometria e isolamento/round-trip cobertos por testes Rust
+  preparados. Não há prévia interativa nesta entrega: os efeitos aplicam
+  após salvar. Validar a renderização e animação nativas no Windows.
+- CP32-E permanece parcial: alternância da galeria, drag/drop, associação
+  música/álbum e viabilidade YouTube; refinamentos adaptativos/imersivos
+  deverão seguir as prioridades e versões do roadmap.

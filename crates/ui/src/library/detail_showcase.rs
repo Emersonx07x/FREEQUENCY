@@ -1981,6 +1981,10 @@ impl MediaCoverProjection {
         self.tile.set_animated(animated);
     }
 
+    pub(crate) fn set_artist_framing(&self, framing: rufin_core::settings::app::ArtistMediaFraming) {
+        self.tile.set_artist_framing(framing);
+    }
+
     pub(crate) fn replace(&self, shell: &Rc<CatalogUi>, candidates: ArtworkBinding) {
         self.candidates.replace(candidates.clone());
         shell

@@ -631,3 +631,22 @@ pendentes nesta etapa.
   miniatura estática solicitada por seleção, continuidade do áudio.
 - [ ] Executar filtro Rust freequency_artist_media_ e regressões existentes.
   Enquadramento avançado e alternância automática ainda não implementados.
+
+### CP32-E2 — Artist Framing (pendente de execução nativa)
+
+- [ ] Abrir o controle Enquadramento nos três Docks, alternar abas e editar
+  cada área independentemente. Aplicar, cancelar, restaurar somente a área,
+  reiniciar e conferir persistência. Testar configurações antigas.
+- [ ] Testar fotos quadradas, muito altas e muito largas em grade/lista,
+  página e letras lateral/fullscreen. Preencher/ajustar, zoom e âncoras
+  extremas, opacidade/desfoque. Sem mudança no tamanho do quadro, texto,
+  controles, capa original ou outras mídias; conferir legibilidade.
+- [ ] Alterar artista e rolar grade/lista rapidamente; células recicladas
+  devem voltar ao enquadramento correto. Testar fontes ausentes, movimento
+  ativado/desativado, modo de baixo consumo e GIF/WebP/MP4 convertidos.
+- [ ] Alterar enquadramento das letras durante animação: sem iniciar outra
+  sessão, sem congelar áudio e sem vazar efeitos para letras/controles.
+  Confirmar suspensão fora de tela, minimizar/restaurar e variação de DPI.
+- [ ] Executar filtros freequency_artist_media_ em ui/rufin-core, regressões
+  artwork/lyrics e baseline de renderização com desfoque máximo. Verificar
+  limites de CPU/GPU antes de classificar a implementação como homologada.
