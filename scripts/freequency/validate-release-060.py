@@ -1934,7 +1934,7 @@ assert ".max_content_height(-1)" in tree and ".max_content_height(224)" not in t
 assert ".propagate_natural_height(true)" in tree and ".overlay_scrolling(true)" in tree
 assert "rows.min(2) as i32 * BROWSE_ROW_MIN_HEIGHT" in tree
 assert "self.scroller.set_min_content_height(minimum)" in tree
-assert "self.scroll_owner.set_visible(!next.is_empty())" in tree
+assert "self.scroll_owner.set_visible(row_count != 0)" in tree
 assert "tree.remember_current()" in tree and "tree.recall_current()" in tree
 assert "tree.scroll_owner.set_after_allocate" in tree and "self.pending_scroll.set(None)" in tree
 assert "clamp_route_position(" in tree and "ResolvedLeftSidebarMode::Full" in tree
@@ -1990,3 +1990,24 @@ for test in ("freequency_panel_memory_playlist_contexts_are_independent_and_boun
              "freequency_panel_memory_playlist_occurrence_survives_order_but_not_removal"):
     assert test in tree
 print("PASS: CP30-B bounded source/profile viewport memory, occurrence anchoring, search isolation and native restore hooks; GTK/Windows checks pending.")
+
+# CP31-A: avoid reprojecting the same catalog/preferences, including scope-only
+# events, and avoid grouping or sorting children which are not displayed.
+assert "struct ProjectionStamp" in tree and "entries_generation: Cell<u64>" in tree
+assert "stamp.matches(generation, source.as_ref(), &query, &settings.sidebar)" in tree
+assert "if unchanged {\n                None" in tree
+assert "same_catalog_entries(&tree.entries.borrow(), &entries)" in tree
+assert "if !query.is_empty() || expanded_keys.contains(key)" in tree
+assert "if expanded {\n                order(&mut children" in tree
+assert "children.retain(|entry| matches(entry))" in tree
+assert "next.is_none() && self.pending_scroll.get().is_none()" in tree
+assert "row_count == 0" in tree and "self.scroll_owner.set_visible(row_count != 0)" in tree
+tree_events = read("crates/ui/src/shell/shell/events.rs")
+assert "A music-folder-only change within the same library" in tree_events
+assert "PlaylistTree::sync(shell);" in tree_events and "PlaylistTree::catalog_changed(shell);" in tree_events
+for test in ("freequency_sidebar_projection_stamp_rebuilds_only_for_relevant_inputs",
+             "freequency_sidebar_projection_catalog_equality_preserves_significant_edits",
+             "freequency_sidebar_projection_closed_folders_search_and_custom_order"):
+    assert test in tree
+assert "run_filter ui freequency_sidebar_" in test_runner
+print("PASS: CP31-A projection reuse, visible-only membership grouping/sorting, semantic catalog equality and scope guards; Rust/Windows checks pending.")

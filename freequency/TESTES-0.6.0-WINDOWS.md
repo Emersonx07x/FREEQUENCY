@@ -520,3 +520,18 @@ pendentes nesta etapa.
   posição do escorpião, 4 docks, altura constante e áudio sem interrupção.
 - [ ] Executar testes freequency_panel_memory_playlist_ via runner
   existente, verificar limites e fallback; não inferir homologação.
+
+### CP31-A — Projeção reutilizada (pendente de execução nativa)
+- [ ] 0/5/50/500 playlists: abrir/fechar pastas, pesquisa normalizada,
+  ordenação de grupos, mesma playlist em várias pastas. Conferir que
+  filhos fechados não aparecem na navegação, mas aparecem na pesquisa.
+- [ ] Renomear, criar, excluir, mover/associar e editar permissões;
+  conferir atualização imediata da projeção após eventos do catálogo.
+- [ ] Trocar apenas de pasta musical na mesma fonte, trocar biblioteca,
+  ocultar/reabrir árvore, alternar perfil e limpar busca; verificar
+  restauração CP30 e estado vazio após carregamento.
+- [ ] Repetir atualização da fonte sem alteração semântica da árvore;
+  conferir ausência de reconstrução visual indevida, foco/seleção e
+  continuidade do áudio. Avaliar 500 itens com baseline comparável.
+- [ ] Executar testes freequency_sidebar_projection_ pelo filtro já
+  existente freequency_sidebar_; manter todo o restante do runner.

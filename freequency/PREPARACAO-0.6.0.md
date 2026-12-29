@@ -804,3 +804,33 @@ uma causa única comprovada no Windows.
   Próximo CP31 revisão técnica/otimização incremental e integração.
   BUG-050-011, estabilidade prolongada, atualizador e Vinil mantêm
   bloqueios; sem build, CI, instalador, push ou release.
+
+### CP31-A — Otimização incremental da Smart Sidebar (29/12/2026)
+
+- PM-03/04/05/06: reutilização da projeção residente da árvore mediante
+  geração semântica do catálogo, biblioteca, busca normalizada e
+  preferências de expansão/ordem relevantes. Não cria segundo modelo,
+  cache de catálogos ou banco. Atualiza estado vazio, seleção e restauração
+  do CP30 mesmo quando a projeção é reutilizada.
+- Comparação dos metadados leves por identidade; notificações que não
+  mudaram nome, ID, tipo, associação ou permissão de gravação não exigem
+  substituir entradas ou ordenar novamente. Ordem de iteração do catálogo
+  não invalida a projeção; mudanças reais continuam a invalidar.
+- Navegação normal agrupa/ordena apenas os filhos das pastas abertas,
+  e prepara ranks somente dos grupos visíveis. Pesquisa continua a
+  procurar dentro de pastas fechadas e mantém ordenação personalizada,
+  duplicidade de ocorrências por pasta e normalização de nomes.
+- Troca exclusiva da pasta musical na mesma biblioteca sincroniza sem
+  nova leitura da árvore; troca de fonte ou mudança de catálogo continua
+  a invalidar conforme o feed. Picker, pins, páginas e áudio preservados.
+  Evita atribuições redundantes de seleção e busca linear por rota não
+  pertencente à árvore. Sem timer, polling ou alteração das features.
+- Fonte, 16 grupos 0.3.0, 76 grupos 0.6.0, sintaxe do runner e diff
+  aprovados estaticamente. Três testes Rust preparados no filtro
+  freequency_sidebar_projection_, não executados por ausência de toolchain.
+  Ganhos quantitativos, GTK e Windows aguardam baseline e homologação.
+- CP31-A candidato implementado, CP31 ainda aberto. Próximo CP31-B:
+  revisão dirigida da integração de geometria/Playback Bar/Quad Dock e
+  política de recursos, sem alterar DSP ou funcionalidades aprovadas.
+  Sem build, CI, instalador, push ou release; BUG-050-011, estabilidade
+  prolongada, atualizador e Vinil continuam bloqueados.

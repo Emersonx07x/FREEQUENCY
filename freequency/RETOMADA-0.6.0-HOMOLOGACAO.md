@@ -156,3 +156,9 @@ de escopo e não foi editado nesta ação.
   candidato consolidado (não homologado). Próximo CP31 otimização e
   revisão incremental; sem build/push, BUG-050-011 e demais bloqueios
   preservados.
+- CP31-A: projeção residente reutilizada por entradas semânticas,
+  escopo, consulta e preferências; agrupamento/ordenação de filhos
+  visíveis e sincronização sem releitura na troca exclusiva de pasta
+  musical. Fonte/76 grupos estáticos; três testes Rust adicionados,
+  não executados. Próximo CP31-B revisão de geometria/Quad Dock e
+  recursos. Sem build/push, homologação e bloqueios anteriores preservados.

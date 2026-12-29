@@ -333,7 +333,15 @@ fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
         || changed.playlist_lists
     {
         shell.refresh_playlist_picker();
-        super::playlist_tree::PlaylistTree::catalog_changed(shell);
+        if changed.all || !changed.sources.is_empty()
+            || !changed.playlists.is_empty() || changed.playlist_lists
+        {
+            super::playlist_tree::PlaylistTree::catalog_changed(shell);
+        } else {
+            // A music-folder-only change within the same library does not
+            // change the inline playlist projection; sync detects source switches.
+            super::playlist_tree::PlaylistTree::sync(shell);
+        }
     }
     if rufin_core::view::pins_refresh(&shell.products.source, changed)
         && !super::navigation::pins_read_covers(shell, changed, first_pass)
