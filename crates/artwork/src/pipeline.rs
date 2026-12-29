@@ -106,6 +106,31 @@ impl Pipeline {
         prepared_preview(&self.shared, binding, policy)
     }
 
+    /// Only pixels already prepared in memory; never decode a supplied hash here.
+    pub(crate) fn preview_if_prepared(
+        &self,
+        binding: &ArtworkBinding,
+        policy: &ExternalPolicy,
+    ) -> Option<Arc<crate::ArtworkPreview>> {
+        for candidate in &binding.candidates {
+            if !policy.allows_cached(candidate) {
+                continue;
+            }
+            if let Some((_, preview)) = lookup_prepared_preview(
+                &self.shared,
+                candidate,
+                candidate.blur_hash(),
+            ) {
+                return Some(preview);
+            }
+            // Do not show a lower-priority image over a supplied, cold preview.
+            if candidate.blur_hash().is_some() {
+                return None;
+            }
+        }
+        None
+    }
+
     pub(crate) fn cache(&self) -> &FilesystemCache {
         &self.shared.cache
     }
@@ -889,6 +914,35 @@ fn sized(preview: &str) -> bool {
     preview.contains(' ')
 }
 
+/// Looks up pixels already prepared, preserving the same family/hash priority.
+fn lookup_prepared_preview(
+    shared: &Shared,
+    candidate: &Candidate,
+    supplied: Option<&str>,
+) -> Option<(String, Arc<crate::ArtworkPreview>)> {
+    let family = FilesystemCache::candidate_family(candidate);
+    let mut previews = shared.previews.lock();
+    let of_family = |sized_only: bool| {
+        previews
+            .iter()
+            .position(|(key, preview, _)| key == &family && (!sized_only || sized(preview)))
+    };
+    let same = || {
+        previews
+            .iter()
+            .position(|(_, preview, _)| Some(preview.as_str()) == supplied)
+    };
+    let index = match supplied {
+        None => of_family(false),
+        Some(supplied) if sized(supplied) => same(),
+        Some(_) => of_family(true).or_else(same),
+    }?;
+    let (_, source, preview) = previews.remove(index).unwrap();
+    previews.retain(|(key, _, _)| key != &family);
+    previews.push_back((family, source.clone(), Arc::clone(&preview)));
+    Some((source, preview))
+}
+
 /// The preview of a candidate and what it was made from. One with the picture's size, once
 /// known, stands in for the bare hash a server supplies.
 fn cached_preview(
@@ -896,53 +950,24 @@ fn cached_preview(
     candidate: &Candidate,
     supplied: Option<&str>,
 ) -> Option<(String, Arc<crate::ArtworkPreview>)> {
+    if let Some(cached) = lookup_prepared_preview(shared, candidate, supplied) {
+        return Some(cached);
+    }
+    let source = supplied?;
+    let image = RgbaImage::from_preview(source).ok()?;
+    let bytes = image.encode().ok()?;
+    let preview = Arc::new(crate::ArtworkPreview {
+        image,
+        bytes: Arc::new(bytes),
+    });
     let family = FilesystemCache::candidate_family(candidate);
-    let cached = {
-        let mut previews = shared.previews.lock();
-        let of_family = |sized_only: bool| {
-            previews
-                .iter()
-                .position(|(key, preview, _)| key == &family && (!sized_only || sized(preview)))
-        };
-        let same = || {
-            previews
-                .iter()
-                .position(|(_, preview, _)| Some(preview.as_str()) == supplied)
-        };
-        match supplied {
-            None => of_family(false),
-            Some(supplied) if sized(supplied) => same(),
-            Some(_) => of_family(true).or_else(same),
-        }
-        .map(|index| {
-            let entry = previews.remove(index).unwrap();
-            let cached = (entry.1.clone(), Arc::clone(&entry.2));
-            previews.push_back(entry);
-            cached
-        })
-    };
-    let (source, preview) = match cached {
-        Some(cached) => cached,
-        None => {
-            let source = supplied?;
-            let image = RgbaImage::from_preview(source).ok()?;
-            let bytes = image.encode().ok()?;
-            (
-                source.to_owned(),
-                Arc::new(crate::ArtworkPreview {
-                    image,
-                    bytes: Arc::new(bytes),
-                }),
-            )
-        }
-    };
     let mut previews = shared.previews.lock();
     previews.retain(|(key, _, _)| key != &family);
-    previews.push_back((family, source.clone(), Arc::clone(&preview)));
+    previews.push_back((family, source.to_owned(), Arc::clone(&preview)));
     if previews.len() > 256 {
         previews.pop_front();
     }
-    Some((source, preview))
+    Some((source.to_owned(), preview))
 }
 
 /// Keeps the preview of a picture just decoded. One kept before previews said their picture's

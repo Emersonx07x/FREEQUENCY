@@ -82,6 +82,8 @@ run_filter ui economical_budget_evicts_retained_textures_but_keeps_visible_ones
 run_filter rufin-core freequency_modules_
 run_filter rufin-core freequency_scrobbling_status_
 run_filter ui freequency_cache_
+run_filter artwork freequency_cache_
+run_filter artwork cached_native_artwork_reuses_pixels_without_resolving_a_provider
 run_filter ui freequency_peak_meter_
 run_filter ui freequency_sleep_timer_
 run_filter windows-updater freequency_update_release_

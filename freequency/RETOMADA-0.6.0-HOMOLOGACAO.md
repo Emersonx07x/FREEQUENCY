@@ -100,3 +100,10 @@ e o restante deverá ser confirmado antes de atribuir números.
 Esta retomada registra a evidência disponível; não altera comportamento
 do player e não atesta correções. O roadmap oficial permanece a referência
 de escopo e não foi editado nesta ação.
+
+### Andamento após a retomada
+
+- BUG-050-002: alterações direcionadas implementadas no checkpoint 23,
+  validação estática realizada. Critérios de homologação, testes nativos
+  e medições comparativas permanecem pendentes; ver checklist 0.6.0.
+- Demais defeitos: aguardam correções/revisão; nenhuma aprovação inferida.

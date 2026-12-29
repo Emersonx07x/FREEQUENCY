@@ -243,9 +243,17 @@ impl ArtworkState {
             );
             return;
         }
-        if let Some(preview) = self
-            .service
-            .preview_with_policy(request.binding.clone(), &request.external)
+        // Ordinary grid/list cells can be bound in bursts during a filter change.
+        // Reuse only prepared pixels here; the cover workers prepare cold previews.
+        let deferred_preview = !immediate && !animate;
+        let preview = if deferred_preview {
+            self.service
+                .preview_if_prepared(&request.binding, &request.external)
+        } else {
+            self.service
+                .preview_with_policy(request.binding.clone(), &request.external)
+        };
+        if let Some(preview) = preview
             && let Some(texture) = texture_cache::texture_from_preview(preview.image.clone())
         {
             tile.set_preview_if_current(generation, texture);
@@ -262,6 +270,8 @@ impl ArtworkState {
         let request = glib::MainContext::ref_thread_default().spawn_local_with_priority(
             priority,
             async move {
+                let fallback =
+                    deferred_preview.then(|| (request.binding.clone(), request.external.clone()));
                 let load = if let Some(load) = load {
                     load
                 } else {
@@ -282,9 +292,39 @@ impl ArtworkState {
                     }
                     rufin_core::artwork::ArtworkLoad::Pending(pending) => pending.finish().await,
                 };
+                // If the full image was unavailable, preserve the old behavior of
+                // displaying a supplied hash as a fallback, but decode it off GTK.
+                let fallback = if matches!(
+                    &outcome,
+                    rufin_core::artwork::ArtworkOutcome::Missing
+                        | rufin_core::artwork::ArtworkOutcome::Failed(_)
+                ) && tile_weak.upgrade().is_some_and(|tile| {
+                    tile.generation_is_current(generation) && !tile.has_preview(generation)
+                }) {
+                    if let Some((binding, external)) = fallback {
+                        gtk::gio::spawn_blocking(move || {
+                            service.preview_with_policy(binding, &external)
+                        })
+                        .await
+                        .ok()
+                        .flatten()
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
                 let (Some(tile), Some(shell)) = (tile_weak.upgrade(), shell.upgrade()) else {
                     return;
                 };
+                if !tile.generation_is_current(generation) {
+                    return;
+                }
+                if let Some(preview) = fallback
+                    && let Some(texture) = texture_cache::texture_from_preview(preview.image.clone())
+                {
+                    tile.set_preview_if_current(generation, texture);
+                }
                 if tile.has_preview(generation)
                     && matches!(
                         outcome,

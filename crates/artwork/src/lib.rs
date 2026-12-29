@@ -288,6 +288,16 @@ impl Artwork {
         self.pipeline.preview(&binding, policy)
     }
 
+    /// An already decoded preview for latency-sensitive widget binding. Does
+    /// not decode a cold hash, encode bytes, access disk or resolve providers.
+    pub fn preview_if_prepared(
+        &self,
+        binding: &ArtworkBinding,
+        policy: &ExternalPolicy,
+    ) -> Option<Arc<ArtworkPreview>> {
+        self.pipeline.preview_if_prepared(binding, policy)
+    }
+
     pub async fn cache_usage(&self) -> Result<library::CacheUsage, ArtworkError> {
         let cache = self.pipeline.cache().clone();
         Ok(tokio::task::spawn_blocking(move || {
@@ -626,6 +636,35 @@ mod tests {
         assert_eq!(resolutions.load(Ordering::Relaxed), 0);
     }
 
+    #[test]
+    fn freequency_cache_cold_preview_does_not_decode_during_widget_binding() {
+        let directory = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let artwork = Artwork::new(
+            directory.path().join("covers"),
+            runtime.handle().clone(),
+            runtime.block_on(catalog(&directory)),
+            |_| panic!("preview must not resolve a provider"),
+        )
+        .unwrap();
+        let mut native = sources::NativeImageRef::new("cover", None);
+        native.blur_hash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".into());
+        let binding =
+            ArtworkBinding::opaque(&sources::native_artwork_binding("source", &native).unwrap());
+        let policy = ExternalPolicy::default();
+
+        assert!(artwork.preview_if_prepared(&binding, &policy).is_none());
+        assert!(artwork.preview_if_prepared(&binding, &policy).is_none());
+        let prepared = artwork.preview_with_policy(binding.clone(), &policy).unwrap();
+        let reused = artwork.preview_if_prepared(&binding, &policy).unwrap();
+        assert!(Arc::ptr_eq(&prepared, &reused));
+
+        native.blur_hash = Some(blurhash::encode(4, 3, 1, 1, &[0, 0, 255, 255]).unwrap());
+        let changed =
+            ArtworkBinding::opaque(&sources::native_artwork_binding("source", &native).unwrap());
+        assert!(artwork.preview_if_prepared(&changed, &policy).is_none());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn cached_native_artwork_reuses_pixels_without_resolving_a_provider() {
         let directory = tempfile::tempdir().unwrap();
@@ -701,8 +740,20 @@ mod tests {
         ));
         fallback[0].blur_hash = Some("LEHV6nWB2yk8pyo0adR*.7kCMdnj".into());
         let fallback = ArtworkBinding::opaque(&serde_json::to_vec(&fallback).unwrap());
+        // The more preferred external hash is cold: do not briefly show the
+        // lower-priority native cover while the external image is allowed.
+        let allow_external = ExternalPolicy::new(true, false, Default::default());
+        assert!(artwork.preview_if_prepared(&fallback, &allow_external).is_none());
         let external_preview = artwork.preview(fallback.clone(), true).unwrap();
-        let source_preview = artwork.preview(fallback, false).unwrap();
+        let source_preview = artwork.preview(fallback.clone(), false).unwrap();
+        assert!(Arc::ptr_eq(
+            &external_preview,
+            &artwork.preview_if_prepared(&fallback, &allow_external).unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            &source_preview,
+            &artwork.preview_if_prepared(&fallback, &ExternalPolicy::default()).unwrap()
+        ));
         assert_ne!(external_preview.image.rgba(), source_preview.image.rgba());
         assert_eq!(resolutions.load(Ordering::Relaxed), 0);
         assert!(

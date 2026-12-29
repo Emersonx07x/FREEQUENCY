@@ -333,3 +333,24 @@ pendentes nesta etapa.
   fullscreen de vídeo mantêm seu próprio caminho.
 - [ ] Executar freequency_sleep_timer_ e freequency_dock_. A divisão em
   abas/ações adicionais e persistência de presets permanecem pendentes.
+
+## Checkpoint 23 — BUG-050-002 (pendente de homologação)
+
+- [ ] Executar `freequency_cache_` no pacote artwork, o teste
+  `cached_native_artwork_reuses_pixels_without_resolving_a_provider`
+  e `freequency_library_grid_` no pacote ui.
+- [ ] Comparar na mesma biblioteca grande, 0.5.0 vs candidato, carga fria
+  (reinício normal, sem apagar caches do usuário) e quente (voltar à
+  mesma vista): medir tempo até primeiras capas, até todas as capas
+  visíveis e até o filtro final apresentar os resultados corretos.
+- [ ] Alternar filtros rapidamente, incluindo dois cliques idênticos,
+  retorno ao filtro anterior, busca com espaços, playlist e artistas;
+  última intenção prevalece, seleção/contagem coerentes. Alterações
+  reais no catálogo devem aparecer mesmo quando os filtros não mudam.
+- [ ] Rolar, minimizar/restaurar, trocar de página durante carregamento;
+  nenhum resultado obsoleto em uma célula reciclada. Em cache frio
+  placeholder pode aparecer brevemente; preview de imagem ausente
+  permanece quando disponível. Confirmar Artist Motion e capa em
+  reprodução sem regressão, mantendo preferências de privacidade.
+- [ ] Comparar CPU/RAM/GPU, responsividade e ausência de animações
+  sobrepostas; conferir com redução de movimento ligada/desligada.

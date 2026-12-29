@@ -1721,3 +1721,28 @@ assert "timer_scroller" in extras and "set_max_content_height" in extras
 assert ET.fromstring(read("crates/ui/resources/player/playback_settings.ui")).find(
     ".//object[@id='settings_content']") is not None
 print("PASS: dock Extras landing page, allocation-based center anchor, shared timer editor and active-only moon; native GTK verification pending.")
+
+
+# BUG-050-002: avoid cold preview work during ordinary cell binding and
+# repeated input reads, without deduplicating committed data refreshes.
+art = read("crates/artwork/src/lib.rs")
+pipeline = read("crates/artwork/src/pipeline.rs")
+ui_art = read("crates/ui/src/widgets/artwork/mod.rs")
+prepared = pipeline.split("pub(crate) fn preview_if_prepared(", 1)[1].split("pub(crate) fn cache(", 1)[0]
+assert "lookup_prepared_preview(" in prepared and "policy.allows_cached" in prepared
+assert "RgbaImage::from_preview" not in prepared and "encode(" not in prepared
+assert "if candidate.blur_hash().is_some()" in prepared
+assert "freequency_cache_cold_preview_does_not_decode_during_widget_binding" in art
+assert "run_filter artwork freequency_cache_" in test_runner
+assert "run_filter artwork cached_native_artwork_reuses_pixels_without_resolving_a_provider" in test_runner
+assert "let deferred_preview = !immediate && !animate;" in ui_art
+assert ".preview_if_prepared(&request.binding, &request.external)" in ui_art
+assert "gtk::gio::spawn_blocking(move || {" in ui_art and "service.preview_with_policy(binding, &external)" in ui_art
+assert "if !tile.generation_is_current(generation)" in ui_art
+assert "changed_input_options(self.0.rows.requested_options()?, edit)" in page_routes
+assert "(wanted != requested).then_some(wanted)" in page_routes
+assert "self.0.rows.refresh(options, self.applied());" in page_routes
+assert "freequency_library_grid_identical_input_does_not_restart_pending_read" in page_routes
+assert "connect_list_search(&reread_search, &reads);" in read("crates/ui/src/library/playlist_detail.rs")
+assert "previous.pause();" in toolbar_filters and ".decorative_motion_reduced()" in toolbar_filters
+print("PASS: BUG-050-002 prepared-only ordinary covers, asynchronous fallback, input deduplication and visible filter transition; native tests and timing pending.")

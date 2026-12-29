@@ -516,3 +516,36 @@ funcional: `TESTES-0.6.0-WINDOWS.md` e checklist herdada da 0.5.0.
   indicador ao filtro freequency_sleep_timer_. Rust/GTK/just indisponíveis
   nesta sessão; comportamento de foco, abertura/fechamento, resize e
   geometria precisam de homologação no Windows. Sem CI, push ou build.
+
+## Checkpoint 23 — BUG-050-002: latência de capas e filtros
+
+Primeira correção direcionada após a retomada de 28/12. O sintoma está
+relatado na 0.5.0; os pontos de custo encontrados por inspeção não são
+uma causa única comprovada no Windows.
+
+- Células comuns de grade/lista reutilizam somente prévias já decodificadas
+  na memória durante o vínculo GTK. Em cache frio mostram o placeholder
+  existente enquanto os workers atuais carregam a imagem completa; a
+  recuperação de hash quando a imagem falta/falha é feita fora do GTK,
+  somente para a geração corrente. Mantêm prioridade da imagem e política
+  de cache; não ocorrem downloads extras pela geração de prévia. Caminhos
+  imediatos, de reprodução, espelhos de animação e capas animadas mantêm
+  a política anterior. Não se cria cache adicional nem muda o orçamento.
+- Não repetir leituras de filtros, busca ou seleção de categoria quando
+  a entrada efetiva é idêntica à última solicitada (inclusive pendente).
+  Mudanças reais, retorno a filtro anterior e atualizações de catálogo/
+  configurações continuam no fluxo existente com cancelamento e geração.
+  Removida a memoização local redundante da pesquisa em playlist.
+- Transição dos filtros passa de fade de 0% em 220 ms a 90% em 120 ms,
+  respeitando redução de movimento e pausando a anterior: as capas não
+  ficam inicialmente ocultas após a leitura. Nenhuma alteração ao layout.
+- Casos Rust adicionados para cache frio/identidade de prévia e entradas
+  repetidas; teste existente estendido para prioridade e política externa.
+  O gate Windows inclui os dois filtros de artwork, preservando os demais.
+- Corrigida também uma asserção estática preexistente (Last.fm já se
+  encontra em Conectar e não na barra inferior desde o checkpoint 20).
+  O teste agora verifica o destino aprovado sem eliminar a proteção.
+- Validadores de fonte, estágio e release e sintaxe shell executados;
+  medir tempos frios/quentes e executar regressões Rust/GTK/Windows ainda
+  é obrigatório. Não declarar BUG-050-002 homologado ou ganho medido.
+  Sem compilação, push, CI nem instalador. Próximo item: BUG-050-003.

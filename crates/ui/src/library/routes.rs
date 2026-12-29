@@ -48,6 +48,16 @@ impl WeakPageReads {
     }
 }
 
+// Only explicit input changes are deduplicated. Catalog/settings refreshes
+// still read even with identical options, because their underlying data changed.
+fn changed_input_options(
+    requested: OpenOptions,
+    edit: impl FnOnce(&OpenOptions) -> OpenOptions,
+) -> Option<OpenOptions> {
+    let wanted = edit(&requested);
+    (wanted != requested).then_some(wanted)
+}
+
 impl PageReads {
     pub fn new(
         rows: &Rows<Row>,
@@ -77,16 +87,21 @@ impl PageReads {
     }
 
     /// Reads from the top with `filters`, which later reads keep.
-    pub fn filter(&self, filters: rufin_core::filters::ListFilters) {
-        if let Some(mut options) = self.wanted() {
+    pub fn filter(&self, filters: rufin_core::filters::ListFilters) -> bool {
+        let Some(options) = self.changed_input(|options| {
+            let mut options = (self.0.wanted)(options);
             options.filters = filters;
-            self.0.rows.reread(
-                Reread::Page,
-                options,
-                library::RouteSeedWindow::top(),
-                self.applied(),
-            );
-        }
+            options
+        }) else {
+            return false;
+        };
+        self.0.rows.reread(
+            Reread::Page,
+            options,
+            library::RouteSeedWindow::top(),
+            self.applied(),
+        );
+        true
     }
 
     /// Calls `read` on these reads while the page holds them.
@@ -106,6 +121,13 @@ impl PageReads {
             .map(|options| (self.0.wanted)(&options))
     }
 
+    fn changed_input(
+        &self,
+        edit: impl FnOnce(&OpenOptions) -> OpenOptions,
+    ) -> Option<OpenOptions> {
+        changed_input_options(self.0.rows.requested_options()?, edit)
+    }
+
     fn applied(&self) -> impl FnOnce(Opened) + 'static {
         let apply = Rc::clone(&self.0.apply);
         let reads = Rc::downgrade(&self.0);
@@ -122,7 +144,7 @@ impl PageReads {
 
     /// Reads from the top, for a new search or filter.
     pub fn reread(&self) {
-        if let Some(options) = self.wanted() {
+        if let Some(options) = self.changed_input(|options| (self.0.wanted)(options)) {
             self.0.rows.reread(
                 Reread::Page,
                 options,
@@ -134,7 +156,7 @@ impl PageReads {
 
     /// Reads an artist page's releases again.
     pub fn reread_releases(&self) {
-        if let Some(options) = self.wanted() {
+        if let Some(options) = self.changed_input(|options| (self.0.wanted)(options)) {
             self.0.rows.reread(
                 Reread::Releases,
                 options,
@@ -652,5 +674,30 @@ impl CatalogUi {
                 Rc::new(move || rows.resume_initial_demand())
             })
             .with_rows(&projection.rows)
+    }
+}
+
+#[cfg(test)]
+mod freequency_filter_input_tests {
+    use super::{OpenOptions, changed_input_options};
+
+    #[test]
+    fn freequency_library_grid_identical_input_does_not_restart_pending_read() {
+        let mut pending = OpenOptions::default();
+        pending.filters.favorites = true;
+        pending.filter = "search".into();
+        assert!(changed_input_options(pending.clone(), Clone::clone).is_none());
+
+        // A different input must still replace the pending read, including
+        // the case where a user changes back to the previously shown options.
+        let changed = changed_input_options(pending.clone(), |options| {
+            let mut options = options.clone();
+            options.filters.favorites = false;
+            options
+        })
+        .unwrap();
+        assert!(!changed.filters.favorites);
+        assert_eq!(changed.filter, pending.filter);
+        assert!(pending.filters.favorites);
     }
 }

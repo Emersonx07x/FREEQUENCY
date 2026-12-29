@@ -150,9 +150,10 @@ impl ToolbarFilters {
     }
 
     fn apply(&self, filters: ListFilters) {
-        if let Some(reads) = self.page() {
+        if let Some(reads) = self.page()
+            && reads.filter(filters)
+        {
             self.changing.set(true);
-            reads.filter(filters);
         }
     }
 
@@ -164,11 +165,26 @@ impl ToolbarFilters {
             .as_ref()
             .and_then(glib::WeakRef::upgrade);
         let Some(content) = content else { return };
+        if let Some(previous) = self.arrival.borrow_mut().take() {
+            previous.pause();
+        }
+        if self.shell.upgrade().is_some_and(|shell| {
+            shell
+                .settings
+                .current
+                .borrow()
+                .application
+                .decorative_motion_reduced()
+        }) {
+            content.set_opacity(1.0);
+            return;
+        }
+        // Keep newly read covers legible immediately, even during the transition.
         let arrival = adw::TimedAnimation::new(
             &content,
-            0.0,
+            0.9,
             1.0,
-            220,
+            120,
             adw::PropertyAnimationTarget::new(&content, "opacity"),
         );
         arrival.set_easing(adw::Easing::EaseOutCubic);

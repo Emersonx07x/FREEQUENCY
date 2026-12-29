@@ -8,7 +8,7 @@ use localization::{msgid, track_count_text};
 use rufin_core::artwork::ArtworkBinding;
 
 use crate::library::CatalogUi;
-use crate::library::routes::PageReads;
+use crate::library::routes::{PageReads, connect_list_search};
 use crate::library::{LibraryListKey, LibraryListSettings};
 use crate::widgets::mounted_route::MountedRoute;
 use crate::widgets::view_model::Rows;
@@ -302,21 +302,7 @@ impl CatalogUi {
                         apply_owner(read.header.take());
                     }
                 });
-                let requested = RefCell::new(
-                    reread_rows
-                        .view()
-                        .map(|view| view.options().filter.clone())
-                        .unwrap_or_default(),
-                );
-                let reread = reads.weak(PageReads::reread);
-                reread_search.connect_search_changed(move |search| {
-                    let filter = search.text().trim().to_string();
-                    if *requested.borrow() == filter {
-                        return;
-                    }
-                    requested.replace(filter);
-                    reread();
-                });
+                connect_list_search(&reread_search, &reads);
                 reads
             },
             search,
