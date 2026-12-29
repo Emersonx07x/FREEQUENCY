@@ -157,13 +157,23 @@ assert ".freequency-floating-player .player-play-button {" in css
 print("PASS: round play/pause box, glow and explicit keyboard focus style; rendered Windows check pending.")
 
 
-# Both sidebar modes point to the same independent Now Playing action.
+# Both sidebar modes use the persisted order and the same Now Playing action.
 from xml.etree import ElementTree as ET
 nav = read("crates/ui/src/shell/shell/navigation.rs")
-assert 'adw::SidebarItem::new(&tr("Now Playing"))' in nav
-assert 'vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));' in nav
-assert 'let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");' in nav
-assert 'vinyl.set_tooltip_text(Some(&tr("Now Playing")));' in nav
+route_descriptor = read("crates/rufin-core/src/route.rs")
+sidebar_settings = read("crates/rufin-core/src/settings/sidebar.rs")
+assert 'SidebarRouteItem::NowPlaying => SidebarRouteDescriptor' in route_descriptor
+assert 'stable_id: "NowPlaying", title: msgid("Now Playing"), icon_name: "rufin-vinyl-symbolic"' in route_descriptor
+assert 'selected_icon_name: None, root_route: None' in route_descriptor
+assert 'Self::NowPlaying,' in sidebar_settings
+assert 'adw::SidebarItem::new(&tr(descriptor.title))' in nav
+assert 'rail_button(shell, entry.item)' in nav
+assert 'button.set_tooltip_text(Some(&tr(descriptor.title)));' in nav
+assert 'activate_sidebar_item(&shell, item)' in nav
+assert 'section.append(vinyl)' not in nav
+assert 'freequency_sidebar_now_playing_migrates_and_persists_order_and_visibility' in sidebar_settings
+assert 'freequency_sidebar_now_playing_follows_reordered_visible_position' in nav
+assert 'navigation::activate_sidebar_item(&navigate_shell, item)' in read("crates/ui/src/shell/shell/actions.rs")
 assert 'let accessible_label = tr(title);' in nav
 assert 'gtk::accessible::Property::Label(&accessible_label)' in nav
 assert 'translated.split_whitespace().collect::<Vec<_>>()' in nav
@@ -176,7 +186,7 @@ assert root.attrib["viewBox"] == "0 0 16 16"
 assert "currentColor" in icon_svg and "<image" not in icon_svg
 assert icon_svg != read("resources/icons/hicolor/scalable/actions/rufin-albums-symbolic.svg")
 assert icon in read("crates/ui/src/ui_resource.rs")
-print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, independent action and distinct vinyl icon; Windows layout check pending.")
+print("PASS: Now Playing title, natural two-word compact label, preserved accessible name, configurable action and distinct vinyl icon; Windows layout check pending.")
 
 # The 0.3.1 stabilization defers the vinyl widget itself, not just its visibility. The existing
 # sidebar action must still show Cover without changing saved pane preferences.
@@ -194,7 +204,7 @@ action = fullscreen.split("fn toggle_vinyl_player(", 1)[1].split("pub fn open_fu
 assert "parts.set_vinyl(enabled);" in action and "self.show_fullscreen_player(false);" in action
 assert 'self.cover.widget().set_visible(!self.vinyl_shown());' in fullscreen
 assert "shell.player_ui.toggle_vinyl_player();" in nav
-assert 'win.toggle-vinyl-player' in nav
+assert '"toggle-vinyl-player"' in read('crates/ui/src/shell/shell/actions.rs')
 print("PASS: deferred vinyl is not constructed or connected; Now Playing retains Cover and pane memory. Windows retest pending.")
 
 

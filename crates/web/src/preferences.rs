@@ -250,6 +250,7 @@ async fn values(products: &ProductHandles) -> Result<Value, Error> {
         .sidebar
         .route_items
         .iter()
+        .filter(|entry| entry.item.is_library_route())
         .map(|entry| {
             let route = rufin_core::route::sidebar_route_descriptor(entry.item);
             let subtitle = if entry.item == rufin_core::settings::SidebarRouteItem::Moods {

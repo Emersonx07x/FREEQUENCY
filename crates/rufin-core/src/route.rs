@@ -208,7 +208,7 @@ pub struct SidebarRouteDescriptor {
     pub title: &'static str,
     pub icon_name: &'static str,
     selected_icon_name: Option<&'static str>,
-    pub root_route: Route,
+    pub root_route: Option<Route>,
 }
 
 impl SidebarRouteDescriptor {
@@ -224,7 +224,7 @@ impl SidebarRouteDescriptor {
             title,
             icon_name,
             selected_icon_name,
-            root_route,
+            root_route: Some(root_route),
         }
     }
 
@@ -250,6 +250,10 @@ impl SidebarRouteDescriptor {
             SidebarRouteItem::Playlists => SidebarRouteDescriptor::new("Playlists", msgid("Playlists"), "rufin-playlists-symbolic", None, Route::Playlists),
             SidebarRouteItem::SmartPlaylists => SidebarRouteDescriptor::new("SmartPlaylists", msgid("Smart Playlists"), "rufin-smart-playlists-symbolic", None, Route::SmartPlaylists),
             SidebarRouteItem::Radio => SidebarRouteDescriptor::new("Radio", msgid("Radio"), "rufin-radio-station-symbolic", None, Route::Radio),
+            SidebarRouteItem::NowPlaying => SidebarRouteDescriptor {
+                stable_id: "NowPlaying", title: msgid("Now Playing"), icon_name: "rufin-vinyl-symbolic",
+                selected_icon_name: None, root_route: None,
+            },
         }
     }
 

@@ -1000,6 +1000,9 @@ impl Settings {
     }
 
     pub fn sanitize(&mut self) {
+        if !self.application.starting_page.is_library_route() {
+            self.application.starting_page = default_starting_page();
+        }
         self.recent_search_results.truncate(20);
         if ![0, 1, 6, 12, 24].contains(&self.application.release_check_interval_hours) {
             self.application.release_check_interval_hours = default_release_check_interval_hours();
@@ -1619,7 +1622,7 @@ mod tests {
         assert_eq!(previous.application.release_check_interval_hours, 0);
         assert_eq!(previous.application.starting_page, SidebarRouteItem::Home);
 
-        for page in SidebarRouteItem::all() {
+        for page in SidebarRouteItem::library_routes() {
             let mut settings = Settings::default();
             settings.application.starting_page = page;
             settings.sanitize();

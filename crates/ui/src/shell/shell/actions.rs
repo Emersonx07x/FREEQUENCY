@@ -155,10 +155,10 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
         let Some(position) = parameter.and_then(|position| position.get::<u32>()) else {
             return;
         };
-        if let Some(route) =
-            navigation::sidebar_route_at_position(&navigate_shell, position as usize)
+        if let Some(item) =
+            navigation::sidebar_item_at_position(&navigate_shell, position as usize)
         {
-            navigate_shell.navigate(route);
+            navigation::activate_sidebar_item(&navigate_shell, item);
         }
     });
     shell.chrome.window.add_action(&navigate_sidebar);

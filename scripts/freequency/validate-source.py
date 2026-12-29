@@ -16,7 +16,7 @@ assert 'FREEQUENCY Black Modern' in read('resources/themes/freequency-premium.js
 assert 'toggle_vinyl_player' in read('crates/ui/src/player/fullscreen.rs')
 assert 'TransportStatus::Playing' in read('crates/ui/src/player/vinyl.rs')
 assert 'views.visualizer.levels' in read('crates/ui/src/player/vinyl.rs')
-assert 'toggle-vinyl-player' in read('crates/ui/src/shell/shell/navigation.rs')
+assert 'shell.player_ui.toggle_vinyl_player();' in read('crates/ui/src/shell/shell/navigation.rs')
 # Checkpoint 20 moved the integration to the approved Connect menu.
 assert 'present_lastfm_preferences' in read('crates/ui/src/shell/shell/topbar.rs')
 assert 'present_lastfm_preferences' not in read('crates/ui/src/player/bottom.rs')

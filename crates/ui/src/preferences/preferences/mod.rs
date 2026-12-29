@@ -1370,7 +1370,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         },
     );
 
-    let starting_pages = SidebarRouteItem::all();
+    let starting_pages = SidebarRouteItem::library_routes().collect::<Vec<_>>();
     let starting_page_titles = starting_pages
         .iter()
         .map(|item| tr(rufin_core::route::sidebar_route_descriptor(*item).title))
@@ -1385,7 +1385,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         starting_pages
             .iter()
             .position(|item| *item == settings.application.starting_page)
-            .unwrap() as u32,
+            .unwrap_or_default() as u32,
     );
     let starting_page_shell = Rc::downgrade(shell);
     starting_page_row.connect_selected_notify(move |row| {

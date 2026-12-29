@@ -1,16 +1,16 @@
 use super::*;
 use rufin_core::source::{Pinned, feed::Changed};
 
-fn route_descriptor(item: SidebarRouteItem) -> AndroidRouteDescriptor {
+fn route_descriptor(item: SidebarRouteItem) -> Option<AndroidRouteDescriptor> {
     let descriptor = sidebar_route_descriptor(item);
-    AndroidRouteDescriptor {
+    Some(AndroidRouteDescriptor {
         item,
         id: descriptor.stable_id.into(),
         title: localization::tr(descriptor.title),
         icon_name: descriptor.icon_name.into(),
         selected_icon_name: descriptor.selected_icon_name().into(),
-        route: descriptor.root_route,
-    }
+        route: descriptor.root_route?,
+    })
 }
 
 #[uniffi::export]
@@ -388,7 +388,7 @@ impl AndroidLibrary {
             .route_items
             .iter()
             .filter(|item| item.visible)
-            .map(|item| route_descriptor(item.item))
+            .filter_map(|item| route_descriptor(item.item))
             .collect()
     }
 
@@ -400,9 +400,11 @@ impl AndroidLibrary {
             .sidebar
             .route_items
             .iter()
-            .map(|item| AndroidRouteSetting {
-                descriptor: route_descriptor(item.item),
-                visible: item.visible,
+            .filter_map(|item| {
+                Some(AndroidRouteSetting {
+                    descriptor: route_descriptor(item.item)?,
+                    visible: item.visible,
+                })
             })
             .collect()
     }
@@ -569,9 +571,8 @@ impl AndroidLibrary {
     }
 
     pub fn routes(&self) -> Vec<AndroidRouteDescriptor> {
-        SidebarRouteItem::all()
-            .into_iter()
-            .map(route_descriptor)
+        SidebarRouteItem::library_routes()
+            .filter_map(route_descriptor)
             .collect()
     }
 

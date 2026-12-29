@@ -790,10 +790,9 @@ pub(super) fn title(
             .into_iter()
             .find_map(|(folder, name)| (folder == *key).then_some(name))
             .unwrap_or_default(),
-        (route, None) => rufin_core::settings::SidebarRouteItem::all()
-            .into_iter()
+        (route, None) => rufin_core::settings::SidebarRouteItem::library_routes()
             .map(rufin_core::route::sidebar_route_descriptor)
-            .find(|descriptor| descriptor.root_route == *route)
+            .find(|descriptor| descriptor.root_route.as_ref() == Some(route))
             .map(|descriptor| localization::tr(descriptor.title))
             .unwrap_or_default(),
     }

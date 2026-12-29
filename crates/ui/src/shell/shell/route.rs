@@ -42,8 +42,8 @@ mod route_stack_tests {
 
     #[test]
     fn initial_route_has_no_navigation_history() {
-        for item in rufin_core::settings::SidebarRouteItem::all() {
-            let initial = rufin_core::route::sidebar_route_descriptor(item).root_route;
+        for item in rufin_core::settings::SidebarRouteItem::library_routes() {
+            let initial = rufin_core::route::sidebar_route_descriptor(item).root_route.unwrap();
             let mut routes = RouteStack::new(initial.clone());
             assert_eq!(routes.current(), &initial);
             assert!(!routes.can_back());

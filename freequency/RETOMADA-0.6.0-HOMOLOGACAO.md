@@ -116,3 +116,6 @@ de escopo e não foi editado nesta ação.
 - Demais defeitos: aguardam correções/revisão; nenhuma aprovação inferida.
   Próximo item confirmado: BUG-050-008. Não atribuir escopo aos IDs
   005–007 sem recuperar as evidências.
+- Checkpoint 26: Em execução integrado à personalização de ordem e
+  visibilidade, conforme relato do usuário. Validação estática realizada;
+  testes nativos e homologação pendentes. Próximo: BUG-050-008.

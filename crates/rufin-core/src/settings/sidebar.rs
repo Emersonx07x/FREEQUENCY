@@ -24,13 +24,15 @@ pub enum SidebarRouteItem {
     SmartPlaylists,
     History,
     Radio,
+    NowPlaying,
 }
 impl SidebarRouteItem {
     pub fn from_stable_id(stable_id: &str) -> Option<Self> {
         serde_json::from_value(serde_json::Value::String(stable_id.to_owned())).ok()
     }
 
-    pub fn all() -> [Self; 14] {
+    /// Desktop sidebar entries, including the independent Now Playing action.
+    pub fn all() -> [Self; 15] {
         [
             Self::Home,
             Self::Search,
@@ -46,7 +48,16 @@ impl SidebarRouteItem {
             Self::Folders,
             Self::Playlists,
             Self::SmartPlaylists,
+            Self::NowPlaying,
         ]
+    }
+
+    pub fn is_library_route(self) -> bool {
+        self != Self::NowPlaying
+    }
+
+    pub fn library_routes() -> impl Iterator<Item = Self> {
+        Self::all().into_iter().filter(|item| item.is_library_route())
     }
 
     fn default_visible(self) -> bool {
@@ -138,6 +149,32 @@ impl SidebarSettings {
         true
     }
 
+    /// Clients without desktop-only actions move across library entries only.
+    pub(crate) fn move_library_route(&mut self, item: SidebarRouteItem, delta: isize) -> bool {
+        if !item.is_library_route() {
+            return false;
+        }
+        let Some(index) = self.route_items.iter().position(|entry| entry.item == item) else {
+            return false;
+        };
+        let next = if delta < 0 {
+            self.route_items[..index]
+                .iter()
+                .rposition(|entry| entry.item.is_library_route())
+        } else {
+            self.route_items[index + 1..]
+                .iter()
+                .position(|entry| entry.item.is_library_route())
+                .map(|offset| index + 1 + offset)
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        self.route_items.swap(index, next);
+        self.sanitize();
+        true
+    }
+
     pub fn reorder_route(
         &mut self,
         source: SidebarRouteItem,
@@ -200,7 +237,9 @@ impl SidebarSettings {
                 );
             }
         }
-        if !sanitized.iter().any(|entry| entry.visible)
+        if !sanitized
+            .iter()
+            .any(|entry| entry.visible && entry.item.is_library_route())
             && let Some(home) = sanitized
                 .iter_mut()
                 .find(|entry| entry.item == SidebarRouteItem::Home)
@@ -422,6 +461,49 @@ mod tests {
         let expected = saved.route_items.clone();
         saved.sanitize();
         assert_eq!(saved.route_items, expected);
+    }
+
+    #[test]
+    fn freequency_sidebar_now_playing_migrates_and_persists_order_and_visibility() {
+        let mut settings = SidebarSettings::default();
+        settings.route_items.retain(|entry| entry.item != SidebarRouteItem::NowPlaying);
+        settings.route_items.rotate_left(4);
+        settings.route_items[0].visible = false;
+        let legacy = settings.route_items.clone();
+        settings.sanitize();
+        assert_eq!(&settings.route_items[..legacy.len()], legacy.as_slice());
+        assert_eq!(settings.route_items.last().unwrap().item, SidebarRouteItem::NowPlaying);
+        assert!(settings.route_items.last().unwrap().visible);
+        assert!(settings.move_route(SidebarRouteItem::NowPlaying, -1));
+        assert!(settings.reorder_route(SidebarRouteItem::NowPlaying, legacy[0].item, false));
+        assert!(settings.set_route_visible(SidebarRouteItem::NowPlaying, false));
+        let mut restored: SidebarSettings = serde_json::from_str(
+            &serde_json::to_string(&settings).unwrap(),
+        ).unwrap();
+        restored.sanitize();
+        assert_eq!(restored, settings);
+        assert_eq!(restored.route_items[0].item, SidebarRouteItem::NowPlaying);
+        assert!(!restored.route_items[0].visible);
+        assert!(restored.set_route_visible(SidebarRouteItem::NowPlaying, true));
+        for entry in &mut restored.route_items {
+            if entry.item.is_library_route() {
+                entry.visible = false;
+            }
+        }
+        restored.sanitize();
+        assert!(restored.route_items.iter().any(|entry|
+            entry.item == SidebarRouteItem::Home && entry.visible));
+    }
+
+    #[test]
+    fn freequency_sidebar_library_clients_skip_desktop_action_when_moving() {
+        let mut settings = SidebarSettings::default();
+        assert!(settings.reorder_route(SidebarRouteItem::NowPlaying, SidebarRouteItem::Home, true));
+        assert!(settings.move_library_route(SidebarRouteItem::Search, -1));
+        assert_eq!(settings.route_items[0].item, SidebarRouteItem::Search);
+        assert_eq!(settings.route_items[1].item, SidebarRouteItem::NowPlaying);
+        assert_eq!(settings.route_items[2].item, SidebarRouteItem::Home);
+        assert!(!settings.move_library_route(SidebarRouteItem::NowPlaying, -1));
     }
 
     fn pin(id: &str) -> SidebarPin {

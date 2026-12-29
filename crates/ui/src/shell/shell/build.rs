@@ -168,7 +168,9 @@ pub async fn build(
     let defer_initial_route = configured_sources.selected_source_id.is_some();
     let settings_state = Rc::new(SettingsState::new(settings_handle));
     let navigation = NavigationState::new(
-        rufin_core::route::sidebar_route_descriptor(settings.application.starting_page).root_route,
+        rufin_core::route::sidebar_route_descriptor(settings.application.starting_page)
+            .root_route
+            .unwrap_or(rufin_core::route::Route::Home),
     );
     let selected_ui = SelectedUiState::new();
     let source = Rc::new(SourceState {

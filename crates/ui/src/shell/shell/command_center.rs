@@ -1341,17 +1341,19 @@ impl CommandCenter {
             let places: Vec<_> = items
                 .iter()
                 .filter(|item| item.visible)
-                .map(|item| rufin_core::route::sidebar_route_descriptor(item.item))
+                .map(|entry| {
+                    (entry.item, rufin_core::route::sidebar_route_descriptor(entry.item))
+                })
                 .enumerate()
-                .filter(|(_, place)| holds(&localization::tr(place.title)))
+                .filter(|(_, (_, place))| holds(&localization::tr(place.title)))
                 .collect();
             if !places.is_empty() {
                 self.add(heading_row(&localization::tr("Go to")), &mut last, None);
             }
             named += places.len();
-            for (position, place) in places {
+            for (position, (item, place)) in places {
                 let target = (position as u32 + 1).to_variant();
-                let (weak, route) = (Rc::downgrade(&shell), place.root_route.clone());
+                let weak = Rc::downgrade(&shell);
                 self.add(
                     command_row(
                         Some(themed_icon(place.icon_name)),
@@ -1362,7 +1364,7 @@ impl CommandCenter {
                     &mut last,
                     Some(Action::Run(Rc::new(move || {
                         if let Some(shell) = weak.upgrade() {
-                            shell.navigate(route.clone());
+                            super::navigation::activate_sidebar_item(&shell, item);
                         }
                     }))),
                 );

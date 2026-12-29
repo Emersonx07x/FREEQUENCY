@@ -828,7 +828,7 @@ impl SettingsOwner {
 
     pub fn move_route(&self, item: SidebarRouteItem, delta: isize) -> Result<bool, String> {
         self.file
-            .update(|stored| Ok(stored.ui.sidebar.move_route(item, delta)))
+            .update(|stored| Ok(stored.ui.sidebar.move_library_route(item, delta)))
     }
 
     pub fn remember_search_result(&self, result: app::RecentSearchResult) -> Result<bool, String> {

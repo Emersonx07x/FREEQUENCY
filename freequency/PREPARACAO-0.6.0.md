@@ -607,3 +607,16 @@ uma causa única comprovada no Windows.
   Rust/GTK local, a correção de miniaturas persistentes permanece
   pendente de validação real. Nenhum push/CI/instalador. Próximo
   BUG-050-008 (Artist Motion); IDs 005–007 ainda sem evidência confirmada.
+
+### Checkpoint 26 — Em execução no editor de ordem da barra lateral
+
+- O item antes anexado fora da lista agora usa a mesma ordem, visibilidade
+  e persistência das demais entradas. Configurações antigas recebem a
+  entrada visível ao final, sem mudar a ordem relativa existente.
+- As barras normal e compacta, a busca de comandos e os atalhos posicionais
+  usam o mesmo item e a mesma ação existente. Em execução não é uma rota
+  da biblioteca nem uma página inicial; clientes web/Android não recebem
+  essa ação exclusiva do desktop. O modo Vinil permanece desabilitado.
+- Não altera o restante da personalização. Testes Rust direcionados
+  adicionados ao gate Windows; validação estática passou. Compilação,
+  testes nativos e homologação visual ainda pendentes.

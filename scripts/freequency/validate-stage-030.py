@@ -371,17 +371,17 @@ for key, value in {
     assert not re.search(r"^#,.*\bfuzzy\b", entries[0], re.M)
 print("PASS: stage 3D Artist Motion selection, local validation, still fallback, visibility lifecycle, settings and translations.")
 
-# Compact rail: independent vinyl action shares the route button's presentation.
+# Compact rail: configurable Now Playing action shares the route button's presentation.
 nav = read("crates/ui/src/shell/shell/navigation.rs")
-assert 'let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");' in nav
-assert 'vinyl.set_action_name(Some("win.toggle-vinyl-player"));' in nav
+assert 'SidebarRouteItem::NowPlaying => SidebarRouteDescriptor' in read("crates/rufin-core/src/route.rs")
+assert 'activate_sidebar_item(&shell, item)' in nav
 assert 'let button = rail_item_button(descriptor.title, descriptor.icon_name);' in nav
 assert 'let text = gtk::Label::new(Some(&compact_sidebar_label_text(title)));' in nav
 assert 'const COMPACT_NAV_ICON_SIZE: i32 = 24;' in nav
 assert 'icon.set_pixel_size(COMPACT_NAV_ICON_SIZE);' in nav
 assert 'icon.set_size_request(COMPACT_NAV_ICON_SIZE, COMPACT_NAV_ICON_SIZE);' in nav
 assert 'icon.add_css_class("nav-icon");' in nav
-assert 'adw::SidebarItem::new(&tr("Now Playing"))' in nav
+assert 'adw::SidebarItem::new(&tr(descriptor.title))' in nav
 assert 'msgid "Now Playing"\nmsgstr "Em execução"' in read("locales/pt_BR.po")
 assert 'msgid "Now Playing"\nmsgstr ""' in read("locales/rufin.pot")
 print("PASS: compact vinyl icon, localized label, shared layout and action.")

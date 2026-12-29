@@ -237,9 +237,6 @@ pub(super) fn build_normal_navigation(shell: &Rc<Shell>) {
         sidebar_item.set_icon_name(Some(descriptor.icon_name));
         section.append(sidebar_item);
     }
-    let vinyl = adw::SidebarItem::new(&tr("Now Playing"));
-    vinyl.set_icon_name(Some("rufin-vinyl-symbolic"));
-    section.append(vinyl);
     shell.navigation_view.normal_nav_routes.append(section);
     append_sidebar_pins(shell);
 }
@@ -259,10 +256,6 @@ pub(super) fn build_compact_navigation(shell: &Rc<Shell>) {
             .compact_nav
             .append(&rail_button(shell, entry.item));
     }
-    let vinyl = rail_item_button("Now Playing", "rufin-vinyl-symbolic");
-    vinyl.set_tooltip_text(Some(&tr("Now Playing")));
-    vinyl.set_action_name(Some("win.toggle-vinyl-player"));
-    shell.navigation_view.compact_nav.append(&vinyl);
     append_compact_sidebar_pins(shell);
     shell.navigation_view.compact_nav.append(&sidebar_spacer());
 }
@@ -619,7 +612,9 @@ fn update_native_route_selection(shell: &Shell, active_route: &Route, pin_is_sel
         items
             .clone()
             .position(|entry| {
-                rufin_core::route::sidebar_route_descriptor(entry.item).root_route == *active_route
+                rufin_core::route::sidebar_route_descriptor(entry.item)
+                    .root_route
+                    .as_ref() == Some(active_route)
             })
             .map(|index| index as u32)
     };
@@ -705,16 +700,8 @@ pub(super) fn install_normal_navigation_activation(shell: &Rc<Shell>) {
             let Some(shell) = weak_shell.upgrade() else {
                 return;
             };
-            if let Some(route) = sidebar_route_at_position(&shell, index as usize + 1) {
-                if shell.navigation_view.split_view.is_collapsed() {
-                    shell.navigation_view.split_view.set_show_sidebar(false);
-                }
-                shell.navigate(route);
-            } else if index as usize == shell.settings.current.borrow().sidebar.route_items.iter().filter(|entry| entry.visible).count() {
-                if shell.navigation_view.split_view.is_collapsed() {
-                    shell.navigation_view.split_view.set_show_sidebar(false);
-                }
-                shell.player_ui.toggle_vinyl_player();
+            if let Some(item) = sidebar_item_at_position(&shell, index as usize + 1) {
+                activate_sidebar_item(&shell, item);
             }
         });
 }
@@ -727,7 +714,7 @@ fn update_button_navigation_selection(container: &gtk::Box, active_route: &Route
             continue;
         };
         let descriptor = rufin_core::route::sidebar_route_descriptor(item);
-        let selected = descriptor.root_route == *active_route;
+        let selected = descriptor.root_route.as_ref() == Some(active_route);
         if selected {
             widget.add_css_class(NAV_SELECTED_CLASS);
         } else {
@@ -2243,22 +2230,36 @@ fn sidebar_pin_route_key(route: &Route) -> Option<String> {
     Some(format!("sidebar-pin-{id}"))
 }
 
-pub(crate) fn sidebar_route_at_position(shell: &Shell, position: usize) -> Option<Route> {
-    sidebar_route_at_position_in(
+pub(crate) fn sidebar_item_at_position(
+    shell: &Shell,
+    position: usize,
+) -> Option<SidebarRouteItem> {
+    sidebar_item_at_position_in(
         &shell.settings.current.borrow().sidebar.route_items,
         position,
     )
 }
 
-fn sidebar_route_at_position_in(
+fn sidebar_item_at_position_in(
     route_items: &[rufin_core::settings::SidebarRouteItemSettings],
     position: usize,
-) -> Option<Route> {
+) -> Option<SidebarRouteItem> {
     let item = route_items
         .iter()
         .filter(|entry| entry.visible)
         .nth(position.checked_sub(1)?)?;
-    Some(rufin_core::route::sidebar_route_descriptor(item.item).root_route)
+    Some(item.item)
+}
+
+pub(super) fn activate_sidebar_item(shell: &Rc<Shell>, item: SidebarRouteItem) {
+    if shell.navigation_view.split_view.is_collapsed() {
+        shell.navigation_view.split_view.set_show_sidebar(false);
+    }
+    if item == SidebarRouteItem::NowPlaying {
+        shell.player_ui.toggle_vinyl_player();
+    } else if let Some(route) = rufin_core::route::sidebar_route_descriptor(item).root_route {
+        shell.navigate(route);
+    }
 }
 
 fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
@@ -2267,18 +2268,15 @@ fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
     button.add_css_class(sidebar_route_css_class(item));
     button.set_widget_name(descriptor.stable_id);
     let shell = Rc::clone(shell);
-    let route = descriptor.root_route;
-    button.connect_clicked(move |_| {
-        if shell.navigation_view.split_view.is_collapsed() {
-            shell.navigation_view.split_view.set_show_sidebar(false);
-        }
-        shell.navigate(route.clone());
-    });
+    if item == SidebarRouteItem::NowPlaying {
+        button.set_tooltip_text(Some(&tr(descriptor.title)));
+    }
+    button.connect_clicked(move |_| activate_sidebar_item(&shell, item));
     button
 }
 
 /// One icon/label layout for navigation entries and stand-alone rail actions.
-/// Keep the vinyl action independent of route selection and persisted route order.
+/// The Now Playing action shares the persisted order but is not a selected library route.
 fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
     let button = gtk::Button::new();
     button.add_css_class("nav-button");
@@ -2353,6 +2351,7 @@ fn sidebar_route_css_class(item: rufin_core::settings::SidebarRouteItem) -> &'st
         SidebarRouteItem::Playlists => "nav-route-playlists",
         SidebarRouteItem::SmartPlaylists => "nav-route-smart-playlists",
         SidebarRouteItem::Radio => "nav-route-radio",
+        SidebarRouteItem::NowPlaying => "nav-route-now-playing",
     }
 }
 
@@ -2361,7 +2360,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sidebar_position_uses_visible_configured_route_order() {
+    fn freequency_sidebar_position_uses_visible_configured_route_order() {
         let mut items = rufin_core::settings::SidebarRouteItem::all()
             .into_iter()
             .map(|item| rufin_core::settings::SidebarRouteItemSettings {
@@ -2370,11 +2369,24 @@ mod tests {
             })
             .collect::<Vec<_>>();
         items[1].visible = false;
-        assert_eq!(sidebar_route_at_position_in(&items, 1), Some(Route::Home));
+        assert_eq!(sidebar_item_at_position_in(&items, 1), Some(SidebarRouteItem::Home));
         assert_eq!(
-            sidebar_route_at_position_in(&items, 2),
-            Some(Route::Favorites)
+            sidebar_item_at_position_in(&items, 2),
+            Some(SidebarRouteItem::Favorites)
         );
+    }
+
+    #[test]
+    fn freequency_sidebar_now_playing_follows_reordered_visible_position() {
+        let mut settings = rufin_core::settings::SidebarSettings::default();
+        assert!(settings.reorder_route(SidebarRouteItem::NowPlaying, SidebarRouteItem::Home, false));
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 1), Some(SidebarRouteItem::NowPlaying));
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 2), Some(SidebarRouteItem::Home));
+        assert!(rufin_core::route::sidebar_route_descriptor(SidebarRouteItem::NowPlaying).root_route.is_none());
+        assert!(settings.set_route_visible(SidebarRouteItem::NowPlaying, false));
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 1), Some(SidebarRouteItem::Home));
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 0), None);
+        assert_eq!(sidebar_item_at_position_in(&settings.route_items, 100), None);
     }
 
     #[test]
@@ -2412,7 +2424,7 @@ mod tests {
         ];
         for route in routes {
             assert!(SidebarRouteItem::all().into_iter().all(|item| {
-                rufin_core::route::sidebar_route_descriptor(item).root_route != route
+                rufin_core::route::sidebar_route_descriptor(item).root_route.as_ref() != Some(&route)
             }));
         }
     }

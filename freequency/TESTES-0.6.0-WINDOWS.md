@@ -393,3 +393,14 @@ pendentes nesta etapa.
 - [ ] Executar o filtro Rust `freequency_media_drag_` em ui e
   `native_drag_cover_is_bounded_for_all_aspect_ratios`. A inspeção
   estática não comprova a ausência de superfície fantasma no Win32.
+
+## Checkpoint 26 — Personalizar Em execução (homologação pendente)
+
+- [ ] Atualizar um perfil 0.5.0 com ordem personalizada e visibilidades
+  distintas: Em execução aparece ao final e preserva todos os demais itens.
+- [ ] Personalização > Layout: mover Em execução com setas e arraste,
+  ocultar, reexibir, reiniciar; testar restauração dos padrões.
+- [ ] Conferir ambas as barras laterais, nome e ícone, clique, atalhos
+  posicionais e pesquisa de comandos. Confirmar abertura do modo Capa,
+  sem reintroduzir Vinil nem selecionar indevidamente uma rota.
+- [ ] Testar todos os filtros Rust `freequency_sidebar_` em rufin-core e ui.
