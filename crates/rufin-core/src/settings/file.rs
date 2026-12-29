@@ -411,6 +411,7 @@ const STATE: &[&str] = &[
     "/freequency_artist_motion",
     "/freequency_artist_motion_images",
     "/freequency_radio_favorites",
+    "/freequency_sleep_timer",
     "/equalizer",
     "/fullscreen_pane",
     "/home_blocks_known",
@@ -806,6 +807,22 @@ mod tests {
         ).unwrap()).unwrap();
         assert!(state["layout"].get("connect_shortcuts").is_none());
         assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
+    fn freequency_sleep_timer_preferences_stay_in_local_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "freequency_sleep_timer": {"minutes": 47, "tracks": 4, "custom_minutes": [47], "fade": false}
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert_eq!(state["freequency_sleep_timer"]["minutes"], 47);
+        assert!(state["freequency_sleep_timer"].get("deadline").is_none());
     }
 
     #[test]

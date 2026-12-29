@@ -8307,3 +8307,21 @@ msgstr ""
 #: crates/ui/src/player/playback_settings.rs
 msgid "Quick settings"
 msgstr ""
+
+msgid "Custom timer presets"
+msgstr ""
+
+msgid "Save timer preset"
+msgstr ""
+
+msgid "Remove timer preset"
+msgstr ""
+
+msgid "Fade at the end"
+msgstr ""
+
+msgid "Applies to the next timed session on compatible audio outputs"
+msgstr ""
+
+msgid "Sleep timer is nearly finished"
+msgstr ""

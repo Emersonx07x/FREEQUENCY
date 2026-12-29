@@ -721,6 +721,71 @@ impl FreequencyWindowBehavior {
     }
 }
 
+/// Local desktop sleep timer editor preferences, never an armed timer.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct FreequencySleepTimerPreferences {
+    pub minutes: u32,
+    pub tracks: u32,
+    pub tracks_mode: bool,
+    pub finish_track: bool,
+    pub fade: bool,
+    pub custom_minutes: Vec<u32>,
+    pub custom_tracks: Vec<u32>,
+}
+
+impl Default for FreequencySleepTimerPreferences {
+    fn default() -> Self {
+        Self {
+            minutes: 30, tracks: 1, tracks_mode: false, finish_track: false, fade: true,
+            custom_minutes: Vec::new(), custom_tracks: Vec::new(),
+        }
+    }
+}
+
+impl FreequencySleepTimerPreferences {
+    pub const MAX_CUSTOM_PRESETS: usize = 8;
+
+    pub fn sanitize(&mut self) {
+        use crate::playback::{SLEEP_TIMER_MINUTES, SLEEP_TIMER_TRACKS,
+            SLEEP_TIMER_MOST_MINUTES, SLEEP_TIMER_MOST_TRACKS};
+        self.minutes = self.minutes.clamp(1, SLEEP_TIMER_MOST_MINUTES);
+        self.tracks = self.tracks.clamp(1, SLEEP_TIMER_MOST_TRACKS);
+        for (values, builtins, max) in [
+            (&mut self.custom_minutes, SLEEP_TIMER_MINUTES.as_slice(), SLEEP_TIMER_MOST_MINUTES),
+            (&mut self.custom_tracks, SLEEP_TIMER_TRACKS.as_slice(), SLEEP_TIMER_MOST_TRACKS),
+        ] {
+            values.retain(|value| (1..=max).contains(value) && !builtins.contains(value));
+            values.sort_unstable();
+            values.dedup();
+            values.truncate(Self::MAX_CUSTOM_PRESETS);
+        }
+    }
+
+    pub fn custom_presets(&self, tracks: bool) -> &[u32] {
+        if tracks { &self.custom_tracks } else { &self.custom_minutes }
+    }
+
+    /// Toggle only a user preset. Built-ins stay immutable.
+    pub fn toggle_preset(&mut self, tracks: bool, value: u32) {
+        use crate::playback::{SLEEP_TIMER_MINUTES, SLEEP_TIMER_TRACKS,
+            SLEEP_TIMER_MOST_MINUTES, SLEEP_TIMER_MOST_TRACKS};
+        let (values, builtins, max) = if tracks {
+            (&mut self.custom_tracks, SLEEP_TIMER_TRACKS.as_slice(), SLEEP_TIMER_MOST_TRACKS)
+        } else {
+            (&mut self.custom_minutes, SLEEP_TIMER_MINUTES.as_slice(), SLEEP_TIMER_MOST_MINUTES)
+        };
+        if let Some(index) = values.iter().position(|saved| *saved == value) {
+            values.remove(index);
+        } else if (1..=max).contains(&value) && !builtins.contains(&value)
+            && values.len() < Self::MAX_CUSTOM_PRESETS
+        {
+            values.push(value);
+        }
+        self.sanitize();
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Settings {
     #[serde(flatten)]
@@ -826,6 +891,8 @@ pub struct Settings {
     /// Radio favorites are local preferences, not favorites of library tracks.
     #[serde(default)]
     pub freequency_radio_favorites: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub freequency_sleep_timer: FreequencySleepTimerPreferences,
 }
 
 impl Default for Settings {
@@ -880,6 +947,7 @@ impl Default for Settings {
             library_lists: default_library_list_settings(),
             freequency_album_categories: Default::default(),
             freequency_radio_favorites: Default::default(),
+            freequency_sleep_timer: Default::default(),
         }
     }
 }
@@ -1009,6 +1077,7 @@ impl Settings {
         }
         self.rich_presence.sanitize();
         self.playback.sanitize();
+        self.freequency_sleep_timer.sanitize();
         self.mix.sanitize();
         self.lyrics.sanitize();
         self.application.auto_dj_refill_threshold = self
@@ -1692,5 +1761,32 @@ mod freequency_radio_settings_tests {
             "show_suggested":true, "show_heard":true, "compact_cards":false
         })).unwrap();
         assert!(!legacy.independent_logos);
+    }
+}
+
+#[cfg(test)]
+mod freequency_sleep_timer_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_sleep_timer_preferences_round_trip_and_bound_presets() {
+        let mut saved: FreequencySleepTimerPreferences = serde_json::from_str("{}").unwrap();
+        assert_eq!(saved, FreequencySleepTimerPreferences::default());
+        saved.minutes = 0;
+        saved.tracks = 999;
+        saved.custom_minutes = vec![0, 5, 7, 7, 241, 11, 12, 13, 14, 16, 17, 18, 19];
+        saved.custom_tracks = vec![4, 4, 1, 101];
+        saved.sanitize();
+        assert_eq!(saved.minutes, 1);
+        assert_eq!(saved.tracks, 100);
+        assert_eq!(saved.custom_minutes.len(), 8);
+        assert_eq!(saved.custom_tracks, vec![4]);
+        saved.toggle_preset(true, 4);
+        saved.toggle_preset(true, 6);
+        saved.toggle_preset(true, 1);
+        assert_eq!(saved.custom_tracks, vec![6]);
+        let restored: FreequencySleepTimerPreferences =
+            serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(restored, saved);
     }
 }

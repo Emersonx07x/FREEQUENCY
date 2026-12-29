@@ -5163,6 +5163,26 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         .rating
         .connect_commit(move |rating| rating_shell.set_current_track_rating(rating));
 
+    let timer_preferences = shell.settings.current.borrow().freequency_sleep_timer.clone();
+    let settings_shell = Rc::downgrade(shell);
+    let warning_shell = Rc::downgrade(shell);
+    shell.player_ui.views.player_controls.sleep_timer.bind_preferences(
+        timer_preferences,
+        move |mut preferences| {
+            preferences.sanitize();
+            let Some(shell) = settings_shell.upgrade() else { return preferences };
+            let _ = shell.settings.set_app_setting("FREEQUENCY sleep timer", preferences,
+                |settings| &mut settings.freequency_sleep_timer);
+            let mut committed = shell.settings.current.borrow().freequency_sleep_timer.clone();
+            committed.sanitize();
+            committed
+        },
+        move || {
+            if let Some(shell) = warning_shell.upgrade() {
+                shell.control_feedback.show_feedback_toast(tr("Sleep timer is nearly finished"));
+            }
+        },
+    );
     let sleep_shell = Rc::downgrade(shell);
     shell
         .player_ui

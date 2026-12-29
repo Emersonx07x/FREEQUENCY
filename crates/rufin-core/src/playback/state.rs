@@ -4567,7 +4567,7 @@ impl Player {
         let sleep = self
             .sleep_timer
             .as_ref()
-            .and_then(|timer| timer.wait_millis(now));
+            .and_then(|timer| timer.wait_millis(now, self.sleep_fade_allowed()));
         let release = self.release_at.map(|at| at.saturating_sub(now));
         external.into_iter().chain(sleep).chain(release).min()
     }
@@ -4578,7 +4578,10 @@ impl Player {
             SleepTimerRequest::Start {
                 choice,
                 finish_track,
-            } => self.sleep_timer = SleepTimer::new(choice, finish_track, now),
+            } => self.sleep_timer = SleepTimer::new(choice, finish_track, true, now),
+            SleepTimerRequest::StartWithoutFade { choice, finish_track } => {
+                self.sleep_timer = SleepTimer::new(choice, finish_track, false, now);
+            }
             SleepTimerRequest::Extend => {
                 if let Some(timer) = self.sleep_timer.as_mut() {
                     timer.extend(now);
@@ -4596,11 +4599,16 @@ impl Player {
         self.check_sleep_timer(sample);
     }
 
+    fn sleep_fade_allowed(&self) -> bool {
+        self.external.is_none() && self.playback_output.is_local() && !self.settings.bit_perfect()
+    }
+
     fn check_sleep_timer(&mut self, sample: &ClockSample) {
+        let fade_allowed = self.sleep_fade_allowed();
         let Some(timer) = self.sleep_timer.as_mut() else {
             return;
         };
-        match timer.due(sample.monotonic_millis) {
+        match timer.due(sample.monotonic_millis, fade_allowed) {
             SleepTimerDue::Waiting => {}
             SleepTimerDue::FinishTrack => {
                 self.dirty = true;

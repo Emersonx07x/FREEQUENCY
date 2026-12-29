@@ -915,3 +915,23 @@ uma causa única comprovada no Windows.
 - Código candidato e validação estática; execução Rust/GTK e homologação
   Windows pendentes. Próximo CP32-C: Smart Sleep Timer (persistência dos
   presets e memória; aviso/fade condicionado à segurança de áudio).
+
+### CP32-C — Smart Sleep Timer
+
+- Preserva editor emprestado de Extras/lua, motor único, presets originais,
+  contagem por minutos/faixas, cancelar, estender e terminar última faixa.
+- Acrescenta até oito presets personalizados por unidade, sem duplicatas,
+  dentro dos limites existentes (240 min / 100 faixas). Selecionar valor e
+  salvar/remover; valores de fábrica não são removíveis.
+- Guarda no estado local a última configuração iniciada (unidades, valores,
+  terminar faixa e fade). Nenhum temporizador armado/deadline é persistido;
+  compatibilidade com ausência do campo em configurações antigas.
+- Aviso discreto único no último minuto de uma contagem conhecida;
+  extensão permite novo aviso. Sem estimativa de tempo, sem aviso especulativo.
+- Fade existente de até 10 s passa a ter opt-out para novas sessões por tempo.
+  Bit-perfect e saídas remotas aguardam o prazo integral e pausam sem fade;
+  GStreamer ignora fade explícito de duração zero. Sem alterar volume salvo
+  ou criar outro motor. Finalizar faixa mantém pausa no fim da faixa.
+- Testes Rust de limite/round-trip, estado local, prazo/fade e aviso
+  preparados; validação estática apenas. Próximo CP32-D: conciliar
+  Artist Experience/Media Manager com as funções já existentes.

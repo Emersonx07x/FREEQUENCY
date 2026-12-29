@@ -8801,3 +8801,21 @@ msgstr "Interface"
 #: crates/ui/src/player/playback_settings.rs
 msgid "Quick settings"
 msgstr "Configurações rápidas"
+
+msgid "Custom timer presets"
+msgstr "Presets personalizados do temporizador"
+
+msgid "Save timer preset"
+msgstr "Salvar preset"
+
+msgid "Remove timer preset"
+msgstr "Remover preset"
+
+msgid "Fade at the end"
+msgstr "Reduzir volume ao terminar"
+
+msgid "Applies to the next timed session on compatible audio outputs"
+msgstr "Aplica-se ao próximo temporizador por tempo em saídas de áudio compatíveis"
+
+msgid "Sleep timer is nearly finished"
+msgstr "O temporizador está próximo do fim"

@@ -13,6 +13,8 @@ use rufin_core::playback::{
     SleepTimerRequest, sleep_timer_text,
 };
 
+use rufin_core::settings::app::FreequencySleepTimerPreferences;
+
 use crate::widgets::localization::{bind_widget_accessible_label, bind_widget_tooltip};
 
 /// What the popover holds before a choice: 30 minutes, or the end of this track.
@@ -63,6 +65,12 @@ pub struct SleepTimerControl {
     custom: gtk::SpinButton,
     custom_row: adw::ActionRow,
     finish_track: adw::SwitchRow,
+    fade: adw::SwitchRow,
+    preset_edit: gtk::Button,
+    preferences: RefCell<FreequencySleepTimerPreferences>,
+    save_preferences: RefCell<Option<Box<dyn Fn(FreequencySleepTimerPreferences) -> FreequencySleepTimerPreferences>>>,
+    warning: RefCell<Option<Box<dyn Fn()>>>,
+    warned: Cell<bool>,
     timer: Cell<Option<SleepTimerView>>,
     draft: Cell<TimerDraft>,
     /// The room the bar leaves beside its actions, for the time left beside the moon.
@@ -104,6 +112,8 @@ impl SleepTimerControl {
             custom_row: adw::ActionRow,
             start: gtk::Button,
             finish_track: adw::SwitchRow,
+            fade: adw::SwitchRow,
+            preset_edit: gtk::Button,
         });
         let content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
         content.set_halign(gtk::Align::Center);
@@ -136,6 +146,12 @@ impl SleepTimerControl {
             custom: custom.clone(),
             custom_row: custom_row.clone(),
             finish_track: finish_track.clone(),
+            fade: fade.clone(),
+            preset_edit: preset_edit.clone(),
+            preferences: RefCell::new(FreequencySleepTimerPreferences::default()),
+            save_preferences: RefCell::new(None),
+            warning: RefCell::new(None),
+            warned: Cell::new(false),
             timer: Cell::new(None),
             draft: Cell::new(TimerDraft::default()),
             spare: Cell::new(0),
@@ -161,6 +177,8 @@ impl SleepTimerControl {
         off.connect_clicked(move |_| off_action());
         let start_action = on(Self::start_custom);
         start.connect_clicked(move |_| start_action());
+        let preset_action = on(Self::toggle_custom_preset);
+        preset_edit.connect_clicked(move |_| preset_action());
         let value_action = on(Self::custom_changed);
         custom.connect_value_changed(move |_| value_action());
         let mode_action = on(Self::show_mode);
@@ -240,6 +258,42 @@ impl SleepTimerControl {
         *self.request.borrow_mut() = Some(Box::new(request));
     }
 
+    pub(super) fn bind_preferences(
+        &self,
+        mut preferences: FreequencySleepTimerPreferences,
+        save: impl Fn(FreequencySleepTimerPreferences) -> FreequencySleepTimerPreferences + 'static,
+        warning: impl Fn() + 'static,
+    ) {
+        preferences.sanitize();
+        self.draft.set(TimerDraft {
+            minutes: preferences.minutes, tracks: preferences.tracks,
+            finish_track: preferences.finish_track,
+        });
+        self.fade.set_active(preferences.fade);
+        let tracks = preferences.tracks_mode;
+        self.preferences.replace(preferences);
+        self.save_preferences.replace(Some(Box::new(save)));
+        self.warning.replace(Some(Box::new(warning)));
+        self.mode.set_active_name(Some(if tracks { "tracks" } else { "time" }));
+        self.show_mode();
+    }
+
+    fn save_preferences(&self, preferences: FreequencySleepTimerPreferences) {
+        let committed = self.save_preferences.borrow().as_ref()
+            .map(|save| save(preferences.clone())).unwrap_or(preferences);
+        self.preferences.replace(committed);
+    }
+
+    fn toggle_custom_preset(&self) {
+        let tracks = counts_tracks(&self.mode);
+        let value = self.custom.value().round() as u32;
+        let mut preferences = self.preferences.borrow().clone();
+        preferences.toggle_preset(tracks, value);
+        self.save_preferences(preferences);
+        self.show_mode();
+        self.custom.set_value(f64::from(value));
+    }
+
     fn send(&self, request: SleepTimerRequest) {
         if let Some(send) = self.request.borrow().as_ref() {
             send(request);
@@ -253,11 +307,21 @@ impl SleepTimerControl {
             draft.finish_track = self.finish_track.is_active();
         }
         self.draft.set(draft);
+        let mut preferences = self.preferences.borrow().clone();
+        preferences.minutes = draft.minutes;
+        preferences.tracks = draft.tracks;
+        preferences.finish_track = draft.finish_track;
+        preferences.tracks_mode = matches!(choice, SleepTimerChoice::Tracks { .. });
+        preferences.fade = self.fade.is_active();
+        self.save_preferences(preferences);
+        self.warned.set(false);
         self.dismiss_editor();
-        self.send(SleepTimerRequest::Start {
-            choice,
-            finish_track: matches!(choice, SleepTimerChoice::Minutes { .. })
-                && self.finish_track.is_active(),
+        let finish_track = matches!(choice, SleepTimerChoice::Minutes { .. })
+            && self.finish_track.is_active();
+        self.send(if self.fade.is_active() {
+            SleepTimerRequest::Start { choice, finish_track }
+        } else {
+            SleepTimerRequest::StartWithoutFade { choice, finish_track }
         });
     }
 
@@ -276,6 +340,7 @@ impl SleepTimerControl {
         }
         let mut draft = self.draft.get();
         draft.finish_track = self.finish_track.is_active();
+        self.fade.set_sensitive(!draft.finish_track);
         self.draft.set(draft);
         if let Some(SleepTimerView {
             choice: SleepTimerChoice::Minutes { .. },
@@ -297,7 +362,7 @@ impl SleepTimerControl {
         self.preset_buttons.borrow_mut().clear();
         let mut column = 0;
         let mut row = 0;
-        let choices: Vec<(SleepTimerChoice, String)> = if tracks {
+        let mut choices: Vec<(SleepTimerChoice, String)> = if tracks {
             SLEEP_TIMER_TRACKS
                 .iter()
                 .map(|&tracks| {
@@ -320,6 +385,14 @@ impl SleepTimerControl {
                 })
                 .collect()
         };
+        choices.extend(self.preferences.borrow().custom_presets(tracks).iter().map(|&value| {
+            if tracks {
+                (SleepTimerChoice::Tracks { tracks: value }, value.to_string())
+            } else {
+                (SleepTimerChoice::Minutes { minutes: value },
+                    tr_with("{minutes} min", &[("minutes", &value.to_string())]))
+            }
+        }));
         for (choice, label) in choices {
             let width = if choice == (SleepTimerChoice::Tracks { tracks: 1 }) {
                 2
@@ -362,11 +435,13 @@ impl SleepTimerControl {
         self.custom_row
             .set_title(&tr(if tracks { "Tracks" } else { "Minutes" }));
         self.finish_track.set_visible(!tracks);
+        self.fade.set_visible(!tracks);
         if !tracks {
             let finish = self.timer.get()
                 .filter(|timer| matches!(timer.choice, SleepTimerChoice::Minutes { .. }))
                 .map_or(self.draft.get().finish_track, |timer| timer.finish_track);
             self.finish_track.set_active(finish);
+            self.fade.set_sensitive(!finish);
         }
         self.updating.set(false);
         self.highlight_preset();
@@ -389,6 +464,15 @@ impl SleepTimerControl {
 
     fn highlight_preset(&self) {
         let value = self.custom.value().round() as u32;
+        let tracks = counts_tracks(&self.mode);
+        let preferences = self.preferences.borrow();
+        let saved = preferences.custom_presets(tracks);
+        let builtin = if tracks { SLEEP_TIMER_TRACKS.contains(&value) }
+            else { SLEEP_TIMER_MINUTES.contains(&value) };
+        let removable = saved.contains(&value);
+        self.preset_edit.set_label(&tr(if removable { "Remove timer preset" } else { "Save timer preset" }));
+        self.preset_edit.set_sensitive(!builtin &&
+            (removable || saved.len() < FreequencySleepTimerPreferences::MAX_CUSTOM_PRESETS));
         for (preset, button) in self.preset_buttons.borrow().iter() {
             if *preset == value {
                 button.add_css_class("suggested-action");
@@ -420,7 +504,15 @@ impl SleepTimerControl {
 
     pub fn update(self: &Rc<Self>, timer: Option<SleepTimerView>) {
         let changed = self.timer.get().map(|timer| timer.choice) != timer.map(|timer| timer.choice);
-        self.timer.set(timer);
+        let previous = self.timer.replace(timer);
+        if changed || match (previous, timer) {
+            (Some(old), Some(new)) => new.tracks_left > old.tracks_left
+                || (matches!(new.choice, SleepTimerChoice::Minutes { .. })
+                    && new.ends_at_unix_millis > old.ends_at_unix_millis),
+            _ => false,
+        } {
+            self.warned.set(false);
+        }
         self.sync_indicator_visibility();
         self.running.set_visible(timer.is_some());
         self.title.set_visible(timer.is_none());
@@ -469,7 +561,14 @@ impl SleepTimerControl {
             bind_widget_tooltip(&self.button, "Sleep timer");
             return;
         };
-        let text = sleep_timer_text(timer, now_unix_millis());
+        let now = now_unix_millis();
+        if !self.warned.get() && warning_due(timer, now) {
+            self.warned.set(true);
+            if let Some(warning) = self.warning.borrow().as_ref() {
+                warning();
+            }
+        }
+        let text = sleep_timer_text(timer, now);
         self.button.add_css_class("sleep-timer-active");
         // The pill adds the text, its gap and its padding to the round button.
         let (text_width, _) = self
@@ -493,6 +592,15 @@ impl SleepTimerControl {
     }
 }
 
+/// Only a known countdown within its last minute. Unknown track durations
+/// and paused track timers do not produce speculative warnings.
+fn warning_due(timer: SleepTimerView, now: i64) -> bool {
+    timer.ends_at_unix_millis.is_some_and(|end| {
+        let remaining = end.saturating_sub(now);
+        remaining > 0 && remaining <= 60_000
+    })
+}
+
 impl Drop for SleepTimerControl {
     fn drop(&mut self) {
         if let Some(source) = self.tick.take() {
@@ -504,6 +612,17 @@ impl Drop for SleepTimerControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_sleep_timer_warning_threshold() {
+        let timer = SleepTimerView {
+            choice: SleepTimerChoice::Minutes { minutes: 5 },
+            finish_track: false, tracks_left: 0, ends_at_unix_millis: Some(300_000),
+        };
+        assert!(!warning_due(timer, 239_999));
+        assert!(warning_due(timer, 240_000));
+        assert!(!warning_due(timer, 300_000));
+    }
 
     #[test]
     fn freequency_sleep_timer_indicator_keeps_legacy_access_and_hides_idle_dock_moon() {

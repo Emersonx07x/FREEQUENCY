@@ -2070,3 +2070,23 @@ assert "run_filter ui freequency_quick_settings_" in test_runner
 assert pt[(None, "Interface")][1] == ["Interface"]
 assert pt[(None, "Quick settings")][1] == ["Configurações rápidas"]
 print("PASS: CP32-B three quick settings tabs, shared controls, scoped confirmed reset and guarded committed-state refresh; native checks pending.")
+
+# CP32-C: persist preferences, never an armed timer; one existing timer service.
+timer_core = read("crates/rufin-core/src/playback/sleep_timer.rs")
+timer_state = read("crates/rufin-core/src/playback/state.rs")
+timer_settings = read("crates/rufin-core/src/settings/app.rs")
+timer_editor = read("crates/ui/resources/player/sleep_timer.ui")
+for token in ("FreequencySleepTimerPreferences", "MAX_CUSTOM_PRESETS", "values.dedup()",
+              "freequency_sleep_timer_preferences_round_trip_and_bound_presets"):
+    assert token in timer_settings, token
+assert '"/freequency_sleep_timer"' in read("crates/rufin-core/src/settings/file.rs")
+for token in ("toggle_custom_preset", "bind_preferences", "warning_due(timer, now)",
+              "SleepTimerRequest::StartWithoutFade", "self.warned.set(true)"):
+    assert token in timer, token
+assert 'id="fade"' in timer_editor and 'id="preset_edit"' in timer_editor
+assert "self.finish_track || !self.fade || !fade_allowed" in timer_core
+assert "self.playback_output.is_local() && !self.settings.bit_perfect()" in timer_state
+assert "fade_out.is_some_and(|duration| duration.is_zero())" in read("crates/playback-gstreamer/src/engine.rs")
+assert "freequency_sleep_timer_fade_respects_output_and_opt_out" in timer_core
+assert "run_filter rufin-core freequency_sleep_timer_" in test_runner
+print("PASS: CP32-C bounded remembered timer presets, shared editor, warning and fade opt-out with bit-perfect/remote deadline guards; native checks pending.")

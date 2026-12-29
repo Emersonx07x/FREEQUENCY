@@ -3359,6 +3359,7 @@ impl GstEngine {
             return Ok(());
         }
         if !enabled
+            || fade_out.is_some_and(|duration| duration.is_zero())
             || muted
             || volume <= 0.0
             || self.active_pipeline().is_buffering()

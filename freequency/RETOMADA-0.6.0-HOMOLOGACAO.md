@@ -185,3 +185,9 @@ de escopo e não foi editado nesta ação.
   Windows e execução nativa pendentes. Sem redefinir dispositivos, presets,
   ganho, dados de biblioteca ou geometria da barra. Próximo CP32-C Smart
   Sleep Timer; não iniciar build antes de reconciliar o escopo restante.
+- CP32-C: Smart Sleep Timer com presets locais limitados, memória do último
+  início (sem rearmar no reinício), aviso discreto e fade opt-out em sessão
+  por tempo; saídas bit-perfect/remotas esperam prazo sem atenuação.
+  Reuso do mesmo editor e runtime. Quatro testes Rust novos preparados;
+  execução nativa e captura de áudio pendentes. Próximo CP32-D Artist
+  Experience/Media Manager, sem build antes de conciliar escopo.

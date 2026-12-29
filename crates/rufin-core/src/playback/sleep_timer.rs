@@ -21,12 +21,15 @@ pub enum SleepTimerRequest {
         enabled: bool,
     },
     Off,
+    /// Explicit opt-out from the sleep fade; legacy Start keeps its existing behavior.
+    StartWithoutFade { choice: SleepTimerChoice, finish_track: bool },
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct SleepTimer {
     choice: SleepTimerChoice,
     finish_track: bool,
+    fade: bool,
     /// While a time runs: when it ends, on the monotonic clock and in Unix milliseconds.
     deadline: Option<(u64, i64)>,
     /// Track ends to wait for once the timer counts tracks.
@@ -49,10 +52,11 @@ fn unix_millis() -> i64 {
 }
 
 impl SleepTimer {
-    pub(super) fn new(choice: SleepTimerChoice, finish_track: bool, now: u64) -> Option<Self> {
+    pub(super) fn new(choice: SleepTimerChoice, finish_track: bool, fade: bool, now: u64) -> Option<Self> {
         let mut timer = Self {
             choice,
             finish_track,
+            fade,
             deadline: None,
             tracks_left: 0,
         };
@@ -96,9 +100,9 @@ impl SleepTimer {
         }
     }
 
-    fn due_at(&self) -> Option<u64> {
+    fn due_at(&self, fade_allowed: bool) -> Option<u64> {
         let (at, _) = self.deadline?;
-        Some(if self.finish_track {
+        Some(if self.finish_track || !self.fade || !fade_allowed {
             at
         } else {
             at.saturating_sub(FADE_MILLIS)
@@ -106,12 +110,12 @@ impl SleepTimer {
     }
 
     /// How long the worker may wait before the timer needs it.
-    pub(super) fn wait_millis(&self, now: u64) -> Option<u64> {
-        self.due_at().map(|at| at.saturating_sub(now))
+    pub(super) fn wait_millis(&self, now: u64, fade_allowed: bool) -> Option<u64> {
+        self.due_at(fade_allowed).map(|at| at.saturating_sub(now))
     }
 
-    pub(super) fn due(&mut self, now: u64) -> SleepTimerDue {
-        let (Some(due), Some((at, _))) = (self.due_at(), self.deadline) else {
+    pub(super) fn due(&mut self, now: u64, fade_allowed: bool) -> SleepTimerDue {
+        let (Some(due), Some((at, _))) = (self.due_at(fade_allowed), self.deadline) else {
             return SleepTimerDue::Waiting;
         };
         if now < due {
@@ -123,7 +127,7 @@ impl SleepTimer {
             return SleepTimerDue::FinishTrack;
         }
         SleepTimerDue::FadeOut {
-            millis: at.saturating_sub(now),
+            millis: if self.fade && fade_allowed { at.saturating_sub(now) } else { 0 },
         }
     }
 
@@ -264,4 +268,26 @@ fn countdown(seconds: u64) -> String {
 fn clock_time(unix_millis: i64) -> Option<String> {
     let time = crate::local_time::at(unix_millis.div_euclid(1000))?;
     Some(time.format("%H:%M").ok()?.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freequency_sleep_timer_fade_respects_output_and_opt_out() {
+        let choice = SleepTimerChoice::Minutes { minutes: 1 };
+        let mut timer = SleepTimer::new(choice, false, true, 0).unwrap();
+        assert_eq!(timer.wait_millis(0, true), Some(50_000));
+        assert_eq!(timer.wait_millis(0, false), Some(60_000));
+        assert!(matches!(timer.due(50_000, false), SleepTimerDue::Waiting));
+        assert!(matches!(timer.due(60_000, false), SleepTimerDue::FadeOut { millis: 0 }));
+        let mut timer = SleepTimer::new(choice, false, false, 0).unwrap();
+        assert!(matches!(timer.due(50_000, true), SleepTimerDue::Waiting));
+        assert!(matches!(timer.due(60_000, true), SleepTimerDue::FadeOut { millis: 0 }));
+        let mut timer = SleepTimer::new(choice, false, true, 0).unwrap();
+        assert!(matches!(timer.due(50_000, true), SleepTimerDue::FadeOut { millis: 10_000 }));
+        let mut timer = SleepTimer::new(choice, true, true, 0).unwrap();
+        assert!(matches!(timer.due(60_000, true), SleepTimerDue::FinishTrack));
+    }
 }

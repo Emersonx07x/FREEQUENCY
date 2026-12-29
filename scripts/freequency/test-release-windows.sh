@@ -96,6 +96,7 @@ run_filter artwork freequency_cache_
 run_filter artwork cached_native_artwork_reuses_pixels_without_resolving_a_provider
 run_filter ui freequency_peak_meter_
 run_filter ui freequency_sleep_timer_
+run_filter rufin-core freequency_sleep_timer_
 run_filter ui freequency_quick_settings_
 run_filter windows-updater freequency_update_release_
 run_filter windows-updater freequency_update_cache_

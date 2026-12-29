@@ -582,3 +582,18 @@ pendentes nesta etapa.
 - [ ] Confirmar que saída selecionada, bit-perfect, volume, presets e ganho
   não sofrem reset colateral. Testar saída local e casting, com bit-perfect.
 - [ ] Executar filtro Rust freequency_quick_settings_ no runner Windows.
+
+### CP32-C — Smart Sleep Timer (pendente de execução nativa)
+
+- [ ] Criar/remover presets personalizados por tempo e faixas, testar
+  duplicatas, limites e presets de fábrica; fechar/reabrir e reiniciar.
+- [ ] Confirmar memória de último início, duas unidades independentes,
+  cancelamento/estender, lua somente quando ativo, editor único via Extras.
+  Reinício não deve armar timer sozinho.
+- [ ] Aviso único no último minuto; estender permite aviso posterior.
+  Sem estimativa ou faixa pausada não apresentar aviso especulativo.
+- [ ] Testar tempo sem fade, com fade, terminar faixa e saída remota.
+  Medir pausa no prazo, ausência de fade em bit-perfect e preservar ganho/
+  volume, usando captura de áudio nativa; alternar saída antes do prazo.
+- [ ] Executar filtros freequency_sleep_timer_ de ui e rufin-core e regressões
+  GStreamer existentes; verificar chamadas legadas Android/web preservadas.
