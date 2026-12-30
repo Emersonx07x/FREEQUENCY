@@ -3,6 +3,7 @@ mod batch;
 mod details;
 mod editor;
 mod lyrics;
+mod lyrics_preview;
 mod review;
 mod scan;
 use crate::source::SourceOwner;
@@ -20,6 +21,7 @@ pub use editor::{
 };
 use library::Catalog;
 pub use lyrics::{MetadataBilingualLyrics, MetadataLyricsSettings};
+pub use lyrics_preview::{LyricsDraftPreview, LyricsDraftPreviewError, lyrics_draft_preview};
 pub use metadata_lookup::{ArtworkQuery, ArtworkResult};
 pub use metadata_lookup::{MetadataCandidate, MetadataMatchKind};
 pub use review::{

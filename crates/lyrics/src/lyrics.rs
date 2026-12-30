@@ -588,7 +588,9 @@ pub fn parse_lyrics_time(text: &str) -> Option<u64> {
 fn parse_lrc_time(timestamp: &str) -> Option<u64> {
     let (minutes, seconds) = timestamp.rsplit_once(':')?;
     let minutes = match minutes.split_once(':') {
-        Some((hours, minutes)) => hours.parse::<u64>().ok()? * 60 + minutes.parse::<u64>().ok()?,
+        Some((hours, minutes)) => hours.parse::<u64>().ok()?
+            .checked_mul(60)?
+            .checked_add(minutes.parse::<u64>().ok()?)?,
         None => minutes.parse::<u64>().ok()?,
     };
     let (seconds, fraction) = seconds
@@ -599,7 +601,11 @@ fn parse_lrc_time(timestamp: &str) -> Option<u64> {
         Some(fraction) => fraction_to_millis(fraction)?,
         None => 0,
     };
-    Some((minutes * 60 + seconds.parse::<u64>().ok()?) * 1_000 + fraction_millis)
+    minutes
+        .checked_mul(60)?
+        .checked_add(seconds.parse::<u64>().ok()?)?
+        .checked_mul(1_000)?
+        .checked_add(fraction_millis)
 }
 
 fn inline_search_content(
@@ -2260,6 +2266,14 @@ mod tests {
         );
         assert_eq!(lines[3].cue_lines[0].cues[0].start_millis, 3_724_000);
         assert_eq!(parse_lyrics_time("1:01:02.5"), Some(3_662_500));
+    }
+
+    #[test]
+    fn freequency_local_lyrics_timestamp_overflow_is_rejected() {
+        assert_eq!(parse_lyrics_time("18446744073709551615:00"), None);
+        assert_eq!(parse_lyrics_time("18446744073709551615:00:00"), None);
+        assert_eq!(parse_lyrics_time("00:18446744073709551615.999"), None);
+        assert_eq!(parse_lyrics_time("1:02.5"), Some(62_500));
     }
 
     #[test]

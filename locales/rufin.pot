@@ -8591,3 +8591,31 @@ msgstr ""
 #: crates/ui/src/editors/metadata/lyrics_timing.rs
 msgid "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}"
 msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Preview"
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Bilingual"
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Unpaired lines are available in Translation mode."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Translation unavailable; showing original."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Lyrics are too large to preview here."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Lyrics could not be previewed."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_preview.rs
+msgid "Original unavailable; showing translation."
+msgstr ""

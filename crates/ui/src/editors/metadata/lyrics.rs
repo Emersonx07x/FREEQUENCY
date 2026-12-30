@@ -24,6 +24,7 @@ pub(super) struct LyricsPane {
     tabs: gtk::Stack,
     switcher: gtk::StackSwitcher,
     translation_page: gtk::StackPage,
+    preview_mode: gtk::DropDown,
     translation: crate::widgets::lyrics_editor::LyricsEditor,
     language: gtk::Entry,
     import_original: gtk::Button,
@@ -85,10 +86,16 @@ impl LyricsPane {
         language_row.append(&language);
         translation_page.append(&language_row);
         translation_page.append(&import_translation);
-        translation_page.append(&translation.content);
+        super::lyrics_preview::mount_comparison(&translation_page, &editor, &translation);
         let translation_page = tabs.add_titled(&translation_page, Some("translation"), &localization::tr("Translation"));
         translation_page.set_visible(false);
-        editor_host.append(&switcher);
+        let preview_mode = super::lyrics_preview::mount_preview(&tabs, &editor, &translation);
+        let tab_scroll = gtk::ScrolledWindow::new();
+        tab_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+        tab_scroll.set_propagate_natural_height(true);
+        tab_scroll.set_child(Some(&switcher));
+        switcher.bind_property("visible", &tab_scroll, "visible").sync_create().build();
+        editor_host.append(&tab_scroll);
         editor_host.append(&tabs);
         host.append(&lyrics_content);
         Self {
@@ -104,7 +111,7 @@ impl LyricsPane {
             editor,
             settings: RefCell::new(None),
             bilingual: RefCell::new(None),
-            tabs, switcher, translation_page, translation, language, import_original, import_translation,
+            tabs, switcher, translation_page, preview_mode, translation, language, import_original, import_translation,
             valid: Cell::new(true),
             dirty: Cell::new(false),
             candidates: RefCell::new(Vec::new()),
@@ -145,6 +152,7 @@ impl LyricsPane {
         self.storage.set_visible(false);
         self.language.set_text("");
         self.tabs.set_visible_child_name("original");
+        self.preview_mode.set_selected(0);
         self.switcher.set_visible(false);
         self.translation_page.set_visible(false);
         self.import_original.set_visible(false);

@@ -26,6 +26,7 @@ mod kinds;
 mod lookup;
 mod lyrics;
 mod lyrics_timing;
+mod lyrics_preview;
 mod navigation;
 pub use batch::build_batch_dialog;
 

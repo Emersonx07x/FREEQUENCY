@@ -2433,3 +2433,30 @@ assert "editor.lyrics.translation_page.set_visible(supported)" in desktop_lyrics
 assert "run_filter ui freequency_lyrics_timing_" in test_runner
 assert pt[(None, "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}")][1][0]
 print("PASS: CP32-H3E shared original timing draft and controls, advisory LRC validation, guarded undo/redo and source capabilities; native checks pending.")
+
+# CP32-H3F: four lyric tabs, read-only original reference, local paired preview.
+preview_ui = read("crates/ui/src/editors/metadata/lyrics_preview.rs")
+preview_core = read("crates/rufin-core/src/metadata/lyrics_preview.rs")
+assert "super::lyrics_preview::mount_comparison(&translation_page, &editor, &translation)" in desktop_lyrics
+assert "super::lyrics_preview::mount_preview(&tabs, &editor, &translation)" in desktop_lyrics
+assert 'tabs.add_titled(&page, Some("preview"), &tr("Preview"))' in preview_ui
+assert 'gtk::TextView::with_buffer(buffer)' in preview_ui
+assert "view.set_editable(false)" in preview_ui
+assert "text_view(&original.view.buffer()" in preview_ui
+assert "translation_column.append(&translation.content)" in preview_ui
+assert "max-width: 440sp" in preview_ui
+assert "self.preview_mode.set_selected(0)" in desktop_lyrics
+assert "tab_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never)" in desktop_lyrics
+assert 'tabs.visible_child_name().as_deref() != Some("preview")' in preview_ui
+assert 'tr("Original"), tr("Translation"), tr("Bilingual")' in preview_ui
+assert "lyrics_draft_preview(&text(&original), &text(&translation))" in preview_ui
+assert "lyrics_from_edited_text(text)" in preview_core and "companion_lines(doc, translation_doc.as_ref())" in preview_core
+assert "MAX_ESTIMATED_EXPANSION" in preview_core and "MAX_PREVIEW_LINES" in preview_core
+assert "unpaired_translation" in preview_core and "content.translation_error" in preview_ui
+assert "set_bilingual_lyrics(" not in preview_ui and "set_lyrics(" not in preview_ui
+assert "freequency_local_lyrics_preview_" in preview_core
+assert "freequency_local_lyrics_timestamp_overflow_is_rejected" in read("crates/lyrics/src/lyrics.rs")
+for key in ("Preview", "Bilingual", "Translation unavailable; showing original.",
+            "Unpaired lines are available in Translation mode.", "Lyrics are too large to preview here."):
+    assert pt[(None, key)][1][0]
+print("PASS: CP32-H3F local four-tab lyrics comparison and read-only bounded preview, shared parser and pairing, fallback and numeric overflow regression; native checks pending.")
