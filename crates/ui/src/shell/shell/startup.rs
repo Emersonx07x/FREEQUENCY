@@ -89,6 +89,10 @@ impl Shell {
         {
             return;
         }
+        if matches!(self.navigation.routes.borrow().current(), rufin_core::route::Route::Folders { path } if path.is_empty()) {
+            let remembered = self.remembered_folder_route();
+            *self.navigation.routes.borrow_mut() = super::route::RouteStack::new(remembered);
+        }
         self.render_current_route();
         self.player_ui.render_lyrics_panel();
         self.player_ui.update_bottom_player();

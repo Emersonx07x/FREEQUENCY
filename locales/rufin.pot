@@ -8683,3 +8683,9 @@ msgstr ""
 
 msgid "Reconnect the source and refresh."
 msgstr ""
+
+msgid "Folder tree"
+msgstr ""
+
+msgid "Back to folder roots"
+msgstr ""

@@ -63,6 +63,24 @@ mod route_stack_tests {
     }
 
     #[test]
+    fn freequency_folder_navigation_scope_change_drops_only_old_folder_history() {
+        let root = Route::Folders { path: Vec::new() };
+        let child = Route::Folders { path: vec![rufin_core::route::FolderPathItem {
+            id: "old-source-folder".into(), name: "Old".into(),
+        }] };
+        let mut routes = RouteStack::new(Route::Home);
+        routes.navigate(child.clone());
+        routes.navigate(Route::Albums);
+        assert!(!routes.reset_folder_scope(root.clone()));
+        assert_eq!(routes.back(), Some(&Route::Home));
+        assert_eq!(routes.forward(), Some(&Route::Albums));
+        routes.navigate(child);
+        assert!(routes.reset_folder_scope(root.clone()));
+        assert_eq!(routes.current(), &root);
+        assert_eq!(routes.back(), Some(&Route::Albums));
+    }
+
+    #[test]
     fn folder_routes_keep_history() {
         let root = Route::Folders { path: Vec::new() };
         let child = Route::Folders {
@@ -300,6 +318,19 @@ impl RouteStack {
         let previous = std::mem::replace(&mut self.current, route);
         self.back.push(previous);
         self.forward.clear();
+    }
+
+    /// Folder IDs belong to a source/music-root scope. Keep unrelated history,
+    /// but never reopen a previous scope's folder through Back or Forward.
+    pub(crate) fn reset_folder_scope(&mut self, replacement: Route) -> bool {
+        self.back.retain(|route| !matches!(route, Route::Folders { .. }));
+        self.forward.retain(|route| !matches!(route, Route::Folders { .. }));
+        if matches!(self.current, Route::Folders { .. }) {
+            self.current = replacement;
+            true
+        } else {
+            false
+        }
     }
 
     pub(crate) fn back(&mut self) -> Option<&Route> {
@@ -548,6 +579,21 @@ impl Shell {
         if let Some(catalog) = self.route_viewport.catalog.borrow().as_ref() {
             catalog.refresh_current_route_now_playing_selections(current);
         }
+    }
+
+    /// A sidebar/startup entry restores the last successfully mounted path of this scope.
+    /// Explicit breadcrumb and row navigation still open exactly the requested route.
+    pub(crate) fn remembered_folder_route(&self) -> Route {
+        let selected = self.selected_library();
+        let settings = self.settings.current.borrow();
+        let path = selected.as_deref()
+            .filter(|_| !settings.application.private_mode)
+            .and_then(|selected| settings.folder_navigation.path(
+                &selected.source_id, selected.music_folder_object_id.as_deref(),
+            ))
+            .map(|path| path.to_vec())
+            .unwrap_or_default();
+        Route::Folders { path }
     }
 
     pub(crate) fn navigate(self: &Rc<Self>, route: Route) {
@@ -949,6 +995,17 @@ impl Shell {
             self.control_feedback
                 .show_feedback_toast(message.text().to_string());
             return;
+        }
+        if matches!(route, Route::Folders { .. }) {
+            let root_button = gtk::Button::with_label(&tr(msgid("Back to folder roots")));
+            root_button.set_halign(gtk::Align::Center);
+            let weak = Rc::downgrade(self);
+            root_button.connect_clicked(move |_| {
+                if let Some(shell) = weak.upgrade() {
+                    shell.open_route(Route::Folders { path: Vec::new() });
+                }
+            });
+            root.append(&root_button);
         }
         let shell = Rc::downgrade(self);
         let reload: MountedRouteResume = Rc::new(move || {

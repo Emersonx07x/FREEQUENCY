@@ -9178,3 +9178,9 @@ msgstr "Fonte indisponível"
 
 msgid "Reconnect the source and refresh."
 msgstr "Reconecte a fonte e atualize."
+
+msgid "Folder tree"
+msgstr "Árvore de pastas"
+
+msgid "Back to folder roots"
+msgstr "Voltar às pastas iniciais"

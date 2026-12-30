@@ -40,6 +40,25 @@ fn folder_table_initial_width(route_width: i32) -> i32 {
 
 impl CatalogUi {
     pub fn folders_route(self: &Rc<Self>, path: Vec<FolderPathItem>, read: Opened) -> MountedRoute {
+        // Only a successfully opened, still-selected folder may update the saved path.
+        if read.view.folder_index().is_some()
+            && let Some(selected) = read.view.selected()
+            && SelectedLibrary::same(Some(selected), self.selected_library().as_deref(), true)
+        {
+            let remember = {
+                let settings = self.settings.current.borrow();
+                !settings.application.private_mode
+                    && settings.folder_navigation.path(&selected.source_id,
+                        selected.music_folder_object_id.as_deref()).unwrap_or_default() != path.as_slice()
+            };
+            if remember {
+                self.settings.update_app_settings("FREEQUENCY folder path", |settings| {
+                    !settings.application.private_mode && settings.folder_navigation.remember(
+                        &selected.source_id, selected.music_folder_object_id.as_deref(), &path,
+                    )
+                });
+            }
+        }
         let wrapper = FoldersRouteView::new();
         let search = gtk::SearchEntry::new();
         crate::widgets::controls::configure_search_entry(&search);
@@ -50,10 +69,14 @@ impl CatalogUi {
             crate::library::available_sort_fields(LibraryListKey::Folders),
         );
         wrapper.imp().toolbar_host.append(&toolbar.widget());
-        wrapper
-            .imp()
-            .breadcrumb_host
-            .append(&folder_path_switcher(self, &path));
+        let breadcrumb = folder_path_switcher(self, &path);
+        wrapper.imp().breadcrumb_host.append(&breadcrumb);
+        let tree_toggle = gtk::ToggleButton::with_label(&tr(msgid("Folder tree")));
+        tree_toggle.set_tooltip_text(Some(&tr(msgid("Folder tree"))));
+        tree_toggle.add_css_class("flat");
+        wrapper.imp().breadcrumb_host.append(&tree_toggle);
+        let tree = folder_tree_branch(self, &path);
+        wrapper.append(&tree);
         let status = gtk::Label::new(None);
         status.set_xalign(0.0);
         status.set_margin_start(10);
@@ -65,20 +88,49 @@ impl CatalogUi {
         let (content, rows, resume, refresh, status_update, collection) =
             folder_page(self, search.clone(), status, read);
         wrapper.append(&content);
-        let layout_cycle = toolbar.layout_cycle();
-        let shell = Rc::downgrade(self);
-        let resume = Rc::new(move || {
-            let Some(shell) = shell.upgrade() else { return };
-            toolbar.apply(
-                LibraryListKey::Folders,
-                &shell
-                    .settings
-                    .current
-                    .borrow()
-                    .library_list(LibraryListKey::Folders),
-            );
+        let tree_toggle_for_cycle = tree_toggle.clone();
+        let original_cycle = toolbar.layout_cycle();
+        let layout_cycle = Rc::new(move || {
+            if tree_toggle_for_cycle.is_active() {
+                tree_toggle_for_cycle.set_active(false);
+            } else {
+                original_cycle();
+            }
+        });
+        let syncing = Rc::new(std::cell::Cell::new(false));
+        let apply_mode: FolderResume = {
+            let shell = Rc::downgrade(self);
+            let tree_toggle = tree_toggle.downgrade();
+            let syncing = syncing.clone();
+            Rc::new(move || {
+                let (Some(shell), Some(tree_toggle)) = (shell.upgrade(), tree_toggle.upgrade()) else { return };
+                let settings = shell.settings.current.borrow();
+                let active = settings.folder_navigation.tree;
+                syncing.set(true);
+                tree_toggle.set_active(active);
+                syncing.set(false);
+                tree.set_visible(active);
+                breadcrumb.set_visible(!active);
+                toolbar.set_layout_control_visible(!active);
+                toolbar.apply(LibraryListKey::Folders, &folder_presentation_settings(&settings));
+            })
+        };
+        apply_mode();
+        let resume: FolderResume = Rc::new(move || {
+            apply_mode();
             resume();
         });
+        {
+            let shell = Rc::downgrade(self);
+            let resume = resume.clone();
+            tree_toggle.connect_toggled(move |button| {
+                if syncing.get() { return; }
+                let Some(shell) = shell.upgrade() else { return };
+                shell.settings.set_app_setting("FREEQUENCY folder tree", button.is_active(),
+                    |settings| &mut settings.folder_navigation.tree);
+                resume();
+            });
+        }
         MountedRoute::new(wrapper.upcast(), resume)
             .with_catalog_refresh(refresh)
             .with_source_status(status_update)
@@ -93,6 +145,14 @@ impl CatalogUi {
     }
 }
 
+fn folder_presentation_settings(settings: &rufin_core::settings::app::Settings) -> crate::library::LibraryListSettings {
+    let mut list = settings.library_list(LibraryListKey::Folders);
+    if settings.folder_navigation.tree {
+        list.layout = LibraryLayout::Row;
+    }
+    list
+}
+
 fn folder_page(
     shell: &Rc<CatalogUi>,
     search: gtk::SearchEntry,
@@ -102,11 +162,7 @@ fn folder_page(
     search.set_visible(true);
     // Child folders, then the folder's tracks, as the View lists them.
     let rows = Rows::over_view(shell.products.runtime.clone(), &mut read);
-    let settings = shell
-        .settings
-        .current
-        .borrow()
-        .library_list(LibraryListKey::Folders);
+    let settings = folder_presentation_settings(&shell.settings.current.borrow());
     // Both presentations use the same sparse read and selection. Only the
     // active presentation owns realized cells; no second query or filesystem scan.
     let selection = gtk::SingleSelection::new(Some(rows.list_model()));
@@ -213,11 +269,7 @@ fn folder_page(
         let collection = collection.clone();
         Rc::new(move || {
             let Some(shell) = shell.upgrade() else { return };
-            let settings = shell
-                .settings
-                .current
-                .borrow()
-                .library_list(LibraryListKey::Folders);
+            let settings = folder_presentation_settings(&shell.settings.current.borrow());
             let name_changed = folder_name_field(&previous_fields.borrow())
                 != folder_name_field(&settings.row_fields);
             collection.apply_settings(&settings);
@@ -712,6 +764,36 @@ fn configure_folder_column(column: &gtk::ColumnViewColumn, width: i32) {
     column.set_resizable(false);
 }
 
+/// One expanded branch only: ancestors are actionable and children are the
+/// already-paged rows below. Opening a child changes the route; there is no
+/// second model, recursive fetch, or filesystem walk.
+fn folder_tree_branch(shell: &Rc<CatalogUi>, path: &[FolderPathItem]) -> gtk::ScrolledWindow {
+    let branch = gtk::Box::new(gtk::Orientation::Vertical, 2);
+    branch.set_margin_start(10);
+    branch.set_margin_end(10);
+    let root = folder_path_button(shell, &tr("Folders"), Vec::new(), path.is_empty(), None);
+    root.set_halign(gtk::Align::Start);
+    branch.append(&root);
+    for (index, entry) in path.iter().enumerate() {
+        let line = gtk::Box::new(gtk::Orientation::Horizontal, 2);
+        line.set_margin_start(((index + 1).min(8) * 12) as i32);
+        let arrow = gtk::Image::from_icon_name("rufin-pan-down-symbolic");
+        arrow.set_can_target(false);
+        line.append(&arrow);
+        let current = index + 1 == path.len();
+        let button = folder_path_button(shell, &entry.name, path[..=index].to_vec(), current, Some(&root));
+        button.set_halign(gtk::Align::Start);
+        line.append(&button);
+        branch.append(&line);
+    }
+    let scroller = gtk::ScrolledWindow::new();
+    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+    scroller.set_propagate_natural_height(true);
+    scroller.set_max_content_height(160);
+    scroller.set_child(Some(&branch));
+    scroller
+}
+
 fn folder_path_switcher(shell: &Rc<CatalogUi>, path: &[FolderPathItem]) -> gtk::Box {
     let switcher = gtk::Box::new(gtk::Orientation::Horizontal, 3);
     switcher.add_css_class("folder-path-switcher");
@@ -795,6 +877,18 @@ mod tests {
         assert_eq!(folder_page_child(true, "  "), "empty");
         assert_eq!(folder_page_child(true, "not found"), "search-empty");
         assert_eq!(folder_page_child(false, "found"), "content");
+    }
+
+    #[test]
+    fn freequency_folder_navigation_tree_does_not_overwrite_grid_layout() {
+        let mut settings = rufin_core::settings::app::Settings::default();
+        let entry = settings.library_lists.iter_mut().find(|entry| entry.key == LibraryListKey::Folders).unwrap();
+        entry.settings.choose_layout(LibraryLayout::Grid);
+        settings.folder_navigation.tree = true;
+        assert_eq!(folder_presentation_settings(&settings).layout, LibraryLayout::Row);
+        assert_eq!(settings.library_list(LibraryListKey::Folders).layout, LibraryLayout::Grid);
+        settings.folder_navigation.tree = false;
+        assert_eq!(folder_presentation_settings(&settings).layout, LibraryLayout::Grid);
     }
 
     #[test]

@@ -2605,3 +2605,29 @@ with sqlite3.connect(":memory:") as db:
                            ("smb://host/Share/Album", True), ("smb://host/Share/Al", False)]:
         assert bool(db.execute(sql, (1, path, path.rstrip("/") + "/")).fetchone()[0]) == expected, path
 print("PASS: CP32-I2 exact catalog folder evidence, scoped status and non-destructive unavailable presentation; 10 SQLite cases passed, native checks pending.")
+
+# CP32-I3: bounded local folder navigation and one active branch on the shared view.
+folder_memory = read("crates/rufin-core/src/settings/app.rs")
+folder_local_state = read("crates/rufin-core/src/settings/file.rs")
+folder_routes = read("crates/ui/src/shell/shell/route.rs")
+folder_sidebar = read("crates/ui/src/shell/shell/navigation.rs")
+folder_startup = read("crates/ui/src/shell/shell/startup.rs")
+assert "pub folder_navigation: FolderNavigationMemory" in folder_memory
+assert "saved.scope.as_deref() == scope" in folder_memory and "&saved.source == source" in folder_memory
+assert "self.paths.truncate(Self::MAX_SCOPES)" in folder_memory and '"/folder_navigation"' in folder_local_state
+assert "settings.application.private_mode" in folder_page and "read.view.folder_index().is_some()" in folder_page
+assert "SelectedLibrary::same(Some(selected), self.selected_library().as_deref(), true)" in folder_page
+assert "shell.navigate(shell.remembered_folder_route());" in folder_sidebar
+assert "self.remembered_folder_route()" in folder_startup and "RouteStack::new(remembered)" in folder_startup
+assert "folder_scope_reset" in folder_events and "a.music_folder_object_id != b.music_folder_object_id" in folder_events
+assert "reset_folder_scope(route)" in folder_events and "self.back.retain(|route| !matches!(route, Route::Folders" in folder_routes
+assert 'msgid("Back to folder roots")' in folder_routes
+assert "folder_tree_branch" in folder_page and "folder_presentation_settings" in folder_page
+assert "list.layout = LibraryLayout::Row;" in folder_page and "toolbar.set_layout_control_visible(!active)" in folder_page
+assert "folder_path_button(shell, &entry.name, path[..=index].to_vec()" in folder_page
+assert "Rows::over_view(" in folder_page and folder_page.count("Rows::over_view(") == 1
+assert "freequency_folder_navigation_tree_does_not_overwrite_grid_layout" in folder_page
+assert "freequency_folder_navigation_is_scoped_and_root_is_explicit" in folder_memory
+assert "freequency_folder_navigation_stays_in_local_state" in folder_local_state
+assert "run_filter rufin-core freequency_folder_navigation_" in folder_runner and "run_filter ui freequency_folder_navigation_" in folder_runner
+print("PASS: CP32-I3 one expanded folder branch on existing paged rows, bounded local source/root path memory, explicit root recovery and guarded restore; native checks pending.")

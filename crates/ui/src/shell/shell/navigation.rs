@@ -2366,6 +2366,8 @@ pub(super) fn activate_sidebar_item(shell: &Rc<Shell>, item: SidebarRouteItem) {
     }
     if item == SidebarRouteItem::NowPlaying {
         shell.player_ui.toggle_vinyl_player();
+    } else if item == SidebarRouteItem::Folders {
+        shell.navigate(shell.remembered_folder_route());
     } else if let Some(route) = rufin_core::route::sidebar_route_descriptor(item).root_route {
         shell.navigate(route);
     }

@@ -1061,6 +1061,61 @@ impl FreequencyRecognitionPreferences {
     }
 }
 
+/// Local folder navigation: scoped to the source and the selected music-folder root.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct FolderNavigationMemory {
+    pub tree: bool,
+    pub paths: Vec<RememberedFolderPath>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RememberedFolderPath {
+    pub source: SourceId,
+    pub scope: Option<String>,
+    pub path: Vec<crate::route::FolderPathItem>,
+}
+
+impl FolderNavigationMemory {
+    const MAX_SCOPES: usize = 32;
+
+    fn valid_path(path: &[crate::route::FolderPathItem]) -> bool {
+        !path.is_empty() && path.len() <= 128
+            && path.iter().all(|entry| !entry.id.is_empty() && !entry.name.is_empty())
+    }
+
+    pub fn path(&self, source: &SourceId, scope: Option<&str>) -> Option<&[crate::route::FolderPathItem]> {
+        self.paths.iter().find(|saved| &saved.source == source && saved.scope.as_deref() == scope)
+            .filter(|saved| Self::valid_path(&saved.path))
+            .map(|saved| saved.path.as_slice())
+    }
+
+    /// Empty means intentionally navigating to the root; never substitute another scope.
+    pub fn remember(&mut self, source: &SourceId, scope: Option<&str>, path: &[crate::route::FolderPathItem]) -> bool {
+        if !path.is_empty() && !Self::valid_path(path) {
+            return false;
+        }
+        if self.path(source, scope).unwrap_or_default() == path {
+            return false;
+        }
+        self.paths.retain(|saved| &saved.source != source || saved.scope.as_deref() != scope);
+        if !path.is_empty() {
+            self.paths.insert(0, RememberedFolderPath {
+                source: source.clone(), scope: scope.map(str::to_owned), path: path.to_vec(),
+            });
+        }
+        self.paths.truncate(Self::MAX_SCOPES);
+        true
+    }
+
+    pub fn sanitize(&mut self) {
+        let mut seen = std::collections::HashSet::new();
+        self.paths.retain(|saved| Self::valid_path(&saved.path)
+            && seen.insert((saved.source.clone(), saved.scope.clone())));
+        self.paths.truncate(Self::MAX_SCOPES);
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Settings {
     #[serde(flatten)]
@@ -1074,6 +1129,8 @@ pub struct Settings {
     pub setup_pending: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recent_search_results: Vec<RecentSearchResult>,
+    #[serde(default)]
+    pub folder_navigation: FolderNavigationMemory,
     #[serde(default)]
     pub web_controller: crate::settings::ControllerSettings,
     #[serde(default)]
@@ -1180,6 +1237,7 @@ impl Default for Settings {
             player_display: PlayerDisplayPreferences::default(),
             setup_pending: false,
             recent_search_results: Vec::new(),
+            folder_navigation: FolderNavigationMemory::default(),
             web_controller: crate::settings::ControllerSettings::default(),
             layout: LayoutSettings {
                 preferred_right_sidebar_width: 400,
@@ -1346,6 +1404,7 @@ impl Settings {
     }
 
     pub fn sanitize(&mut self) {
+        self.folder_navigation.sanitize();
         if !self.application.starting_page.is_library_route() {
             self.application.starting_page = default_starting_page();
         }
@@ -2222,5 +2281,54 @@ mod freequency_recognition_history_tests {
         let value = serde_json::to_value(&prefs).unwrap();
         assert_eq!(serde_json::from_value::<FreequencyRecognitionPreferences>(value).unwrap(), prefs);
         assert_eq!(prefs.auto_close_seconds, 0);
+    }
+}
+
+#[cfg(test)]
+mod freequency_folder_navigation_tests {
+    use super::*;
+
+    fn path(id: &str) -> Vec<crate::route::FolderPathItem> {
+        vec![crate::route::FolderPathItem { id: id.into(), name: id.into() }]
+    }
+
+    #[test]
+    fn freequency_folder_navigation_is_scoped_and_root_is_explicit() {
+        let a = SourceId::new("a");
+        let b = SourceId::new("b");
+        let mut memory = FolderNavigationMemory::default();
+        assert!(memory.remember(&a, None, &path("one")));
+        assert!(!memory.remember(&a, None, &path("one")));
+        assert!(memory.remember(&a, Some("disc"), &path("two")));
+        assert!(memory.remember(&b, None, &path("three")));
+        assert_eq!(memory.path(&a, None), Some(path("one").as_slice()));
+        assert_eq!(memory.path(&a, Some("disc")), Some(path("two").as_slice()));
+        assert_eq!(memory.path(&b, None), Some(path("three").as_slice()));
+        assert!(memory.path(&b, Some("disc")).is_none());
+        assert!(memory.remember(&a, None, &[]));
+        assert!(memory.path(&a, None).is_none());
+        assert_eq!(memory.path(&a, Some("disc")), Some(path("two").as_slice()));
+        assert!(!memory.remember(&a, Some("disc"), &path("")));
+        assert_eq!(memory.path(&a, Some("disc")), Some(path("two").as_slice()));
+    }
+
+    #[test]
+    fn freequency_folder_navigation_migrates_round_trips_and_bounds_state() {
+        let mut saved = serde_json::to_value(Settings::default()).unwrap();
+        saved.as_object_mut().unwrap().remove("folder_navigation");
+        let mut settings: Settings = serde_json::from_value(saved).unwrap();
+        assert_eq!(settings.folder_navigation, FolderNavigationMemory::default());
+        settings.folder_navigation.tree = true;
+        for i in 0..40 {
+            assert!(settings.folder_navigation.remember(&SourceId::new(&i.to_string()), None, &path("music")));
+        }
+        assert_eq!(settings.folder_navigation.paths.len(), 32);
+        assert!(settings.folder_navigation.path(&SourceId::new("0"), None).is_none());
+        let recent = settings.folder_navigation.paths[0].clone();
+        settings.folder_navigation.paths.push(recent);
+        settings.folder_navigation.sanitize();
+        let restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored.folder_navigation, settings.folder_navigation);
+        assert_eq!(restored.folder_navigation.paths.len(), 32);
     }
 }

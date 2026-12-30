@@ -298,10 +298,28 @@ fn install_selected(shell: &Rc<Shell>, selected: rufin_core::runtime::SelectedLi
 
 fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
     // The reads below run in the selection as it is now.
+    let mut folder_scope_reset = false;
     if changed.all || changed.scope || !changed.sources.is_empty() {
-        match shell.products.source.selected_library() {
+        let next = shell.products.source.selected_library();
+        let (scope_changed, had_scope) = {
+            let previous = shell.selected_library();
+            let changed = match (previous.as_deref(), next.as_ref()) {
+                (Some(a), Some(b)) => a.source_id != b.source_id
+                    || a.music_folder_object_id != b.music_folder_object_id,
+                (None, None) => false,
+                _ => true,
+            };
+            (changed, previous.is_some())
+        };
+        match next {
             Some(selected) => install_selected(shell, selected),
             None => drop(shell.selected_ui.take()),
+        }
+        if scope_changed && (had_scope || shell.has_active_mounted_route()) {
+            // Never replay path IDs from a different source/music root. A change in
+            // offline availability alone leaves the same route and history intact.
+            let route = shell.remembered_folder_route();
+            folder_scope_reset = shell.navigation.routes.borrow_mut().reset_folder_scope(route);
         }
     }
     // A server can replace an image without changing its artwork binding. Re-evaluate the
@@ -349,7 +367,11 @@ fn apply_changed(shell: &Rc<Shell>, changed: &Changed, first_pass: bool) {
     {
         super::navigation::refresh_sidebar_pins(shell);
     }
-    shell.apply_to_mounted_route(changed);
+    if folder_scope_reset {
+        shell.replace_current_route_when_ready();
+    } else {
+        shell.apply_to_mounted_route(changed);
+    }
     shell.prepare_selected_startup_route();
 }
 

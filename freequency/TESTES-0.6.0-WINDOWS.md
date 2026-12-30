@@ -838,3 +838,13 @@ pendentes nesta etapa.
 - [ ] Duas raízes locais, somente uma indisponível: o status agregado indica indisponibilidade parcial; a raiz irmã não recebe estado errado.
 - [ ] Atualização de índice aparece apenas para a fonte selecionada. Trocar fonte e reconectar: estado acompanha avisos existentes, sem vazar entre fontes.
 - [ ] Alternar grade/lista, pesquisar e navegar: estado continua associado ao caminho atual; dados existentes não são escondidos, sem varredura adicional; pt-BR, layout estreito e ultrawide.
+
+### CP32-I3 — Folder Experience 2.0: navegação hierárquica de ramo ativo e memória (pendente Windows)
+
+- [ ] Alternar Árvore de pastas/lista/grade; árvore mostra ancestral clicável e conteúdo do nó atual nos mesmos itens paginados. Abrir filho, voltar ao ancestral, Voltar/Avançar; árvore não acessa recursivamente irmãos fechados.
+- [ ] Árvore não sobrescreve preferências de grade/lista, seleção, pesquisa e configurações de colunas. Verificar teclado, DPI, largura estreita/ultrawide e muitos níveis.
+- [ ] Sair de Pastas e retornar pelo Smart Sidebar: último caminho aberto com sucesso; reiniciar com Pastas como página inicial: restaurar quando a fonte estiver instalada.
+- [ ] Duas fontes e duas raízes de música: lembrar caminhos de cada escopo, impedir reutilização de IDs de outros escopos; alterar estado offline sem perder a rota do mesmo escopo.
+- [ ] Voltar à raiz clicando Pastas no caminho: limpar a memória apenas do escopo atual. Se caminho salvo falhar, mostrar recuperação explícita para raízes, sem substituir silenciosamente nem apagar registros.
+- [ ] Modo privado: não ler/restaurar ou gravar histórico de caminhos; preferências visuais continuam locais. Verificar migração e estado local não exportado como preferência.
+- [ ] Testar cancelamento de leitura, fontes desconectadas, alteração de escopo durante leitura, milhares de pastas/itens, preservação de reprodução e cache. Árvore de ramo ativo não é expansão simultânea de múltiplos ramos.
