@@ -21,6 +21,7 @@ mod artwork;
 mod batch;
 mod close;
 mod file;
+mod identity;
 mod kinds;
 mod lookup;
 mod lyrics;
@@ -59,6 +60,7 @@ struct Editor {
     catalog_page: gtk::StackPage,
     file_page: gtk::StackPage,
     file: file::FilePane,
+    identity: identity::TargetHeader,
     artwork_page: gtk::StackPage,
     lyrics_page: gtk::StackPage,
     lookup_actions: gtk::Box,
@@ -112,6 +114,7 @@ fn build_editor_view(
         detail_fields: gtk::Box,
         catalog_fields: gtk::Box,
         file_host: gtk::Box,
+        target_header: gtk::Box,
         artwork_host: gtk::Box,
         lyrics_host: gtk::Box,
         lookup_actions: gtk::Box,
@@ -178,6 +181,7 @@ fn build_editor_view(
         catalog_page,
         file_page,
         file,
+        identity: identity::TargetHeader::new(&target_header),
         artwork_page,
         lyrics_page,
         lookup_actions,
@@ -252,6 +256,7 @@ fn build_editor_view(
             }
         });
     });
+    identity::refresh(&editor);
     artwork::connect(&editor);
     lyrics::connect(&editor);
     file::connect(&editor);
@@ -812,6 +817,7 @@ impl Editor {
         self.status.set_visible(false);
         refresh_editor_fields(self);
         refresh_save_state(self);
+        identity::refresh(self);
         artwork::refresh(self);
         if self.pages.visible_child_name().as_deref() == Some("file") {
             file::activate(self);

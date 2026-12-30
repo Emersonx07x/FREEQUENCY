@@ -278,11 +278,18 @@ fn draft_search_fields(editor: &Editor) -> (String, Option<String>) {
 }
 
 fn load_current(editor: &Rc<Editor>) {
-    let editing = editor.model().draft.artwork.clone();
-    let storage = editor.model().snapshot().artwork_storage;
+    let model = editor.model();
+    let editing = model.draft.artwork.clone();
+    let storage = model.snapshot().artwork_storage;
+    let sequence = editor.artwork.selection_sequence.get();
     let weak = Rc::downgrade(editor);
     let task = gtk::glib::spawn_future_local(async move {
-        let Some(editor) = weak.upgrade() else { return };
+        let Some(editor) = weak
+            .upgrade()
+            .filter(|editor| Arc::ptr_eq(&editor.model(), &model))
+        else {
+            return;
+        };
         editor.artwork.ready.set(true);
         editor
             .artwork
@@ -308,8 +315,16 @@ fn load_current(editor: &Rc<Editor>) {
         } else {
             None
         };
-        let Some(editor) = weak.upgrade() else { return };
-        if let Some(texture) = selected {
+        let Some(editor) = weak
+            .upgrade()
+            .filter(|editor| Arc::ptr_eq(&editor.model(), &model))
+        else {
+            return;
+        };
+        if editor.artwork.selection_sequence.get() == sequence
+            && !editor.artwork.pending()
+            && let Some(texture) = selected
+        {
             show_selected_image(&editor, &texture);
         }
         let Some(_) = editing.binding else {
@@ -317,7 +332,6 @@ fn load_current(editor: &Rc<Editor>) {
             refresh_save_state(&editor);
             return;
         };
-        let model = editor.model().clone();
         let unavailable = editor.artwork.unavailable.clone();
         drop(editor);
         let result = match model.load_current_artwork().await {
@@ -325,7 +339,10 @@ fn load_current(editor: &Rc<Editor>) {
             Ok(None) => Ok(None),
             Err(error) => Err(artwork_error(error, &unavailable)),
         };
-        let Some(editor) = weak.upgrade() else {
+        let Some(editor) = weak
+            .upgrade()
+            .filter(|editor| Arc::ptr_eq(&editor.model(), &model))
+        else {
             return;
         };
         match result {
@@ -336,6 +353,7 @@ fn load_current(editor: &Rc<Editor>) {
                         editor.artwork.message("", false);
                     }
                 }
+                editor.identity.show_artwork(texture.clone());
                 editor.artwork.current.replace(Some(texture));
                 editor.artwork.use_current.set_sensitive(true);
             }

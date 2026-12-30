@@ -91,9 +91,7 @@ impl MetadataEditor {
 }
 
 impl MetadataEditor {
-    /// A read-only view of the selected track's catalog facts, unavailable for
-    /// a multi-track, album or artist draft. No edit session is created.
-    pub async fn file_details(&self) -> Result<Vec<super::MediaDetailSection>, SourceMetadataError> {
+    fn selected_track_uri(&self) -> Result<&str, SourceMetadataError> {
         if self.draft.kind != SourceEntityKind::Track {
             return Err(SourceMetadataError::Unavailable);
         }
@@ -109,6 +107,25 @@ impl MetadataEditor {
                 .ok_or(SourceMetadataError::Unavailable)?
                 .media_uri
         };
+        Ok(uri)
+    }
+
+    /// Lightweight catalog format for the target header; no file size or disk read.
+    pub async fn selected_track_format(&self) -> Result<Option<String>, SourceMetadataError> {
+        let uri = self.selected_track_uri()?;
+        let runtime = self.source.shared.runtime.clone();
+        super::on_runtime(runtime, async {
+            super::details::editor_track_format(&self.source.shared.catalog, uri)
+                .await
+                .map_err(|error| SourceMetadataError::Write(error.to_string()))
+        })
+        .await
+    }
+
+    /// A read-only view of the selected track's catalog facts, unavailable for
+    /// a multi-track, album or artist draft. No edit session is created.
+    pub async fn file_details(&self) -> Result<Vec<super::MediaDetailSection>, SourceMetadataError> {
+        let uri = self.selected_track_uri()?;
         let runtime = self.source.shared.runtime.clone();
         super::on_runtime(runtime, async {
             super::details::editor_file_details(&self.source.shared.catalog, uri)

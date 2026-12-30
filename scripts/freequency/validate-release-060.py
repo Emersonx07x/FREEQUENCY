@@ -2386,3 +2386,25 @@ for label in ("The metadata changes have not been saved.", "Unsaved changes",
               "Correct the lyrics or finish selecting artwork before continuing."):
     assert pt[(None, label)][1][0]
 print("PASS: CP32-H3C close/discard policy, live draft status, entire batch protection, guarded scope changes and undo; GTK/Windows checks pending.")
+
+# CP32-H3D: original target header, shared still artwork, catalog-only format.
+target = editor_ui.find(".//object[@id='editor_content']/child/object[@id='target_header']")
+assert target is not None
+identity = read("crates/ui/src/editors/metadata/identity.rs")
+artwork_editor = read("crates/ui/src/editors/metadata/artwork.rs")
+assert "identity::refresh(&editor)" in editor and "identity::refresh(self)" in editor
+assert "let fields = &model.draft.fields" in identity and "!field.mixed" in identity
+assert "if count > 1" in identity and "if count != 1 || kind != SourceEntityKind::Track" in identity
+assert "self.cover.set_texture_if_current(generation, texture)" in identity
+assert "editor.identity.cover.bind_missing()" in identity
+assert "editor.identity.show_artwork(texture.clone())" in artwork_editor
+assert "load_current_artwork" not in identity and "texture_from_image" not in identity
+assert "Arc::ptr_eq(&editor.model(), &model)" in identity
+assert "task.abort()" in identity and "editor.artwork.selection_sequence.get() == sequence" in artwork_editor
+assert "model.selected_track_format().await" in identity
+format_reader = details.split("pub(super) async fn editor_track_format(", 1)[1].split("pub(super) async fn editor_file_details(", 1)[0]
+assert "catalog.track(uri, &cancel).await?" in format_reader
+assert "file_size(" not in format_reader and "append_track_file_origin(" not in format_reader
+assert core_editor.count("let uri = self.selected_track_uri()?;") == 2
+assert "run_filter ui freequency_metadata_identity_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: CP32-H3D fixed original target identity, single-track format, shared artwork, scope and stale-result guards; native checks pending.")

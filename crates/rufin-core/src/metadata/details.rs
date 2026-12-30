@@ -449,11 +449,7 @@ fn track_audio_section(track: &library::TrackView) -> (MediaDetailSection, Vec<M
         LibraryField::Duration,
     ] {
         let value = if field == LibraryField::Format {
-            presentation::audio_source_label(
-                track.metadata.source_format.as_deref(),
-                track.access.source_path.as_deref(),
-            )
-            .unwrap_or_default()
+            track_format(track).unwrap_or_default()
         } else {
             detail_track_field(track, field)
         };
@@ -472,6 +468,22 @@ fn track_audio_section(track: &library::TrackView) -> (MediaDetailSection, Vec<M
         push_field(&mut audio, fact);
     }
     (audio, summary)
+}
+
+fn track_format(track: &library::TrackView) -> Option<String> {
+    presentation::audio_source_label(
+        track.metadata.source_format.as_deref(),
+        track.access.source_path.as_deref(),
+    )
+}
+
+pub(super) async fn editor_track_format(
+    catalog: &library::Catalog,
+    uri: &str,
+) -> LibraryResult<Option<String>> {
+    let cancel = ReadCancellation::new();
+    let track = catalog.track(uri, &cancel).await?;
+    Ok(track.as_ref().and_then(track_format))
 }
 
 /// Technical information from the selected track, never the playing track.
