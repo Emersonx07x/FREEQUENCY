@@ -196,6 +196,7 @@ pub async fn build(
         restoring: Cell::new(true),
         updating_controls: Cell::new(false),
         seek_pointer_active: Cell::new(false),
+        radio_step_pending: Cell::new(false),
         volume_persist_source: RefCell::new(None),
         audio_outputs: RefCell::new(Vec::new()),
         audio_output_refresh_running: Default::default(),
