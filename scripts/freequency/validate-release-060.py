@@ -354,13 +354,40 @@ assert 'format!(r"Local\\{profile}-gtk-instance")' in instance
 assert "WAIT_ABANDONED" in instance and "ReleaseMutex(self.mutex)" in instance
 assert "crate::open(open_arguments)" in instance
 assert launcher.index("cli::claim_gui_instance(") < launcher.index("app::runtime_inputs(")
-assert launcher.index("return rufin_controller::run") < launcher.index("cli::claim_gui_instance(")
+assert launcher.index("cli::claim_gui_instance(") < launcher.index("app::startup_settings(")
+assert 'let _gui_instance = if headless {\n        None' in launcher
 assert "shell.startup.window_waits.take();" in shell_build
 assert "shell.chrome.application.activate();" in shell_build and "if !files.is_empty()" in shell_build
 assert "StoreInUse" in read("crates/library/src/db.rs")
 assert "freequency_empty_open_payload_is_window_only" in read("scripts/freequency/test-release-windows.sh")
 assert "freequency_windows_gui_mutex_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: Windows shortcut activation, profile-scoped startup mutex, foreground handoff and unchanged Store protection; compiled and interactive checks pending.")
+
+# CP01-B: safe managed shutdown before releasing the per-profile mutex.
+desktop_lifecycle = read("crates/ui/src/shell/player/desktop/mod.rs")
+native_media = read("crates/desktop-integration/src/media_controls.rs")
+playback_owner = read("crates/rufin-core/src/playback.rs")
+storage = read("crates/rufin-core/src/runtime/storage.rs")
+request_quit = desktop_lifecycle.split("pub(crate) fn request_quit", 1)[1].split("pub(crate) fn notify_now_playing", 1)[0]
+assert 'drop(self.local_commands.replace(None));' in request_quit
+assert request_quit.index("drop(self.local_commands.replace(None));") < request_quit.index("products.shutdown(resetting)")
+assert 'self.desktop.media_controls.begin_shutdown();' in request_quit
+assert 'if !media_controls.shutdown_complete()' in request_quit
+assert 'let hold = application.hold();' in request_quit
+assert 'if !cfg!(target_os = "windows") {\n            self.chrome.window.set_visible(false);' in request_quit
+assert 'else if !windows && !resetting' in desktop_lifecycle
+assert 'if !cfg!(target_os = "windows") || !shell.quitting.get()' in shell_build
+assert 'shell.local_commands.replace(Some(commands));' in shell_build
+assert "shutdown.join()" not in native_media
+assert "pending.Status()" in native_media and "pending.GetResults()" in native_media
+assert "AsyncStatus::Started" in native_media and "ShutdownQueueAsync()" in native_media
+assert 'self.stop_preview();' in playback_owner.split("fn shutdown_checked", 1)[1]
+assert "SyncSender<Result<(), String>>" in playback_owner
+assert "reply.send(result)" in playback_owner.split("PlaybackStoreWork::Flush(reply) =>", 1)[1].split("PlaybackStoreWork::Output", 1)[0]
+assert "self.playback.shutdown_checked()" in storage and "if close_storage && playback.is_ok()" in storage
+for package in ("ui", "rufin-core", "desktop-integration"):
+    assert f"run_filter {package} freequency_clean_shutdown_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: Windows shutdown wait/IPC guards, nonblocking media shutdown, propagated queue-save result, profile claim before settings; native and runtime tests pending.")
 
 # The native artist-video import uses the existing animation cache/render path;
 # packaging must retain the GStreamer factories even without role auto-detection.

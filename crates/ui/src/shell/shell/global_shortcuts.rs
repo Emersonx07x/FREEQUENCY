@@ -121,6 +121,9 @@ pub(crate) fn start(shell: &Rc<Shell>) {
             glib::spawn_future_local(async move {
                 while let Ok(id) = receiver.recv().await {
                     let Some(shell) = weak.upgrade() else { break };
+                    if shell.quitting.get() {
+                        break;
+                    }
                     let action = match &*shell.desktop.global_keys.backend.borrow() {
                         Backend::Owned(owned) => owned
                             .registered

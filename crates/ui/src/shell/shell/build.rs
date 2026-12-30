@@ -438,6 +438,7 @@ pub async fn build(
             shown_rows: Default::default(),
             playlist_edit_request: Default::default(),
             web_controller,
+            local_commands: RefCell::new(None),
             quitting,
             storage_reset,
             appearance,
@@ -485,16 +486,22 @@ pub async fn build(
     app.connect_shutdown(move |_| {
         settings_errors_task.abort();
         if let Some(shell) = weak.upgrade() {
-            shell.web_controller.stop();
-            shell.products.scrobbling.shutdown();
-            if let Err(error) = shell.products.settings.flush() {
-                tracing::warn!(%error, "could not finish saving settings");
-            }
-            shell.close_activity();
-            if shell.storage_reset.borrow().is_none()
-                && let Err(error) = shell.products.release_updates.install_on_exit()
-            {
-                tracing::warn!(%error, "could not start update on exit");
+            drop(shell.local_commands.replace(None));
+            // Managed Windows close already stopped the controller, flushed
+            // storage, stopped previews/scrobbling and handled update-on-exit
+            // off the GTK thread. Never join or flush a second time here.
+            if !cfg!(target_os = "windows") || !shell.quitting.get() {
+                shell.web_controller.stop();
+                shell.products.scrobbling.shutdown();
+                if let Err(error) = shell.products.settings.flush() {
+                    tracing::warn!(%error, "could not finish saving settings");
+                }
+                shell.close_activity();
+                if shell.storage_reset.borrow().is_none()
+                    && let Err(error) = shell.products.release_updates.install_on_exit()
+                {
+                    tracing::warn!(%error, "could not start update on exit");
+                }
             }
         }
     });
@@ -528,9 +535,9 @@ pub async fn build(
             })
         }),
     );
+    shell.local_commands.replace(Some(commands));
     let weak = Rc::downgrade(&shell);
     let open_task = gtk::glib::spawn_future_local(async move {
-        let _commands = commands;
         while let Ok(opening) = open_requests.recv().await {
             let Some(shell) = weak.upgrade() else {
                 break;

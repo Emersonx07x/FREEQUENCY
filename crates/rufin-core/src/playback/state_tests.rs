@@ -157,6 +157,7 @@ async fn finish_queue(
         .await
         .unwrap();
     tokio::task::block_in_place(|| received.recv_timeout(std::time::Duration::from_secs(5)))
+        .unwrap()
         .unwrap();
 }
 

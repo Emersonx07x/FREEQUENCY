@@ -29,6 +29,32 @@ const TRAY_POLL_INTERVAL: Duration = Duration::from_millis(120);
 const QUIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const QUIT_TIMEOUT: Duration = Duration::from_secs(5);
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum PendingQuitAction {
+    Wait,
+    ReportSlow,
+    LegacyDeadline,
+}
+
+/// Windows must not leave an invisible process by quitting GTK before its
+/// storage worker is finished. Resets on every platform must also finish.
+fn pending_quit_action(
+    elapsed: Duration,
+    resetting: bool,
+    windows: bool,
+    warned: bool,
+) -> PendingQuitAction {
+    if elapsed < QUIT_TIMEOUT {
+        PendingQuitAction::Wait
+    } else if !windows && !resetting {
+        PendingQuitAction::LegacyDeadline
+    } else if !warned {
+        PendingQuitAction::ReportSlow
+    } else {
+        PendingQuitAction::Wait
+    }
+}
+
 /// Preserve single-click restore while recognizing a Windows double click as a
 /// single visibility toggle. Drain the native events before delivering a due click.
 #[cfg(any(target_os = "windows", test))]
@@ -174,15 +200,26 @@ impl Shell {
             return;
         }
         info!(reason, "stopping Rufin");
+        // Stop accepting new commands before the last queue/settings save.
+        #[cfg(target_os = "windows")]
+        drop(self.local_commands.replace(None));
         self.web_controller.stop();
         self.save_window_state();
         crate::widgets::media_drag::cancel_native_media_drag_for_window(&self.chrome.window);
-        self.chrome.window.set_visible(false);
+        if !cfg!(target_os = "windows") {
+            self.chrome.window.set_visible(false);
+        }
         self.shutdown_tray();
         #[cfg(target_os = "windows")]
         {
             self.desktop.recognition.close(self);
             desktop_integration::jump_list::clear();
+            self.withdraw_now_playing_notification();
+            if let Some(cookie) = self.desktop.suspend_inhibit.take() {
+                if cookie != 0 {
+                    self.chrome.application.uninhibit(cookie);
+                }
+            }
         }
 
         let products = self.products.clone();
@@ -192,56 +229,109 @@ impl Shell {
         if let Err(error) = std::thread::Builder::new()
             .name("rufin-shutdown".to_string())
             .spawn(move || {
-                let _ = completed.send(products.shutdown(resetting));
+                let result = products.shutdown(resetting);
+                // Do not run Windows updates while storage is still being
+                // written, after a failed save, or during a storage reset.
+                if cfg!(target_os = "windows") && !resetting && result.is_ok() {
+                    if let Err(error) = products.release_updates.install_on_exit() {
+                        warn!(%error, "could not start update on exit");
+                    }
+                }
+                let _ = completed.send(result);
             })
         {
             if resetting {
                 storage_reset.replace(Some(Err(error.to_string())));
             }
             warn!(%error, "could not start playback shutdown");
+            // The regular application-shutdown fallback still owns saving in
+            // this exceptional case; it must not mistake this for a worker.
+            self.quitting.set(false);
             self.chrome.application.quit();
             return;
         }
 
+        #[cfg(target_os = "windows")]
+        {
+            self.desktop.media_controls.begin_shutdown();
+            // Keep the actual taskbar window until the data worker reports.
+            // Stop interactive edits and display the existing saving status.
+            self.chrome.window.set_sensitive(false);
+            let saving = localization::tr("Saving...");
+            self.chrome.window.set_title(Some(&format!(
+                "{} — {saving}",
+                app_identity::DISPLAY_NAME
+            )));
+            self.control_feedback.show_feedback_toast(saving);
+        }
+
         let application = self.chrome.application.clone();
+        let hold = application.hold();
+        #[cfg(target_os = "windows")]
+        let media_controls = Rc::clone(&self.desktop.media_controls);
         let started_at = Instant::now();
-        glib::timeout_add_local(QUIT_POLL_INTERVAL, move || match completion.try_recv() {
-            Ok(result) => {
-                if let Err(error) = result {
-                    warn!(%error, "could not finish saving settings and storage");
-                    if resetting {
-                        storage_reset.replace(Some(Err(error)));
+        let mut warned = false;
+        let mut result = None;
+        glib::timeout_add_local(QUIT_POLL_INTERVAL, move || {
+            // The hold keeps the main loop alive even if the last window is
+            // unmapped by the window manager while shutdown is in progress.
+            let _hold = &hold;
+            if result.is_none() {
+                result = match completion.try_recv() {
+                    Ok(result) => Some(result),
+                    Err(TryRecvError::Disconnected) => {
+                        Some(Err("Rufin could not finish closing its storage".into()))
                     }
+                    Err(TryRecvError::Empty) => {
+                        match pending_quit_action(
+                            started_at.elapsed(),
+                            resetting,
+                            cfg!(target_os = "windows"),
+                            warned,
+                        ) {
+                            PendingQuitAction::Wait => {}
+                            PendingQuitAction::ReportSlow => {
+                                warned = true;
+                                warn!(
+                                    elapsed_ms = started_at.elapsed().as_millis(),
+                                    "shutdown still saving; waiting for the storage worker"
+                                );
+                            }
+                            PendingQuitAction::LegacyDeadline => {
+                                warn!("playback shutdown did not finish before the quit deadline");
+                                application.quit();
+                                return glib::ControlFlow::Break;
+                            }
+                        }
+                        return glib::ControlFlow::Continue;
+                    }
+                };
+            }
+
+            #[cfg(target_os = "windows")]
+            if !media_controls.shutdown_complete() {
+                if started_at.elapsed() < QUIT_TIMEOUT {
+                    return glib::ControlFlow::Continue;
                 }
+                // The native media session has no user data to persist, so
+                // do not let an unresponsive WinRT action prevent exit after
+                // the data worker has already returned.
+                warn!("Windows media shutdown did not finish before its grace deadline");
+            }
+
+            if let Some(Err(error)) = result.take() {
+                warn!(%error, "could not finish saving settings and storage");
+                if resetting {
+                    storage_reset.replace(Some(Err(error)));
+                }
+            } else {
                 info!(
                     elapsed_ms = started_at.elapsed().as_millis(),
                     "playback shutdown finished"
                 );
-                application.quit();
-                glib::ControlFlow::Break
             }
-            Err(TryRecvError::Disconnected) => {
-                if resetting {
-                    storage_reset.replace(Some(Err(
-                        "Rufin could not finish closing its storage".into()
-                    )));
-                }
-                warn!(
-                    elapsed_ms = started_at.elapsed().as_millis(),
-                    "playback shutdown worker stopped before reporting completion"
-                );
-                application.quit();
-                glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) if !resetting && started_at.elapsed() >= QUIT_TIMEOUT => {
-                warn!(
-                    elapsed_ms = started_at.elapsed().as_millis(),
-                    "playback shutdown did not finish before the quit deadline"
-                );
-                application.quit();
-                glib::ControlFlow::Break
-            }
-            Err(TryRecvError::Empty) => glib::ControlFlow::Continue,
+            application.quit();
+            glib::ControlFlow::Break
         });
     }
 
@@ -275,6 +365,9 @@ impl Shell {
 
     /// Keeps the computer awake while music plays, as the session counts playback as idle.
     pub(crate) fn update_suspend_inhibit(&self, player: &PlaybackView) {
+        if cfg!(target_os = "windows") && self.quitting.get() {
+            return;
+        }
         let playing = matches!(
             player.transport.effective_state(),
             TransportStatus::Resolving | TransportStatus::Buffering | TransportStatus::Playing
@@ -1042,6 +1135,25 @@ pub(crate) fn present_initial_window(shell: &Rc<Shell>, force_visible: bool) {
 #[cfg(test)]
 mod tests {
     use super::close_should_hide;
+
+    #[test]
+    fn freequency_clean_shutdown_windows_waits_for_storage_without_early_exit() {
+        use super::{PendingQuitAction as Action, pending_quit_action};
+        let deadline = super::QUIT_TIMEOUT;
+        assert_eq!(pending_quit_action(deadline / 2, false, true, false), Action::Wait);
+        assert_eq!(pending_quit_action(deadline, false, true, false), Action::ReportSlow);
+        assert_eq!(pending_quit_action(deadline * 3, false, true, true), Action::Wait);
+        assert_eq!(pending_quit_action(deadline, true, true, false), Action::ReportSlow);
+    }
+
+    #[test]
+    fn freequency_clean_shutdown_preserves_non_windows_reset_and_deadline_policy() {
+        use super::{PendingQuitAction as Action, pending_quit_action};
+        let deadline = super::QUIT_TIMEOUT;
+        assert_eq!(pending_quit_action(deadline, true, false, false), Action::ReportSlow);
+        assert_eq!(pending_quit_action(deadline * 2, true, false, true), Action::Wait);
+        assert_eq!(pending_quit_action(deadline, false, false, false), Action::LegacyDeadline);
+    }
 
     #[test]
     fn freequency_minimize_to_tray_replacement_only_cleans_up_on_native_minimize() {

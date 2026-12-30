@@ -124,7 +124,7 @@ pub fn claim_gui_instance(
             return Ok(None);
         }
         if started.elapsed() >= timeout {
-            return Err("FREEQUENCY is already starting or running; use its tray icon.".into());
+            return Err("FREEQUENCY is already starting, running or closing; use its taskbar button or wait for it to close.".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     }

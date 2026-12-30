@@ -229,6 +229,7 @@ async fn published_queue_snapshot(
             .unwrap();
         tokio::task::spawn_blocking(move || done.recv().unwrap())
             .await
+            .unwrap()
             .unwrap();
         return owner.catalog.restore_queue(false).await.unwrap();
     }
@@ -255,6 +256,45 @@ fn replace_queue(owner: &PlaybackOwner, prefix: &str, count: usize) {
         crate::playback::QueuePlacement::Now,
     ));
     owner.active().unwrap().page_entries(0, 0).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_clean_shutdown_reports_queue_flush_failure() {
+    let (_directory, catalog, mut sequence, owner, _commands, _mailbox, _inbox) =
+        seeded(Vec::new()).await;
+    let entries = catalog
+        .queue_entries(
+            library::QueueLoad::media_uris(
+                ["https://example.test/shutdown-pending".to_string()],
+                playback::QueueProvenance::Manual,
+            ),
+            None,
+        )
+        .await
+        .unwrap();
+    sequence.add_page(
+        crate::playback::commands::QueueBatch {
+            entries: entries.entries,
+            rows: Vec::new(),
+            current_index: 0,
+            shuffle: None,
+        },
+        library::QueueReorderTarget::End,
+        false,
+    );
+
+    // Simulate the storage having failed before the final flush. The worker
+    // must not acknowledge a successful save of this pending update.
+    catalog.clone().close().await.unwrap();
+    *owner.pending_queue.lock() = sequence.take_persistence();
+    assert!(owner.pending_queue.lock().is_some());
+    let (reply, done) = mpsc::sync_channel(1);
+    owner.store_sender.send(PlaybackStoreWork::Flush(reply)).await.unwrap();
+    let result = tokio::task::spawn_blocking(move || done.recv_timeout(Duration::from_secs(5)))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(result.is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

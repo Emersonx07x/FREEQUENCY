@@ -202,7 +202,7 @@ pub struct PlaybackOwner {
 enum PlaybackStoreWork {
     /// A listen and the track it was of; a song a radio station announced has none.
     Activity(Option<library::TrackKey>, Box<ListenWrite>),
-    Flush(std::sync::mpsc::SyncSender<()>),
+    Flush(std::sync::mpsc::SyncSender<Result<(), String>>),
     Output {
         volume: f64,
         muted: bool,
@@ -753,12 +753,14 @@ impl PlaybackOwner {
             }
             PlaybackStoreWork::Activity(key, activity) => self.store_activity(key, *activity).await,
             PlaybackStoreWork::Flush(reply) => {
-                if let Err(error) =
-                    save_pending_queue(&self.catalog, &self.pending_queue, failed_queue_save).await
-                {
+                let result =
+                    save_pending_queue(&self.catalog, &self.pending_queue, failed_queue_save)
+                        .await
+                        .map_err(|error| error.to_string());
+                if let Err(error) = &result {
                     warn!(%error, "could not persist Queue");
                 }
-                let _ = reply.send(());
+                let _ = reply.send(result);
             }
             PlaybackStoreWork::Output {
                 volume,
@@ -2101,24 +2103,36 @@ impl PlaybackOwner {
         self.select_output(output, cancelled)
     }
     pub fn shutdown(&self) {
+        if let Err(error) = self.shutdown_checked() {
+            warn!(%error, "could not complete playback shutdown");
+        }
+    }
+
+    pub(crate) fn shutdown_checked(&self) -> Result<(), String> {
+        // Preview owns a separate backend. Stop it on the shutdown worker
+        // rather than in GTK's final callback after the main player closes.
+        self.stop_preview();
         if let Some(receiver) = self.rufin.lock().take() {
             receiver.cancel();
         }
         if let Some(plex) = self.plex.lock().take() {
             plex.cancel();
         }
-        if let Some(active) = self.active() {
-            let _ = active.shutdown();
-        }
+        let stopped = self.active().map_or(Ok(()), |active| {
+            active.shutdown().map_err(|error| error.to_string())
+        });
         let (reply, done) = std::sync::mpsc::sync_channel(0);
-        if self
-            .store_sender
-            .try_send(PlaybackStoreWork::Flush(reply))
-            .is_ok()
-        {
-            let _ = done.recv();
-        }
+        let flushed = match self.store_sender.try_send(PlaybackStoreWork::Flush(reply)) {
+            Ok(()) => done
+                .recv()
+                .map_err(|error| error.to_string())
+                .and_then(|result| result),
+            Err(error) => Err(error.to_string()),
+        };
         self.take_active();
+        // Both operations ran; report failures instead of treating them as a
+        // successful flush (especially before an update or storage reset).
+        stopped.and(flushed)
     }
 }
 

@@ -763,12 +763,15 @@ mod windows {
     };
     use windows::System::{DispatcherQueue, DispatcherQueueController, DispatcherQueueHandler};
     use windows::core::HSTRING;
+    use windows_future::{AsyncStatus, IAsyncAction};
 
     pub struct MediaControls {
         manager: Option<WindowsMediaManager>,
         transport: Arc<rufin_core::playback::PlaybackOwner>,
         thumb_bar: RefCell<Option<ThumbBar>>,
         thumb_buttons: Cell<thumbbar::Shown>,
+        closing: Rc<Cell<bool>>,
+        shutdown_action: RefCell<Option<IAsyncAction>>,
     }
 
     impl MediaControls {
@@ -784,12 +787,17 @@ mod windows {
                     None
                 }
             };
+            let closing = Rc::new(Cell::new(false));
             if let Some(events) = manager
                 .as_ref()
                 .and_then(WindowsMediaManager::take_event_rx)
             {
                 let transport = Arc::clone(&transport);
+                let closing = Rc::clone(&closing);
                 glib::timeout_add_local(Duration::from_millis(100), move || {
+                    if closing.get() {
+                        return glib::ControlFlow::Break;
+                    }
                     loop {
                         match events.try_recv() {
                             Ok(event) => apply_media_event(&transport, event),
@@ -804,11 +812,16 @@ mod windows {
                 transport,
                 thumb_bar: RefCell::new(None),
                 thumb_buttons: Cell::new(thumbbar::Shown::default()),
+                closing,
+                shutdown_action: RefCell::new(None),
             })
         }
 
         /// Puts previous, play/pause and next under `window`'s taskbar thumbnail.
         pub fn attach_window(&self, window: *mut c_void) {
+            if self.closing.get() {
+                return;
+            }
             self.thumb_bar.replace(None);
             match ThumbBar::install(
                 window,
@@ -835,6 +848,9 @@ mod windows {
             _lyrics: Option<String>,
             _discontinuity: Option<PositionDiscontinuity>,
         ) {
+            if self.closing.get() {
+                return;
+            }
             let state = windows_media_state(playback, art_url);
             let buttons = state
                 .as_ref()
@@ -861,6 +877,9 @@ mod windows {
             position_millis: Option<u64>,
             _discontinuity: Option<PositionDiscontinuity>,
         ) {
+            if self.closing.get() {
+                return;
+            }
             let Some(manager) = &self.manager else {
                 return;
             };
@@ -870,6 +889,40 @@ mod windows {
                 manager.update(None);
             }
         }
+
+        /// Stop accepting native commands and release the HWND subclass before
+        /// playback and the GTK window are torn down. Never wait on WinRT here:
+        /// this is the main thread that still needs to dispatch Windows messages.
+        pub fn begin_shutdown(&self) {
+            if self.closing.replace(true) {
+                return;
+            }
+            drop(self.thumb_bar.replace(None));
+            if let Some(manager) = &self.manager {
+                drop(self.shutdown_action.replace(manager.begin_shutdown()));
+            }
+        }
+
+        /// Called by the existing GTK quit poll. GetResults is only called
+        /// after the native operation has left Started.
+        pub fn shutdown_complete(&self) -> bool {
+            poll_shutdown_action(&mut self.shutdown_action.borrow_mut())
+        }
+    }
+
+    fn poll_shutdown_action(action: &mut Option<IAsyncAction>) -> bool {
+        let Some(pending) = action.as_ref() else { return true };
+        match pending.Status() {
+            Ok(status) if status == AsyncStatus::Started => return false,
+            Ok(_) => {
+                if let Err(error) = pending.GetResults() {
+                    warn!(%error, "Windows media shutdown did not complete successfully");
+                }
+            }
+            Err(error) => warn!(%error, "could not inspect Windows media shutdown"),
+        }
+        drop(action.take());
+        true
     }
 
     fn apply_media_event(
@@ -977,6 +1030,7 @@ mod windows {
         queue: DispatcherQueue,
         context: Arc<Mutex<Option<WindowsMediaContext>>>,
         event_rx: Mutex<Option<Receiver<WindowsMediaEvent>>>,
+        shutdown_requested: Cell<bool>,
     }
 
     struct WindowsMediaContext {
@@ -1017,6 +1071,7 @@ mod windows {
                 queue,
                 context,
                 event_rx: parking_lot::Mutex::new(Some(event_rx)),
+                shutdown_requested: Cell::new(false),
             })
         }
 
@@ -1061,28 +1116,34 @@ mod windows {
             }
         }
 
-        fn shut_down(&mut self) {
+        fn begin_shutdown(&self) -> Option<IAsyncAction> {
+            if self.shutdown_requested.replace(true) {
+                return None;
+            }
             let context = Arc::clone(&self.context);
-            if let Err(error) = self.queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
+            match self.queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
                 context.lock().take();
                 Ok(())
             })) {
-                warn!(%error, "failed to clear Windows media controls");
+                Ok(true) => {}
+                Ok(false) => warn!("Windows rejected media-control cleanup"),
+                Err(error) => warn!(%error, "failed to clear Windows media controls"),
             }
             match self.controller.ShutdownQueueAsync() {
-                Ok(shutdown) => {
-                    if let Err(error) = shutdown.join() {
-                        warn!(%error, "failed to stop the Windows media thread");
-                    }
+                Ok(shutdown) => Some(shutdown),
+                Err(error) => {
+                    warn!(%error, "failed to stop the Windows media thread");
+                    None
                 }
-                Err(error) => warn!(%error, "failed to stop the Windows media thread"),
             }
         }
     }
 
     impl Drop for WindowsMediaManager {
         fn drop(&mut self) {
-            self.shut_down();
+            // Fallback only (e.g. a startup error). Managed GTK shutdown polls
+            // the action while the message loop is still running.
+            let _ = self.begin_shutdown();
         }
     }
 
@@ -1325,6 +1386,14 @@ mod windows {
         use super::{
             QueueRepeatMode, repeat_mode_from_windows, repeat_mode_to_windows, windows_time,
         };
+
+        #[test]
+        fn freequency_clean_shutdown_consumes_completed_native_action_once() {
+            let mut action = Some(super::IAsyncAction::ready(Ok(())));
+            assert!(super::poll_shutdown_action(&mut action));
+            assert!(action.is_none());
+            assert!(super::poll_shutdown_action(&mut action));
+        }
 
         #[test]
         fn repeat_mapping_round_trips() {

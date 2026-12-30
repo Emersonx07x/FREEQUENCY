@@ -42,6 +42,26 @@ fn main() -> ExitCode {
         }
         None => false,
     };
+    // The Windows GUI owns its profile before even opening startup settings:
+    // loading an old profile can write migrations. Keep the guard through
+    // runtime shutdown. A GUI language relaunch starts its child without
+    // waiting for it, then this process returns and releases the guard.
+    #[cfg(windows)]
+    let _gui_instance = if headless {
+        None
+    } else {
+        match cli::claim_gui_instance(
+            &env::args_os().skip(1).collect::<Vec<_>>(),
+            updated_restart,
+        ) {
+            Ok(Some(instance)) => Some(instance),
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(error) => {
+                let _ = writeln!(io::stderr().lock(), "{error}");
+                return ExitCode::FAILURE;
+            }
+        }
+    };
     let settings = app::startup_settings(&paths::roots());
     let language = localization::process_locale(&settings.load().ui.appearance.language)
         .filter(|language| env::var("LANGUAGE").ok().as_deref() != Some(language.as_str()));
@@ -63,21 +83,6 @@ fn main() -> ExitCode {
         let _desktop_platform = desktop_integration::Platform::initialize();
         return rufin_controller::run(env::args_os().skip(2));
     }
-    // The GUI's startup guard spans the whole runtime, not only database open.
-    // Keep it after the language relaunch and updater handshake so a child can
-    // acquire it, and out of headless/CLI worker paths.
-    #[cfg(windows)]
-    let _gui_instance = match cli::claim_gui_instance(
-        &env::args_os().skip(1).collect::<Vec<_>>(),
-        updated_restart,
-    ) {
-        Ok(Some(instance)) => instance,
-        Ok(None) => return ExitCode::SUCCESS,
-        Err(error) => {
-            let _ = writeln!(io::stderr().lock(), "{error}");
-            return ExitCode::FAILURE;
-        }
-    };
     if let Err(error) = localization::initialize() {
         let _ = writeln!(io::stderr().lock(), "Could not initialize gettext: {error}");
     }
