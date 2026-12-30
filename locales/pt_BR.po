@@ -7666,9 +7666,6 @@ msgstr "Não foi possível salvar a imagem do artista"
 #~ msgid "Restore player layout"
 #~ msgstr "Restaurar layout do player"
 
-#~ msgid "Sidebar"
-#~ msgstr "Barra lateral"
-
 #~ msgid "Switch pane"
 #~ msgstr "Alternar painel"
 
@@ -7853,9 +7850,6 @@ msgstr "Não foi possível salvar a imagem do artista"
 
 #~ msgid "While your library loads"
 #~ msgstr "Carregando biblioteca"
-
-#~ msgid "Troubleshooting"
-#~ msgstr "Solução de problemas"
 
 #~ msgid "Save action saves the lyrics directly to your source"
 #~ msgstr "A ação de salvar grava as letras diretamente na sua fonte"

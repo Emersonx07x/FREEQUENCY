@@ -1264,3 +1264,17 @@ uma causa única comprovada no Windows.
   atualizador/Vinil, BUG-050-011 e homologação permanecem pendentes.
 - GitHub não confirmou a branch 0.6.0-dev ou o commit CP32-J1. Não
   sobrescrever remoto; usar bundle completo para recuperar histórico.
+
+### CP32-J3 — correção do catálogo no primeiro gate Windows
+
+- CP32-J2 sincronizado integralmente em freequency-0.6.0-dev, commit
+  8ac2c115bdd6e7187c733f41e9791c318dcf8866.
+- CI #18 (52700659802): fonte e ambiente UCRT64 aprovados; msgfmt
+  interrompeu o gate por duas entradas obsoletas duplicadas (Sidebar e
+  Troubleshooting). Rust não executado; instalador não gerado.
+- Remover somente as duas entradas obsoletas, conservar suas traduções
+  ativas e adicionar verificação estática de colisões com entradas
+  históricas, incluindo contexto. Ambos os casos reproduzidos no teste
+  negativo. 109 grupos estáticos, 16 legados e validação de fonte passaram.
+- Sem mudança de escopo, código do player, DSP ou workflow. Msgfmt,
+  regressões Rust, geração/lint e homologação dependem da execução nativa.

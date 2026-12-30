@@ -93,6 +93,19 @@ def catalog(path):
 
 pt = catalog("locales/pt_BR.po")
 template = catalog("locales/rufin.pot")
+# GNU gettext rejects an obsolete entry sharing a key with an active entry.
+# Check the obsolete keys too, without treating obsolete translations as live.
+obsolete = set()
+for block in read("locales/pt_BR.po").split("\n\n"):
+    historical = "\n".join(line[3:] for line in block.splitlines() if line.startswith("#~ "))
+    key = field(historical, "msgid")
+    if key is None:
+        continue
+    ident = (field(historical, "msgctxt"), key)
+    assert ident not in pt, f"Obsolete PO key conflicts with active entry: {ident}"
+    assert ident not in obsolete, f"Duplicate obsolete PO key: {ident}"
+    obsolete.add(ident)
+
 assert set(pt) == set(template), (
     "Missing PT-BR entries", set(template) - set(pt), "Extra PT-BR entries", set(pt) - set(template)
 )
