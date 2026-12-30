@@ -34,3 +34,6 @@ android/*.jks
 android/*.keystore
 android/build/
 android/app/build/
+
+# FREEQUENCY local installer outputs and temporary packaging directories
+/dist/

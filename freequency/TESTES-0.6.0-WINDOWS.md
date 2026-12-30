@@ -884,3 +884,10 @@ pendentes nesta etapa.
 - [ ] Trocar fonte/raiz com página de pasta aberta: nova raiz, sem reaproveitar caminho ou token de leitura antigo. Atalho físico de outra fonte/raiz não navega, indica seleção original; mesmo ID em escopos diferentes não fica destacado.
 - [ ] Repetir em raiz local selecionada, biblioteca Local integral e WebDAV/SMB quando disponíveis. Caminho externo, raiz irmã com prefixo semelhante e segmentos de traversal não ampliam a seleção, mesmo com fallback offline; fonte/plugin de identificadores opacos não recebe regra de caminho nativo.
 - [ ] Executar os testes Rust freequency_folder_shortcut_ e freequency_folder_web_navigation_ no gate Windows e testar em navegador real; três testes puros JS do escopo foram aprovados com Node, mas não substituem integração nativa/DOM.
+
+### CP32-J2 — gate local de compilação e integridade do instalador (pendente Windows)
+
+- [ ] Em checkout limpo do commit escolhido, executar Compilar-Windows.cmd (ou build-windows.sh --install-deps --verify). Conferir validação de fonte, catálogo PT-BR, regressões Rust e auditoria antes de CMake; confirmar commit antes/depois e SHA-256 do instalador. Uma árvore modificada ou checkout sem commit deve bloquear o modo verificado.
+- [ ] Repetir com um instalador anterior em dist/ e provocar falha controlada no gate/empacotamento. O arquivo anterior e checksum não devem ser substituídos por etapa malsucedida; saída nova deve vir do diretório temporário explícito, independentemente do cache CMake. Verificar limpeza após erro e hash do arquivo efetivamente entregue.
+- [ ] Distinguir --compile-only (inclusive ZIP de fontes sem Git) e gate completo; a compilação simples não é homologação. GitHub Actions continua exigindo o gate de regressões no mesmo commit; verificar download e SHA-256, instalar em perfil de teste separado, executar toda a matriz e estabilidade prolongada.
+- [ ] Testes isolados do fluxo (Python, stubs somente para ferramentas de compilação) aprovados no Linux; não equivalem a build nativo, NSIS, teste GTK ou homologação.

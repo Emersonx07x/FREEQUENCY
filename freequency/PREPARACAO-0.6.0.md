@@ -1246,3 +1246,21 @@ uma causa única comprovada no Windows.
 - Próximo: integração restante do escopo congelado e gate Windows.
   A consulta GitHub retorna histórico antigo, não confirma branch/commit
   local; não publicar nem substituir referências remotas sem sincronização.
+
+### CP32-J2 — eliminar riscos do fluxo local de compilação
+
+- Compilar-Windows.cmd usa --verify por padrão; valida fonte, catálogo,
+  regressões Rust e dependências antes de empacotar. Exige checkout Git
+  limpo e confere commit/estado antes e depois das etapas. Compilação
+  simples continua explícita (--compile-only), inclusive para ZIP fonte.
+- CMake recebe diretório de saída temporário novo por argumento de cache
+  explícito. Exige instalador recém-gerado e não vazio, calcula/confere
+  SHA-256 antes da promoção e conserva a saída anterior em falhas do gate
+  ou empacotamento. dist/ ignorado pelo Git. README corrigido para 0.6.0
+  e gate obrigatório da CI. Nenhuma alteração de app, Cargo ou workflow.
+- Teste isolado do fluxo: 5 cenários passaram no Linux (gate, falha,
+  mudança de fonte, presença de instalador antigo e checkout sujo); stubs
+  não são build. Windows UCRT64, geração/lint, regressões Rust,
+  atualizador/Vinil, BUG-050-011 e homologação permanecem pendentes.
+- GitHub não confirmou a branch 0.6.0-dev ou o commit CP32-J1. Não
+  sobrescrever remoto; usar bundle completo para recuperar histórico.

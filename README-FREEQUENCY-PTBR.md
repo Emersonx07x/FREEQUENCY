@@ -83,18 +83,20 @@ Português brasileiro já faz parte dos catálogos de idioma do Rufin. O Windows
 - Rust 1.96+, CMake 3.25+, GTK 4.20+, libadwaita 1.9+, GStreamer 1.26+. A lista é a exigida pela revisão de origem.
 
 ### Método A — computador próprio, sem ambiente anterior
-1. Extraia o ZIP para uma pasta curta, por exemplo C:\FREEQUENCY.
+1. Clone o repositório ou recupere o bundle Git do checkpoint em uma pasta curta, por exemplo C:\FREEQUENCY. Confira o commit e preserve os backups. Um ZIP apenas de fontes permite compilação simples, mas não identifica um commit para o gate.
 2. Instale MSYS2 pelo site oficial. Abra o terminal **MSYS2 UCRT64**.
 3. Execute `pacman -Syu`. Se for instruído a fechar o terminal, reabra UCRT64 e execute `pacman -Syu` novamente até o ambiente estar atualizado.
-4. No Windows, dê duplo clique em `Compilar-Windows.cmd`. Ele usa MSYS2 no caminho padrão e solicita a instalação das dependências faltantes.
+4. No Windows, dê duplo clique em `Compilar-Windows.cmd`. Ele instala dependências faltantes e executa o gate local (fonte, catálogo PT-BR, regressões Rust e auditoria de dependências) antes de empacotar, em checkout limpo.
 5. Alternativamente, no terminal UCRT64:
 
    ```bash
    cd /c/FREEQUENCY
-   bash scripts/freequency/build-windows.sh --install-deps
+   bash scripts/freequency/build-windows.sh --install-deps --verify
    ```
 
-6. Após a compilação, encontre o arquivo `dist/FREEQUENCY-0.3.0-setup.exe`. Para ARM64 o nome termina em `-arm64-setup.exe`.
+6. Após o gate e a compilação, encontre `dist/FREEQUENCY-0.6.0-setup.exe` e o respectivo arquivo `.sha256`. Para ARM64 o nome termina em `-arm64-setup.exe`. Um instalador anterior não é substituído se uma etapa falhar. Os testes manuais Windows continuam obrigatórios.
+
+Para compilação simples sem gate (por exemplo, um ZIP de fontes sem histórico Git), execute `Compilar-Windows.cmd --compile-only` ou omita `--verify` no script. O resultado não está homologado.
 
 O tempo da primeira compilação depende muito da máquina, da rede e da disponibilidade de versões no MSYS2. O instalador é **não assinado**: não contorne alertas do Windows se a origem de um executável for desconhecida. Compile do código-fonte confiável, confira logs e examine o instalador antes de executá-lo.
 
@@ -102,7 +104,7 @@ O tempo da primeira compilação depende muito da máquina, da rede e da disponi
 1. Crie um repositório **privado** na sua conta do GitHub, se desejar.
 2. Envie o conteúdo da pasta extraída, incluindo arquivos ocultos e `.github/workflows/freequency-windows.yml`. Não envie sua biblioteca musical nem credenciais.
 3. Abra **Actions → FREEQUENCY - Windows x64 → Run workflow**. Dependendo da conta, será necessário habilitar GitHub Actions. A compilação usa o runner Windows do GitHub e pode consumir a cota do plano.
-4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-Windows-x64** na página do run. Extraia o instalador e o arquivo de checksum SHA-256. Para executar também os testes Rust selecionados, marque a opção de testes de regressão ao iniciar o workflow.
+4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-0.6.0-dev-Windows-x64** na página do run. Extraia o instalador e o arquivo de checksum SHA-256. O job de regressões é obrigatório e o instalador só é compilado se o gate do mesmo commit passar.
 
 O fluxo é somente manual; as automações upstream foram arquivadas em `freequency/upstream-ci/` para referência e não executam. Não há assinatura de código nem publicação automática. Nenhum repositório foi criado ou publicado por esta entrega.
 

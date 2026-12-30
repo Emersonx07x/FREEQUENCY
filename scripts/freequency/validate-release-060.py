@@ -2737,3 +2737,21 @@ assert "freequency_folder_shortcut_rejects_paths_outside_selected_root" in folde
 assert "run_filter web freequency_folder_web_navigation_" in folder_runner
 assert "freequency_folder_web_navigation_preserves_typed_root_and_scope" in folder_page
 print("PASS: CP32-J1 typed web folder routes and scoped folder navigation/pins; native checks pending.")
+
+# CP32-J2: local verified builds match CI gates and cannot accept stale installers.
+local_builder = read("scripts/freequency/build-windows.sh")
+assert "check_candidate()" in local_builder and "git status --porcelain --untracked-files=normal" in local_builder
+assert 'set "VERIFY=--verify"' in read("Compilar-Windows.cmd")
+assert "--compile-only" in read("Compilar-Windows.cmd")
+gate_start = local_builder.index("python3 scripts/freequency/validate-source.py")
+gate_end = local_builder.index("time cmake --preset")
+for gate in ("validate-stage-030.py", "validate-release-060.py", "msgfmt --check --check-format",
+             "bash scripts/freequency/test-release-windows.sh", "bash scripts/freequency/audit-windows-dependencies.sh"):
+    assert gate_start < local_builder.index(gate, gate_start) < gate_end
+assert 'mktemp -d "$ROOT/dist/.build-XXXXXX"' in local_builder
+assert '"-DRUFIN_ARTIFACT_DIR:PATH=$RUFIN_ARTIFACT_ROOT"' in local_builder
+assert local_builder.index('[[ -s "$stage/$name" ]]') < local_builder.index('mv -f -- "$stage/$name"')
+assert local_builder.index('sha256sum -c "$name.sha256"') < local_builder.index('mv -f -- "$stage/$name"')
+assert "/dist/" in read(".gitignore")
+assert "test_existing_installer_does_not_count_as_new_output" in read("scripts/freequency/test-build-windows-flow.py")
+print("PASS: CP32-J2 local same-commit gate and isolated fresh installer output; native build pending.")
