@@ -301,6 +301,7 @@ impl LyricsPane {
         current_track: Option<&str>,
         settings: &rufin_core::settings::Settings,
         writable: bool,
+        metadata_edit: bool,
         offset: i64,
         radio: Option<rufin_core::stations::RadioNowPlaying>,
         artwork: &Rc<crate::widgets::artwork::ArtworkState>,
@@ -343,7 +344,13 @@ impl LyricsPane {
             (tr("Nothing playing"), false)
         };
         self.set_save_action(&tr("Save Lyrics"), available);
-        self.set_edit_action(available && writable);
+        let exact_target = current_media.filter(|id| Some(*id) == media_id).cloned();
+        if *self.edit_target.borrow() != exact_target {
+            self.edit_button.popdown();
+            self.edit_target.replace(exact_target);
+        }
+        self.set_edit_action(available && writable && self.edit_target.borrow().is_some());
+        self.metadata_edit_button.set_visible(metadata_edit);
         self.set_search_action(&search_label, search_enabled);
         self.set_clear_auto_search_action(
             &tr("Clear fetched lyrics for this track"),
@@ -414,7 +421,10 @@ pub struct LyricsPane {
     save_button: gtk::Button,
     clear_auto_search_button: gtk::Button,
     search_button: gtk::Button,
-    edit_button: gtk::Button,
+    edit_button: gtk::MenuButton,
+    metadata_edit_button: gtk::Button,
+    timing_edit_button: gtk::Button,
+    edit_target: Rc<RefCell<Option<playback::CurrentMediaId>>>,
     settings_button: gtk::Button,
     top_controls: gtk::Box,
     offset_button: gtk::Button,
@@ -595,7 +605,7 @@ impl LyricsPane {
             save_button: gtk::Button,
             clear_auto_search_button: gtk::Button,
             search_button: gtk::Button,
-            edit_button: gtk::Button,
+            edit_button: gtk::MenuButton,
             settings_button: gtk::Button,
             top_controls: gtk::Box,
             offset_button: gtk::Button,
@@ -609,6 +619,15 @@ impl LyricsPane {
             sync_cancel_button: gtk::Button,
             sync_done_button: gtk::Button,
         });
+        let edit_menu = gtk::Popover::new();
+        let edit_options = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let metadata_edit_button = gtk::Button::with_label(&tr("Lyrics Editor 2.0"));
+        metadata_edit_button.set_visible(false);
+        let timing_edit_button = gtk::Button::with_label(&tr("Synchronization editor"));
+        edit_options.append(&metadata_edit_button);
+        edit_options.append(&timing_edit_button);
+        edit_menu.set_child(Some(&edit_options));
+        edit_button.set_popover(Some(&edit_menu));
         let edit_label = tr("Edit lyrics");
         edit_button.set_tooltip_text(Some(&edit_label));
         edit_button.update_property(&[gtk::accessible::Property::Label(&edit_label)]);
@@ -638,6 +657,9 @@ impl LyricsPane {
             clear_auto_search_button,
             search_button,
             edit_button,
+            metadata_edit_button,
+            timing_edit_button,
+            edit_target: Rc::new(RefCell::new(None)),
             settings_button,
             top_controls,
             offset_button,
@@ -836,6 +858,7 @@ impl LyricsPane {
                 };
                 if narrow && edit.parent().as_ref() == Some(tools.upcast_ref()) {
                     let focused = edit.has_focus();
+                    edit.popdown();
                     tools.remove(&edit);
                     overflow.prepend(&edit);
                     if focused {
@@ -843,6 +866,7 @@ impl LyricsPane {
                     }
                 } else if !narrow && edit.parent().as_ref() == Some(overflow.upcast_ref()) {
                     let focused = edit.has_focus();
+                    edit.popdown();
                     overflow.remove(&edit);
                     tools.insert_child_after(&edit, Some(&search));
                     if focused {
@@ -898,7 +922,23 @@ impl LyricsPane {
     }
 
     pub fn connect_edit_clicked(&self, edit: impl Fn() + 'static) {
-        self.edit_button.connect_clicked(move |_| edit());
+        let menu = self.edit_button.downgrade();
+        self.timing_edit_button.connect_clicked(move |_| {
+            if let Some(menu) = menu.upgrade() {
+                menu.popdown();
+            }
+            edit();
+        });
+    }
+
+    pub fn connect_metadata_edit_clicked(&self, edit: impl Fn() + 'static) {
+        let menu = self.edit_button.downgrade();
+        self.metadata_edit_button.connect_clicked(move |_| {
+            if let Some(menu) = menu.upgrade() {
+                menu.popdown();
+            }
+            edit();
+        });
     }
 
     pub fn connect_save_clicked(&self, save: impl Fn() + 'static) {

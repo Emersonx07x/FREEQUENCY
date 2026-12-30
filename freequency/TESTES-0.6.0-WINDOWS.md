@@ -786,3 +786,23 @@ pendentes nesta etapa.
 - Filtros adicionais preparados: `freequency_radio_queue_` e
   `freequency_radio_page_`. Verificações estáticas não substituem testes
   Rust/GTK/Windows; nenhuma compilação iniciada.
+
+### CP32-H3I — Acesso ao Lyrics Editor 2.0 e transporte protegido (pendente Windows)
+- [ ] Faixa local com letra persistida (LRC/TXT/embutida/pareada), painel direito
+      e tela cheia: menu Editar letras abre o mesmo editor de metadados na aba
+      Letras; conferir título/alvo, conteúdo original e tradução, sem salvar
+      automaticamente. Editor de sincronização herdado continua acessível.
+- [ ] Letra externa ainda não persistida, rádio, CUE e fonte sem acesso de
+      escrita: não oferecer entrada integrada incompatível; preservar editor
+      herdado conforme capacidade, busca, leitura e entrada por metadados.
+- [ ] Trocar faixa ou repetir a mesma URI com novo run enquanto o menu estiver
+      aberto; impedir alvo obsoleto. Testar menu estreito/More, foco, DPI
+      100/125/150/200%, laterais recolhidas e tela cheia.
+- [ ] Aba Sincronização: Reproduzir/Pausar somente na faixa exata, com saída
+      local, reprodução/pausa e seek válido. Troca de faixa, repetição, mudança
+      concorrente de intenção, rádio, buffer, fim, sala e saída remota devem
+      inibir comando obsoleto. Abrir/fechar editor sem alterar transporte.
+- [ ] Testar escopo em lote, cancelar/salvar, publicação após Save, preservar
+      letra/offset/tradução e fila; comparar bytes, tocar e ouvir áudio real.
+      Verificar marcação temporal, exportação H3H e gates anteriores. Não
+      marcar homologado sem build e execução nativos.

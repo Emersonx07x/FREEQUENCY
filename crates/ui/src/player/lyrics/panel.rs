@@ -21,6 +21,22 @@ use std::rc::Rc;
 use std::time::Duration;
 use tracing::debug;
 
+// Only enter the shared editor when it can read the persisted local baseline.
+fn shared_lyrics_target(current: &playback::CurrentMedia, projection: &CurrentLyrics, writable: bool) -> Option<String> {
+    let CurrentLyrics::Ready { media_id, content: Some(CurrentLyricsContent::Document { .. }), origin, .. } = projection else {
+        return None;
+    };
+    if !writable || current.live.is_some() || &current.id != media_id
+        || current.id.media_uri != current.row.track.media_uri
+        || current.row.track.access.cue_path.is_some()
+        || library::file_media_path(&current.id.media_uri).is_none()
+        || !matches!(origin, Some(rufin_core::lyrics::LyricsOrigin::Local | rufin_core::lyrics::LyricsOrigin::Native))
+    {
+        return None;
+    }
+    Some(current.id.media_uri.clone())
+}
+
 const LYRICS_SEARCH_DEBOUNCE_MILLIS: u64 = 600;
 
 fn take_dirty_lyrics_pane(dirty: &std::cell::Cell<bool>, visible: bool) -> bool {
@@ -148,6 +164,10 @@ impl PlayerUi {
         let radio = self.selected_playback().as_deref()
             .and_then(|player| player.transport.current.as_ref())
             .and_then(rufin_core::stations::now_playing);
+        let metadata_edit = self.selected_playback().as_deref()
+            .and_then(|player| player.transport.current.as_ref())
+            .and_then(|current| shared_lyrics_target(current, &projection, writable))
+            .is_some();
         let seek_shell = Rc::downgrade(self);
         pane.render_projection(
             &projection,
@@ -155,6 +175,7 @@ impl PlayerUi {
             current_track_id.as_deref(),
             &settings,
             writable,
+            metadata_edit,
             offset,
             radio,
             &shell.artwork,
@@ -214,6 +235,18 @@ impl PlayerUi {
         });
     }
 
+    pub fn present_shared_lyrics_editor(self: &Rc<Self>) {
+        let Some(shell) = self.shell() else { return; };
+        let Some(selected) = current_playback_media_id(self.selected_playback().as_deref()) else { return; };
+        let Some(view) = shell.products.playback.updates.current() else { return; };
+        let Some(current) = view.transport.current.as_ref() else { return; };
+        if current.id != selected { return; }
+        let projection = self.lyric_content.borrow().projection.borrow().clone();
+        if let Some(uri) = shared_lyrics_target(current, &projection, shell.products.lyrics.current_writable(&selected)) {
+            crate::editors::metadata::present_lyrics_metadata_dialog(&shell, uri);
+        }
+    }
+
     pub fn present_lyrics_edit_dialog(self: &Rc<Self>) {
         let Some(shell) = self.shell() else {
             return;
@@ -226,12 +259,21 @@ impl PlayerUi {
         };
         let projection = lyrics.projection.borrow();
         let CurrentLyrics::Ready {
+            media_id: projected_media,
             content: Some(CurrentLyricsContent::Document { document, .. }),
             ..
         } = &*projection
         else {
             return;
         };
+        if projected_media != &media_id
+            || !shell.products.lyrics.current_writable(&media_id)
+            || !shell.products.playback.updates.current().is_some_and(|view| {
+                view.transport.current.as_ref().is_some_and(|current| current.id == media_id)
+            })
+        {
+            return;
+        }
         let offset_millis = lyrics.offset_millis.get();
         let content = rufin_core::lyrics::lyrics_to_lrc_text(document, offset_millis);
         drop(projection);

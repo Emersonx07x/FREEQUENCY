@@ -1,7 +1,7 @@
 //! Timing edits operate on the same draft as Original, not the playing track.
 use adw::prelude::*;
 use localization::{tr, tr_with};
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{cell::{Cell, RefCell}, collections::HashSet, rc::Rc};
 use super::Editor;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -52,6 +52,8 @@ pub(super) struct TimingControls {
     page: gtk::Box,
     view: gtk::TextView,
     mark: gtk::Button,
+    play_pause: gtk::Button,
+    play_pause_expected: Rc<Cell<Option<bool>>>,
     status: gtk::Label,
     subscription: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>>,
 }
@@ -70,6 +72,22 @@ fn mark_position(editor: &Editor) -> Option<u64> {
     }
     let model = editor.model();
     editor.playback.metadata_lyrics_position(model.selected_track_uri().ok()?)
+}
+
+fn playing(editor: &Editor) -> Option<bool> {
+    if editor.busy.get() { return None; }
+    let model = editor.model();
+    editor.playback.metadata_lyrics_playing(model.selected_track_uri().ok()?)
+}
+
+fn refresh_play_pause(button: &gtk::Button, expected: &Cell<Option<bool>>, editor: &Editor) {
+    let state = playing(editor);
+    expected.set(state);
+    button.set_sensitive(state.is_some());
+    let label = if state == Some(true) { tr("Pause") } else { tr("Play") };
+    if button.label().as_deref() != Some(label.as_str()) {
+        button.set_label(&label);
+    }
 }
 
 fn timed_line(line: &str, position: u64) -> Option<String> {
@@ -99,6 +117,7 @@ fn timed_line(line: &str, position: u64) -> Option<String> {
 impl TimingControls {
     pub(super) fn refresh(&self, editor: &Editor) {
         self.mark.set_sensitive(self.view.is_editable() && mark_position(editor).is_some());
+        refresh_play_pause(&self.play_pause, &self.play_pause_expected, editor);
     }
 
     pub(super) fn connect(&self, editor: &Rc<Editor>) {
@@ -106,14 +125,17 @@ impl TimingControls {
             let editor = Rc::downgrade(editor);
             let view = self.view.downgrade();
             let mark = self.mark.downgrade();
+            let play_pause = self.play_pause.downgrade();
+            let expected = self.play_pause_expected.clone();
             move || {
-                if let (Some(editor), Some(view), Some(mark)) =
-                    (editor.upgrade(), view.upgrade(), mark.upgrade())
+                if let (Some(editor), Some(view), Some(mark), Some(play_pause)) =
+                    (editor.upgrade(), view.upgrade(), mark.upgrade(), play_pause.upgrade())
                 {
                     let allowed = view.is_editable() && mark_position(&editor).is_some();
                     if mark.is_sensitive() != allowed {
                         mark.set_sensitive(allowed);
                     }
+                    refresh_play_pause(&play_pause, &expected, &editor);
                 }
             }
         });
@@ -150,6 +172,18 @@ impl TimingControls {
             }
         });
         refresh();
+
+        let weak = Rc::downgrade(editor);
+        let expected = self.play_pause_expected.clone();
+        self.play_pause.connect_clicked(move |_| {
+            let Some(editor) = weak.upgrade() else { return; };
+            let Some(expected_playing) = expected.get() else { return; };
+            if playing(&editor) != Some(expected_playing) { return; }
+            let model = editor.model();
+            if let Ok(target) = model.selected_track_uri() {
+                editor.playback.metadata_lyrics_play_pause(target, expected_playing);
+            }
+        });
 
         let weak = Rc::downgrade(editor);
         let view = self.view.downgrade();
@@ -211,6 +245,9 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
     mark.set_sensitive(false);
     mark.set_tooltip_text(Some(&tr("Play or pause the track being edited to mark its lyrics.")));
     actions.append(&mark);
+    let play_pause = gtk::Button::with_label(&tr("Play"));
+    play_pause.set_sensitive(false);
+    actions.append(&play_pause);
     page.append(&actions);
     let status = gtk::Label::new(None);
     status.set_wrap(true);
@@ -317,7 +354,7 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
     let on_page = refresh.clone();
     tabs.connect_visible_child_name_notify(move |_| on_page());
     buffer.connect_changed(move |_| refresh());
-    TimingControls { page, view, mark, status, subscription: Rc::new(RefCell::new(None)) }
+    TimingControls { page, view, mark, play_pause, play_pause_expected: Rc::new(Cell::new(None)), status, subscription: Rc::new(RefCell::new(None)) }
 }
 
 #[cfg(test)]

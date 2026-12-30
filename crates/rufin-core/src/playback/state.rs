@@ -955,6 +955,11 @@ impl Player {
             dirty
         }
     }
+    pub(super) fn allows_metadata_lyrics_control(&self) -> bool {
+        self.external.is_none() && self.following.is_none()
+            && matches!(&self.playback_output, PlaybackOutput::Local)
+    }
+
     pub(super) fn playback_output(&self) -> &PlaybackOutput {
         &self.playback_output
     }

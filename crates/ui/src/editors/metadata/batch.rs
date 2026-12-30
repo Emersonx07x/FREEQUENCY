@@ -1,4 +1,4 @@
-use super::{MetadataView, build_editor_view, close};
+use super::{InitialPage, MetadataView, build_editor_view, close, show_initial_page};
 use crate::widgets::view_model::{RowItem, Rows, connect_row_bind};
 use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -37,8 +37,8 @@ struct BatchView {
     opening_lookup: Cell<bool>,
     switching: Cell<bool>,
     restoring_selection: Cell<bool>,
-    /// Whether the first editor shown opens on its picture, from a cover's Artwork button.
-    artwork_page: Cell<bool>,
+    /// Apply the entry page only once, never when switching targets.
+    initial_page: Cell<InitialPage>,
 }
 
 impl Drop for BatchView {
@@ -49,11 +49,11 @@ impl Drop for BatchView {
     }
 }
 
-pub fn build_batch_dialog(
+pub(super) fn build_batch_dialog(
     batch: Arc<MetadataBatch>,
     runtime: tokio::runtime::Handle,
     on_error: Rc<dyn Fn(SourceMetadataError, Rc<dyn Fn()>)>,
-    artwork_page: bool,
+    initial_page: InitialPage,
     playback: Arc<rufin_core::playback::PlaybackOwner>,
 ) -> adw::Dialog {
     let resource = "preferences/dialogs/metadata_batch.ui";
@@ -140,7 +140,7 @@ pub fn build_batch_dialog(
         opening_lookup: Cell::new(false),
         switching: Cell::new(false),
         restoring_selection: Cell::new(false),
-        artwork_page: Cell::new(artwork_page),
+        initial_page: Cell::new(initial_page),
     });
     let weak = Rc::downgrade(&view);
     let all_button = select_all.downgrade();
@@ -244,9 +244,7 @@ impl BatchView {
             self.runtime.clone(),
             self.playback.clone(),
         );
-        if self.artwork_page.take() {
-            super::artwork::show_artwork_page(&view.editor);
-        }
+        show_initial_page(&view.editor, self.initial_page.replace(InitialPage::General));
         view.editor
             .lookup
             .bind_property("sensitive", &self.lookup, "sensitive")

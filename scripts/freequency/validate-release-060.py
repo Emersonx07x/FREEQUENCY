@@ -2469,7 +2469,7 @@ assert "metadata_lyrics_target_matches(" in playback_owner
 assert "target == media_uri && target == row_uri" in playback_owner
 assert "active_run && !live && can_seek && duration > 0" in playback_owner
 assert "TransportStatus::Playing | playback::TransportStatus::Paused" in playback_owner
-mark_reader = playback_owner.split("pub fn metadata_lyrics_position(", 1)[1].split("pub(crate) fn current_media(", 1)[0]
+mark_reader = playback_owner.split("pub fn metadata_lyrics_position(", 1)[1].split("fn metadata_lyrics_local_route(", 1)[0]
 assert "self.updates.current()?" in mark_reader and "transport.position_millis.min(transport.duration_millis)" in mark_reader
 assert "seek_millis(" not in mark_reader
 assert "playback.updates.subscribe()" in timing and "self.page.connect_map(" in timing
@@ -2512,3 +2512,35 @@ for key in ("Export the unsaved draft to a new file; existing files are not over
             "The lyrics draft changed. Export it again.", "Use the .{format} filename extension.", "Lyrics exported"):
     assert pt[(None, key)][1][0]
 print("PASS: CP32-H3H lyric draft syntax header, guarded local exact-copy export and no-clobber file publication; native checks pending.")
+
+# CP32-H3I: panel entry uses one shared draft; playback controls are run guarded.
+lyrics_panel = read("crates/ui/src/player/lyrics/panel.rs")
+lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
+lyrics_search = read("crates/ui/src/player/lyrics/search.rs")
+lyrics_pane_ui = read("crates/ui/resources/player/lyrics/pane.ui")
+player_state = read("crates/rufin-core/src/playback/state.rs")
+assert 'class="GtkMenuButton" id="edit_button"' in lyrics_pane_ui
+assert "connect_metadata_edit_clicked" in lyrics_search and "present_lyrics_edit_dialog()" in lyrics_search
+assert "shared_lyrics_target(current, &projection" in lyrics_panel
+assert "current.id != selected" in lyrics_panel and "projected_media != &media_id" in lyrics_panel
+for guard in ("current.live.is_some()", "current.row.track.access.cue_path.is_some()",
+              "library::file_media_path(&current.id.media_uri).is_none()",
+              "LyricsOrigin::Local | rufin_core::lyrics::LyricsOrigin::Native"):
+    assert guard in lyrics_panel
+assert "edit_target: Rc<RefCell<Option<playback::CurrentMediaId>>>" in lyrics_view
+assert "self.edit_button.popdown()" in lyrics_view and "edit.popdown()" in lyrics_view
+assert "present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics)" in editor
+assert "show_initial_page(&view.editor, self.initial_page.replace(InitialPage::General))" in batch_editor
+control = playback_owner.split("pub fn metadata_lyrics_play_pause(", 1)[1].split("pub(crate) fn current_media(", 1)[0]
+assert "active.post(move |player, sample|" in control and "player.view()" in control
+assert "player.allows_metadata_lyrics_control()" in control and "owner.metadata_lyrics_local_route()" in control
+assert "metadata_lyrics_run_matches(&id, &current.id, playing, transport.desired_playing)" in control
+assert "metadata_lyrics_target_matches(" in control and "Command::Pause" in control and "Command::Play" in control
+assert "Command::PlayPause" not in control and "self.send(" not in control
+assert "self.external.is_none() && self.following.is_none()" in player_state
+assert "freequency_local_lyrics_control_rejects_stale_run_and_intent" in playback_owner
+assert "playing(&editor) != Some(expected_playing)" in timing
+assert "editor.playback.metadata_lyrics_play_pause(target, expected_playing)" in timing
+for key in ("Lyrics Editor 2.0", "Synchronization editor"):
+    assert pt[(None, key)][1][0]
+print("PASS: CP32-H3I shared local lyrics panel entry, retained timing editor, exact run and intent guard, local-only playback commands and PT-BR; native checks pending.")

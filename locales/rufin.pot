@@ -8651,3 +8651,11 @@ msgstr ""
 #: crates/ui/src/editors/metadata/lyrics_export.rs
 msgid "Lyrics exported"
 msgstr ""
+
+#: crates/ui/src/player/lyrics/view.rs
+msgid "Lyrics Editor 2.0"
+msgstr ""
+
+#: crates/ui/src/player/lyrics/view.rs
+msgid "Synchronization editor"
+msgstr ""

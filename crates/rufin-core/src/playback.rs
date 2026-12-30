@@ -59,10 +59,35 @@ fn metadata_lyrics_target_matches(
         && matches!(state, playback::TransportStatus::Playing | playback::TransportStatus::Paused)
 }
 
+// Compare a captured run and intent, not just the URI (repeat can reuse it).
+fn metadata_lyrics_run_matches(
+    expected: &playback::CurrentMediaId,
+    actual: &playback::CurrentMediaId,
+    expected_playing: bool,
+    actual_playing: bool,
+) -> bool {
+    expected == actual && expected.run.is_some() && expected_playing == actual_playing
+}
+
 #[cfg(test)]
 mod metadata_lyrics_target_tests {
     use super::*;
     use playback::TransportStatus::*;
+
+    #[test]
+    fn freequency_local_lyrics_control_rejects_stale_run_and_intent() {
+        let id = |run, uri: &str| playback::CurrentMediaId {
+            run, media_uri: uri.to_owned(),
+        };
+        let first = id(Some(playback::RunId::new(1)), "a");
+        assert!(metadata_lyrics_run_matches(&first, &first, true, true));
+        assert!(!metadata_lyrics_run_matches(&first, &first, true, false));
+        assert!(!metadata_lyrics_run_matches(&first, &id(Some(playback::RunId::new(2)), "a"), true, true));
+        assert!(!metadata_lyrics_run_matches(&first, &id(Some(playback::RunId::new(1)), "b"), true, true));
+        let stopped = id(None, "a");
+        assert!(!metadata_lyrics_run_matches(&stopped, &stopped, false, false));
+    }
+
 
     #[test]
     fn freequency_local_lyrics_timing_rejects_other_or_unseekable_transport() {
@@ -1267,6 +1292,67 @@ impl PlaybackOwner {
         // The published position and identity are one snapshot. Do not
         // extrapolate across a pending seek or a transport change.
         Some(transport.position_millis.min(transport.duration_millis))
+    }
+
+    // The metadata editor does not control rooms, remote sessions or cast outputs.
+    fn metadata_lyrics_local_route(&self) -> bool {
+        let room = self.room().is_some();
+        let rufin = self.rufin.lock().is_some();
+        let plex = self.plex.lock().is_some();
+        !room && !rufin && !plex
+            && matches!(self.playback_output(), playback::PlaybackOutput::Local)
+    }
+
+    fn metadata_lyrics_control_snapshot(&self, target: &str) -> Option<(playback::CurrentMediaId, bool)> {
+        if !self.metadata_lyrics_local_route() { return None; }
+        let view = self.updates.current()?;
+        let transport = &view.transport;
+        let current = transport.current.as_ref()?;
+        if !metadata_lyrics_target_matches(
+            target, &current.id.media_uri, &current.row.track.media_uri,
+            current.id.run.is_some(), current.live.is_some(),
+            transport.can_seek, transport.duration_millis, transport.state,
+        ) {
+            return None;
+        }
+        Some((current.id.clone(), transport.desired_playing))
+    }
+
+    pub fn metadata_lyrics_playing(&self, target: &str) -> Option<bool> {
+        self.metadata_lyrics_control_snapshot(target).map(|(_, playing)| playing)
+    }
+
+    /// Queue an explicit play/pause only for the captured local run. Recheck in
+    /// the actor, where a next/previous or output switch may already have landed.
+    pub fn metadata_lyrics_play_pause(&self, target: &str, expected_playing: bool) {
+        let Some((id, playing)) = self.metadata_lyrics_control_snapshot(target) else { return; };
+        if playing != expected_playing { return; }
+        let Some(active) = self.active() else { return; };
+        let owner = self.this.clone();
+        active.post(move |player, sample| {
+            let Some(owner) = owner.upgrade() else { return; };
+            if !owner.metadata_lyrics_local_route()
+                || !player.allows_metadata_lyrics_control()
+            {
+                return;
+            }
+            let view = player.view();
+            let transport = &view.transport;
+            let Some(current) = transport.current.as_ref() else { return; };
+            if !metadata_lyrics_run_matches(&id, &current.id, playing, transport.desired_playing)
+                || !metadata_lyrics_target_matches(
+                    &id.media_uri, &current.id.media_uri, &current.row.track.media_uri,
+                    current.id.run.is_some(), current.live.is_some(),
+                    transport.can_seek, transport.duration_millis, transport.state,
+                )
+            {
+                return;
+            }
+            let command = if playing { Command::Pause } else { Command::Play };
+            if let Err(error) = player.handle_command(command, sample) {
+                player.report_error(error.to_string());
+            }
+        });
     }
 
     pub(crate) fn current_media(&self) -> Option<Arc<playback::CurrentMedia>> {

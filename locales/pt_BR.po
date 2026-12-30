@@ -9148,3 +9148,9 @@ msgstr "Escolha um arquivo local."
 #: crates/ui/src/editors/metadata/lyrics_export.rs
 msgid "Lyrics exported"
 msgstr "Letras exportadas"
+
+msgid "Lyrics Editor 2.0"
+msgstr "Editor de Letras 2.0"
+
+msgid "Synchronization editor"
+msgstr "Editor de sincronização"

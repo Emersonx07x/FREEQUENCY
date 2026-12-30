@@ -29,7 +29,7 @@ mod lyrics_export;
 mod lyrics_timing;
 mod lyrics_preview;
 mod navigation;
-pub use batch::build_batch_dialog;
+use batch::build_batch_dialog;
 
 struct MetadataEntry {
     field: String,
@@ -78,16 +78,33 @@ struct MetadataView {
     editor: Rc<Editor>,
 }
 
+#[derive(Clone, Copy)]
+enum InitialPage {
+    General,
+    Artwork,
+    Lyrics,
+}
+
+fn show_initial_page(editor: &Rc<Editor>, page: InitialPage) {
+    match page {
+        InitialPage::General => {}
+        InitialPage::Artwork => artwork::show_artwork_page(editor),
+        InitialPage::Lyrics if editor.model().selected_track_uri().is_ok() => {
+            editor.pages.set_visible_child(&editor.lyrics_page.child());
+            lyrics::activate(editor);
+        }
+        InitialPage::Lyrics => {}
+    }
+}
+
 fn build_dialog(
     model: Arc<MetadataEditor>,
     runtime: tokio::runtime::Handle,
-    artwork_page: bool,
+    initial_page: InitialPage,
     playback: Arc<rufin_core::playback::PlaybackOwner>,
 ) -> adw::Dialog {
     let (dialog, view) = build_editor_view(model, None, None, None, runtime, playback);
-    if artwork_page {
-        artwork::show_artwork_page(&view.editor);
-    }
+    show_initial_page(&view.editor, initial_page);
     dialog.set_child(Some(&view.content));
     let weak = Rc::downgrade(&view.editor);
     close::install(&dialog, move || {
@@ -898,6 +915,15 @@ impl Editor {
 
 /// Opens the editor of `item`, on its picture when `artwork_page`.
 pub(crate) fn present_metadata_dialog(shell: &Rc<Shell>, item: MetadataItemId, artwork_page: bool) {
+    let page = if artwork_page { InitialPage::Artwork } else { InitialPage::General };
+    present_metadata_dialog_on(shell, item, page);
+}
+
+pub(crate) fn present_lyrics_metadata_dialog(shell: &Rc<Shell>, media_uri: String) {
+    present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics);
+}
+
+fn present_metadata_dialog_on(shell: &Rc<Shell>, item: MetadataItemId, initial_page: InitialPage) {
     let source = shell.products.source.clone();
     let selected = item.clone();
     if let Some(load) = shell.selected_ui.metadata_load.borrow_mut().take() {
@@ -922,11 +948,11 @@ pub(crate) fn present_metadata_dialog(shell: &Rc<Shell>, item: MetadataItemId, a
                         batch,
                         shell.products.runtime.clone(),
                         on_error,
-                        artwork_page,
+                        initial_page,
                         shell.products.playback.clone(),
                     )
                 } else {
-                    build_dialog(editor, shell.products.runtime.clone(), artwork_page, shell.products.playback.clone())
+                    build_dialog(editor, shell.products.runtime.clone(), initial_page, shell.products.playback.clone())
                 };
                 shell.present_selected_dialog(&dialog);
             }
@@ -936,7 +962,7 @@ pub(crate) fn present_metadata_dialog(shell: &Rc<Shell>, item: MetadataItemId, a
                     &shell,
                     Rc::new(move || {
                         if let Some(shell) = retry_shell.upgrade() {
-                            present_metadata_dialog(&shell, item.clone(), artwork_page);
+                            present_metadata_dialog_on(&shell, item.clone(), initial_page);
                         }
                     }),
                     error,
@@ -972,7 +998,7 @@ pub(crate) fn present_track_metadata_dialog(
                     batch,
                     shell.products.runtime.clone(),
                     on_error,
-                    false,
+                    InitialPage::General,
                     shell.products.playback.clone(),
                 ));
             }
