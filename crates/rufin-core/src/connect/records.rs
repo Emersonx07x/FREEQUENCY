@@ -2557,7 +2557,9 @@ fn preference(ui: &crate::settings::Settings, name: &str) -> Result<Value, Strin
         "folder_albums" => json!(ui.application.folder_albums),
         "split_featured_artists" => json!(ui.application.split_featured_artists),
         "external_metadata_enabled" => json!(ui.application.external_metadata_enabled),
-        "sidebar.pins" => serde_json::to_value(&ui.sidebar.pins).map_err(string_error)?,
+        "sidebar.pins" => serde_json::to_value(ui.sidebar.pins.iter()
+            .filter(|pin| !crate::saved::SavedList::is_physical_folder_pin(pin))
+            .collect::<Vec<_>>()).map_err(string_error)?,
         "lyrics.suppressed_auto_lyrics" => json!(ui.lyrics.suppressed_auto_lyrics_track_ids),
         "cast_renderers" => json!(ui.cast_renderers),
         _ => Value::Null,
@@ -2580,7 +2582,17 @@ fn set_preference(
         "folder_albums" => ui.application.folder_albums = read(value)?,
         "split_featured_artists" => ui.application.split_featured_artists = read(value)?,
         "external_metadata_enabled" => ui.application.external_metadata_enabled = read(value)?,
-        "sidebar.pins" => ui.sidebar.pins = read(value)?,
+        "sidebar.pins" => {
+            // The shared list replaces only portable pins; preserve local folder shortcuts.
+            let mut shared: Vec<library::SidebarPin> = read(value)?;
+            shared.retain(|pin| !crate::saved::SavedList::is_physical_folder_pin(pin));
+            for (index, local) in ui.sidebar.pins.iter().enumerate()
+                .filter(|(_, pin)| crate::saved::SavedList::is_physical_folder_pin(pin))
+            {
+                shared.insert(index.min(shared.len()), local.clone());
+            }
+            ui.sidebar.pins = shared;
+        }
         "lyrics.suppressed_auto_lyrics" => {
             ui.lyrics.suppressed_auto_lyrics_track_ids = read(value)?
         }
@@ -2646,5 +2658,35 @@ mod tests {
             older(r#"{"relay":"https://a.example"}"#).choice(&IrohRelay::Public),
             custom("https://a.example")
         );
+    }
+}
+
+#[cfg(test)]
+mod freequency_folder_shortcut_sync_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_folder_shortcut_paths_are_not_shared_and_local_pins_survive_sync() {
+        use crate::saved::SavedList;
+        let local = SavedList {
+            source_id: library::SourceId::new("local"),
+            route: crate::route::Route::Folders { path: vec![crate::route::FolderPathItem {
+                id: "private-folder-path".into(), name: "Music".into(),
+            }] },
+            category: crate::route::CollectionCategory::Tracks,
+            filters: crate::filters::ListFilters::default(),
+            folder_scope: None,
+        }.pin(Some("abc".into()), "Music".into());
+        let portable = library::SidebarPin::Genre {
+            source_id: library::SourceId::new("remote"), genre_id: "genre".into(),
+        };
+        let mut ui = crate::settings::Settings::default();
+        ui.sidebar.pins = vec![local.clone(), portable.clone()];
+        let shared = preference(&ui, "sidebar.pins").unwrap();
+        assert_eq!(shared, serde_json::to_value(vec![portable.clone()]).unwrap());
+        assert!(!shared.to_string().contains("private-folder-path"));
+        set_preference(&mut ui, "sidebar.pins", serde_json::to_value(vec![portable, local.clone()]).unwrap()).unwrap();
+        assert_eq!(ui.sidebar.pins.iter().filter(|p| SavedList::is_physical_folder_pin(p)).count(), 1);
+        assert_eq!(ui.sidebar.pins.first(), Some(&local));
     }
 }

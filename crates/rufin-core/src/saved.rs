@@ -20,6 +20,9 @@ pub struct SavedList {
     pub route: Route,
     pub category: CollectionCategory,
     pub filters: ListFilters,
+    /// For a physical folder shortcut only: the exact selected music-folder scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_scope: Option<String>,
 }
 
 /// What a saved pin shows.
@@ -50,7 +53,49 @@ impl SavedList {
             route: route.clone(),
             category: options.category,
             filters,
+            folder_scope: None,
         })
+    }
+
+    /// A physical folder shortcut uses the existing saved-pin representation, not a
+    /// second sidebar collection. Names may change; identity is exact path IDs and scope.
+    pub fn physical_folder(selected: &crate::runtime::SelectedLibrary, route: &Route) -> Option<Self> {
+        let Route::Folders { path } = route else { return None };
+        if path.is_empty() || path.iter().any(|entry| entry.id.is_empty()) {
+            return None;
+        }
+        Some(Self {
+            source_id: selected.source_id.clone(),
+            route: route.clone(),
+            category: CollectionCategory::Tracks,
+            filters: ListFilters::default(),
+            folder_scope: selected.music_folder_object_id.clone(),
+        })
+    }
+
+    pub fn is_physical_folder(&self) -> bool {
+        matches!(self.route, Route::Folders { .. })
+    }
+
+    /// Physical paths are local to their source/root and must not be sent as shared pins.
+    pub fn is_physical_folder_pin(pin: &SidebarPin) -> bool {
+        Self::of_pin(pin).is_some_and(|list| list.is_physical_folder())
+    }
+
+    pub fn folder_scope_matches(&self, selected: Option<&crate::runtime::SelectedLibrary>) -> bool {
+        selected.is_some_and(|selected| selected.source_id == self.source_id
+            && selected.music_folder_object_id == self.folder_scope)
+    }
+
+    /// Return the existing pin even if its displayed path/name has subsequently changed.
+    pub fn matching_folder_pin(&self, pins: &[SidebarPin]) -> Option<SidebarPin> {
+        let Route::Folders { path } = &self.route else { return None };
+        pins.iter().find(|pin| {
+            let Some(list) = Self::of_pin(pin) else { return false };
+            let Route::Folders { path: other } = &list.route else { return false };
+            list.source_id == self.source_id && list.folder_scope == self.folder_scope
+                && path.iter().map(|entry| &entry.id).eq(other.iter().map(|entry| &entry.id))
+        }).cloned()
     }
 
     /// The list a pin keeps.
@@ -87,6 +132,7 @@ impl SavedList {
     /// The name of the list, untranslated.
     pub fn title(&self) -> &'static str {
         match (&self.route, self.category) {
+            (Route::Folders { .. }, _) => msgid("Folders"),
             (Route::Albums, _) => msgid("Albums"),
             (Route::Artists, _) => msgid("Artists"),
             (Route::AlbumArtists, _) => msgid("Album Artists"),
@@ -149,7 +195,9 @@ impl SourceOwner {
         Some(SavedView {
             id: id.clone(),
             name: name.clone(),
-            summary: format!(
+            summary: if let Route::Folders { path } = &list.route {
+                path.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>().join(" / ")
+            } else { format!(
                 "{} · {}",
                 tr(list.title()),
                 trn_with(
@@ -158,7 +206,7 @@ impl SourceOwner {
                     chips.len() as u64,
                     &[("count", &chips.len().to_string())],
                 )
-            ),
+            ) },
             list,
             chips,
             picture,
@@ -211,6 +259,13 @@ impl SourceOwner {
     /// Selects the library `list` was saved in, unless it is the selected one: its list opens
     /// there.
     pub async fn select_saved(&self, list: SavedList) -> sources::SourceResult<()> {
+        if list.is_physical_folder() {
+            return if list.folder_scope_matches(self.selected_library().as_ref()) {
+                Ok(())
+            } else {
+                Err(sources::SourceError::InvalidRequest("Select the original source and music folder"))
+            };
+        }
         if self
             .selected_library()
             .is_some_and(|selected| selected.source_id == list.source_id)
@@ -218,5 +273,51 @@ impl SourceOwner {
             return Ok(());
         }
         self.select_source(list.source_id).await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod freequency_folder_shortcut_tests {
+    use super::*;
+    use crate::route::FolderPathItem;
+
+    fn selected(scope: Option<&str>) -> crate::runtime::SelectedLibrary {
+        crate::runtime::SelectedLibrary {
+            source_id: SourceId::new("local"), source_key: library::SourceKey::from_raw(1),
+            music_folder_key: None, music_folder_object_id: scope.map(str::to_owned),
+            music_folders: std::sync::Arc::from([]), here_only: false,
+        }
+    }
+
+    #[test]
+    fn freequency_folder_shortcut_identity_is_exact_and_names_can_change() {
+        let route = |name: &str| Route::Folders { path: vec![FolderPathItem {
+            id: "folder-id".into(), name: name.into(),
+        }] };
+        let scope = selected(Some("root"));
+        let list = SavedList::physical_folder(&scope, &route("Old")).unwrap();
+        let pin = list.pin(Some("abc".into()), "Old".into());
+        let renamed = SavedList::physical_folder(&scope, &route("New")).unwrap();
+        assert_eq!(renamed.matching_folder_pin(&[pin.clone()]), Some(pin.clone()));
+        assert!(renamed.folder_scope_matches(Some(&scope)));
+        assert!(!renamed.folder_scope_matches(Some(&selected(None))));
+        let other = SavedList::physical_folder(&selected(None), &route("New")).unwrap();
+        assert!(other.matching_folder_pin(&[pin.clone()]).is_none());
+        assert!(SavedList::is_physical_folder_pin(&pin));
+        assert!(SavedList::physical_folder(&scope, &Route::Folders { path: vec![] }).is_none());
+        let mut sidebar = crate::settings::SidebarSettings::default();
+        assert!(sidebar.set_pinned(pin, true));
+        assert!(!sidebar.set_pinned(renamed.pin(Some("def".into()), "New".into()), true));
+    }
+
+    #[test]
+    fn freequency_folder_shortcut_legacy_saved_list_still_deserializes() {
+        let original = SavedList { source_id: SourceId::new("local"), route: Route::Tracks,
+            category: CollectionCategory::Tracks, filters: ListFilters::default(), folder_scope: None };
+        let mut legacy = serde_json::to_value(original).unwrap();
+        legacy.as_object_mut().unwrap().remove("folder_scope");
+        let list: SavedList = serde_json::from_value(legacy).unwrap();
+        assert!(!list.is_physical_folder());
+        assert!(list.folder_scope.is_none());
     }
 }

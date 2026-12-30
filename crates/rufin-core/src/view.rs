@@ -1846,6 +1846,7 @@ impl View {
                 source_id: self.selected.as_ref()?.source_id.clone(),
                 route,
                 category: CollectionCategory::default(),
+                folder_scope: None,
                 filters: crate::filters::ListFilters {
                     videos: true,
                     ..Default::default()

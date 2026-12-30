@@ -170,6 +170,35 @@ fn in_local_root(id: &str, root: &str) -> bool {
     root.is_absolute() && std::path::Path::new(id).starts_with(root)
 }
 
+/// Existing local inventory paths may open in the native file manager. Reject
+/// arbitrary URLs, relative paths, traversal, other sources and unavailable roots.
+pub fn local_folder_uri(
+    selected: &SelectedLibrary,
+    id: &str,
+    configured: &ConfiguredSources,
+) -> Option<String> {
+    if configured.selected_source_id.as_ref() != Some(&selected.source_id)
+        || !configured.sources.iter().any(|source| source.id == selected.source_id && source.kind == "local")
+    {
+        return None;
+    }
+    let path = std::path::Path::new(id);
+    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) {
+        return None;
+    }
+    // A nested unavailable configured root wins over an available ancestor.
+    let mut roots = configured.local_folders.iter().filter(|root| in_local_root(id, &root.root)).peekable();
+    if roots.peek().is_none() || roots.any(|root| root.unavailable) {
+        return None;
+    }
+    url::Url::from_directory_path(path).ok().map(String::from)
+}
+
+/// A row's cache key is evidence; a live row without a key is not evidence of absence.
+pub fn row_folder_index(folder: &library::FolderRow) -> FolderIndex {
+    if folder.folder_key.is_some() { FolderIndex::Indexed } else { FolderIndex::Unknown }
+}
+
 /// Derive presentation from existing source notices, without touching the
 /// drive, inferring deletion, or initiating another scan.
 pub fn folder_status(
@@ -357,6 +386,31 @@ mod tests {
             Some(FolderStatus::SourceUnavailable));
         configured.selected_source_id = Some(library::SourceId::new("other"));
         assert_eq!(folder_status(&selected, &available, FolderIndex::Indexed, &configured, &idle), None);
+    }
+
+    #[test]
+    fn freequency_folder_shortcut_native_path_must_be_inside_available_local_root() {
+        use crate::runtime::source::{LocalFolder, SourceSummary};
+        let id = library::SourceId::new("local");
+        let selected = SelectedLibrary { source_id: id.clone(), source_key: library::SourceKey::from_raw(1),
+            music_folder_key: None, music_folder_object_id: None, music_folders: Arc::from([]), here_only: false };
+        let root = std::env::temp_dir().join("Music");
+        let path = root.to_string_lossy().to_string();
+        let mut configured = ConfiguredSources {
+            selected_source_id: Some(id.clone()),
+            sources: vec![SourceSummary { id, kind: "local".into(), name: "Local".into(),
+                half_stars_enabled: false, owns_playlists: false, supports_playlist_public: false,
+                smart_playlists: false, file_library: true, stores_lyrics_locally: true, unreachable: false }],
+            local_folders: vec![LocalFolder { root: path.clone(), path, name: "Music".into(),
+                location: "Music".into(), unavailable: false, unwatched: false }], ..Default::default()
+        };
+        let child = root.join("Artist");
+        assert!(local_folder_uri(&selected, child.to_str().unwrap(), &configured).is_some());
+        assert!(local_folder_uri(&selected, root.with_file_name("Music2").to_str().unwrap(), &configured).is_none());
+        assert!(local_folder_uri(&selected, root.join("..").join("Other").to_str().unwrap(), &configured).is_none());
+        assert!(local_folder_uri(&selected, "https://example.test/music", &configured).is_none());
+        configured.local_folders[0].unavailable = true;
+        assert!(local_folder_uri(&selected, child.to_str().unwrap(), &configured).is_none());
     }
 
     #[test]

@@ -8689,3 +8689,6 @@ msgstr ""
 
 msgid "Back to folder roots"
 msgstr ""
+
+msgid "Select the original source and music folder"
+msgstr ""

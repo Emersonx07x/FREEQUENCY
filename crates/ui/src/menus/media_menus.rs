@@ -18,7 +18,7 @@ use crate::widgets::controls::{
 use crate::widgets::interactions::{
     ALBUM_ICON, ARTIST_ICON, ContextMenuSurface, DOWNLOAD_ICON, GO_TO_ICON, SHARE_ICON,
 };
-use localization::msgid;
+use localization::{msgid, tr};
 use rufin_core::metadata::MetadataItemId;
 use rufin_core::playlists::{QueuedPlaylistEntry, SmartPlaylistChange};
 use rufin_core::plugins::PluginFound;
@@ -373,6 +373,82 @@ pub(crate) fn present_sidebar_playlist_tree_menu(
     }
 }
 
+/// Commands that require the exact path from a mounted physical-folder view.
+fn append_physical_folder_actions(
+    surface: &ContextMenuSurface, shell: &Rc<Shell>, route: &rufin_core::route::Route,
+    selected: &rufin_core::runtime::SelectedLibrary,
+) {
+    let rufin_core::route::Route::Folders { path } = route else { return };
+    let Some(folder) = path.last() else { return };
+    let source_id = selected.source_id.clone();
+    let is_local = shell.products.source.configuration(&source_id).is_some_and(|config| config.is_local());
+    if rufin_core::source::folders::local_folder_uri(selected, &folder.id, &shell.source.configured.borrow()).is_some() {
+        let shell = Rc::clone(shell);
+        let id = folder.id.clone();
+        let selected = selected.clone();
+        surface.append_fixed_action(msgid("Open Folder"), "rufin-folders-symbolic", move || {
+            if !rufin_core::runtime::SelectedLibrary::same(
+                Some(&selected), shell.products.source.selected_library().as_ref(), true,
+            ) { return; }
+            let uri = rufin_core::source::folders::local_folder_uri(&selected, &id, &shell.source.configured.borrow());
+            let window = shell.chrome.window.clone();
+            let feedback = shell.control_feedback.clone();
+            if let Some(uri) = uri {
+                glib::spawn_future_local(async move {
+                    if let Err(error) = crate::widgets::folder_launcher::open_folder_uri(&window, &uri).await {
+                        feedback.show_feedback_toast(error);
+                    }
+                });
+            } else { feedback.show_feedback_toast(tr(msgid("Folder or drive unavailable"))); }
+        });
+    }
+    {
+        let shell = Rc::clone(shell);
+        let selected = selected.clone();
+        surface.append_fixed_action(msgid("Refresh library"), "rufin-view-refresh-symbolic", move || {
+            if !rufin_core::runtime::SelectedLibrary::same(
+                Some(&selected), shell.products.source.selected_library().as_ref(), true,
+            ) { return; }
+            let source = shell.products.source.clone();
+            let source_id = selected.source_id.clone();
+            let feedback = shell.control_feedback.clone();
+            glib::spawn_future_local(async move {
+                if let Err(error) = source.refresh_source(source_id, false).await {
+                    feedback.show_feedback_toast(error.to_string());
+                }
+            });
+        });
+    }
+    if is_local && shell.settings.current.borrow().application.context_menu.is_visible(ContextMenuItem::EditMetadata) {
+        let shell = Rc::downgrade(shell);
+        let expected = selected.clone();
+        let payload = MediaDragSource::ScopedFolder {
+            target: PlayTarget::Route(route.clone()), selected: selected.clone(),
+        };
+        surface.append_configurable_action(ContextMenuItem::EditMetadata, msgid("Edit metadata"), EDIT_ICON, move || {
+            let Some(shell) = shell.upgrade() else { return };
+            let source = shell.products.source.clone();
+            let payload = payload.clone();
+            let expected = expected.clone();
+            let weak = Rc::downgrade(&shell);
+            let task = shell.products.runtime.spawn(async move {
+                payload.track_selection(&source, rufin_core::view::SelectionScope::Page).await
+            });
+            glib::spawn_future_local(async move {
+                let result = task.await;
+                let Some(shell) = weak.upgrade() else { return };
+                if !rufin_core::runtime::SelectedLibrary::same(Some(&expected),
+                    shell.products.source.selected_library().as_ref(), true) { return; }
+                match result {
+                    Ok(Ok(selection)) => crate::editors::metadata::present_track_metadata_dialog(&shell, selection),
+                    Ok(Err(error)) => shell.control_feedback.show_feedback_toast(error),
+                    Err(error) => shell.control_feedback.show_feedback_toast(error.to_string()),
+                }
+            });
+        });
+    }
+}
+
 /// The menu of `row` on `view`'s page, which plays what [`View::row_target`] gives: a child
 /// folder plays the folder it opens.
 ///
@@ -385,6 +461,51 @@ pub fn present_view_row_menu(
     position: Option<(f64, f64)>,
 ) {
     let playback = view.row_target(&row);
+    if let (Row::Folder(folder), Some(PlayTarget::Route(route)), Some(selected)) =
+        (&row, playback.as_ref(), view.selected())
+    {
+        // The row ID is meaningful only in the scope actually read by the page.
+        if !rufin_core::runtime::SelectedLibrary::same(
+            Some(selected), shell.products.source.selected_library().as_ref(), true,
+        ) { return; }
+        let mut menu = row_menu(shell, &row);
+        let settings = shell.settings.current.borrow();
+        if settings.sidebar.pins_visible && settings.application.context_menu.is_visible(ContextMenuItem::Pins)
+            && let Some(list) = rufin_core::saved::SavedList::physical_folder(selected, route)
+        {
+            let existing = list.matching_folder_pin(&settings.sidebar.pins);
+            menu.pinned = existing.is_some();
+            menu.pin = Some(existing.unwrap_or_else(|| list.pin(None,
+                if folder.name.is_empty() { tr(msgid("Folders")) } else { folder.name.clone() },
+            )));
+        }
+        drop(settings);
+        let selected = selected.clone();
+        let play_target = playback.clone().unwrap();
+        let play_shell = Rc::clone(shell);
+        let play_selected = selected.clone();
+        let play: CollectionPlay = Rc::new(move |placement, shuffled| {
+            let source = play_shell.products.source.clone();
+            let selected = play_selected.clone();
+            let target = play_target.clone();
+            play_when_read(&play_shell, async move {
+                let current = || rufin_core::runtime::SelectedLibrary::same(
+                    Some(&selected), source.selected_library().as_ref(), true,
+                );
+                if !current() { return Err(tr(msgid("Select the original source and music folder"))); }
+                let request = source.play_target(&target, Some(&selected), placement, shuffled,
+                    &library::ReadCancellation::new()).await.map_err(|error| error.to_string())?;
+                if !current() { return Err(tr(msgid("Select the original source and music folder"))); }
+                Ok(Some(request))
+            });
+        });
+        if let Some(surface) = row_surface_with_scope(target, shell, &row, playback.clone(), &menu,
+            Some(play), position, Place::List, Some(&selected)) {
+            append_physical_folder_actions(&surface, shell, route, &selected);
+            surface.popup();
+        }
+        return;
+    }
     present_menu(target, shell, row, playback, None, position);
 }
 
@@ -520,6 +641,20 @@ fn row_surface(
     position: Option<(f64, f64)>,
     place: Place,
 ) -> Option<ContextMenuSurface> {
+    row_surface_with_scope(target, shell, row, playback, menu, play, position, place, None)
+}
+
+fn row_surface_with_scope(
+    target: &gtk::Widget,
+    shell: &Rc<Shell>,
+    row: &Row,
+    playback: Option<PlayTarget>,
+    menu: &Menu,
+    play: Option<CollectionPlay>,
+    position: Option<(f64, f64)>,
+    place: Place,
+    folder_scope: Option<&rufin_core::runtime::SelectedLibrary>,
+) -> Option<ContextMenuSurface> {
     let group = match (&place, row) {
         (Place::Queue(..), _) => "queue",
         (Place::Player(_), _) => "track",
@@ -560,9 +695,14 @@ fn row_surface(
     if let Some(seed) = &menu.radio {
         append_radio(&surface, shell, radio_label(seed), seed.clone());
     }
-    let payload = playback
-        .as_ref()
-        .map(|playback| MediaDragSource::capture_target(playback.clone()));
+    let payload = playback.as_ref().and_then(|playback| {
+        if matches!(row, Row::Folder(_)) {
+            let selected = folder_scope?.clone();
+            Some(MediaDragSource::ScopedFolder { target: playback.clone(), selected })
+        } else {
+            Some(MediaDragSource::capture_target(playback.clone()))
+        }
+    });
     if menu.add_to_playlist
         && let Some(payload) = &payload
     {
@@ -1226,9 +1366,11 @@ pub fn present_saved_pin_menu(
         view.name.clone(),
         view.list.clone(),
     );
-    surface.append_fixed_action(msgid("Edit"), EDIT_ICON, move || {
-        edit_shell.present_saved_filter(Some(id.clone()), &name, list.clone());
-    });
+    if !view.list.is_physical_folder() {
+        surface.append_fixed_action(msgid("Edit"), EDIT_ICON, move || {
+            edit_shell.present_saved_filter(Some(id.clone()), &name, list.clone());
+        });
+    }
     append_pin_action(&surface, shell, pin, true);
     surface.popup();
 }

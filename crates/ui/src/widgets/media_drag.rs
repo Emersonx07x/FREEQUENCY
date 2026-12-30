@@ -653,6 +653,11 @@ pub enum MediaDragSource {
     Target {
         target: PlayTarget,
     },
+    // Only menu actions on an already resolved folder route use this capture.
+    ScopedFolder {
+        target: PlayTarget,
+        selected: rufin_core::runtime::SelectedLibrary,
+    },
     Targets {
         targets: CollectionTargets,
     },
@@ -901,6 +906,16 @@ impl MediaDragSource {
             Self::Target { target } => target_selection(source, target, scope)
                 .await?
                 .ok_or_else(gone),
+            Self::ScopedFolder { target, selected } => {
+                let current = || rufin_core::runtime::SelectedLibrary::same(
+                    Some(selected), source.selected_library().as_ref(), true,
+                );
+                if !current() { return Err(localization::tr("Select the original source and music folder")); }
+                let result = source.target_selection(target, Some(selected), scope,
+                    &library::ReadCancellation::new()).await.map_err(|error| error.to_string())?;
+                if !current() { return Err(localization::tr("Select the original source and music folder")); }
+                result.ok_or_else(gone)
+            }
             Self::Targets {
                 targets: CollectionTargets::Ready(targets),
             } => {
@@ -942,7 +957,7 @@ impl MediaDragSource {
         let placement = rufin_core::playback::QueuePlacement::Now;
         Ok(match self {
             Self::Target { target } => target_request(source, target, placement).await?,
-            Self::Targets { .. } => PlayRequest::tracks(
+            Self::ScopedFolder { .. } | Self::Targets { .. } => PlayRequest::tracks(
                 self.track_selection(source, rufin_core::view::SelectionScope::Page)
                     .await?,
                 placement,

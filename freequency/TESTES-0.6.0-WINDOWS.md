@@ -848,3 +848,13 @@ pendentes nesta etapa.
 - [ ] Voltar à raiz clicando Pastas no caminho: limpar a memória apenas do escopo atual. Se caminho salvo falhar, mostrar recuperação explícita para raízes, sem substituir silenciosamente nem apagar registros.
 - [ ] Modo privado: não ler/restaurar ou gravar histórico de caminhos; preferências visuais continuam locais. Verificar migração e estado local não exportado como preferência.
 - [ ] Testar cancelamento de leitura, fontes desconectadas, alteração de escopo durante leitura, milhares de pastas/itens, preservação de reprodução e cache. Árvore de ramo ativo não é expansão simultânea de múltiplos ramos.
+
+### CP32-I4 — Folder Experience 2.0: ações de pasta e atalhos Salvos (pendente Windows)
+
+- [ ] Abrir menu da pasta em lista, grade e árvore de ramo ativo; Play/aleatório/Play Next/Play Later e Add to Playlist reutilizam seleção exata; criar playlist pelo seletor existente. Testar troca de fonte/raiz durante menu e leitura; não reproduzir/editar pasta homônima de outro escopo.
+- [ ] Fixar em Salvos, remover, reordenar, reiniciar; não duplicar pin após alteração de nome da pasta. Não adicionar botão permanente à lateral. Abrir em outra fonte/raiz deve pedir seleção original, sem ampliar escopo.
+- [ ] Conectar dispositivo pareado: atalhos físicos e caminhos não são publicados no conjunto compartilhado Connect; aplicar novos pins portáveis mantém atalhos físicos locais e não duplica.
+- [ ] Abrir pasta local no Explorador somente para caminho absoluto em raiz configurada disponível; verificar unidade desconectada, raiz irmã, caminhos com espaço/Unicode e erros do launcher. Sem abrir URL arbitrária.
+- [ ] Atualizar biblioteca por ação existente (fonte inteira, manual); verificar que não há varredura extra ao abrir menu. Editar metadados em lote de pasta local pelo editor existente: somente seleção exata, respeitar permissões, cancelar e preservar tags não editadas.
+- [ ] Estado por linha/cartão: chave de catálogo indica indexação; live sem chave permanece desconhecido, nunca “não indexado” por inferência. Verificar atualização da fonte, indisponibilidade de raiz, retorno, célula reciclada e não exibir status antigo em faixa de áudio.
+- [ ] Pendentes: reprodução recursiva opcional e inclusão de pastas externas/não indexadas quando suportadas, árvore com múltiplos ramos, e homologação em Windows; sem navegador genérico de arquivos.

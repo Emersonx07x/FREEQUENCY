@@ -2631,3 +2631,32 @@ assert "freequency_folder_navigation_is_scoped_and_root_is_explicit" in folder_m
 assert "freequency_folder_navigation_stays_in_local_state" in folder_local_state
 assert "run_filter rufin-core freequency_folder_navigation_" in folder_runner and "run_filter ui freequency_folder_navigation_" in folder_runner
 print("PASS: CP32-I3 one expanded folder branch on existing paged rows, bounded local source/root path memory, explicit root recovery and guarded restore; native checks pending.")
+
+# CP32-I4: exact-scope physical folder actions reuse Saved, playback, playlist and metadata.
+folder_saved = read("crates/rufin-core/src/saved.rs")
+folder_media = read("crates/ui/src/menus/media_menus.rs")
+folder_payload = read("crates/ui/src/widgets/media_drag.rs")
+folder_connect = read("crates/rufin-core/src/connect/records.rs")
+folder_web = read("crates/web/src/pins.rs")
+folder_settings_sidebar = read("crates/rufin-core/src/settings/sidebar.rs")
+assert "physical_folder(selected: &crate::runtime::SelectedLibrary, route: &Route)" in folder_saved
+assert "folder_scope: selected.music_folder_object_id.clone()" in folder_saved
+assert "path.iter().map(|entry| &entry.id).eq(other.iter().map(|entry| &entry.id))" in folder_saved
+assert "list.matching_folder_pin(&self.pins).is_some()" in folder_settings_sidebar
+assert "list.folder_scope_matches(self.products.source.selected_library().as_ref())" in folder_sidebar
+assert "view.list.folder_scope.clone()" in folder_web
+assert "is_physical_folder_pin(pin)" in folder_connect and "shared.insert(index.min(shared.len()), local.clone())" in folder_connect
+assert "row_surface_with_scope" in folder_media and "Some(&selected))" in folder_media
+assert "let selected = folder_scope?.clone()" in folder_media
+assert "source.play_target(&target, Some(&selected), placement, shuffled" in folder_media
+assert "source.target_selection(target, Some(selected), scope" in folder_payload
+assert "MediaDragSource::ScopedFolder" in folder_media and "present_track_metadata_dialog(&shell, selection)" in folder_media
+assert "local_folder_uri" in folder_media and "open_folder_uri(&window, &uri)" in folder_media
+assert "path.components().any(|part| part == std::path::Component::ParentDir)" in folder_status_core
+assert "source.refresh_source(source_id, false).await" in folder_media
+assert "row_folder_index(folder)" in folder_page and "FolderIndex::Unknown" in folder_status_core
+assert "previous_row_notices" in folder_page and "self.status.set_visible(status.is_some())" in folder_grid
+assert "freequency_folder_shortcut_identity_is_exact_and_names_can_change" in folder_saved
+assert "freequency_folder_shortcut_paths_are_not_shared_and_local_pins_survive_sync" in folder_connect
+assert "run_filter rufin-core freequency_folder_shortcut_" in folder_runner
+print("PASS: CP32-I4 scoped folder actions and Saved shortcuts, local-only Connect projection, native path guard and evidence-only row status; native checks pending.")

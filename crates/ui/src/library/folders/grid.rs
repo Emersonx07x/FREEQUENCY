@@ -89,6 +89,7 @@ struct FolderGridCell {
     rows: Rows<Row>,
     cover: ArtworkTile,
     fallback: gtk::Image,
+    status: gtk::Label,
     current: Rc<RefCell<Option<BoundRow>>>,
 }
 
@@ -112,6 +113,12 @@ impl FolderGridCell {
         }));
         controls.set_cover(&cover.slot());
         let body = CollectionGridCardCell::new(shell, fields, &controls);
+        let status = gtk::Label::new(None);
+        status.add_css_class("caption");
+        status.set_xalign(0.0);
+        status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        status.set_visible(false);
+        body.card.append(&status);
         let menu_rows = rows.clone();
         install_grid_context(
             shell, &current, &controls.menu(), &controls.imp().overlay.get(), &body.card,
@@ -149,7 +156,7 @@ impl FolderGridCell {
             }
             open_rows.view()?.row_route(&bound.1)
         });
-        Self { body, shell: Rc::downgrade(shell), rows, cover, fallback, current }
+        Self { body, shell: Rc::downgrade(shell), rows, cover, fallback, status, current }
     }
 }
 
@@ -175,12 +182,19 @@ impl ReusableCollectionGridCell<Row> for FolderGridCell {
             &self.cover, opaque_artwork(artwork), COLLECTION_GRID_MAX_CARD_WIDTH,
         );
         self.body.bind(row_title(&row), |field| row_field(&row, field));
+        let status = super::folder_row_status(&shell, &self.rows, &row);
+        self.status.set_text(status.as_deref().unwrap_or(""));
+        self.status.set_tooltip_text(status.as_deref());
+        self.status.set_visible(status.is_some());
         self.body.bind_playing_target(&shell, self.rows.view().and_then(|view| view.row_target(&row)));
         self.current.replace(Some((position, row)));
     }
 
     fn clear(&self) {
         self.current.take();
+        self.status.set_text("");
+        self.status.set_tooltip_text(None);
+        self.status.set_visible(false);
         if let Some(shell) = self.shell.upgrade() {
             shell.artwork.clear_artwork_tile(&self.cover);
         }
@@ -190,6 +204,7 @@ impl ReusableCollectionGridCell<Row> for FolderGridCell {
 
     fn set_ready(&self, ready: bool) {
         self.body.set_ready(ready);
+        self.status.set_visible(ready && !self.status.text().is_empty());
     }
 
     fn apply_fields(&self, fields: &[LibraryField]) {

@@ -787,6 +787,10 @@ pub fn regenerate_saved_artwork(
     list: crate::saved::SavedList,
 ) -> Receiver<Result<Option<Arc<sources::ImageBytes>>, String>> {
     owner.reply(move |owner, catalog| async move {
+        // A folder pin must not request an unrelated whole-source artwork collage.
+        if list.is_physical_folder() {
+            return Ok(None);
+        }
         let Some(source) = catalog.source_key(&list.source_id) else {
             return Ok(None);
         };

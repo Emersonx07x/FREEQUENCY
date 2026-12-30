@@ -472,6 +472,11 @@ impl SidebarSettings {
 
     pub fn set_pinned(&mut self, pin: SidebarPin, pinned: bool) -> bool {
         if pinned {
+            if crate::saved::SavedList::of_pin(&pin)
+                .is_some_and(|list| list.is_physical_folder() && list.matching_folder_pin(&self.pins).is_some())
+            {
+                return false;
+            }
             if self.pins.contains(&pin) {
                 return false;
             }

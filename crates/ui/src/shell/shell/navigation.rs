@@ -29,7 +29,7 @@ use tracing::warn;
 use super::{Shell, layout::ResolvedLeftSidebarMode, route::RouteStack};
 use crate::widgets::controls::install_row_transport_controls;
 use crate::widgets::mounted_route::route_current_track;
-use localization::tr;
+use localization::{msgid, tr};
 
 const COMPACT_NAV_ICON_SIZE: i32 = 24;
 const MOUSE_BACK_BUTTON: u32 = 8;
@@ -521,6 +521,15 @@ impl Shell {
 
     /// Opens a saved filter's list with its filters on, in the library it was saved in.
     pub(crate) fn open_saved(self: &Rc<Self>, list: &rufin_core::saved::SavedList) {
+        if list.is_physical_folder() {
+            if list.folder_scope_matches(self.products.source.selected_library().as_ref())
+                && list.folder_scope_matches(self.selected_library().as_deref()) {
+                self.open_list(list);
+            } else {
+                self.control_feedback.show_feedback_toast(tr(msgid("Select the original source and music folder")));
+            }
+            return;
+        }
         let shell = Rc::clone(self);
         let list = list.clone();
         glib::spawn_future_local(async move {
@@ -1140,7 +1149,11 @@ impl SidebarPinItem {
                         picture.upcast()
                     }
                     None => {
-                        let icon = gtk::Image::from_icon_name("rufin-filter-symbolic");
+                        let icon = gtk::Image::from_icon_name(if view.list.is_physical_folder() {
+                            "rufin-folders-symbolic"
+                        } else {
+                            "rufin-filter-symbolic"
+                        });
                         icon.set_pixel_size(size / 2);
                         icon.upcast()
                     }
@@ -1649,6 +1662,7 @@ fn sidebar_pin_row(shell: &Rc<Shell>, pin: SidebarPinItem) -> gtk::Overlay {
             .filter(|genres| !genres.is_empty())
             .map(|genres| {
                 let icon = match &pin.shown {
+                    Pinned::View(view) if view.list.is_physical_folder() => "rufin-folders-symbolic",
                     Pinned::View(_) => "rufin-filter-symbolic",
                     _ => "rufin-tag-outline-symbolic",
                 };

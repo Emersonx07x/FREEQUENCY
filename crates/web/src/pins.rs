@@ -52,7 +52,11 @@ async fn list(State(products): State<ProductHandles>) -> Result<Response<Body>, 
                 let page = page::PageToken {
                     route: view.list.route.clone(),
                     source: Some(view.list.source_id.clone()),
-                    folder: scope.folder.clone().filter(|_| selected),
+                    folder: if view.list.is_physical_folder() {
+                        view.list.folder_scope.clone()
+                    } else {
+                        scope.folder.clone().filter(|_| selected)
+                    },
                     options: view.list.options(),
                     section: None,
                 };

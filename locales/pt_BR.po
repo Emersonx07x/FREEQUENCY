@@ -9184,3 +9184,6 @@ msgstr "Árvore de pastas"
 
 msgid "Back to folder roots"
 msgstr "Voltar às pastas iniciais"
+
+msgid "Select the original source and music folder"
+msgstr "Selecione a fonte e a pasta de música originais"

@@ -16,7 +16,7 @@ use rufin_core::view::Opened;
 
 use crate::widgets::view_model::{Rows, connect_row_bind};
 use rufin_core::route::{FolderPathItem, Route};
-use rufin_core::source::folders::{FolderStatus, folder_status};
+use rufin_core::source::folders::{FolderStatus, folder_status, row_folder_index};
 use rufin_core::runtime::SelectedLibrary;
 
 type FolderResume = Rc<dyn Fn()>;
@@ -207,6 +207,7 @@ fn folder_page(
         let status = status.downgrade();
         let search = search.downgrade();
         let rows = rows.clone();
+        let previous_row_notices = RefCell::new(None);
         Rc::new(move || {
             let (Some(shell), Some(stack), Some(status), Some(search)) =
                 (shell.upgrade(), stack.upgrade(), status.upgrade(), search.upgrade())
@@ -227,17 +228,23 @@ fn folder_page(
             let unavailable = matches!(state, Some(
                 FolderStatus::FolderUnavailable | FolderStatus::SomeFoldersUnavailable | FolderStatus::SourceUnavailable
             ));
-            let message = match state {
-                None => "",
-                Some(FolderStatus::Indexed) => msgid("Folder indexed"),
-                Some(FolderStatus::NotIndexed) => msgid("Folder not indexed"),
-                Some(FolderStatus::Unknown) => msgid("Folder index status unknown"),
-                Some(FolderStatus::Refreshing) => msgid("Library update in progress"),
-                Some(FolderStatus::FolderUnavailable) => msgid("Folder or drive unavailable"),
-                Some(FolderStatus::SomeFoldersUnavailable) => msgid("Some folders are unavailable"),
-                Some(FolderStatus::SourceUnavailable) => msgid("Source unavailable"),
+            // Progress counters alone do not invalidate cells, and no file/index reads run here.
+            let row_notices = {
+                let configured = shell.source.configured.borrow();
+                let operation = shell.source.operation.borrow();
+                let source = configured.selected_source_id.clone();
+                let unreachable = configured.sources.iter().any(|entry| Some(&entry.id) == source.as_ref() && entry.unreachable);
+                let refreshing = matches!(&*operation, rufin_core::runtime::source::SourceOperation::Refreshing { source_id, .. }
+                    if Some(source_id) == source.as_ref());
+                let unavailable_roots = configured.local_folders.iter()
+                    .filter(|root| root.unavailable).map(|root| root.root.clone()).collect::<Vec<_>>();
+                (source, unreachable, refreshing, unavailable_roots)
             };
-            let message = if message.is_empty() { String::new() } else { tr(message) };
+            let previous = previous_row_notices.replace(Some(row_notices.clone()));
+            if previous.is_some_and(|previous| previous != row_notices) {
+                rows.update(|row| matches!(row, Row::Folder(_)), |_| {});
+            }
+            let message = state.map(folder_status_message).unwrap_or_default();
             if status.text().as_str() != message.as_str() {
                 status.set_text(&message);
                 status.set_tooltip_text((!message.is_empty()).then_some(message.as_str()));
@@ -282,6 +289,31 @@ fn folder_page(
     };
     let refresh = Rc::new(move || reads.refresh()) as FolderResume;
     (table_stack.upcast(), rows, resume, refresh, status_update, collection)
+}
+
+fn folder_status_message(state: FolderStatus) -> String {
+    tr(match state {
+        FolderStatus::Indexed => msgid("Folder indexed"),
+        FolderStatus::NotIndexed => msgid("Folder not indexed"),
+        FolderStatus::Unknown => msgid("Folder index status unknown"),
+        FolderStatus::Refreshing => msgid("Library update in progress"),
+        FolderStatus::FolderUnavailable => msgid("Folder or drive unavailable"),
+        FolderStatus::SomeFoldersUnavailable => msgid("Some folders are unavailable"),
+        FolderStatus::SourceUnavailable => msgid("Source unavailable"),
+    })
+}
+
+fn folder_row_status(shell: &CatalogUi, rows: &Rows<Row>, row: &Row) -> Option<String> {
+    let Row::Folder(folder) = row else { return None };
+    let view = rows.view()?;
+    let selected = view.selected()?;
+    if !SelectedLibrary::same(Some(selected), shell.products.source.selected_library().as_ref(), true) {
+        return None;
+    }
+    let Route::Folders { path } = view.row_route(row)? else { return None };
+    folder_status(selected, &path, row_folder_index(folder),
+        &shell.source.configured.borrow(), &shell.source.operation.borrow())
+        .map(folder_status_message)
 }
 
 fn folder_page_child(empty: bool, search: &str) -> &'static str {
@@ -411,6 +443,7 @@ fn folder_index_column(
 fn folder_merged_column(shell: &Rc<CatalogUi>, rows: Rows<Row>) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
     let setup_shell = Rc::clone(shell);
+    let status_rows = rows.clone();
     factory.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
@@ -459,12 +492,20 @@ fn folder_merged_column(shell: &Rc<CatalogUi>, rows: Rows<Row>) -> gtk::ColumnVi
                 cover.widget().set_visible(false);
                 icon.set_visible(true);
                 cell.title().set_text(&folder.name);
-                cell.clear_subtitle();
+                if let Some(status) = folder_row_status(&bind_shell, &status_rows, &Row::Folder(folder.clone())) {
+                    cell.bind_subtitle(rufin_core::route::detail_links::DetailLinks::text(&status));
+                    cell.subtitle().set_visible(true);
+                    cell.set_tooltip_text(Some(&status));
+                } else {
+                    cell.clear_subtitle();
+                    cell.set_tooltip_text(None);
+                }
                 if let Some(downloaded) = cell.downloaded() {
                     downloaded.set_visible(false);
                 }
             }
             Row::Track(track) => {
+                cell.set_tooltip_text(None);
                 icon.set_visible(false);
                 cover.widget().set_visible(true);
                 bind_shell.artwork.bind_artwork_tile(
@@ -636,6 +677,8 @@ fn folder_text_column(
 ) -> gtk::ColumnViewColumn {
     let factory = gtk::SignalListItemFactory::new();
     let setup_shell = Rc::clone(shell);
+    let status_shell = Rc::downgrade(shell);
+    let status_rows = rows.clone();
     factory.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
@@ -668,6 +711,8 @@ fn folder_text_column(
         >(item) else {
             return;
         };
+        let status = status_shell.upgrade().and_then(|shell| folder_row_status(&shell, &status_rows, &row));
+        cell.set_tooltip_text(status.as_deref());
         let text = value(&row);
         cell.bind_links(
             links(&row)
@@ -682,6 +727,7 @@ fn folder_text_column(
         ) else {
             return;
         };
+        cell.set_tooltip_text(None);
         cell.clear();
     });
     gtk::ColumnViewColumn::new(Some(&tr(title)), Some(factory))
