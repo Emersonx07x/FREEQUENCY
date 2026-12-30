@@ -380,6 +380,33 @@ fn append_physical_folder_actions(
 ) {
     let rufin_core::route::Route::Folders { path } = route else { return };
     let Some(folder) = path.last() else { return };
+    // A distinct direct-only action leaves the existing recursive Play and
+    // Shuffle behavior, queue, drag payload and playlist selection unchanged.
+    if !selected.here_only {
+        for (label, shuffled) in [
+            (msgid("Play only this folder"), false),
+            (msgid("Shuffle only this folder"), true),
+        ] {
+            let shell = Rc::clone(shell);
+            let route = route.clone();
+            let selected = selected.clone();
+            surface.append_fixed_action(label, "rufin-media-playback-start-symbolic", move || {
+                let source = shell.products.source.clone();
+                let route = route.clone();
+                let selected = selected.clone();
+                play_when_read(&shell, async move {
+                    let current = || rufin_core::runtime::SelectedLibrary::same(
+                        Some(&selected), source.selected_library().as_ref(), true,
+                    );
+                    if !current() { return Err(tr(msgid("Select the original source and music folder"))); }
+                    let request = source.play_folder_direct(&route, &selected, shuffled,
+                        &library::ReadCancellation::new()).await.map_err(|error| error.to_string())?;
+                    if !current() { return Err(tr(msgid("Select the original source and music folder"))); }
+                    Ok(Some(request))
+                });
+            });
+        }
+    }
     let source_id = selected.source_id.clone();
     let is_local = shell.products.source.configuration(&source_id).is_some_and(|config| config.is_local());
     if rufin_core::source::folders::local_folder_uri(selected, &folder.id, &shell.source.configured.borrow()).is_some() {

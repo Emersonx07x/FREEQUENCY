@@ -8692,3 +8692,15 @@ msgstr ""
 
 msgid "Select the original source and music folder"
 msgstr ""
+
+msgid "Play only this folder"
+msgstr ""
+
+msgid "Shuffle only this folder"
+msgstr ""
+
+msgid "Direct folder playback unavailable"
+msgstr ""
+
+msgid "Adding this folder would replace an existing library root"
+msgstr ""

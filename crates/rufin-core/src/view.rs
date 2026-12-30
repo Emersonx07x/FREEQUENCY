@@ -587,6 +587,33 @@ impl SourceOwner {
         }))
     }
 
+    /// Explicit direct-only folder play. The default play_route remains recursive.
+    /// Refuse an aggregated cached fallback instead of including descendants.
+    pub async fn play_folder_direct(
+        &self,
+        route: &Route,
+        selected: &SelectedLibrary,
+        shuffled: bool,
+        cancel: &ReadCancellation,
+    ) -> LibraryResult<PlayRequest> {
+        if !matches!(route, Route::Folders { path } if !path.is_empty()) {
+            return Err(LibraryError::InvalidRequest("Expected a specific folder".into()));
+        }
+        let settings = self.shared.settings.committed();
+        let options = OpenOptions::default();
+        let (_, plan, _) = self.plan(route, Some(selected), &options, &settings, cancel).await?;
+        let Plan::Folders { projection, .. } = plan else {
+            return Err(LibraryError::InvalidRequest("Expected a folder projection".into()));
+        };
+        let collection = projection.direct_collection(selected.source_key).ok_or_else(||
+            LibraryError::InvalidRequest(localization::tr("Direct folder playback unavailable")));
+        let read = member_read(route, None, selected.here_only, &options, &settings, collection?);
+        let (sort, descending, _) = read_order(route, &options, &settings);
+        let context = format!("{}|direct-folder", context_id(route, Some(selected), &options, sort, descending));
+        Ok(play_whole(read.selection(), context.into(),
+            QueuePlacement::Replace { anchor_index: 0 }, shuffled))
+    }
+
     /// What playing `route` whole queues, as its page's header Play does: everything it lists
     /// in its saved list sort, or the order and filter `options` ask, from a random track when
     /// shuffled. A collection row's card, pin and menu Play play the page the row opens. A

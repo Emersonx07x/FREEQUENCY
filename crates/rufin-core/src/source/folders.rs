@@ -55,6 +55,12 @@ impl FolderProjection {
         }
     }
 
+    /// A live projection lists direct members. A cached folder, however, can
+    /// contain descendants; never silently broaden a direct-only play.
+    pub(crate) fn direct_collection(&self, source: library::SourceKey) -> Option<library::Collection> {
+        matches!(self, Self::Live { .. }).then(|| self.collection(source))
+    }
+
     /// The cached folder whose tracks it lists.
     pub fn folder(&self) -> Option<FolderKey> {
         match self {
@@ -314,6 +320,27 @@ fn exact_cached_folder_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_folder_playback_direct_members_exclude_children_and_cached_aggregates() {
+        let source = library::SourceKey::from_raw(7);
+        let projection = FolderProjection::Live {
+            folders: vec![sources::LiveFolder { object_id: "child".into(), name: "Child".into() }].into(),
+            objects: vec!["direct-track".to_owned()].into(),
+            index: FolderIndex::Indexed,
+        };
+        assert_eq!(projection.direct_collection(source), Some(library::Collection::Objects {
+            source, ids: vec!["direct-track".to_owned()].into(),
+        }));
+        assert_eq!(FolderProjection::Cached(Some(FolderKey::from_raw(9))).direct_collection(source), None);
+        assert_eq!(FolderProjection::Cached(None).direct_collection(source), None);
+        let empty = FolderProjection::Live {
+            folders: Arc::from([]), objects: Arc::from([]), index: FolderIndex::Indexed,
+        };
+        assert_eq!(empty.direct_collection(source), Some(library::Collection::Objects {
+            source, ids: Arc::from([]),
+        }));
+    }
 
     #[test]
     fn freequency_folder_status_matches_only_exact_roots_or_components() {

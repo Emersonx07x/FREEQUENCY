@@ -43,6 +43,8 @@ run_filter rufin-core freequency_folder_grid_
 run_filter rufin-core freequency_folder_status_
 run_filter rufin-core freequency_folder_navigation_
 run_filter rufin-core freequency_folder_shortcut_
+run_filter rufin-core freequency_folder_playback_
+run_filter rufin-core freequency_folder_import_
 run_filter ui freequency_folder_navigation_
 run_filter ui collection_grid_columns_follow_the_shared_card_width_band
 run_filter ui bottom_player_actions_

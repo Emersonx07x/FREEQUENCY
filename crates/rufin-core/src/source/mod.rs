@@ -2572,6 +2572,31 @@ impl SourceOwner {
         receiver
     }
 
+    /// Folder Experience: append an explicitly picked external native directory
+    /// to the selected Local source. Unlike general root editing, this action
+    /// never replaces an existing root with its parent.
+    pub async fn add_external_local_folder(
+        &self, selected: &SelectedLibrary, path: PathBuf,
+    ) -> Result<(), String> {
+        let current = || SelectedLibrary::same(Some(selected), self.selected_library().as_ref(), true);
+        if !current() || selected.music_folder_object_id.is_some() {
+            return Err(localization::tr("Select the original source and music folder"));
+        }
+        let source_id = selected.source_id.clone();
+        let configuration = self.configuration(&source_id)
+            .filter(|configuration| configuration.is_local())
+            .ok_or_else(source_access_unavailable)?;
+        let roots = local_roots(&configuration)?;
+        let roots = tokio::task::spawn_blocking(move || append_external_root(roots, path))
+            .await.map_err(string_error)??;
+        if !current() || self.configuration(&source_id).as_ref() != Some(&configuration) {
+            return Err(SourceError::Cancelled.to_string());
+        }
+        self.edit_configured_source(SourceSettingsChange::Local {
+            source_id, roots, excluded_folders: None,
+        }).await
+    }
+
     /// Adds folders to the Local source, which this creates when there is none.
     async fn add_local_roots(&self, paths: Vec<PathBuf>) -> Result<SourceId, String> {
         let source = self.ensure_local_source().await?;
@@ -4103,6 +4128,31 @@ fn path_holds(outer: &std::path::Path, inner: &std::path::Path) -> bool {
     outer != inner && inner.starts_with(&outer)
 }
 
+/// Validate only on the explicit import action, on a blocking worker. Keep
+/// the original grants and paths; canonical paths are used only for comparison.
+fn append_external_root(mut roots: Vec<PathBuf>, path: PathBuf) -> Result<Vec<PathBuf>, String> {
+    if !path.is_absolute() || path.components().any(|part| part == std::path::Component::ParentDir) {
+        return Err(localization::tr("Folder or drive unavailable"));
+    }
+    let canonical = std::fs::canonicalize(&path).map_err(string_error)?;
+    if !canonical.is_dir() {
+        return Err(localization::tr("Folder or drive unavailable"));
+    }
+    let canonical = library::playlist_host_path(&canonical);
+    for root in &roots {
+        let existing = library::playlist_host_path(&std::fs::canonicalize(root).unwrap_or_else(|_| root.clone()));
+        if path == *root || canonical == existing
+            || path.starts_with(root) || canonical.starts_with(&existing) {
+            return Err(localization::tr("Already in your library"));
+        }
+        if root.starts_with(&path) || existing.starts_with(&canonical) {
+            return Err(localization::tr("Adding this folder would replace an existing library root"));
+        }
+    }
+    roots.push(path);
+    Ok(roots)
+}
+
 fn local_roots(configuration: &SourceConfiguration) -> Result<Vec<PathBuf>, String> {
     match configuration.editable().map_err(string_error)? {
         sources::EditableSource::Local { roots, .. } => Ok(roots),
@@ -5291,5 +5341,27 @@ impl sources::PluginSources for PluginSources {
 
     fn service(&self, plugin: &str) -> sources::SourceResult<Arc<dyn sources::Service>> {
         self.plugins()?.service(plugin)
+    }
+}
+
+#[cfg(test)]
+mod freequency_folder_import_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_folder_import_preserves_existing_roots_and_rejects_overlap() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Music");
+        let child = root.join("Album");
+        let sibling = dir.path().join("Music2");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::create_dir(&sibling).unwrap();
+        let roots = vec![root.clone()];
+        assert!(append_external_root(roots.clone(), root.clone()).is_err());
+        assert!(append_external_root(roots.clone(), child).is_err());
+        assert!(append_external_root(roots.clone(), dir.path().to_path_buf()).is_err());
+        assert!(append_external_root(roots.clone(), dir.path().join("Missing")).is_err());
+        assert!(append_external_root(roots.clone(), PathBuf::from("relative")).is_err());
+        assert_eq!(append_external_root(roots, sibling.clone()).unwrap(), vec![root, sibling]);
     }
 }

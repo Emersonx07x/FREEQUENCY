@@ -9187,3 +9187,16 @@ msgstr "Voltar às pastas iniciais"
 
 msgid "Select the original source and music folder"
 msgstr "Selecione a fonte e a pasta de música originais"
+
+
+msgid "Play only this folder"
+msgstr "Reproduzir somente esta pasta"
+
+msgid "Shuffle only this folder"
+msgstr "Embaralhar somente esta pasta"
+
+msgid "Direct folder playback unavailable"
+msgstr "Reprodução sem subpastas indisponível"
+
+msgid "Adding this folder would replace an existing library root"
+msgstr "Adicionar esta pasta substituiria uma pasta raiz existente da biblioteca"

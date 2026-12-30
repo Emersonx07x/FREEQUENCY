@@ -75,6 +75,40 @@ impl CatalogUi {
         tree_toggle.set_tooltip_text(Some(&tr(msgid("Folder tree"))));
         tree_toggle.add_css_class("flat");
         wrapper.imp().breadcrumb_host.append(&tree_toggle);
+        // A local root-page action, not a new sidebar destination. Delegate
+        // physical folder selection to the native picker and the existing indexer.
+        if path.is_empty()
+            && let Some(selected) = read.view.selected()
+            && selected.music_folder_object_id.is_none()
+            && self.products.source.configuration(&selected.source_id).is_some_and(|config| config.is_local())
+        {
+            let add = gtk::Button::with_label(&tr(msgid("Add Folder")));
+            add.add_css_class("flat");
+            add.set_tooltip_text(Some(&tr(msgid("Add to library"))));
+            let shell = Rc::downgrade(self.shell());
+            let selected = selected.clone();
+            add.connect_clicked(move |_| {
+                let Some(shell) = shell.upgrade() else { return };
+                let selected = selected.clone();
+                gtk::glib::spawn_future_local(async move {
+                    if !SelectedLibrary::same(Some(&selected), shell.products.source.selected_library().as_ref(), true) { return; }
+                    let chooser = gtk::FileDialog::builder().title(tr("Select Music Folder")).build();
+                    let Ok(folder) = chooser.select_folder_future(Some(&shell.chrome.window)).await else { return; };
+                    let Some(path) = folder.path() else { return; };
+                    if !SelectedLibrary::same(Some(&selected), shell.products.source.selected_library().as_ref(), true) { return; }
+                    let source = shell.products.source.clone();
+                    let result = shell.products.runtime.spawn(async move {
+                        source.add_external_local_folder(&selected, path).await
+                    }).await;
+                    match result {
+                        Ok(Ok(())) => {},
+                        Ok(Err(error)) => shell.control_feedback.show_feedback_toast(error),
+                        Err(error) => shell.control_feedback.show_feedback_toast(error.to_string()),
+                    }
+                });
+            });
+            wrapper.imp().breadcrumb_host.append(&add);
+        }
         let tree = folder_tree_branch(self, &path);
         wrapper.append(&tree);
         let status = gtk::Label::new(None);

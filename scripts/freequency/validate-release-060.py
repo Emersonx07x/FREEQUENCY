@@ -2660,3 +2660,32 @@ assert "freequency_folder_shortcut_identity_is_exact_and_names_can_change" in fo
 assert "freequency_folder_shortcut_paths_are_not_shared_and_local_pins_survive_sync" in folder_connect
 assert "run_filter rufin-core freequency_folder_shortcut_" in folder_runner
 print("PASS: CP32-I4 scoped folder actions and Saved shortcuts, local-only Connect projection, native path guard and evidence-only row status; native checks pending.")
+
+# CP32-I5: explicit non-recursive playback and non-replacing native import.
+folder_view = read("crates/rufin-core/src/view.rs")
+folder_source = read("crates/rufin-core/src/source/mod.rs")
+assert "pub async fn play_folder_direct(" in folder_view
+direct_play = folder_view.split("pub async fn play_folder_direct(", 1)[1].split("pub async fn play_route(", 1)[0]
+assert "projection.direct_collection(selected.source_key)" in direct_play
+assert "member_read(route, None, selected.here_only" in direct_play
+assert "|direct-folder" in direct_play and "QueuePlacement::Replace { anchor_index: 0 }" in direct_play
+assert "FolderWalk" not in direct_play
+assert "matches!(self, Self::Live { .. }).then(|| self.collection(source))" in folder_status_core
+assert "walk.selection(projection, tracks).await?" in folder_view
+assert 'msgid("Play only this folder")' in folder_media and 'msgid("Shuffle only this folder")' in folder_media
+assert "source.play_folder_direct(&route, &selected, shuffled" in folder_media
+assert "select_folder_future(Some(&shell.chrome.window))" in folder_page
+assert "source.add_external_local_folder(&selected, path).await" in folder_page
+external_import = folder_source.split("pub async fn add_external_local_folder(", 1)[1].split("async fn add_local_roots(", 1)[0]
+assert "SelectedLibrary::same" in external_import and "configuration.is_local()" in external_import
+assert "tokio::task::spawn_blocking(move || append_external_root(roots, path))" in external_import
+assert "self.configuration(&source_id).as_ref() != Some(&configuration)" in external_import
+assert "self.edit_configured_source(SourceSettingsChange::Local" in external_import
+assert "excluded_folders: None" in external_import and "place_root(" not in external_import
+assert "root.starts_with(&path) || existing.starts_with(&canonical)" in folder_source
+assert "roots.push(path);" in folder_source
+assert "freequency_folder_playback_direct_members_exclude_children_and_cached_aggregates" in folder_status_core
+assert "freequency_folder_import_preserves_existing_roots_and_rejects_overlap" in folder_source
+assert "run_filter rufin-core freequency_folder_playback_" in folder_runner
+assert "run_filter rufin-core freequency_folder_import_" in folder_runner
+print("PASS: CP32-I5 explicit direct-member play, cached fallback refusal, recursive default preserved and non-replacing external local root import; native checks pending.")
