@@ -23,6 +23,7 @@ pub(super) struct LyricsPane {
     bilingual: RefCell<Option<rufin_core::metadata::MetadataBilingualLyrics>>,
     tabs: gtk::Stack,
     switcher: gtk::StackSwitcher,
+    translation_page: gtk::StackPage,
     translation: crate::widgets::lyrics_editor::LyricsEditor,
     language: gtk::Entry,
     import_original: gtk::Button,
@@ -73,6 +74,7 @@ impl LyricsPane {
         original_page.append(&import_original);
         original_page.append(&editor.content);
         tabs.add_titled(&original_page, Some("original"), &localization::tr("Original"));
+        super::lyrics_timing::mount(&tabs, &editor);
         let translation_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let language = gtk::Entry::new();
         language.set_placeholder_text(Some(&localization::tr("Translation language (e.g. pt)")));
@@ -84,7 +86,8 @@ impl LyricsPane {
         translation_page.append(&language_row);
         translation_page.append(&import_translation);
         translation_page.append(&translation.content);
-        tabs.add_titled(&translation_page, Some("translation"), &localization::tr("Translation"));
+        let translation_page = tabs.add_titled(&translation_page, Some("translation"), &localization::tr("Translation"));
+        translation_page.set_visible(false);
         editor_host.append(&switcher);
         editor_host.append(&tabs);
         host.append(&lyrics_content);
@@ -101,7 +104,7 @@ impl LyricsPane {
             editor,
             settings: RefCell::new(None),
             bilingual: RefCell::new(None),
-            tabs, switcher, translation, language, import_original, import_translation,
+            tabs, switcher, translation_page, translation, language, import_original, import_translation,
             valid: Cell::new(true),
             dirty: Cell::new(false),
             candidates: RefCell::new(Vec::new()),
@@ -143,6 +146,7 @@ impl LyricsPane {
         self.language.set_text("");
         self.tabs.set_visible_child_name("original");
         self.switcher.set_visible(false);
+        self.translation_page.set_visible(false);
         self.import_original.set_visible(false);
         self.bilingual.borrow_mut().take();
         self.valid.set(true);
@@ -376,7 +380,8 @@ pub(super) fn activate(editor: &Rc<Editor>) {
                     editor.lyrics.editor.set_content(text, 0);
                     editor.lyrics.present.set(true);
                 }
-                editor.lyrics.switcher.set_visible(supported);
+                editor.lyrics.translation_page.set_visible(supported);
+                editor.lyrics.switcher.set_visible(true);
                 editor.lyrics.import_original.set_visible(supported);
                 editor.lyrics.translation.set_editable(supported && !settings.storages.is_empty());
                 editor.lyrics.import_original.set_sensitive(supported && !settings.storages.is_empty());

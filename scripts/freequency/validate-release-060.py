@@ -2408,3 +2408,28 @@ assert "file_size(" not in format_reader and "append_track_file_origin(" not in 
 assert core_editor.count("let uri = self.selected_track_uri()?;") == 2
 assert "run_filter ui freequency_metadata_identity_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: CP32-H3D fixed original target identity, single-track format, shared artwork, scope and stale-result guards; native checks pending.")
+
+# CP32-H3E: same original buffer for textual timing; advisory line diagnostics.
+timing = read("crates/ui/src/editors/metadata/lyrics_timing.rs")
+lyrics_widget = read("crates/ui/src/widgets/lyrics_editor.rs")
+assert "super::lyrics_timing::mount(&tabs, &editor)" in desktop_lyrics
+assert 'tabs.add_titled(&page, Some("timing"), &tr("Timing"))' in timing
+assert "gtk::TextView::with_buffer(&buffer)" in timing
+assert "let buffer = editor.view.buffer()" in timing
+assert "editor.mount_timing_controls(&page)" in timing
+assert "self.content.remove(&self.offset_controls)" in lyrics_widget
+assert "host.append(&self.offset_controls)" in lyrics_widget
+assert "view.buffer().undo()" in timing and "view.buffer().redo()" in timing
+assert "view.set_editable(original.is_editable())" in timing
+assert "buffer.begin_irreversible_action()" in lyrics_widget
+assert "buffer.end_irreversible_action()" in lyrics_widget
+assert 'tabs.visible_child_name().as_deref() != Some("timing")' in timing
+assert "rufin_core::lyrics::parse_lyrics_time(time)" in timing
+assert "time.len() <= 16" in timing
+assert "warnings.duplicates += 1" in timing and "warnings.out_of_order += 1" in timing
+assert "warnings.invalid += 1" in timing
+assert "set_text(" not in timing.split("pub(super) fn mount(", 1)[0]
+assert "editor.lyrics.translation_page.set_visible(supported)" in desktop_lyrics
+assert "run_filter ui freequency_lyrics_timing_" in test_runner
+assert pt[(None, "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}")][1][0]
+print("PASS: CP32-H3E shared original timing draft and controls, advisory LRC validation, guarded undo/redo and source capabilities; native checks pending.")

@@ -120,11 +120,21 @@ impl LyricsEditor {
         }
     }
 
+    /// Move the existing global offset controls to the timing page. Their
+    /// callbacks keep operating on the same text buffer and offset state.
+    pub(crate) fn mount_timing_controls(&self, host: &gtk::Box) {
+        self.content.remove(&self.offset_controls);
+        host.append(&self.offset_controls);
+    }
+
     pub fn set_content(&self, text: &str, offset: i64) {
         self.offset.set(offset);
         self.offset_entry.set_text(&format!("{offset} ms"));
         self.offset_ruler.set_value(offset);
-        self.view.buffer().set_text(text);
+        let buffer = self.view.buffer();
+        buffer.begin_irreversible_action();
+        buffer.set_text(text);
+        buffer.end_irreversible_action();
     }
 
     pub fn text(&self) -> String {

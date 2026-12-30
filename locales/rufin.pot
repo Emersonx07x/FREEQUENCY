@@ -8587,3 +8587,7 @@ msgstr ""
 #: crates/ui/src/shell/player/desktop/recognition_panel.rs
 msgid "Song announced by the station (metadata)"
 msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_timing.rs
+msgid "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}"
+msgstr ""
