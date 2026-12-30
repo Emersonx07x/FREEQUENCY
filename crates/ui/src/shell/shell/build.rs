@@ -124,7 +124,7 @@ pub async fn build(
     // The window shows once it has its sidebar, player bar and queue. A Store that takes long to
     // open shows the bare window meanwhile, so the launch is never without one.
     let opening = Rc::new(Cell::new(true));
-    if cfg!(target_os = "macos")
+    if cfg!(any(target_os = "macos", target_os = "windows"))
         || force_initial_presentation
         || !settings.tray_enabled
         || !settings.start_minimized

@@ -391,9 +391,9 @@ for name in ["artist-motion.mp4", "artist-motion.webm", "artist-motion-too-long.
 assert pt[(None, "Select artist animation or video")][1] == ["Escolher imagem animada ou vídeo…"]
 print("PASS: bounded silent MP4/WebM import, WebP mux, native plugin packaging, existing artwork path, test fixtures and PT-BR labels; Rust and Windows player tests pending.")
 
-# System Tray 2.0: preference is a user choice and defaults off for old
-# profiles. Native window state is rechecked before hiding, and the original
-# activation route must stay in place.
+# CP01-A: Windows tray retired. Keep legacy schema and historical native
+# tray tests for compatibility, but disable the runtime entry points. Normal
+# taskbar controls, window restore and drag cleanup remain in place.
 settings_app = read("crates/rufin-core/src/settings/app.rs")
 settings_file = read("crates/rufin-core/src/settings/file.rs")
 tray_ui = read("crates/ui/src/preferences/preferences/mod.rs")
@@ -406,17 +406,36 @@ assert "self.start_minimized = false;\n            self.freequency_minimize_to_t
 assert '("general.minimize_to_tray", "/freequency_minimize_to_tray")' in settings_file
 assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
 assert "window_group.remove(&minimize_to_tray_row)" in tray_ui
-assert 'settings.set_window_behavior(mode)' in tray_ui
 assert '#[serde(default)]\n    pub freequency_tray_only: bool' in settings_app
 assert 'freequency_tray_only: false' in settings_app
 assert '("general.tray_only", "/freequency_tray_only")' in settings_file
 assert 'self.freequency_tray_only = false;' in settings_app
-assert 'Mode::ALL.get(row.selected() as usize).copied()' in tray_ui
-assert 'row.set_selected(settings.window_behavior().index());' in tray_ui
 assert 'id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
 assert 'class="AdwComboRow" id="minimize_to_tray_row"' in read("crates/ui/resources/preferences/general.ui")
-assert '&& self.settings.current.borrow().window_behavior() == Mode::TrayOnly' in tray_lifecycle
-assert 'self.desktop.media_controls.set_taskbar_hidden(hidden);' in tray_lifecycle
+assert 'self.sanitize_tray_preferences(cfg!(target_os = "windows"));' in settings_app
+migration = settings_app.split("fn sanitize_tray_preferences", 1)[1].split("return;", 1)[0]
+for flag in ("tray_enabled", "symbolic_tray_icon", "keep_running_after_close",
+             "start_minimized", "freequency_minimize_to_tray", "freequency_tray_only"):
+    assert f"self.{flag} = false;" in migration
+assert "freequency_start_maximized" not in migration
+windows_preferences = tray_ui.split('window_group.remove(&tray_row);', 1)[1].split('    #[cfg(not(target_os = "windows"))]', 1)[0]
+for row in ("tray_icon_row", "keep_running_row", "minimize_to_tray_row", "start_minimized_row"):
+    assert f"window_group.remove(&{row});" in windows_preferences
+assert 'settings.set_window_behavior(mode)' not in tray_ui
+assert 'fn ensure_tray(self: &Rc<Self>) -> bool {\n' in tray_lifecycle
+tray_start = tray_lifecycle.split("fn ensure_tray", 1)[1].split("Tray::start", 1)[0]
+assert 'if cfg!(target_os = "windows")' in tray_start and "return false;" in tray_start
+assert 'self.desktop.media_controls.set_taskbar_hidden(false);' in tray_lifecycle
+assert "attach_taskbar_window_state(shell);" in tray_lifecycle
+assert "minimize_to_tray_requested" not in tray_lifecycle
+native_state = tray_lifecycle.split("fn attach_taskbar_window_state", 1)[1].split("fn close_window", 1)[0]
+assert "cancel_native_media_drag_for_window" in native_state
+assert "hide_to_tray" not in native_state and "ensure_tray" not in native_state
+close = tray_lifecycle.split("fn close_window", 1)[1].split("let settings", 1)[0]
+assert 'cfg!(target_os = "windows")' in close and "close_without_tray(shell);" in close
+initial = tray_lifecycle.split("fn present_initial_window", 1)[1].split("let settings", 1)[0]
+assert 'cfg!(target_os = "windows")' in initial and "present_window" in initial
+assert "freequency_window_behavior_migrates_legacy_file_on_startup_and_keeps_choices" in read("crates/rufin-core/src/settings/mod.rs")
 assert 'desktop_integration::TrayIntent::PrimaryDouble' in tray_lifecycle
 assert 'clicks.double();' in tray_lifecycle and 'clicks.take_due(Instant::now())' in tray_lifecycle
 assert 'TrayIconEvent::DoubleClick { button: MouseButton::Left, .. }' in tray_native
@@ -434,12 +453,8 @@ for label, translation in {
     assert pt[(None, label)][1] == [translation]
 for test in ("rufin-core freequency_window_behavior_", "ui freequency_tray_window_click_"):
     assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
-assert "minimize_to_tray_row_for_tray.set_visible(enabled)" in tray_ui
 assert "toplevel.connect_state_notify" in tray_lifecycle
 assert "was_minimized.replace(minimized)" in tray_lifecycle
-assert "current_surface != original_surface" in tray_lifecycle
-assert "current_surface.state().contains(ToplevelState::MINIMIZED)" in tray_lifecycle
-assert "if requested && shell.ensure_tray() {\n                    hide_to_tray(&shell);" in tray_lifecycle
 assert "window.unminimize();" in application
 assert "SETTINGS_ID => TrayIntent::OpenSettings" in tray_native
 assert 'MenuItem::with_id(SETTINGS_ID, tr("Open settings"), true, None)' in tray_native
@@ -450,7 +465,7 @@ assert pt[(None, "Hide the window from the taskbar when minimized")][1] == ["Ocu
 for test in ("rufin-core freequency_minimize_to_tray_", "ui freequency_minimize_to_tray_",
              "desktop-integration native_tray_menu_maps_every_command"):
     assert f"run_filter {test}" in read("scripts/freequency/test-release-windows.sh")
-print("PASS: opt-in Windows minimize-to-tray state checks, ordinary-minimize fallback, restored window presentation, persisted preference, menu settings action and PT-BR; Windows runtime tests pending.")
+print("PASS: Windows tray retirement, legacy settings migration guards, native minimize/restore and taskbar controls; legacy catalog and native tray tests retained; Windows runtime tests pending.")
 
 # System Tray 2.0: event-driven playback summary and existing quick actions.
 tray_playback = read("crates/desktop-integration/src/tray_playback.rs")

@@ -1170,10 +1170,10 @@ pub struct Settings {
     pub keep_running_after_close: bool,
     #[serde(default)]
     pub start_minimized: bool,
-    /// Opt in to hiding the minimized Windows desktop window in the notification area.
+    /// Legacy Windows minimize-to-tray preference, retained for migration.
     #[serde(default)]
     pub freequency_minimize_to_tray: bool,
-    /// Also remove the taskbar button while the main window is visible.
+    /// Legacy Windows tray-only preference, retained for migration.
     #[serde(default)]
     pub freequency_tray_only: bool,
     /// Start the main desktop window maximized, not fullscreen.
@@ -1451,16 +1451,7 @@ impl Settings {
         self.sidebar.sanitize();
         self.right_panel.sanitize();
         self.application.context_menu.sanitize();
-        if self.keep_running_after_close {
-            self.tray_enabled = true;
-        }
-        if !self.tray_enabled {
-            self.start_minimized = false;
-            self.freequency_minimize_to_tray = false;
-            self.freequency_tray_only = false;
-        } else if self.freequency_tray_only {
-            self.freequency_minimize_to_tray = true;
-        }
+        self.sanitize_tray_preferences(cfg!(target_os = "windows"));
         if let Some((width, height)) = sanitized_window_size(self.window_width, self.window_height)
         {
             self.window_width = Some(width);
@@ -1473,6 +1464,30 @@ impl Settings {
         sanitize_search_sections(&mut self.application.search_sections);
         self.application.home.sanitize();
         sanitize_downloads(&mut self.downloads);
+    }
+
+    // Keep legacy serialized keys readable, but never activate a tray on Windows.
+    // Other platforms retain their existing window lifecycle.
+    fn sanitize_tray_preferences(&mut self, windows: bool) {
+        if windows {
+            self.tray_enabled = false;
+            self.symbolic_tray_icon = false;
+            self.keep_running_after_close = false;
+            self.start_minimized = false;
+            self.freequency_minimize_to_tray = false;
+            self.freequency_tray_only = false;
+            return;
+        }
+        if self.keep_running_after_close {
+            self.tray_enabled = true;
+        }
+        if !self.tray_enabled {
+            self.start_minimized = false;
+            self.freequency_minimize_to_tray = false;
+            self.freequency_tray_only = false;
+        } else if self.freequency_tray_only {
+            self.freequency_minimize_to_tray = true;
+        }
     }
 
     pub fn library_list(&self, key: LibraryListKey) -> LibraryListSettings {
@@ -1787,7 +1802,7 @@ mod tests {
         settings.freequency_minimize_to_tray = true;
         settings.keep_running_after_close = false;
         settings.start_minimized = false;
-        settings.sanitize();
+        settings.sanitize_tray_preferences(false);
         assert!(settings.freequency_minimize_to_tray);
         assert!(!settings.keep_running_after_close);
         assert!(!settings.start_minimized);
@@ -1795,7 +1810,7 @@ mod tests {
         let mut restored: Settings = serde_json::from_value(stored.clone()).unwrap();
         assert!(restored.freequency_minimize_to_tray);
         restored.tray_enabled = false;
-        restored.sanitize();
+        restored.sanitize_tray_preferences(false);
         assert!(!restored.freequency_minimize_to_tray);
         // Profiles written before this switch keep their old behaviour.
         stored.as_object_mut().unwrap().remove("freequency_minimize_to_tray");
@@ -1806,7 +1821,7 @@ mod tests {
         let mut old = old;
         old.keep_running_after_close = true;
         old.start_minimized = true;
-        old.sanitize();
+        old.sanitize_tray_preferences(false);
         assert!(!old.freequency_minimize_to_tray);
         assert!(old.tray_enabled && old.start_minimized && old.keep_running_after_close);
     }
@@ -1830,13 +1845,65 @@ mod tests {
             serde_json::from_value(serde_json::to_value(restored).unwrap()).unwrap();
         assert_eq!(restored.window_behavior(), Mode::TrayOnly);
         restored.freequency_minimize_to_tray = false;
-        restored.sanitize();
+        restored.sanitize_tray_preferences(false);
         assert!(restored.freequency_minimize_to_tray);
         restored.tray_enabled = false;
-        restored.sanitize();
+        restored.sanitize_tray_preferences(false);
         assert_eq!(restored.window_behavior(), Mode::Standard);
         assert!(!restored.freequency_tray_only && !restored.freequency_minimize_to_tray);
         assert!(!restored.start_minimized && !restored.keep_running_after_close);
+    }
+
+    #[test]
+    fn freequency_window_behavior_retires_windows_tray_without_resetting_other_preferences() {
+        let mut document = serde_json::to_value(Settings::default()).unwrap();
+        for key in [
+            "tray_enabled",
+            "symbolic_tray_icon",
+            "keep_running_after_close",
+            "start_minimized",
+            "freequency_minimize_to_tray",
+            "freequency_tray_only",
+        ] {
+            document[key] = serde_json::Value::Bool(true);
+        }
+        document["freequency_start_maximized"] = serde_json::Value::Bool(false);
+        let mut expected = document.clone();
+        for key in [
+            "tray_enabled",
+            "symbolic_tray_icon",
+            "keep_running_after_close",
+            "start_minimized",
+            "freequency_minimize_to_tray",
+            "freequency_tray_only",
+        ] {
+            expected[key] = serde_json::Value::Bool(false);
+        }
+        let mut settings: Settings = serde_json::from_value(document).unwrap();
+        settings.sanitize_tray_preferences(true);
+        assert_eq!(settings.window_behavior(), super::FreequencyWindowBehavior::Standard);
+        assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+        settings.sanitize_tray_preferences(true);
+        assert_eq!(serde_json::to_value(&settings).unwrap(), expected);
+        let mut restored: Settings = serde_json::from_value(expected.clone()).unwrap();
+        restored.sanitize_tray_preferences(true);
+        assert_eq!(serde_json::to_value(&restored).unwrap(), expected);
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn freequency_window_behavior_windows_sanitize_enforces_taskbar_only() {
+        let mut settings = Settings::default();
+        settings.tray_enabled = true;
+        settings.keep_running_after_close = true;
+        settings.start_minimized = true;
+        settings.symbolic_tray_icon = true;
+        settings.freequency_minimize_to_tray = true;
+        settings.freequency_tray_only = true;
+        settings.sanitize();
+        assert!(!settings.tray_enabled && !settings.keep_running_after_close);
+        assert!(!settings.start_minimized && !settings.symbolic_tray_icon);
+        assert!(!settings.freequency_minimize_to_tray && !settings.freequency_tray_only);
     }
 
     #[test]

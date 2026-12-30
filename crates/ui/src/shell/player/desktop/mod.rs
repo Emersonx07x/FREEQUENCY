@@ -344,6 +344,7 @@ impl Shell {
         )
     }
 
+    #[cfg(not(target_os = "windows"))]
     pub(crate) fn set_tray_enabled(self: &Rc<Self>, enabled: bool) {
         let Some(committed) = self
             .settings
@@ -357,6 +358,12 @@ impl Shell {
     }
 
     pub(crate) fn reconcile_tray_enabled(self: &Rc<Self>, enabled: bool) {
+        if cfg!(target_os = "windows") {
+            self.shutdown_tray();
+            #[cfg(target_os = "windows")]
+            self.refresh_tray_window_policy();
+            return;
+        }
         if enabled {
             self.ensure_tray();
         } else {
@@ -371,7 +378,7 @@ impl Shell {
         self.refresh_tray_window_policy();
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     pub(crate) fn set_symbolic_tray_icon(&self, symbolic: bool) {
         if self
             .settings
@@ -384,6 +391,7 @@ impl Shell {
         }
     }
 
+    #[cfg(not(target_os = "windows"))]
     pub(crate) fn set_keep_running_after_close(self: &Rc<Self>, enabled: bool) {
         let Some(committed) = self.settings.set_app_setting(
             "keep running after close setting",
@@ -467,6 +475,7 @@ impl Shell {
         false
     }
 
+    #[cfg(not(target_os = "windows"))]
     pub(crate) fn set_start_minimized_enabled(self: &Rc<Self>, enabled: bool) {
         let Some(committed) =
             self.settings
@@ -483,6 +492,10 @@ impl Shell {
     }
 
     fn ensure_tray(self: &Rc<Self>) -> bool {
+        // The Windows taskbar is the only supported desktop surface.
+        if cfg!(target_os = "windows") {
+            return false;
+        }
         if self.desktop.tray.borrow().is_some() {
             return true;
         }
@@ -554,16 +567,7 @@ impl Shell {
 
     #[cfg(target_os = "windows")]
     pub(crate) fn refresh_tray_window_policy(&self) {
-        use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
-        let tray = self.desktop.tray.borrow();
-        if let Some(tray) = tray.as_ref() {
-            tray.update_window(self.tray_window_open());
-        }
-        let hidden = tray.is_some()
-            && !self.quitting.get()
-            && self.settings.current.borrow().window_behavior() == Mode::TrayOnly;
-        drop(tray);
-        self.desktop.media_controls.set_taskbar_hidden(hidden);
+        self.desktop.media_controls.set_taskbar_hidden(false);
         if !self.tray_window_open() { self.desktop.recognition.close_anchored(self); }
     }
 
@@ -828,6 +832,7 @@ impl Shell {
 }
 
 pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
+    #[cfg(not(target_os = "windows"))]
     {
         let settings = shell.settings.current.borrow().clone();
         if settings.tray_enabled {
@@ -840,7 +845,7 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
     #[cfg(target_os = "windows")]
     {
         attach_taskbar(shell);
-        attach_minimize_to_tray(shell);
+        attach_taskbar_window_state(shell);
         window_restore::install(shell);
         desktop_integration::jump_list::publish();
     }
@@ -884,25 +889,14 @@ fn attach_taskbar(shell: &Rc<Shell>) {
     });
 }
 
-/// A normal minimize remains a normal minimize unless the user opts in.
-/// Check actual surface state rather than intercepting a particular button
-/// so the Windows taskbar and system shortcuts follow the same policy.
+/// Native minimize remains in the taskbar; cancel outstanding media drags.
 #[cfg(any(target_os = "windows", test))]
-fn minimize_to_tray_requested(
-    settings: &UiSettings,
-    visible: bool,
-    minimized: bool,
-    quitting: bool,
-) -> bool {
-    settings.tray_enabled
-        && settings.freequency_minimize_to_tray
-        && visible
-        && minimized
-        && !quitting
+fn entered_minimized_state(was_minimized: &Cell<bool>, minimized: bool) -> bool {
+    !was_minimized.replace(minimized) && minimized
 }
 
 #[cfg(target_os = "windows")]
-fn attach_minimize_to_tray(shell: &Rc<Shell>) {
+fn attach_taskbar_window_state(shell: &Rc<Shell>) {
     use gtk::gdk::{Toplevel, ToplevelState};
 
     fn attach(shell: &Rc<Shell>) {
@@ -917,45 +911,9 @@ fn attach_minimize_to_tray(shell: &Rc<Shell>) {
             let minimized = toplevel.state().contains(ToplevelState::MINIMIZED);
             let Some(shell) = weak.upgrade() else { return };
             shell.refresh_tray_window_policy();
-            if was_minimized.replace(minimized) || !minimized {
-                return;
+            if entered_minimized_state(&was_minimized, minimized) {
+                crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
             }
-            crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
-            if !minimize_to_tray_requested(
-                &shell.settings.current.borrow(),
-                shell.chrome.window.is_visible(),
-                minimized,
-                shell.quitting.get(),
-            ) {
-                return;
-            }
-            // Leave the native state-notify callback before hiding the window.
-            // By then Windows may have restored it or the surface may have
-            // changed: check the current state and preferences again.
-            let weak = Rc::downgrade(&shell);
-            let original_surface = toplevel.clone();
-            glib::idle_add_local_once(move || {
-                let Some(shell) = weak.upgrade() else { return };
-                let Some(current_surface) = shell.chrome.window.surface()
-                    .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
-                else {
-                    return;
-                };
-                if current_surface != original_surface {
-                    return;
-                }
-                let requested = minimize_to_tray_requested(
-                    &shell.settings.current.borrow(),
-                    shell.chrome.window.is_visible(),
-                    current_surface.state().contains(ToplevelState::MINIMIZED),
-                    shell.quitting.get(),
-                );
-                // A failed tray creation must leave the ordinary minimized
-                // window in the taskbar so the user can always restore it.
-                if requested && shell.ensure_tray() {
-                    hide_to_tray(&shell);
-                }
-            });
         });
     }
 
@@ -984,6 +942,10 @@ fn attach_minimize_to_tray(shell: &Rc<Shell>) {
 }
 
 fn close_window(shell: &Rc<Shell>) -> glib::Propagation {
+    if cfg!(target_os = "windows") {
+        close_without_tray(shell);
+        return glib::Propagation::Stop;
+    }
     let settings = shell.settings.current.borrow().clone();
     let tray_available = settings.tray_enabled && shell.ensure_tray();
     if settings.keep_running_after_close {
@@ -1062,6 +1024,10 @@ fn host_is_sandboxed() -> bool {
 }
 
 pub(crate) fn present_initial_window(shell: &Rc<Shell>, force_visible: bool) {
+    if cfg!(target_os = "windows") {
+        crate::shell::application::present_window(&shell.chrome.window);
+        return;
+    }
     let settings = shell.settings.current.borrow().clone();
     let tray_available = settings.tray_enabled && settings.start_minimized && shell.ensure_tray();
     if !force_visible && settings.tray_enabled && settings.start_minimized && tray_available {
@@ -1078,19 +1044,13 @@ mod tests {
     use super::close_should_hide;
 
     #[test]
-    fn freequency_minimize_to_tray_only_when_opted_in_and_an_actual_minimize() {
-        let mut settings = super::UiSettings::default();
-        settings.tray_enabled = true;
-        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
-        settings.freequency_minimize_to_tray = true;
-        assert!(super::minimize_to_tray_requested(&settings, true, true, false));
-        assert!(!settings.keep_running_after_close);
-        assert!(!settings.start_minimized);
-        assert!(!super::minimize_to_tray_requested(&settings, true, false, false));
-        assert!(!super::minimize_to_tray_requested(&settings, false, true, false));
-        assert!(!super::minimize_to_tray_requested(&settings, true, true, true));
-        settings.tray_enabled = false;
-        assert!(!super::minimize_to_tray_requested(&settings, true, true, false));
+    fn freequency_minimize_to_tray_replacement_only_cleans_up_on_native_minimize() {
+        let state = std::cell::Cell::new(false);
+        assert!(!super::entered_minimized_state(&state, false));
+        assert!(super::entered_minimized_state(&state, true));
+        assert!(!super::entered_minimized_state(&state, true));
+        assert!(!super::entered_minimized_state(&state, false));
+        assert!(super::entered_minimized_state(&state, true));
     }
 
     #[test]

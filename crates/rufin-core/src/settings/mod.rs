@@ -1964,6 +1964,40 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn freequency_window_behavior_migrates_legacy_file_on_startup_and_keeps_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        drop(SettingsFile::open(path.clone()).unwrap());
+        let mut raw = file::read(&path).unwrap().unwrap();
+        let legacy_keys = [
+            "tray_enabled",
+            "symbolic_tray_icon",
+            "keep_running_after_close",
+            "start_minimized",
+            "freequency_minimize_to_tray",
+            "freequency_tray_only",
+        ];
+        for key in legacy_keys {
+            raw[key] = serde_json::Value::Bool(true);
+        }
+        raw["freequency_start_maximized"] = serde_json::Value::Bool(false);
+        file::write(&path, &raw).unwrap();
+        let opened = SettingsFile::open(path.clone()).unwrap();
+        assert!(!opened.load().ui.freequency_start_maximized);
+        let saved = file::read(&path).unwrap().unwrap();
+        for key in legacy_keys {
+            assert_eq!(saved[key], false, "{key}");
+        }
+        assert_eq!(saved["freequency_start_maximized"], false);
+        drop(opened);
+        let reopened = SettingsFile::open(path.clone()).unwrap();
+        assert!(!reopened.load().ui.tray_enabled);
+        assert!(!reopened.load().ui.freequency_start_maximized);
+        assert_eq!(file::read(&path).unwrap().unwrap(), saved);
+    }
+
     #[test]
     fn pending_settings_update_leaves_committed_values_readable_and_serializes_writers() {
         use std::sync::mpsc;

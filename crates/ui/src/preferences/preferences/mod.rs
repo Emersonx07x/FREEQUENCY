@@ -1425,6 +1425,15 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         );
     });
 
+    #[cfg(target_os = "windows")]
+    {
+        window_group.remove(&tray_row);
+        window_group.remove(&tray_icon_row);
+        window_group.remove(&keep_running_row);
+        window_group.remove(&minimize_to_tray_row);
+        window_group.remove(&start_minimized_row);
+    }
+    #[cfg(not(target_os = "windows"))]
     {
         tray_row.set_active(settings.tray_enabled);
         tray_row.set_sensitive(!settings.keep_running_after_close);
@@ -1434,45 +1443,7 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         #[cfg(target_os = "macos")]
         window_group.remove(&tray_icon_row);
         start_minimized_row.set_visible(settings.tray_enabled);
-        #[cfg(not(target_os = "windows"))]
         window_group.remove(&minimize_to_tray_row);
-        #[cfg(target_os = "windows")]
-        {
-            minimize_to_tray_row.set_visible(settings.tray_enabled);
-            use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
-            let labels = [tr("Standard"), tr("Tray only when minimized"), tr("Tray only")];
-            let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
-            minimize_to_tray_row.set_model(Some(&gtk::StringList::new(&labels)));
-            minimize_to_tray_row.set_selected(settings.window_behavior().index());
-            let updating = Rc::new(std::cell::Cell::new(false));
-            let weak = minimize_to_tray_row.downgrade();
-            let refreshing = Rc::clone(&updating);
-            shell.settings.refresh_while_mapped(&minimize_to_tray_row, move |settings| {
-                if let Some(row) = weak.upgrade() {
-                    refreshing.set(true);
-                    row.set_selected(settings.window_behavior().index());
-                    row.set_visible(settings.tray_enabled);
-                    refreshing.set(false);
-                }
-            });
-            let behavior_shell = Rc::clone(shell);
-            minimize_to_tray_row.connect_selected_notify(move |row| {
-                if updating.get() {
-                    return;
-                }
-                let Some(mode) = Mode::ALL.get(row.selected() as usize).copied() else {
-                    return;
-                };
-                behavior_shell.settings.update_app_settings("window behavior", |settings| {
-                    settings.set_window_behavior(mode)
-                });
-                let selected = behavior_shell.settings.current.borrow().window_behavior().index();
-                updating.set(true);
-                row.set_selected(selected);
-                updating.set(false);
-                behavior_shell.refresh_tray_window_policy();
-            });
-        }
         #[cfg(not(target_os = "macos"))]
         tray_icon_row.set_visible(settings.tray_enabled);
         #[cfg(not(target_os = "macos"))]
@@ -1485,15 +1456,11 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         });
         let tray_shell = Rc::clone(shell);
         let start_minimized_row_for_tray = start_minimized_row.clone();
-        #[cfg(target_os = "windows")]
-        let minimize_to_tray_row_for_tray = minimize_to_tray_row.clone();
         #[cfg(not(target_os = "macos"))]
         let tray_icon_row_for_tray = tray_icon_row.clone();
         tray_row.connect_active_notify(move |row| {
             let enabled = row.is_active();
             start_minimized_row_for_tray.set_visible(enabled);
-            #[cfg(target_os = "windows")]
-            minimize_to_tray_row_for_tray.set_visible(enabled);
             #[cfg(not(target_os = "macos"))]
             tray_icon_row_for_tray.set_visible(enabled);
             if !enabled {
@@ -1511,16 +1478,18 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
             }
             tray_row_for_keep_running.set_sensitive(!enabled);
         });
+        let start_minimized_shell = Rc::clone(shell);
+        start_minimized_row.connect_active_notify(move |row| {
+            start_minimized_shell.set_start_minimized_enabled(row.is_active());
+        });
+    }
+    {
         shell.settings.bind_switch(
             &start_maximized_row,
             "start maximized setting",
             |settings| &mut settings.freequency_start_maximized,
             |_| {},
         );
-        let start_minimized_shell = Rc::clone(shell);
-        start_minimized_row.connect_active_notify(move |row| {
-            start_minimized_shell.set_start_minimized_enabled(row.is_active());
-        });
         if shell
             .preferences
             .release_history
