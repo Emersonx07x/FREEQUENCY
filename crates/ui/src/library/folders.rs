@@ -6,7 +6,10 @@ use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
 use localization::{msgid, tr};
 
-use crate::library::{CatalogUi, LibraryField, LibraryListKey};
+use crate::library::{CatalogUi, LibraryField, LibraryLayout, LibraryListKey};
+use crate::library::collections::{LibraryCollectionProjection, LibraryPresentationProjection};
+
+mod grid;
 use crate::widgets::interactions::install_context_menu_openers;
 use crate::widgets::mounted_route::MountedRoute;
 use rufin_core::view::Opened;
@@ -44,14 +47,14 @@ impl CatalogUi {
             Some(search.clone()),
             crate::library::available_sort_fields(LibraryListKey::Folders),
         );
-        toolbar.set_layout_control_visible(false);
         wrapper.imp().toolbar_host.append(&toolbar.widget());
         wrapper
             .imp()
             .breadcrumb_host
             .append(&folder_path_switcher(self, &path));
-        let (content, rows, resume, refresh) = folder_page(self, search.clone(), read);
+        let (content, rows, resume, refresh, collection) = folder_page(self, search.clone(), read);
         wrapper.append(&content);
+        let layout_cycle = toolbar.layout_cycle();
         let shell = Rc::downgrade(self);
         let resume = Rc::new(move || {
             let Some(shell) = shell.upgrade() else { return };
@@ -68,6 +71,8 @@ impl CatalogUi {
         MountedRoute::new(wrapper.upcast(), resume)
             .with_catalog_refresh(refresh)
             .with_search(search)
+            .with_layout_cycle(layout_cycle)
+            .with_item_navigation(collection.item_navigation())
             .with_initial_demand({
                 let rows = rows.clone();
                 Rc::new(move || rows.resume_initial_demand())
@@ -80,9 +85,8 @@ fn folder_page(
     shell: &Rc<CatalogUi>,
     search: gtk::SearchEntry,
     mut read: Opened,
-) -> (gtk::Widget, Rows<Row>, FolderResume, FolderResume) {
+) -> (gtk::Widget, Rows<Row>, FolderResume, FolderResume, LibraryCollectionProjection) {
     search.set_visible(true);
-    let route_width = shell.route_width();
     // Child folders, then the folder's tracks, as the View lists them.
     let rows = Rows::over_view(shell.products.runtime.clone(), &mut read);
     let settings = shell
@@ -90,38 +94,48 @@ fn folder_page(
         .current
         .borrow()
         .library_list(LibraryListKey::Folders);
-    let table_initial_width = folder_table_initial_width(route_width);
-    let table = folder_table(
-        shell,
-        rows.clone(),
-        table_initial_width,
-        &settings.row_fields,
-    );
-
-    let table_scroller = gtk::ScrolledWindow::new();
-    crate::widgets::layout::configure_fill_width_clip(&table_scroller, gtk::PolicyType::Automatic);
-    table_scroller.set_hexpand(true);
-    table_scroller.set_vexpand(true);
-    table_scroller.set_child(Some(&table.widget()));
-    let table_view = crate::library::route_layout::route_scroller_widget(table_scroller.clone());
-    let resize_table_scroller = table_scroller.clone();
-    let resize_table = table.clone();
-    let table_view = crate::widgets::layout::width_allocation_owner(&table_view, move |width| {
-        resize_table.fit_scroller_allocation(&resize_table_scroller, width);
-    })
-    .upcast::<gtk::Widget>();
+    // Both presentations use the same sparse read and selection. Only the
+    // active presentation owns realized cells; no second query or filesystem scan.
+    let selection = gtk::SingleSelection::new(Some(rows.list_model()));
+    selection.set_autoselect(false);
+    selection.set_can_unselect(true);
+    let playing = crate::widgets::recycled_cells::TrackRowPlayingIndicator::new();
+    shell.register_playing_rows(&rows, &playing);
+    let build = {
+        let shell = Rc::clone(shell);
+        let rows = rows.clone();
+        Rc::new(move |layout| {
+            let settings = shell.settings.current.borrow().library_list(LibraryListKey::Folders);
+            match layout {
+                LibraryLayout::Grid => LibraryPresentationProjection::Grid(grid::folder_grid(
+                    &shell, rows.clone(), selection.clone(), &settings.grid_fields,
+                )),
+                LibraryLayout::Row | LibraryLayout::Detail => LibraryPresentationProjection::Row(folder_table(
+                    &shell, rows.clone(), folder_table_initial_width(shell.route_width()),
+                    &settings.row_fields, selection.clone(), playing.clone(),
+                )),
+            }
+        })
+    };
+    let collection = LibraryCollectionProjection::new(settings.clone(), build);
+    let table_view = collection.scrolling_widget();
     let table_stack = gtk::Stack::new();
     table_stack.set_hexpand(true);
     table_stack.set_vexpand(true);
     table_stack.add_named(&table_view, Some("content"));
     table_stack.add_named(&folder_empty_view(shell), Some("empty"));
-    table_stack.set_visible_child_name(if rows.is_empty() { "empty" } else { "content" });
+    let no_results = gtk::Label::new(Some(&tr("No results")));
+    no_results.add_css_class("empty-state");
+    no_results.set_vexpand(true);
+    table_stack.add_named(&no_results, Some("search-empty"));
+    table_stack.set_visible_child_name(folder_page_child(rows.is_empty(), search.text().as_str()));
 
     let apply = {
         let stack = table_stack.clone();
         let rows = rows.clone();
+        let search = search.clone();
         move |_| {
-            stack.set_visible_child_name(if rows.is_empty() { "empty" } else { "content" });
+            stack.set_visible_child_name(folder_page_child(rows.is_empty(), search.text().as_str()));
         }
     };
     let reads = crate::library::routes::PageReads::new(
@@ -135,6 +149,7 @@ fn folder_page(
         let rows = rows.clone();
         let reads = reads.clone();
         let previous_fields = RefCell::new(settings.row_fields);
+        let collection = collection.clone();
         Rc::new(move || {
             let Some(shell) = shell.upgrade() else { return };
             let settings = shell
@@ -144,9 +159,7 @@ fn folder_page(
                 .library_list(LibraryListKey::Folders);
             let name_changed = folder_name_field(&previous_fields.borrow())
                 != folder_name_field(&settings.row_fields);
-            table.apply_fields(&settings.row_fields);
-            table.apply_sort(&settings);
-            crate::widgets::display::apply(&table.widget(), &settings.display);
+            collection.apply_settings(&settings);
             if name_changed {
                 rows.update(|row| matches!(row, Row::Folder(_)), |_| {});
             }
@@ -155,7 +168,17 @@ fn folder_page(
         }) as FolderResume
     };
     let refresh = Rc::new(move || reads.refresh()) as FolderResume;
-    (table_stack.upcast(), rows, resume, refresh)
+    (table_stack.upcast(), rows, resume, refresh, collection)
+}
+
+fn folder_page_child(empty: bool, search: &str) -> &'static str {
+    if !empty {
+        "content"
+    } else if search.trim().is_empty() {
+        "empty"
+    } else {
+        "search-empty"
+    }
 }
 
 fn folder_table(
@@ -163,30 +186,15 @@ fn folder_table(
     rows: Rows<Row>,
     initial_width: i32,
     fields: &[LibraryField],
+    selection: gtk::SingleSelection,
+    playing: crate::widgets::recycled_cells::TrackRowPlayingIndicator,
 ) -> crate::library::collections::CollectionTableProjection {
-    let selection = gtk::SingleSelection::new(Some(rows.list_model()));
-    selection.set_autoselect(false);
-    selection.set_can_unselect(true);
-    let playing = crate::widgets::recycled_cells::TrackRowPlayingIndicator::new();
-    shell.register_playing_rows(&rows, &playing);
     let column_shell = Rc::clone(shell);
     let column_rows = rows.clone();
     let activate_shell = Rc::clone(shell);
     let activate_rows = rows.clone();
-    let activate = move |position: u32, row: Row| match row {
-        Row::Folder(_) => crate::shell::shell::shortcuts::open_or_play(
-            &activate_shell,
-            activate_rows.view().and_then(|view| view.row_target(&row)),
-            || open_child(&activate_shell, &activate_rows, &row),
-        ),
-        Row::Track(_) => {
-            if let Some(placement) =
-                crate::shell::shell::shortcuts::track_placement(&activate_shell)
-            {
-                activate_rows.play(&activate_shell, position as usize, placement, false);
-            }
-        }
-        _ => {}
+    let activate = move |position: u32, row: Row| {
+        activate_folder_row(&activate_shell, &activate_rows, position, row);
     };
     let table = crate::library::collections::dynamic_collection_table(
         shell,
@@ -205,6 +213,23 @@ fn folder_table(
     widget.add_css_class("folders-table");
     widget.add_css_class("data-table");
     table
+}
+
+// Match the inherited table's activation semantics in both presentations.
+fn activate_folder_row(shell: &Rc<CatalogUi>, rows: &Rows<Row>, position: u32, row: Row) {
+    match row {
+        Row::Folder(_) => crate::shell::shell::shortcuts::open_or_play(
+            shell,
+            rows.view().and_then(|view| view.row_target(&row)),
+            || open_child(shell, rows, &row),
+        ),
+        Row::Track(_) => {
+            if let Some(placement) = crate::shell::shell::shortcuts::track_placement(shell) {
+                rows.play(shell, position as usize, placement, false);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn folder_index_column(
@@ -455,7 +480,7 @@ fn folder_column(
                 if folder_name_field(&fields) == Some(field) {
                     folder.name.clone()
                 } else {
-                    String::new()
+                    grid::folder_field(&folder, field)
                 }
             }
             Row::Track(track) => track.field(field),
@@ -702,6 +727,14 @@ fn folder_empty_view(shell: &Rc<CatalogUi>) -> gtk::Widget {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_folder_grid_distinguishes_empty_and_unmatched_search() {
+        assert_eq!(folder_page_child(true, ""), "empty");
+        assert_eq!(folder_page_child(true, "  "), "empty");
+        assert_eq!(folder_page_child(true, "not found"), "search-empty");
+        assert_eq!(folder_page_child(false, "found"), "content");
+    }
 
     #[test]
     fn folder_table_uses_the_complete_route_width() {

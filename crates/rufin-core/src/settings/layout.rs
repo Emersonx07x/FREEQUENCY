@@ -1,7 +1,7 @@
 pub use library::LibraryField;
 use serde::{Deserialize, Serialize};
 
-pub const LIBRARY_LIST_LAYOUT_VERSION: u8 = 20;
+pub const LIBRARY_LIST_LAYOUT_VERSION: u8 = 21;
 pub const DEFAULT_WINDOW_WIDTH: i32 = 1_600;
 pub const DEFAULT_WINDOW_HEIGHT: i32 = 900;
 /// A window as small as the mini player reopens at its size.
@@ -363,7 +363,7 @@ impl LibraryListKey {
             LibraryLayout::Detail => matches!(self, Self::Albums),
             LibraryLayout::Grid => !matches!(
                 self,
-                Self::AlbumDetailTracks | Self::Queue | Self::FullscreenTracks | Self::Folders
+                Self::AlbumDetailTracks | Self::Queue | Self::FullscreenTracks
             ),
             LibraryLayout::Row => true,
         }
@@ -648,7 +648,7 @@ impl LibraryListSettings {
             return;
         }
 
-        if key == LibraryListKey::Playlists {
+        if self.layout_version < 20 && key == LibraryListKey::Playlists {
             if self.row_fields
                 == [
                     LibraryField::Image,
@@ -845,6 +845,12 @@ impl LibraryListSettings {
                 self.display = default_display(key);
             }
         }
+        // Folders previously had only a table, so the old empty grid-field
+        // default was not a user selection. Seed it once, preserving table
+        // layout/columns and any nonempty grid fields from a migrated profile.
+        if self.layout_version < 21 && key == LibraryListKey::Folders && self.grid_fields.is_empty() {
+            self.grid_fields = default_grid_fields(key);
+        }
         // An album's tracks keep their numbers: a list that step 18 took them from has them back.
         if cfg!(target_os = "android")
             && self.layout_version < 19
@@ -1020,7 +1026,14 @@ pub fn available_row_fields(key: LibraryListKey) -> &'static [LibraryField] {
 }
 pub fn available_grid_fields(key: LibraryListKey) -> &'static [LibraryField] {
     match key {
-        LibraryListKey::Queue | LibraryListKey::FullscreenTracks | LibraryListKey::Folders => &[],
+        LibraryListKey::Queue | LibraryListKey::FullscreenTracks => &[],
+        LibraryListKey::Folders => &[
+            LibraryField::Artist,
+            LibraryField::Album,
+            LibraryField::SongCount,
+            LibraryField::Duration,
+            LibraryField::Format,
+        ],
         LibraryListKey::Albums | LibraryListKey::ArtistAlbums => &[
             LibraryField::AlbumArtist,
             LibraryField::Year,
@@ -1275,9 +1288,8 @@ fn combined_row_fields(key: LibraryListKey) -> Vec<LibraryField> {
 }
 fn default_grid_fields(key: LibraryListKey) -> Vec<LibraryField> {
     match key {
-        LibraryListKey::Queue | LibraryListKey::FullscreenTracks | LibraryListKey::Folders => {
-            Vec::new()
-        }
+        LibraryListKey::Queue | LibraryListKey::FullscreenTracks => Vec::new(),
+        LibraryListKey::Folders => vec![LibraryField::SongCount, LibraryField::Duration],
         LibraryListKey::Albums | LibraryListKey::ArtistAlbums => {
             vec![LibraryField::AlbumArtist, LibraryField::Year]
         }
@@ -1418,6 +1430,45 @@ mod disc_tests {
         assert!(!LibraryListKey::AlbumDetailTracks.supports_layout(LibraryLayout::Grid));
         assert!(LibraryListKey::Tracks.supports_layout(LibraryLayout::Grid));
         assert!(LibraryListKey::Albums.supports_layout(LibraryLayout::Grid));
+    }
+
+    #[test]
+    fn freequency_folder_grid_preserves_list_default_and_saved_layout() {
+        let key = LibraryListKey::Folders;
+        let mut settings = LibraryListSettings::for_key(key);
+        assert_eq!(settings.layout, LibraryLayout::Row);
+        let columns = settings.row_fields.clone();
+        settings.choose_layout(LibraryLayout::Grid);
+        settings.sanitize(key);
+        assert_eq!(settings.layout, LibraryLayout::Grid);
+        assert_eq!(settings.row_fields, columns);
+        assert_eq!(settings.grid_fields, vec![LibraryField::SongCount, LibraryField::Duration]);
+        settings.choose_layout(LibraryLayout::Detail);
+        settings.sanitize(key);
+        assert_eq!(settings.layout, LibraryLayout::Row);
+    }
+
+    #[test]
+    fn freequency_folder_grid_migrates_only_old_empty_grid_fields() {
+        let key = LibraryListKey::Folders;
+        let mut settings = LibraryListSettings::for_key(key);
+        settings.layout_version = 20;
+        settings.grid_fields.clear();
+        let columns = settings.row_fields.clone();
+        settings.sanitize(key);
+        assert_eq!(settings.layout, LibraryLayout::Row);
+        assert_eq!(settings.row_fields, columns);
+        assert_eq!(settings.grid_fields, default_grid_fields(key));
+        settings.grid_fields.clear();
+        settings.sanitize(key);
+        assert!(settings.grid_fields.is_empty(), "new user preference must stay empty");
+        let playlist = LibraryListKey::Playlists;
+        let mut other = LibraryListSettings::for_key(playlist);
+        other.layout_version = 20;
+        other.grid_fields = vec![LibraryField::SongCount, LibraryField::Duration];
+        let fields = other.grid_fields.clone();
+        other.sanitize(playlist);
+        assert_eq!(other.grid_fields, fields);
     }
 
     #[test]

@@ -83,10 +83,25 @@ pub fn install_grid_play<T: 'static>(
     buttons: [gtk::Button; 3],
     play: impl Fn(&Rc<CatalogUi>, &T, QueuePlacement) + 'static,
 ) {
+    install_grid_play_checked(shell, current, card, buttons, |_| true, play);
+}
+
+/// Sparse mixed grids can validate the bound row before *either* playing or
+/// toggling a target already shown as active by the shared play button.
+pub(super) fn install_grid_play_checked<T: 'static>(
+    shell: &Rc<CatalogUi>,
+    current: &Rc<RefCell<Option<T>>>,
+    card: &impl IsA<gtk::Widget>,
+    buttons: [gtk::Button; 3],
+    ready: impl Fn(&T) -> bool + 'static,
+    play: impl Fn(&Rc<CatalogUi>, &T, QueuePlacement) + 'static,
+) {
+    let ready = Rc::new(ready);
     let play = Rc::new(play);
     let middle_shell = Rc::downgrade(shell);
     let middle_current = Rc::clone(current);
     let middle_play = Rc::clone(&play);
+    let middle_ready = Rc::clone(&ready);
     crate::shell::shell::shortcuts::install_row_middle_click(
         card,
         Rc::downgrade(shell.shell()),
@@ -94,7 +109,7 @@ pub fn install_grid_play<T: 'static>(
             let Some(shell) = middle_shell.upgrade() else {
                 return;
             };
-            if let Some(row) = middle_current.borrow().as_ref() {
+            if let Some(row) = middle_current.borrow().as_ref().filter(|row| middle_ready(row)) {
                 middle_play(&shell, row, placement);
             }
         },
@@ -107,10 +122,11 @@ pub fn install_grid_play<T: 'static>(
         let shell = Rc::downgrade(shell);
         let current = Rc::clone(current);
         let play = Rc::clone(&play);
+        let ready = Rc::clone(&ready);
         button.connect_clicked(move |button| {
             let Some(shell) = shell.upgrade() else { return };
             let current = current.borrow();
-            if let Some(row) = current.as_ref() {
+            if let Some(row) = current.as_ref().filter(|row| ready(row)) {
                 // Pause/resume the active target in place. Side buttons still enqueue it.
                 if matches!(placement, QueuePlacement::Now)
                     && button.has_css_class("freequency-current-target")

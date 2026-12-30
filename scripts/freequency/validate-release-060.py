@@ -2544,3 +2544,34 @@ assert "editor.playback.metadata_lyrics_play_pause(target, expected_playing)" in
 for key in ("Lyrics Editor 2.0", "Synchronization editor"):
     assert pt[(None, key)][1][0]
 print("PASS: CP32-H3I shared local lyrics panel entry, retained timing editor, exact run and intent guard, local-only playback commands and PT-BR; native checks pending.")
+
+# CP32-I1: physical folders reuse one sparse view and the adaptive collection grid.
+folder_page = read("crates/ui/src/library/folders.rs")
+folder_grid = read("crates/ui/src/library/folders/grid.rs")
+folder_settings = read("crates/rufin-core/src/settings/layout.rs")
+folder_runner = read("scripts/freequency/test-release-windows.sh")
+assert "LibraryCollectionProjection::new(settings.clone(), build)" in folder_page
+assert "Rows::over_view(" in folder_page and folder_page.count("Rows::over_view(") == 1
+assert "selection.clone(), &settings.grid_fields" in folder_page
+assert "collection.apply_settings(&settings)" in folder_page
+assert "with_layout_cycle(layout_cycle)" in folder_page and "with_item_navigation(collection.item_navigation())" in folder_page
+assert "activate_folder_row(&shell, &rows, position, row)" in folder_grid
+assert "collection_grid(" in folder_grid and "Some(selection.upcast())" in folder_grid
+assert "rows.ready(bound.0 as usize)" in folder_grid and "ready_row(&guard_rows, bound)" in folder_grid
+shared_grid = read("crates/ui/src/library/grid_cells.rs")
+assert "current.as_ref().filter(|row| ready(row))" in shared_grid
+assert "middle_current.borrow().as_ref().filter(|row| middle_ready(row))" in shared_grid
+assert "play_rows.play(shell, bound.0 as usize, placement, false)" in folder_grid
+assert "present_view_row_menu" in folder_grid and "present_track_context_menu" in folder_grid
+assert "open_rows.view()?.row_route(&bound.1)" in folder_grid
+assert "cover.connect_static_texture_state" in folder_grid and "clear_artwork_tile(&self.cover)" in folder_grid
+assert "folder.folder_key.is_none()" in folder_grid and "folder.summary.duration_millis > 0" in folder_grid
+assert "std::fs" not in folder_grid and "read_dir(" not in folder_grid
+assert "LIBRARY_LIST_LAYOUT_VERSION: u8 = 21" in folder_settings
+assert "self.layout_version < 21 && key == LibraryListKey::Folders && self.grid_fields.is_empty()" in folder_settings
+assert "self.layout_version < 20 && key == LibraryListKey::Playlists" in folder_settings
+assert "freequency_folder_grid_migrates_only_old_empty_grid_fields" in folder_settings
+assert "freequency_folder_grid_live_rows_do_not_invent_counts_or_duration" in folder_grid
+assert "freequency_folder_grid_distinguishes_empty_and_unmatched_search" in folder_page
+assert "run_filter ui freequency_folder_grid_" in folder_runner and "run_filter rufin-core freequency_folder_grid_" in folder_runner
+print("PASS: CP32-I1 paged physical-folder grid/list, shared selection/search/actions, bounded artwork, known totals and guarded one-time preferences migration; native checks pending.")

@@ -806,3 +806,26 @@ pendentes nesta etapa.
       letra/offset/tradução e fila; comparar bytes, tocar e ouvir áudio real.
       Verificar marcação temporal, exportação H3H e gates anteriores. Não
       marcar homologado sem build e execução nativos.
+
+### CP32-I1 — Folder Experience 2.0: grade/lista reutilizadas (pendente Windows)
+- [ ] Perfil antigo e novo: Pastas inicia em lista; alternar para grade pelo
+      toolbar/atalho existente, retornar, trocar pasta e reiniciar. Preservar
+      colunas, ordenação e outras preferências; editar campos da grade e manter
+      seleção/consulta durante alternância. A escolha de campos vazios após
+      migração deve persistir.
+- [ ] Grade e lista com 0/5/50/500+ pastas/faixas, pesquisa sem resultado,
+      ordenação, rolagem, caminho clicável e retorno. Conferir reutilização
+      da leitura, sem segunda varredura/carga integral; testar largura
+      estreita, ultrawide, DPI 100/125/150/200%, laterais e quatro Quad Dock.
+- [ ] Capa disponível/ausente/falha, mídia misturada e reciclagem rápida:
+      fallback de pasta/faixa correto, sem capa antiga. Pasta indexada:
+      contagem e duração vindas do catálogo quando disponíveis; listagem
+      não indexada não inventa tamanho/duração/contagem.
+- [ ] Entrar em subpasta, menus de faixa/pasta, reproduzir/enfileirar,
+      clique do meio conforme preferência e teclado. Alterar pesquisa,
+      fonte ou pasta enquanto a lista carrega; ação de card obsoleto não
+      deve atuar na linha que o substituiu.
+- [ ] Confirmar que não há mudanças em arquivos físicos, histórico,
+      avaliações, playlists, DSP ou mecanismos de atualização. A árvore,
+      ações contextuais complementares e Smart Folder Status permanecem
+      requisitos da 0.6.0, não homologados por esta etapa.
