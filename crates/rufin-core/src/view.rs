@@ -196,6 +196,14 @@ impl Search {
     }
 }
 
+/// Small, artwork-free window of immediate folder children for GTK navigation.
+pub const FOLDER_TREE_PAGE_LIMIT: usize = 32;
+
+pub struct FolderTreePage {
+    pub children: Vec<crate::route::FolderPathItem>,
+    pub next: Option<usize>,
+}
+
 /// A view and the rows it read when it opened: its header, the seed window starting at
 /// `first`, and an artist page's track sections by [`ArtistTrackSection`]. `header` and
 /// `sections` are None when this read did not read them; a reread of detail tracks or of
@@ -585,6 +593,64 @@ impl SourceOwner {
             },
             _ => return Ok(None),
         }))
+    }
+
+    /// One explicitly requested page of immediate folder children. Reuse the
+    /// route's projection and cached folder order, but never order/read tracks
+    /// or fetch artwork for the navigation tree.
+    pub async fn folder_tree_children(
+        &self,
+        path: &[crate::route::FolderPathItem],
+        selected: &SelectedLibrary,
+        offset: usize,
+        limit: usize,
+        cancel: &ReadCancellation,
+    ) -> LibraryResult<FolderTreePage> {
+        let current = || SelectedLibrary::same(Some(selected), self.selected_library().as_ref(), true);
+        if !current() || cancel.is_cancelled() {
+            return Err(LibraryError::ReadCancelled);
+        }
+        let route = Route::Folders { path: path.to_vec() };
+        let settings = self.shared.settings.committed();
+        let (_, plan, _) = self.plan(&route, Some(selected), &OpenOptions::default(), &settings, cancel).await?;
+        let Plan::Folders { projection, tracks } = plan else {
+            return Err(LibraryError::InvalidRequest("Expected a folder projection".into()));
+        };
+        let limit = limit.clamp(1, FOLDER_TREE_PAGE_LIMIT);
+        let catalog = &self.shared.catalog;
+        let page = match &projection {
+            FolderProjection::Live { .. } => {
+                let mut children = projection.live_folders(&tracks.filter, tracks.descending)
+                    .skip(offset).take(limit + 1)
+                    .map(|folder| crate::route::FolderPathItem {
+                        id: folder.object_id.clone(), name: folder.name.clone(),
+                    }).collect::<Vec<_>>();
+                let more = children.len() > limit;
+                children.truncate(limit);
+                FolderTreePage { children, next: more.then(|| offset.saturating_add(limit)) }
+            }
+            FolderProjection::Cached(parent) => {
+                let read = Read::Folders(FolderRead {
+                    source: selected.source_key, parent: *parent,
+                    filter: tracks.filter.clone(), descending: tracks.descending,
+                    here: tracks.filters.here,
+                });
+                let order = catalog.order(&read, cancel).await?;
+                let end = offset.saturating_add(limit).min(order.len());
+                let rows = catalog.rows(&order, offset.min(end)..end, false, cancel).await?;
+                let children = rows.into_iter().filter_map(|row| match row {
+                    Row::Folder(folder) => Some(crate::route::FolderPathItem {
+                        id: folder.object_id, name: folder.name,
+                    }),
+                    _ => None,
+                }).collect();
+                FolderTreePage { children, next: (end < order.len()).then_some(end) }
+            }
+        };
+        if !current() || cancel.is_cancelled() {
+            return Err(LibraryError::ReadCancelled);
+        }
+        Ok(page)
     }
 
     /// Explicit direct-only folder play. The default play_route remains recursive.

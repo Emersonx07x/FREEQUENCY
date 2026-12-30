@@ -9200,3 +9200,12 @@ msgstr "Reprodução sem subpastas indisponível"
 
 msgid "Adding this folder would replace an existing library root"
 msgstr "Adicionar esta pasta substituiria uma pasta raiz existente da biblioteca"
+
+msgid "Collapse another folder to expand more"
+msgstr "Recolha outra pasta para expandir mais"
+
+msgid "Reading subfolders"
+msgstr "Lendo subpastas"
+
+msgid "No subfolders"
+msgstr "Sem subpastas"

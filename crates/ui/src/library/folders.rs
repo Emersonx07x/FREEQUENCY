@@ -10,6 +10,7 @@ use crate::library::{CatalogUi, LibraryField, LibraryLayout, LibraryListKey};
 use crate::library::collections::{LibraryCollectionProjection, LibraryPresentationProjection};
 
 mod grid;
+mod tree;
 use crate::widgets::interactions::install_context_menu_openers;
 use crate::widgets::mounted_route::MountedRoute;
 use rufin_core::view::Opened;
@@ -109,7 +110,8 @@ impl CatalogUi {
             });
             wrapper.imp().breadcrumb_host.append(&add);
         }
-        let tree = folder_tree_branch(self, &path);
+        let (tree, folder_tree) = tree::FolderTree::new(self.shell(), &path, read.view.selected().cloned());
+        folder_tree.source_status();
         wrapper.append(&tree);
         let status = gtk::Label::new(None);
         status.set_xalign(0.0);
@@ -136,6 +138,7 @@ impl CatalogUi {
             let shell = Rc::downgrade(self);
             let tree_toggle = tree_toggle.downgrade();
             let syncing = syncing.clone();
+            let folder_tree = folder_tree.clone();
             Rc::new(move || {
                 let (Some(shell), Some(tree_toggle)) = (shell.upgrade(), tree_toggle.upgrade()) else { return };
                 let settings = shell.settings.current.borrow();
@@ -144,6 +147,7 @@ impl CatalogUi {
                 tree_toggle.set_active(active);
                 syncing.set(false);
                 tree.set_visible(active);
+                folder_tree.set_active(active);
                 breadcrumb.set_visible(!active);
                 toolbar.set_layout_control_visible(!active);
                 toolbar.apply(LibraryListKey::Folders, &folder_presentation_settings(&settings));
@@ -165,6 +169,14 @@ impl CatalogUi {
                 resume();
             });
         }
+        let refresh = {
+            let tree = folder_tree.clone();
+            Rc::new(move || { tree.invalidate(); refresh(); }) as FolderResume
+        };
+        let status_update = {
+            let tree = folder_tree.clone();
+            Rc::new(move || { tree.source_status(); status_update(); }) as FolderResume
+        };
         MountedRoute::new(wrapper.upcast(), resume)
             .with_catalog_refresh(refresh)
             .with_source_status(status_update)
@@ -842,36 +854,6 @@ fn install_folder_cell_menu(
 fn configure_folder_column(column: &gtk::ColumnViewColumn, width: i32) {
     column.set_fixed_width(width);
     column.set_resizable(false);
-}
-
-/// One expanded branch only: ancestors are actionable and children are the
-/// already-paged rows below. Opening a child changes the route; there is no
-/// second model, recursive fetch, or filesystem walk.
-fn folder_tree_branch(shell: &Rc<CatalogUi>, path: &[FolderPathItem]) -> gtk::ScrolledWindow {
-    let branch = gtk::Box::new(gtk::Orientation::Vertical, 2);
-    branch.set_margin_start(10);
-    branch.set_margin_end(10);
-    let root = folder_path_button(shell, &tr("Folders"), Vec::new(), path.is_empty(), None);
-    root.set_halign(gtk::Align::Start);
-    branch.append(&root);
-    for (index, entry) in path.iter().enumerate() {
-        let line = gtk::Box::new(gtk::Orientation::Horizontal, 2);
-        line.set_margin_start(((index + 1).min(8) * 12) as i32);
-        let arrow = gtk::Image::from_icon_name("rufin-pan-down-symbolic");
-        arrow.set_can_target(false);
-        line.append(&arrow);
-        let current = index + 1 == path.len();
-        let button = folder_path_button(shell, &entry.name, path[..=index].to_vec(), current, Some(&root));
-        button.set_halign(gtk::Align::Start);
-        line.append(&button);
-        branch.append(&line);
-    }
-    let scroller = gtk::ScrolledWindow::new();
-    scroller.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-    scroller.set_propagate_natural_height(true);
-    scroller.set_max_content_height(160);
-    scroller.set_child(Some(&branch));
-    scroller
 }
 
 fn folder_path_switcher(shell: &Rc<CatalogUi>, path: &[FolderPathItem]) -> gtk::Box {

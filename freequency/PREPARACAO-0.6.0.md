@@ -1202,3 +1202,28 @@ uma causa única comprovada no Windows.
   preparados, execução nativa e homologação Windows pendentes. Sem build,
   push, instalador ou release. Próximo bloco: editores e integração restante,
   preservando bloqueios do atualizador e do Vinil.
+
+### CP32-I6 — expansão independente de pastas / diagnóstico de pré-build
+
+- O modo árvore mantém o ramo ativo e expande irmãos sob demanda, com
+  páginas de até 32 subpastas, máximo de 192 filhos adicionais retidos,
+  quatro solicitações concorrentes e 32 níveis de expansão adicional.
+  Cancelamento e identidade de requisição impedem publicação tardia;
+  alterações de catálogo/indisponibilidade invalidam expansões extras.
+  Fonte e raiz são verificadas antes e depois da leitura. As expansões
+  extras são transitórias; modo e último caminho continuam persistentes.
+- Reutiliza o plano de Pastas e cache de ordenação existente, sem criar
+  outro índice, materializar linhas de faixas ou buscar capas na árvore.
+  A projeção live pode obter IDs de faixas como parte da consulta existente.
+- 107 grupos estáticos 0.6.0, 16 legados, fonte, sintaxe dos três scripts
+  de regressão/build/auditoria e git diff --check aprovados. Três testes
+  Rust preparados, não executados. Cargo.toml, Cargo.lock e workflows
+  inalterados neste checkpoint.
+- Ambiente atual Linux x86_64 sem cargo, rustc, just ou msgfmt. O gate
+  nativo permanece indisponível. A CI existente exige regressões no mesmo
+  commit antes do instalador Windows; nenhuma execução foi comprovada.
+  A consulta GitHub não retornou a branch de desenvolvimento. Recuperação
+  por candidato local/bundle até sincronizar a branch autorizada.
+- Próximo: integração pré-compilação e auditoria das pendências do escopo
+  congelado, correção de bloqueios, build e teste em ambiente Windows
+  UCRT64. Não declarar a 0.6.0 homologada nem iniciar 0.7.0.

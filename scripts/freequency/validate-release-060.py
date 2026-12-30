@@ -2606,7 +2606,7 @@ with sqlite3.connect(":memory:") as db:
         assert bool(db.execute(sql, (1, path, path.rstrip("/") + "/")).fetchone()[0]) == expected, path
 print("PASS: CP32-I2 exact catalog folder evidence, scoped status and non-destructive unavailable presentation; 10 SQLite cases passed, native checks pending.")
 
-# CP32-I3: bounded local folder navigation and one active branch on the shared view.
+# CP32-I3: bounded local folder navigation and active path on the shared view.
 folder_memory = read("crates/rufin-core/src/settings/app.rs")
 folder_local_state = read("crates/rufin-core/src/settings/file.rs")
 folder_routes = read("crates/ui/src/shell/shell/route.rs")
@@ -2622,15 +2622,16 @@ assert "self.remembered_folder_route()" in folder_startup and "RouteStack::new(r
 assert "folder_scope_reset" in folder_events and "a.music_folder_object_id != b.music_folder_object_id" in folder_events
 assert "reset_folder_scope(route)" in folder_events and "self.back.retain(|route| !matches!(route, Route::Folders" in folder_routes
 assert 'msgid("Back to folder roots")' in folder_routes
-assert "folder_tree_branch" in folder_page and "folder_presentation_settings" in folder_page
+folder_tree = read("crates/ui/src/library/folders/tree.rs")
+assert "tree::FolderTree::new" in folder_page and "folder_presentation_settings" in folder_page
 assert "list.layout = LibraryLayout::Row;" in folder_page and "toolbar.set_layout_control_visible(!active)" in folder_page
-assert "folder_path_button(shell, &entry.name, path[..=index].to_vec()" in folder_page
+assert "self.active_path.get(path.len())" in folder_tree and "child_path.push(child.clone())" in folder_tree
 assert "Rows::over_view(" in folder_page and folder_page.count("Rows::over_view(") == 1
 assert "freequency_folder_navigation_tree_does_not_overwrite_grid_layout" in folder_page
 assert "freequency_folder_navigation_is_scoped_and_root_is_explicit" in folder_memory
 assert "freequency_folder_navigation_stays_in_local_state" in folder_local_state
 assert "run_filter rufin-core freequency_folder_navigation_" in folder_runner and "run_filter ui freequency_folder_navigation_" in folder_runner
-print("PASS: CP32-I3 one expanded folder branch on existing paged rows, bounded local source/root path memory, explicit root recovery and guarded restore; native checks pending.")
+print("PASS: CP32-I3 active folder path, bounded local source/root path memory, explicit root recovery and guarded restore; native checks pending.")
 
 # CP32-I4: exact-scope physical folder actions reuse Saved, playback, playlist and metadata.
 folder_saved = read("crates/rufin-core/src/saved.rs")
@@ -2689,3 +2690,29 @@ assert "freequency_folder_import_preserves_existing_roots_and_rejects_overlap" i
 assert "run_filter rufin-core freequency_folder_playback_" in folder_runner
 assert "run_filter rufin-core freequency_folder_import_" in folder_runner
 print("PASS: CP32-I5 explicit direct-member play, cached fallback refusal, recursive default preserved and non-replacing external local root import; native checks pending.")
+
+# CP32-I6: bounded independent folder branches, reuse the folder projection, not a track model.
+tree_read = folder_view.split("pub async fn folder_tree_children(", 1)[1].split("pub async fn play_folder_direct(", 1)[0]
+assert "pub const FOLDER_TREE_PAGE_LIMIT: usize = 32" in folder_view
+assert "limit.clamp(1, FOLDER_TREE_PAGE_LIMIT)" in tree_read
+assert "projection.live_folders(&tracks.filter, tracks.descending)" in tree_read
+assert "Read::Folders(FolderRead" in tree_read
+assert "catalog.rows(&order, offset.min(end)..end, false, cancel)" in tree_read
+assert "Read::Members" not in tree_read and "FolderWalk" not in tree_read
+assert tree_read.count("!current() || cancel.is_cancelled()") == 2
+assert "MAX_NODES: usize = 192" in folder_tree and "MAX_PENDING: usize = 4" in folder_tree
+assert "MAX_EXPANSION_DEPTH: usize = 32" in folder_tree
+assert "key.starts_with(path)" in folder_tree and "pending.cancel.cancel()" in folder_tree
+assert "pending.id == id && !pending.cancel.is_cancelled()" in folder_tree
+assert "path.contains(&child.id)" in folder_tree and "page.next.filter(|next| *next > previous)" in folder_tree
+assert "branch.children.len() + branch.pending.as_ref().map_or" in folder_tree
+assert "source.folder_tree_children(&path, &selected, offset, limit, &cancel)" in folder_tree
+assert "tree.active.get() && tree.current(&shell)" in folder_tree
+assert "tree.invalidate(); refresh();" in folder_page and "tree.source_status(); status_update();" in folder_page
+assert "folder_tree.set_active(active)" in folder_page
+assert "self.controls.borrow_mut().clear()" in folder_tree and "button.grab_focus()" in folder_tree
+assert "freequency_folder_tree_siblings_expand_and_cancel_independently" in folder_tree
+assert "freequency_folder_tree_pages_bound_concurrency_and_reject_cycles" in folder_tree
+assert "freequency_folder_tree_budget_releases_on_collapse_and_retry" in folder_tree
+assert "run_filter ui freequency_folder_tree_" in folder_runner
+print("PASS: CP32-I6 bounded independent sibling expansion, folder-only paging, scoped cancellation and active path preservation; native checks pending.")
