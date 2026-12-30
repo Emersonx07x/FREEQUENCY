@@ -11,6 +11,10 @@ repository.workspace = true
 readme.workspace = true
 publish.workspace = true
 
+[[test]]
+name = "local_changes"
+path = "tests/local_changes.rs"
+
 [features]
 bindings = ["dep:uniffi", "library/bindings"]
 
