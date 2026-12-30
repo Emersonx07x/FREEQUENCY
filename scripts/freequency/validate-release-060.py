@@ -1802,7 +1802,10 @@ assert "shell.artwork.refresh_source_artwork();" in read("crates/ui/src/shell/sh
 assert "freequency_album_artwork_save_publishes_without_a_rescan" in read("crates/sources/tests/local_changes.rs")
 assert "freequency_album_artwork_refresh_keeps_queue_occurrences_and_selection" in read("crates/rufin-core/src/playback/queue.rs")
 assert "run_filter rufin-core freequency_album_artwork_refresh_" in test_runner
-assert '--test local_changes "$album_artwork"' in test_runner
+assert 'cargo test --locked --release -p sources --lib "$album_artwork"' in test_runner
+assert 'cargo test --locked --release -p sources --lib -- --list' in test_runner
+assert '--test local_changes' not in test_runner
+assert 'mod local_change_integration_tests' in read("crates/sources/src/lib.rs")
 print("PASS: BUG-050-003 scoped artwork publication, post-write invalidation and live-tile refresh; native file/queue and Windows tests pending.")
 
 
