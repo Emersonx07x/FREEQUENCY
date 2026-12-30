@@ -25,6 +25,7 @@ mod identity;
 mod kinds;
 mod lookup;
 mod lyrics;
+mod lyrics_export;
 mod lyrics_timing;
 mod lyrics_preview;
 mod navigation;

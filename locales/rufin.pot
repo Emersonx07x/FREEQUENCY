@@ -8627,3 +8627,27 @@ msgstr ""
 #: crates/ui/src/editors/metadata/lyrics_timing.rs
 msgid "Select a plain or single-timestamp line without a raw offset tag."
 msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "Export the unsaved draft to a new file; existing files are not overwritten."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "The lyrics draft changed. Export it again."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "Use the .{format} filename extension."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "Choose a new filename; the destination already exists."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "Choose a local file."
+msgstr ""
+
+#: crates/ui/src/editors/metadata/lyrics_export.rs
+msgid "Lyrics exported"
+msgstr ""

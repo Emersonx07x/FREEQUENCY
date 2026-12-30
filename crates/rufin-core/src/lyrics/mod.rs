@@ -21,9 +21,9 @@ pub use ::lyrics::{
     JapaneseReadingSegment, KaraokeTiming, LYRICS_FONT_SIZES, LYRICS_LINE_SPACINGS,
     LYRICS_USER_SCROLL_PAUSE_MS, LyricsAgent, LyricsAgentRole, LyricsAlignment, LyricsCueLine,
     LyricsDocument, LyricsLine, LyricsQuery, LyricsReading, LyricsRole, LyricsSearchContent,
-    LyricsSearchResult, LyricsTranslations, PreparedCueLine, PreparedLyrics, PreparedLyricsLine,
+    LyricsSearchResult, LyricsTranslations, LyricsTextFormat, PreparedCueLine, PreparedLyrics, PreparedLyricsLine,
     Settings, UserPreferences, active_lyrics_line_index, companion_lines, intro_lyrics_line_index,
-    lyric_line_has_text, lyrics_offset_for_line_at, lyrics_time_text, lyrics_to_lrc_text,
+    lyric_line_has_text, lyrics_offset_for_line_at, lyrics_text_format, lyrics_time_text, lyrics_to_lrc_text,
     parse_lyrics_time, playback_position_for_lyrics_position, shift_lrc_text_timestamps,
     should_highlight_all_lyrics_lines, sung_lyrics_line_index, untimed_lyrics_lines,
 };

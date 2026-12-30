@@ -29,6 +29,8 @@ pub(super) struct LyricsPane {
     translation: crate::widgets::lyrics_editor::LyricsEditor,
     language: gtk::Entry,
     import_original: gtk::Button,
+    original_export: super::lyrics_export::ExportControl,
+    translation_export: super::lyrics_export::ExportControl,
     import_translation: gtk::Button,
     valid: Cell<bool>,
     dirty: Cell<bool>,
@@ -74,6 +76,7 @@ impl LyricsPane {
         let import_original = gtk::Button::with_label(&localization::tr("Import original lyrics"));
         import_original.set_visible(false);
         original_page.append(&import_original);
+        let original_export = super::lyrics_export::ExportControl::mount(&original_page);
         original_page.append(&editor.content);
         tabs.add_titled(&original_page, Some("original"), &localization::tr("Original"));
         let timing = super::lyrics_timing::mount(&tabs, &editor);
@@ -87,6 +90,7 @@ impl LyricsPane {
         language_row.append(&language);
         translation_page.append(&language_row);
         translation_page.append(&import_translation);
+        let translation_export = super::lyrics_export::ExportControl::mount(&translation_page);
         super::lyrics_preview::mount_comparison(&translation_page, &editor, &translation);
         let translation_page = tabs.add_titled(&translation_page, Some("translation"), &localization::tr("Translation"));
         translation_page.set_visible(false);
@@ -97,6 +101,7 @@ impl LyricsPane {
         tab_scroll.set_child(Some(&switcher));
         switcher.bind_property("visible", &tab_scroll, "visible").sync_create().build();
         editor_host.append(&tab_scroll);
+        super::lyrics_export::mount_format_header(&editor_host, &editor, &translation);
         editor_host.append(&tabs);
         host.append(&lyrics_content);
         Self {
@@ -112,7 +117,7 @@ impl LyricsPane {
             editor,
             settings: RefCell::new(None),
             bilingual: RefCell::new(None),
-            tabs, switcher, translation_page, preview_mode, timing, translation, language, import_original, import_translation,
+            tabs, switcher, translation_page, preview_mode, timing, translation, language, import_original, import_translation, original_export, translation_export,
             valid: Cell::new(true),
             dirty: Cell::new(false),
             candidates: RefCell::new(Vec::new()),
@@ -142,6 +147,8 @@ impl LyricsPane {
     }
 
     pub(super) fn reset(&self) {
+        self.original_export.reset();
+        self.translation_export.reset();
         self.active.set(false);
         self.updating.set(true);
         self.present.set(false);
@@ -196,6 +203,8 @@ impl LyricsPane {
 
 pub(super) fn connect(editor: &Rc<Editor>) {
     editor.lyrics.timing.connect(editor);
+    editor.lyrics.original_export.connect(editor, &editor.lyrics.editor, false);
+    editor.lyrics.translation_export.connect(editor, &editor.lyrics.translation, true);
     let weak = Rc::downgrade(editor);
     editor
         .pages

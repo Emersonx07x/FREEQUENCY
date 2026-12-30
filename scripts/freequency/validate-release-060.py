@@ -2485,3 +2485,30 @@ assert "freequency_local_lyrics_timing_rejects_other_or_unseekable_transport" in
 assert "freequency_lyrics_timing_marks_only_plain_or_single_time_lines" in timing
 assert pt[(None, "Play or pause the track being edited to mark its lyrics.")][1][0]
 print("PASS: CP32-H3G exact selected-track transport guard, scoped playback events, cursor line marking, raw offset/rich timing protection and shared undo; native checks pending.")
+
+# CP32-H3H: format recognition and exact-copy, no-clobber lyric export.
+export_ui = read("crates/ui/src/editors/metadata/lyrics_export.rs")
+export_core = read("crates/rufin-core/src/metadata/lyrics_export.rs")
+lyrics_parser = read("crates/lyrics/src/lyrics.rs")
+assert "pub fn lyrics_text_format(text: &str)" in lyrics_parser
+assert "crate::ttml::is_ttml(text)" in lyrics_parser
+assert "parse_lrc_timestamp(line).is_some() || lrc_markup_line(line)" in lyrics_parser
+assert "super::lyrics_export::mount_format_header(&editor_host, &editor, &translation)" in desktop_lyrics
+assert "editor.lyrics.original_export.connect(editor, &editor.lyrics.editor, false)" in desktop_lyrics
+assert "editor.lyrics.translation_export.connect(editor, &editor.lyrics.translation, true)" in desktop_lyrics
+assert "self.original_export.reset()" in desktop_lyrics and "self.translation_export.reset()" in desktop_lyrics
+assert "model.selected_track_uri().is_err()" in export_ui
+assert "Arc::ptr_eq(&editor.model(), &model)" in export_ui
+assert "text(&view.buffer()) != draft" in export_ui and "view.is_editable()" in export_ui
+assert "chooser.save_future(parent.as_ref()).await" in export_ui
+assert "runtime.spawn_blocking" in export_ui and "export_lyrics_draft(&path, &draft)" in export_ui
+assert "LOCAL_BILINGUAL_MAX_BYTES" in export_core and "eq_ignore_ascii_case(extension)" in export_core
+assert "temp.write_all(text.as_bytes())" in export_core
+assert "temp.persist_noclobber(path)" in export_core and "sync_all()" in export_core
+assert "set_lyrics(" not in export_ui and "set_bilingual_lyrics(" not in export_ui
+assert "freequency_local_lyrics_export_is_exact_and_never_overwrites" in export_core
+assert "freequency_local_lyrics_export_format_preserves_syntax" in lyrics_parser
+for key in ("Export the unsaved draft to a new file; existing files are not overwritten.",
+            "The lyrics draft changed. Export it again.", "Use the .{format} filename extension.", "Lyrics exported"):
+    assert pt[(None, key)][1][0]
+print("PASS: CP32-H3H lyric draft syntax header, guarded local exact-copy export and no-clobber file publication; native checks pending.")

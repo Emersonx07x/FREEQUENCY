@@ -470,6 +470,42 @@ fn lrc_markup_line(line: &str) -> bool {
         || ID_TAGS.iter().any(|tag| lrc_tag_value(line, tag).is_some())
 }
 
+/// The syntax of a text draft, for an exact-copy export. Identification is
+/// not validation or a request to normalize timestamps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LyricsTextFormat {
+    Empty,
+    Txt,
+    Lrc,
+    Ttml,
+}
+
+impl LyricsTextFormat {
+    pub fn extension(self) -> Option<&'static str> {
+        match self {
+            Self::Empty => None,
+            Self::Txt => Some("txt"),
+            Self::Lrc => Some("lrc"),
+            Self::Ttml => Some("ttml"),
+        }
+    }
+}
+
+pub fn lyrics_text_format(text: &str) -> LyricsTextFormat {
+    if text.trim().is_empty() {
+        LyricsTextFormat::Empty
+    } else if crate::ttml::is_ttml(text) {
+        LyricsTextFormat::Ttml
+    } else if text.lines().any(|line| {
+        let line = line.trim().trim_start_matches('\u{feff}');
+        parse_lrc_timestamp(line).is_some() || lrc_markup_line(line)
+    }) {
+        LyricsTextFormat::Lrc
+    } else {
+        LyricsTextFormat::Txt
+    }
+}
+
 fn parse_lrc_timestamp(line: &str) -> Option<(u64, &str)> {
     let timestamp_end = line.find(']')?;
     Some((
@@ -2266,6 +2302,15 @@ mod tests {
         );
         assert_eq!(lines[3].cue_lines[0].cues[0].start_millis, 3_724_000);
         assert_eq!(parse_lyrics_time("1:01:02.5"), Some(3_662_500));
+    }
+
+    #[test]
+    fn freequency_local_lyrics_export_format_preserves_syntax() {
+        assert_eq!(lyrics_text_format("  "), LyricsTextFormat::Empty);
+        assert_eq!(lyrics_text_format("[Chorus]\nA"), LyricsTextFormat::Txt);
+        assert_eq!(lyrics_text_format("[00:01.00]A\nB"), LyricsTextFormat::Lrc);
+        assert_eq!(lyrics_text_format("[offset:+120]\nA"), LyricsTextFormat::Lrc);
+        assert_eq!(lyrics_text_format("<tt><body/></tt>"), LyricsTextFormat::Ttml);
     }
 
     #[test]
