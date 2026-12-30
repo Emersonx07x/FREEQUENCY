@@ -1,7 +1,8 @@
 //! Timing edits operate on the same draft as Original, not the playing track.
 use adw::prelude::*;
 use localization::{tr, tr_with};
-use std::{collections::HashSet, rc::Rc};
+use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use super::Editor;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 struct TimingWarnings {
@@ -47,14 +48,175 @@ fn timing_warnings(text: &str) -> TimingWarnings {
     warnings
 }
 
-pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::LyricsEditor) {
+pub(super) struct TimingControls {
+    page: gtk::Box,
+    view: gtk::TextView,
+    mark: gtk::Button,
+    status: gtk::Label,
+    subscription: Rc<RefCell<Option<gtk::glib::JoinHandle<()>>>>,
+}
+
+impl Drop for TimingControls {
+    fn drop(&mut self) {
+        if let Some(task) = self.subscription.borrow_mut().take() {
+            task.abort();
+        }
+    }
+}
+
+fn mark_position(editor: &Editor) -> Option<u64> {
+    if editor.busy.get() {
+        return None;
+    }
+    let model = editor.model();
+    editor.playback.metadata_lyrics_position(model.selected_track_uri().ok()?)
+}
+
+fn timed_line(line: &str, position: u64) -> Option<String> {
+    let text = line.trim_start();
+    // A multi-time line, metadata or enhanced word timing requires manual
+    // editing: never remove or silently reinterpret those timestamps.
+    if text.is_empty() || text.contains('<') {
+        return None;
+    }
+    let words = if let Some(tag) = text.strip_prefix('[') {
+        let (time, words) = tag.split_once(']')?;
+        rufin_core::lyrics::parse_lyrics_time(time)?;
+        if words.trim_start().starts_with('[') || words.trim().is_empty() {
+            return None;
+        }
+        words
+    } else {
+        text
+    };
+    let whitespace = &line[..line.len() - text.len()];
+    Some(format!(
+        "{whitespace}[{:02}:{:02}.{:03}]{words}",
+        position / 60_000, position / 1_000 % 60, position % 1_000,
+    ))
+}
+
+impl TimingControls {
+    pub(super) fn refresh(&self, editor: &Editor) {
+        self.mark.set_sensitive(self.view.is_editable() && mark_position(editor).is_some());
+    }
+
+    pub(super) fn connect(&self, editor: &Rc<Editor>) {
+        let refresh: Rc<dyn Fn()> = Rc::new({
+            let editor = Rc::downgrade(editor);
+            let view = self.view.downgrade();
+            let mark = self.mark.downgrade();
+            move || {
+                if let (Some(editor), Some(view), Some(mark)) =
+                    (editor.upgrade(), view.upgrade(), mark.upgrade())
+                {
+                    let allowed = view.is_editable() && mark_position(&editor).is_some();
+                    if mark.is_sensitive() != allowed {
+                        mark.set_sensitive(allowed);
+                    }
+                }
+            }
+        });
+        let update = refresh.clone();
+        self.view.connect_editable_notify(move |_| update());
+
+        // Use the existing playback publication stream only while the timing
+        // page is mapped. No polling or independent playback session.
+        let update = refresh.clone();
+        let subscription = self.subscription.clone();
+        let playback = editor.playback.clone();
+        self.page.connect_map(move |_| {
+            if let Some(task) = subscription.borrow_mut().take() {
+                task.abort();
+            }
+            update();
+            let mut updates = playback.updates.subscribe();
+            let update = update.clone();
+            let task = gtk::glib::spawn_future_local(async move {
+                while updates.recv().await.is_ok() {
+                    update();
+                }
+            });
+            subscription.replace(Some(task));
+        });
+        let subscription = self.subscription.clone();
+        let status = self.status.downgrade();
+        self.page.connect_unmap(move |_| {
+            if let Some(task) = subscription.borrow_mut().take() {
+                task.abort();
+            }
+            if let Some(status) = status.upgrade() {
+                status.set_visible(false);
+            }
+        });
+        refresh();
+
+        let weak = Rc::downgrade(editor);
+        let view = self.view.downgrade();
+        let status = self.status.downgrade();
+        self.mark.connect_clicked(move |_| {
+            let (Some(editor), Some(view), Some(status)) =
+                (weak.upgrade(), view.upgrade(), status.upgrade())
+            else { return };
+            // Recheck at the click even if the last event enabled the button.
+            let Some(position) = mark_position(&editor).filter(|_| view.is_editable() && view.is_sensitive()) else {
+                status.set_text(&tr("Play or pause the track being edited to mark its lyrics."));
+                status.set_visible(true);
+                return;
+            };
+            let buffer = view.buffer();
+            let (all_start, all_end) = buffer.bounds();
+            let text = buffer.text(&all_start, &all_end, false);
+            // Raw LRC offset tags change the mapping from text to playback.
+            // Do not guess their sign or strip them from the user's draft.
+            let offset_tag = text.lines().any(|line| {
+                line.trim_start().trim_start_matches('\u{feff}').get(..8)
+                    .is_some_and(|tag| tag.eq_ignore_ascii_case("[offset:"))
+            });
+            let mut start = buffer.iter_at_offset(buffer.cursor_position());
+            start.set_line_offset(0);
+            let mut end = start;
+            if !end.ends_line() {
+                end.forward_to_line_end();
+            }
+            let line = buffer.text(&start, &end, false);
+            let Some(replacement) = (!offset_tag).then(|| timed_line(&line, position)).flatten() else {
+                status.set_text(&tr("Select a plain or single-timestamp line without a raw offset tag."));
+                status.set_visible(true);
+                return;
+            };
+            if replacement != line.as_str() {
+                buffer.begin_user_action();
+                buffer.delete(&mut start, &mut end);
+                buffer.insert(&mut start, &replacement);
+                buffer.end_user_action();
+            }
+            // Continue with the next line, without seeking or changing play/pause.
+            if start.forward_line() {
+                buffer.place_cursor(&start);
+            }
+            status.set_visible(false);
+        });
+    }
+}
+
+pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::LyricsEditor) -> TimingControls {
     let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let actions = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     let undo = gtk::Button::with_label(&tr("Undo"));
     let redo = gtk::Button::with_label(&tr("Redo"));
     actions.append(&undo);
     actions.append(&redo);
+    let mark = gtk::Button::with_label(&tr("Time line"));
+    mark.set_sensitive(false);
+    mark.set_tooltip_text(Some(&tr("Play or pause the track being edited to mark its lyrics.")));
+    actions.append(&mark);
     page.append(&actions);
+    let status = gtk::Label::new(None);
+    status.set_wrap(true);
+    status.set_xalign(0.0);
+    status.set_visible(false);
+    page.append(&status);
     let buffer = editor.view.buffer();
     buffer.set_enable_undo(true);
     let view = gtk::TextView::with_buffer(&buffer);
@@ -155,11 +317,21 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
     let on_page = refresh.clone();
     tabs.connect_visible_child_name_notify(move |_| on_page());
     buffer.connect_changed(move |_| refresh());
+    TimingControls { page, view, mark, status, subscription: Rc::new(RefCell::new(None)) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_lyrics_timing_marks_only_plain_or_single_time_lines() {
+        assert_eq!(timed_line("  A", 62_345).as_deref(), Some("  [01:02.345]A"));
+        assert_eq!(timed_line("[00:02.00] B", 4_000).as_deref(), Some("[00:04.000] B"));
+        for text in ["", "[ar:Test]", "[00:01.00][00:02.00]A", "[00:01.00]<00:01.00>A"] {
+            assert!(timed_line(text, 0).is_none());
+        }
+    }
 
     #[test]
     fn freequency_lyrics_timing_reports_without_reordering_or_discarding() {

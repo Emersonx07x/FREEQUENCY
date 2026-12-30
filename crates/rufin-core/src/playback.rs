@@ -44,6 +44,40 @@ pub fn seek_preview_matches_position(target_millis: u64, position_millis: u64) -
         .contains(&position_millis)
 }
 
+fn metadata_lyrics_target_matches(
+    target: &str,
+    media_uri: &str,
+    row_uri: &str,
+    active_run: bool,
+    live: bool,
+    can_seek: bool,
+    duration: u64,
+    state: playback::TransportStatus,
+) -> bool {
+    !target.is_empty() && target == media_uri && target == row_uri
+        && active_run && !live && can_seek && duration > 0
+        && matches!(state, playback::TransportStatus::Playing | playback::TransportStatus::Paused)
+}
+
+#[cfg(test)]
+mod metadata_lyrics_target_tests {
+    use super::*;
+    use playback::TransportStatus::*;
+
+    #[test]
+    fn freequency_local_lyrics_timing_rejects_other_or_unseekable_transport() {
+        assert!(metadata_lyrics_target_matches("a", "a", "a", true, false, true, 100, Playing));
+        assert!(metadata_lyrics_target_matches("a", "a", "a", true, false, true, 100, Paused));
+        assert!(!metadata_lyrics_target_matches("a", "b", "b", true, false, true, 100, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "b", true, false, true, 100, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "a", false, false, true, 100, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "a", true, true, true, 100, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "a", true, false, false, 100, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "a", true, false, true, 0, Playing));
+        assert!(!metadata_lyrics_target_matches("a", "a", "a", true, false, true, 100, Buffering));
+    }
+}
+
 use crate::string_error;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -1210,6 +1244,29 @@ impl PlaybackOwner {
                 player.library_changed(changes.as_deref());
             });
         }
+    }
+
+    /// A timestamp for the editor's exact track, from one published transport
+    /// snapshot. Never use the lyrics surface's anchor or move playback.
+    pub fn metadata_lyrics_position(&self, target: &str) -> Option<u64> {
+        let view = self.updates.current()?;
+        let transport = &view.transport;
+        let current = transport.current.as_ref()?;
+        if !metadata_lyrics_target_matches(
+            target,
+            &current.id.media_uri,
+            &current.row.track.media_uri,
+            current.id.run.is_some(),
+            current.live.is_some(),
+            transport.can_seek,
+            transport.duration_millis,
+            transport.state,
+        ) {
+            return None;
+        }
+        // The published position and identity are one snapshot. Do not
+        // extrapolate across a pending seek or a transport change.
+        Some(transport.position_millis.min(transport.duration_millis))
     }
 
     pub(crate) fn current_media(&self) -> Option<Arc<playback::CurrentMedia>> {

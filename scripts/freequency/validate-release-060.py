@@ -2428,7 +2428,7 @@ assert "rufin_core::lyrics::parse_lyrics_time(time)" in timing
 assert "time.len() <= 16" in timing
 assert "warnings.duplicates += 1" in timing and "warnings.out_of_order += 1" in timing
 assert "warnings.invalid += 1" in timing
-assert "set_text(" not in timing.split("pub(super) fn mount(", 1)[0]
+assert "set_text(" not in timing.split("fn timing_warnings(", 1)[1].split("pub(super) struct TimingControls", 1)[0]
 assert "editor.lyrics.translation_page.set_visible(supported)" in desktop_lyrics
 assert "run_filter ui freequency_lyrics_timing_" in test_runner
 assert pt[(None, "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}")][1][0]
@@ -2460,3 +2460,28 @@ for key in ("Preview", "Bilingual", "Translation unavailable; showing original."
             "Unpaired lines are available in Translation mode.", "Lyrics are too large to preview here."):
     assert pt[(None, key)][1][0]
 print("PASS: CP32-H3F local four-tab lyrics comparison and read-only bounded preview, shared parser and pairing, fallback and numeric overflow regression; native checks pending.")
+
+# CP32-H3G: mark the cursor's line only from matching, seekable transport.
+playback_owner = read("crates/rufin-core/src/playback.rs")
+assert "pub fn selected_track_uri(&self)" in core_editor
+assert "editor.playback.metadata_lyrics_position(model.selected_track_uri().ok()?)" in timing
+assert "metadata_lyrics_target_matches(" in playback_owner
+assert "target == media_uri && target == row_uri" in playback_owner
+assert "active_run && !live && can_seek && duration > 0" in playback_owner
+assert "TransportStatus::Playing | playback::TransportStatus::Paused" in playback_owner
+mark_reader = playback_owner.split("pub fn metadata_lyrics_position(", 1)[1].split("pub(crate) fn current_media(", 1)[0]
+assert "self.updates.current()?" in mark_reader and "transport.position_millis.min(transport.duration_millis)" in mark_reader
+assert "seek_millis(" not in mark_reader
+assert "playback.updates.subscribe()" in timing and "self.page.connect_map(" in timing
+assert "self.page.connect_unmap(" in timing and "task.abort()" in timing
+assert "mark_position(&editor).filter(|_| view.is_editable() && view.is_sensitive())" in timing
+assert "buffer.cursor_position()" in timing and "buffer.begin_user_action()" in timing
+assert "buffer.end_user_action()" in timing and "buffer.place_cursor(&start)" in timing
+assert 'tag.eq_ignore_ascii_case("[offset:")' in timing
+assert "text.contains('<')" in timing and "words.trim_start().starts_with('[')" in timing
+assert "self.lyrics.refresh_timing(self)" in editor
+assert "self.playback.clone()" in batch_editor
+assert "freequency_local_lyrics_timing_rejects_other_or_unseekable_transport" in playback_owner
+assert "freequency_lyrics_timing_marks_only_plain_or_single_time_lines" in timing
+assert pt[(None, "Play or pause the track being edited to mark its lyrics.")][1][0]
+print("PASS: CP32-H3G exact selected-track transport guard, scoped playback events, cursor line marking, raw offset/rich timing protection and shared undo; native checks pending.")

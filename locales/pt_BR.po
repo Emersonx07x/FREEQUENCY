@@ -9116,3 +9116,11 @@ msgstr "Não foi possível exibir a prévia das letras."
 #: crates/ui/src/editors/metadata/lyrics_preview.rs
 msgid "Original unavailable; showing translation."
 msgstr "Original indisponível; exibindo a tradução."
+
+#: crates/ui/src/editors/metadata/lyrics_timing.rs
+msgid "Play or pause the track being edited to mark its lyrics."
+msgstr "Reproduza ou pause a faixa em edição para sincronizar suas letras."
+
+#: crates/ui/src/editors/metadata/lyrics_timing.rs
+msgid "Select a plain or single-timestamp line without a raw offset tag."
+msgstr "Selecione uma linha simples ou com um único timestamp, sem tag de offset no texto."

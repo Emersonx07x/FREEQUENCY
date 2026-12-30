@@ -91,7 +91,7 @@ impl MetadataEditor {
 }
 
 impl MetadataEditor {
-    fn selected_track_uri(&self) -> Result<&str, SourceMetadataError> {
+    pub fn selected_track_uri(&self) -> Result<&str, SourceMetadataError> {
         if self.draft.kind != SourceEntityKind::Track {
             return Err(SourceMetadataError::Unavailable);
         }

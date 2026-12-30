@@ -32,6 +32,7 @@ struct BatchView {
     task: RefCell<Option<gtk::glib::JoinHandle<()>>>,
     rows: Rows<MetadataTrackSummary>,
     runtime: tokio::runtime::Handle,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
     on_error: Rc<dyn Fn(SourceMetadataError, Rc<dyn Fn()>)>,
     opening_lookup: Cell<bool>,
     switching: Cell<bool>,
@@ -53,6 +54,7 @@ pub fn build_batch_dialog(
     runtime: tokio::runtime::Handle,
     on_error: Rc<dyn Fn(SourceMetadataError, Rc<dyn Fn()>)>,
     artwork_page: bool,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
 ) -> adw::Dialog {
     let resource = "preferences/dialogs/metadata_batch.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -133,6 +135,7 @@ pub fn build_batch_dialog(
         task: RefCell::new(None),
         rows,
         runtime,
+        playback,
         on_error,
         opening_lookup: Cell::new(false),
         switching: Cell::new(false),
@@ -239,6 +242,7 @@ impl BatchView {
             Some(self.sidebar.upcast_ref()),
             Some(changed),
             self.runtime.clone(),
+            self.playback.clone(),
         );
         if self.artwork_page.take() {
             super::artwork::show_artwork_page(&view.editor);

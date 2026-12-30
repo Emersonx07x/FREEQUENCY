@@ -47,6 +47,7 @@ struct Editor {
     save_state: gtk::Label,
     lookup: gtk::Button,
     runtime: tokio::runtime::Handle,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
     on_change: Option<Rc<dyn Fn()>>,
     save: gtk::Button,
     cancel: gtk::Button,
@@ -80,8 +81,9 @@ fn build_dialog(
     model: Arc<MetadataEditor>,
     runtime: tokio::runtime::Handle,
     artwork_page: bool,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
 ) -> adw::Dialog {
-    let (dialog, view) = build_editor_view(model, None, None, None, runtime);
+    let (dialog, view) = build_editor_view(model, None, None, None, runtime, playback);
     if artwork_page {
         artwork::show_artwork_page(&view.editor);
     }
@@ -103,6 +105,7 @@ fn build_editor_view(
     scope_controls: Option<&gtk::Widget>,
     on_change: Option<Rc<dyn Fn()>>,
     runtime: tokio::runtime::Handle,
+    playback: Arc<rufin_core::playback::PlaybackOwner>,
 ) -> (adw::Dialog, MetadataView) {
     let resource = "preferences/dialogs/metadata.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -194,6 +197,7 @@ fn build_editor_view(
         save_state,
         lookup,
         runtime,
+        playback,
         on_change,
         save,
         cancel,
@@ -843,6 +847,7 @@ impl Editor {
         }
         self.artwork.set_busy(busy);
         self.lyrics.set_busy(busy);
+        self.lyrics.refresh_timing(self);
         refresh_save_state(self);
         self.cancel.set_sensitive(!busy);
         for row in self.entries.iter() {
@@ -917,9 +922,10 @@ pub(crate) fn present_metadata_dialog(shell: &Rc<Shell>, item: MetadataItemId, a
                         shell.products.runtime.clone(),
                         on_error,
                         artwork_page,
+                        shell.products.playback.clone(),
                     )
                 } else {
-                    build_dialog(editor, shell.products.runtime.clone(), artwork_page)
+                    build_dialog(editor, shell.products.runtime.clone(), artwork_page, shell.products.playback.clone())
                 };
                 shell.present_selected_dialog(&dialog);
             }
@@ -966,6 +972,7 @@ pub(crate) fn present_track_metadata_dialog(
                     shell.products.runtime.clone(),
                     on_error,
                     false,
+                    shell.products.playback.clone(),
                 ));
             }
             Err(error) => {

@@ -25,6 +25,7 @@ pub(super) struct LyricsPane {
     switcher: gtk::StackSwitcher,
     translation_page: gtk::StackPage,
     preview_mode: gtk::DropDown,
+    timing: super::lyrics_timing::TimingControls,
     translation: crate::widgets::lyrics_editor::LyricsEditor,
     language: gtk::Entry,
     import_original: gtk::Button,
@@ -75,7 +76,7 @@ impl LyricsPane {
         original_page.append(&import_original);
         original_page.append(&editor.content);
         tabs.add_titled(&original_page, Some("original"), &localization::tr("Original"));
-        super::lyrics_timing::mount(&tabs, &editor);
+        let timing = super::lyrics_timing::mount(&tabs, &editor);
         let translation_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let language = gtk::Entry::new();
         language.set_placeholder_text(Some(&localization::tr("Translation language (e.g. pt)")));
@@ -111,7 +112,7 @@ impl LyricsPane {
             editor,
             settings: RefCell::new(None),
             bilingual: RefCell::new(None),
-            tabs, switcher, translation_page, preview_mode, translation, language, import_original, import_translation,
+            tabs, switcher, translation_page, preview_mode, timing, translation, language, import_original, import_translation,
             valid: Cell::new(true),
             dirty: Cell::new(false),
             candidates: RefCell::new(Vec::new()),
@@ -134,6 +135,10 @@ impl LyricsPane {
 
     pub(super) fn set_busy(&self, busy: bool) {
         self.content.set_sensitive(!busy);
+    }
+
+    pub(super) fn refresh_timing(&self, editor: &Editor) {
+        self.timing.refresh(editor);
     }
 
     pub(super) fn reset(&self) {
@@ -190,6 +195,7 @@ impl LyricsPane {
 }
 
 pub(super) fn connect(editor: &Rc<Editor>) {
+    editor.lyrics.timing.connect(editor);
     let weak = Rc::downgrade(editor);
     editor
         .pages
