@@ -130,7 +130,8 @@ assert 'tr("Unavailable output"), false' in outputs
 assert "settings.audio_output = id.clone()" in outputs
 assert "is_physical_output(&shell.products.playback.playback_output())" in outputs
 assert "request_audio_output_refresh(shell)" in outputs
-assert "local-output-selected" in css
+assert ".freequency-local-output-button.active-toggle" in css
+assert "local-output-selected" not in outputs
 assert "freequency-peak-channel" in css
 print("PASS: stage 2C local hardware selector, width budget, preserved casting and L/R peak meter hooks.")
 

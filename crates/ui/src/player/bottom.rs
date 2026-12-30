@@ -22,6 +22,7 @@ use playback::{
     CurrentMediaId, PlaybackOutput, PlaybackView, QueueRepeatMode, RemoteOutput,
     RemoteOutputProtocol, TransportStatus,
 };
+use rufin_core::settings::layout::{DockInstrumentMemory, DockInstrumentMode};
 use std::time::Duration;
 use std::{
     cell::{Cell, RefCell},
@@ -33,7 +34,6 @@ const FREEQUENCY_FLOATING_PLAYER_HEIGHT: i32 = 100;
 // Reserve two rows without shrinking cover artwork or the transport buttons.
 const FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200;
 const FREEQUENCY_DOCK_HEIGHT: i32 = 120;
-const FREEQUENCY_DOCK_EXPANDED_HEIGHT: i32 = 132;
 const FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220;
 const FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360;
 const FREEQUENCY_FLOATING_PLAYER_MARGIN: i32 = 14;
@@ -150,6 +150,18 @@ struct DockPanels {
 }
 
 impl DockPanels {
+    fn from_memory(memory: DockInstrumentMemory) -> (Self, Self) {
+        let requested = Self {
+            monitor: memory.monitor != DockInstrumentMode::Closed,
+            equalizer: memory.equalizer != DockInstrumentMode::Closed,
+        };
+        let expanded = Self {
+            monitor: memory.monitor == DockInstrumentMode::Expanded,
+            equalizer: memory.equalizer == DockInstrumentMode::Expanded,
+        };
+        (requested, expanded)
+    }
+
     fn with(self, equalizer: bool, enabled: bool) -> Self {
         if equalizer {
             Self { equalizer: enabled, ..self }
@@ -238,14 +250,12 @@ pub struct PlayerControls {
     dock_eq_button: gtk::Button,
     dock_right_tools: gtk::Box,
     dock_eq_expand: gtk::Button,
-    dock_expanded_requested: Cell<DockPanels>,
     dock_expanded_visible: Cell<DockPanels>,
     dock_popovers: [RefCell<Option<gtk::Popover>>; 2],
     // Queue and physical output keep their original content and lifecycle.
     dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2],
     dock_reflow_queued: Cell<bool>,
     dock_eq_presentation: RefCell<Option<Rc<dyn Fn(bool)>>>,
-    dock_requested: Cell<DockPanels>,
     dock_visible: Cell<DockPanels>,
     dock_prefer_eq: Cell<bool>,
     dock_meter_sync: RefCell<Option<Rc<dyn Fn()>>>,
@@ -861,13 +871,11 @@ pub fn build_bottom_player(
         dock_eq_button,
         dock_right_tools,
         dock_eq_expand,
-        dock_expanded_requested: Cell::new(DockPanels::default()),
         dock_expanded_visible: Cell::new(DockPanels::default()),
         dock_popovers: [RefCell::new(None), RefCell::new(None)],
         dock_aux_popovers: [RefCell::new(None), RefCell::new(None)],
         dock_reflow_queued: Cell::new(false),
         dock_eq_presentation: RefCell::new(None),
-        dock_requested: Cell::new(DockPanels::default()),
         dock_visible: Cell::new(DockPanels::default()),
         dock_prefer_eq: Cell::new(false),
         dock_meter_sync: RefCell::new(None),
@@ -2957,11 +2965,14 @@ impl crate::player::PlayerUi {
         // A desktop dock always offers both buttons. A compact slot that
         // cannot fit temporarily becomes floating, without changing the
         // user's remembered presentation.
+        let memory = self.shell().map_or_else(DockInstrumentMemory::default, |shell| {
+            shell.settings.current.borrow().layout.dock_instruments
+        });
+        let (requested, remembered) = DockPanels::from_memory(memory);
         let (compact_panels, expanded) = freequency_dock_presentations(
-            available_width, dock, player.dock_requested.get(),
-            player.dock_expanded_requested.get(), player.dock_prefer_eq.get(),
+            available_width, dock, requested, remembered, player.dock_prefer_eq.get(),
         );
-        let panels = if dock { player.dock_requested.get() } else { DockPanels::default() };
+        let panels = if dock { requested } else { DockPanels::default() };
         let margin = freequency_dock_margin(available_width - compact_panels.width(), base_margin, installer);
         player.dock_visible.set(panels);
         player.dock_expanded_visible.set(expanded);
@@ -2985,7 +2996,6 @@ impl crate::player::PlayerUi {
         }
         self.sync_dock_instrument(false, compact_panels.monitor, expanded.monitor);
         self.sync_dock_instrument(true, compact_panels.equalizer, expanded.equalizer);
-        let remembered = player.dock_expanded_requested.get();
         let forced = expanded.without(remembered);
         // A forced floating panel is still closable via its dock button.
         // Its return arrow is disabled until a compact slot can fit.
@@ -3054,8 +3064,6 @@ impl crate::player::PlayerUi {
         let strip = layout == BottomPlayerLayout::Strip;
         player.bar.set_height_request(if strip {
             BOTTOM_PLAYER_STRIP_HEIGHT
-        } else if dock && compact_panels.width() > 0 {
-            FREEQUENCY_DOCK_EXPANDED_HEIGHT
         } else if dock {
             FREEQUENCY_DOCK_HEIGHT
         } else if floating {
@@ -3362,25 +3370,31 @@ impl crate::player::PlayerUi {
         }
     }
 
-    fn toggle_dock_panel(&self, equalizer: bool) {
-        let player = &self.views.player_controls;
-        let visible = player.dock_visible.get();
-        let requested = player.dock_requested.get().with(equalizer, !visible.contains(equalizer));
-        player.dock_prefer_eq.set(equalizer);
-        player.dock_requested.set(requested);
+    /// Save only explicit presentation changes. Width, route, and map changes
+    /// project the remembered modes but never write them to preferences.
+    fn update_dock_mode(&self, equalizer: bool, change: impl FnOnce(DockInstrumentMode) -> DockInstrumentMode) {
+        let Some(shell) = self.shell() else { return };
+        self.views.player_controls.dock_prefer_eq.set(equalizer);
+        shell.settings.update_app_settings("dock instrument mode", |settings| {
+            let mode = settings.layout.dock_instruments.mode_mut(equalizer);
+            let next = change(*mode);
+            let changed = *mode != next;
+            *mode = next;
+            changed
+        });
         self.apply_bottom_player_layout();
     }
 
-    fn toggle_dock_expansion(&self, equalizer: bool) {
-        let player = &self.views.player_controls;
-        let visible = player.dock_visible.get();
-        if !visible.contains(equalizer) {
-            return;
+    fn toggle_dock_panel(&self, equalizer: bool) {
+        if self.quad_dock_active() {
+            self.update_dock_mode(equalizer, DockInstrumentMode::toggled);
         }
-        let requested = player.dock_expanded_requested.get();
-        player.dock_prefer_eq.set(equalizer);
-        player.dock_expanded_requested.set(requested.with(equalizer, !requested.contains(equalizer)));
-        self.apply_bottom_player_layout();
+    }
+
+    fn toggle_dock_expansion(&self, equalizer: bool) {
+        if self.views.player_controls.dock_visible.get().contains(equalizer) {
+            self.update_dock_mode(equalizer, DockInstrumentMode::toggled_expansion);
+        }
     }
 
     /// Borrow the existing scroller into a nonmodal floating panel. There is
@@ -3428,7 +3442,9 @@ impl crate::player::PlayerUi {
                 if let Some(shell) = self.shell() {
                     let weak = Rc::downgrade(&shell.player_ui);
                     popover.connect_closed(move |popover| {
-                        if popover.has_css_class("freequency-dock-dialog-suspended") {
+                        if popover.has_css_class("freequency-dock-dialog-suspended")
+                            || !popover.parent().is_some_and(|anchor| super::widget_can_render(&anchor))
+                        {
                             return;
                         }
                         let weak = weak.clone();
@@ -3439,8 +3455,12 @@ impl crate::player::PlayerUi {
                             let index = if equalizer { 1 } else { 0 };
                             let current = controls.dock_popovers[index].borrow().as_ref()
                                 .is_some_and(|p| *p == dismissed);
-                            if current {
-                                if player.views.player_controls.dock_expanded_requested.get().contains(equalizer) {
+                            if current && super::widget_can_render(&controls.root) {
+                                let explicitly_expanded = player.shell().is_some_and(|shell| {
+                                    let memory = shell.settings.current.borrow().layout.dock_instruments;
+                                    DockPanels::from_memory(memory).1.contains(equalizer)
+                                });
+                                if explicitly_expanded {
                                     player.toggle_dock_expansion(equalizer);
                                     // If compact still cannot fit, close rather than leave a dead popup.
                                     if player.views.player_controls.dock_expanded_visible.get().contains(equalizer) {
@@ -3460,13 +3480,9 @@ impl crate::player::PlayerUi {
                         let index = if equalizer { 1 } else { 0 };
                         let current = controls.dock_popovers[index].borrow().as_ref()
                             .is_some_and(|p| *p == popover);
-                        if current && popover.parent().is_some_and(|anchor| anchor.is_mapped()) {
+                        if current && super::widget_can_render(&controls.root) {
                             player.reflow_dock_popovers();
-                            player.align_dock_instrument(&popover, equalizer);
-                            popover.popup();
                             player.sync_dock_instrument_anchors();
-                        } else if current {
-                            player.toggle_dock_panel(equalizer);
                         }
                     });
                 }
@@ -3728,6 +3744,14 @@ impl crate::player::PlayerUi {
             if let Some(instrument) = instrument.as_ref() {
                 Self::set_dock_popup_height(host, plan.instrument);
                 self.align_dock_instrument(instrument, right);
+                // A remembered expansion may be created before the window maps.
+                // Restore it when the real anchor is renderable, not as a user close.
+                if !instrument.is_mapped()
+                    && !instrument.has_css_class("freequency-dock-dialog-suspended")
+                    && instrument.parent().is_some_and(|anchor| super::widget_can_render(&anchor))
+                {
+                    instrument.popup();
+                }
                 if aux.is_some() {
                     let width = instrument.measure(gtk::Orientation::Horizontal, -1).1;
                     let measured = instrument.measure(gtk::Orientation::Vertical, width.max(1)).1;
@@ -4278,23 +4302,24 @@ mod tests {
 
     #[test]
     fn freequency_dock_instrument_modes_are_independent_and_remembered() {
-        use super::DockPanels;
+        use super::{DockPanels, DockInstrumentMemory, DockInstrumentMode};
+        use DockInstrumentMode::{Closed, Compact, Expanded};
         let none = DockPanels::default();
-        let both = none.with(false, true).with(true, true);
-        let requested_modes = none.with(false, true);
-        let expanded = both.intersection(requested_modes);
-        let compact = both.without(expanded);
-        assert!(expanded.contains(false));
-        assert!(!expanded.contains(true));
-        assert!(compact.contains(true));
-        assert!(!compact.contains(false));
-        let closed = both.with(false, false);
-        assert_eq!(closed.intersection(requested_modes), none);
-        // Reopening restores the mode, and a temporarily unavailable
-        // instrument cannot reserve either presentation's physical space.
-        assert_eq!(closed.with(false, true).intersection(requested_modes), expanded);
-        assert_eq!(none.intersection(requested_modes), none);
-        assert_eq!(both.without(both), none);
+        let mut memory = DockInstrumentMemory { monitor: Expanded, equalizer: Compact };
+        let (requested, expanded) = DockPanels::from_memory(memory);
+        assert_eq!(requested, none.with(false, true).with(true, true));
+        assert_eq!(expanded, none.with(false, true));
+        memory.monitor = memory.monitor.toggled();
+        assert_eq!(memory.monitor, Closed);
+        assert_eq!(DockPanels::from_memory(memory), (none.with(true, true), none));
+        memory.monitor = memory.monitor.toggled();
+        assert_eq!(memory.monitor, Compact);
+        assert_eq!(DockPanels::from_memory(memory), (requested, none));
+        memory.monitor = memory.monitor.toggled_expansion();
+        // Topology fallback projects, rather than overwrites, the persisted choice.
+        let hidden = super::freequency_dock_presentations(0, false, requested, expanded, false);
+        assert_eq!(hidden, (none, none));
+        assert_eq!(DockPanels::from_memory(memory), (requested, expanded));
     }
 
     #[test]

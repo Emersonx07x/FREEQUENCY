@@ -1,4 +1,5 @@
 use crate::shell::shell::Shell;
+use crate::widgets::controls::set_active;
 use crate::widgets::settings::follow_while_mapped;
 use adw::prelude::*;
 use localization::tr;
@@ -412,11 +413,8 @@ pub(crate) fn update_local_output_button(shell: &Shell) {
     if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
         button.set_tooltip_text(Some(&tooltip));
     }
-    if local && selected.is_some() {
-        button.add_css_class("local-output-selected");
-    } else {
-        button.remove_css_class("local-output-selected");
-    }
+    // The selected physical output is already represented by the icon and
+    // tooltip. Pressed styling belongs exclusively to the open popup.
 }
 
 fn local_output_content(shell: &Rc<Shell>, popover: &gtk::Popover) -> gtk::Box {
@@ -515,6 +513,18 @@ pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shel
         player.register_dock_aux(&popover, true);
     } else {
         popover.set_child(Some(&content));
+        let weak_anchor = anchor.downgrade();
+        popover.connect_map(move |_| {
+            if let Some(anchor) = weak_anchor.upgrade() {
+                set_active(&anchor, true);
+            }
+        });
+        let weak_anchor = anchor.downgrade();
+        popover.connect_unmap(move |_| {
+            if let Some(anchor) = weak_anchor.upgrade() {
+                set_active(&anchor, false);
+            }
+        });
     }
     popover.connect_closed(|popover| {
         if popover.parent().is_some() { popover.unparent(); }

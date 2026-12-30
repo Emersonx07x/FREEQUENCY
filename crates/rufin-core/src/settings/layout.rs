@@ -92,6 +92,47 @@ impl ConnectShortcuts {
     }
 }
 
+/// The requested presentation, independent of temporary screen constraints.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DockInstrumentMode {
+    #[default]
+    Closed,
+    Compact,
+    Expanded,
+}
+
+impl DockInstrumentMode {
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Closed => Self::Compact,
+            Self::Compact | Self::Expanded => Self::Closed,
+        }
+    }
+
+    pub fn toggled_expansion(self) -> Self {
+        match self {
+            Self::Closed => Self::Closed,
+            Self::Compact => Self::Expanded,
+            Self::Expanded => Self::Compact,
+        }
+    }
+}
+
+/// Local presentation memory only. Never owns an EQ profile or an audio subscription.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(default)]
+pub struct DockInstrumentMemory {
+    pub monitor: DockInstrumentMode,
+    pub equalizer: DockInstrumentMode,
+}
+
+impl DockInstrumentMemory {
+    pub fn mode_mut(&mut self, equalizer: bool) -> &mut DockInstrumentMode {
+        if equalizer { &mut self.equalizer } else { &mut self.monitor }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default)]
 pub struct LayoutSettings {
@@ -100,6 +141,7 @@ pub struct LayoutSettings {
     pub narrow_threshold: i32,
     pub narrow_profile: LayoutProfile,
     pub connect_shortcuts: ConnectShortcuts,
+    pub dock_instruments: DockInstrumentMemory,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
     /// Missing values inherit the existing widths until either profile is edited.
@@ -114,6 +156,7 @@ impl Default for LayoutSettings {
             narrow_threshold: 1_300,
             narrow_profile: LayoutProfile::new(LeftSidebarMode::Compact, RightSidebarMode::Visible),
             connect_shortcuts: ConnectShortcuts::default(),
+            dock_instruments: DockInstrumentMemory::default(),
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
             narrow_left_sidebar_width: None,
@@ -1574,6 +1617,38 @@ mod freequency_connect_tests {
         let all = ConnectShortcuts { controller: true, casting: true, rooms: true };
         assert!(!all.has_grouped());
     }
+    #[test]
+    fn freequency_panel_memory_instrument_modes_migrate_and_toggle_independently() {
+        use DockInstrumentMode::{Closed, Compact, Expanded};
+        let mut settings: LayoutSettings = serde_json::from_value(serde_json::json!({
+            "preferred_right_sidebar_width": 420
+        })).unwrap();
+        assert_eq!(settings.dock_instruments, DockInstrumentMemory::default());
+        assert_eq!(settings.preferred_right_sidebar_width, 420);
+        let memory = &mut settings.dock_instruments;
+        for equalizer in [false, true] {
+            let mode = memory.mode_mut(equalizer);
+            assert_eq!(*mode, Closed);
+            assert_eq!(mode.toggled_expansion(), Closed);
+            *mode = mode.toggled();
+            assert_eq!(*mode, Compact);
+            *mode = mode.toggled_expansion();
+            assert_eq!(*mode, Expanded);
+        }
+        assert_eq!(memory.monitor, Expanded);
+        assert_eq!(memory.equalizer, Expanded);
+        memory.monitor = memory.monitor.toggled();
+        assert_eq!(memory.monitor, Closed);
+        assert_eq!(memory.equalizer, Expanded);
+        memory.monitor = memory.monitor.toggled();
+        assert_eq!(memory.monitor, Compact);
+        assert_eq!(memory.equalizer.toggled_expansion(), Compact);
+        let restored: LayoutSettings = serde_json::from_value(
+            serde_json::to_value(&settings).unwrap(),
+        ).unwrap();
+        assert_eq!(restored, settings);
+    }
+
     #[test]
     fn freequency_panel_memory_legacy_widths_and_independent_profile_changes() {
         let mut old = serde_json::to_value(LayoutSettings {

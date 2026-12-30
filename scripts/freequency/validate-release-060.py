@@ -1114,7 +1114,7 @@ print("PASS: centered desktop dock, independent single seek row, real dock width
 assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
 assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
 assert "let width = available_width - 2 * margin - compact_panels.width();" in dock
-assert "player.dock_expanded_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "requested, remembered, player.dock_prefer_eq.get()" in dock
 assert "player.dock_visible.set(panels);" in dock
 assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
@@ -1126,7 +1126,7 @@ assert 'let monitor_title = gtk::Label::new(Some(&tr(msgid("Audio monitoring")))
 assert "header.append(&monitor_title);" in bottom_builder
 assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
 assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
-assert "player.dock_requested.set(requested);" in bottom
+assert "let (requested, remembered) = DockPanels::from_memory(memory);" in dock
 assert "fn freequency_dock_panels_preserve_core_budget_and_last_request()" in bottom
 assert meter.count("let meter = gtk::Box::new(") == 1
 assert meter.count("timeout_add_local(Duration::from_millis(150)") == 1
@@ -1157,7 +1157,7 @@ for hook in ("slot.remove_overlay(host);", "popover.set_child(Some(host));",
              "popover.set_child(None::<&gtk::Widget>);", "slot.add_overlay(host);",
              ".autohide(false)", "slot.set_visible(compact);", "popup.take()"):
     assert hook in instrument, hook
-assert "player.dock_expanded_requested.set(requested.with(equalizer, !requested.contains(equalizer)));" in bottom
+assert "self.update_dock_mode(equalizer, DockInstrumentMode::toggled_expansion);" in bottom
 assert "fader.scale.set_height_request(if expanded { 105 } else { 52 });" in eq
 assert "preset_row.set_visible(expanded);" in eq and "footer.set_visible(expanded);" in eq
 assert "self.control_feedback.set_dock_clearance(clearance);" in read("crates/ui/src/shell/shell/layout.rs")
@@ -1686,8 +1686,8 @@ assert "if width_changed || insets_changed {" in dock_shell
 assert "let adaptive = installer && !fullscreen && mini == super::MiniPlayer::Off;" in dock
 assert "let (start, end) = if adaptive { player.library_insets.get() } else { (0, 0) };" in dock
 assert "let available_width = (window_width - start - end).max(1);" in dock
-assert "available_width, dock, player.dock_requested.get()," in dock
-assert "player.dock_expanded_requested.get(), player.dock_prefer_eq.get()" in dock
+assert "available_width, dock, requested, remembered, player.dock_prefer_eq.get()," in dock
+assert "requested, remembered, player.dock_prefer_eq.get()" in dock
 assert "let density = adaptive.then(|| DockDensity::for_core(width));" in dock
 assert "if player.dock_density.replace(density) != density" in dock
 assert "density.shows_album(live)" in bottom
@@ -2813,3 +2813,18 @@ assert local_builder.index('sha256sum -c "$name.sha256"') < local_builder.index(
 assert "/dist/" in read(".gitignore")
 assert "test_existing_installer_does_not_count_as_new_output" in read("scripts/freequency/test-build-windows-flow.py")
 print("PASS: CP32-J2 local same-commit gate and isolated fresh installer output; native build pending.")
+
+# 0.6.1 CP02-A: presentation memory follows explicit gestures, not resize/map.
+dock_memory = read("crates/rufin-core/src/settings/layout.rs")
+assert "pub dock_instruments: DockInstrumentMemory" in dock_memory
+assert "Self::Compact | Self::Expanded => Self::Closed" in dock_memory
+assert "Self::Closed => Self::Compact" in dock_memory
+assert "freequency_panel_memory_instruments_round_trip_as_local_state" in read("crates/rufin-core/src/settings/file.rs")
+assert '"/layout/dock_instruments"' in read("crates/rufin-core/src/settings/file.rs")
+assert "shell.settings.current.borrow().layout.dock_instruments" in dock
+assert "shell.settings.update_app_settings(\"dock instrument mode\"" in bottom
+assert "FREEQUENCY_DOCK_EXPANDED_HEIGHT" not in bottom
+assert ".freequency-desktop-dock button.freequency-dock-toggle {" in css
+assert ".freequency-local-output-button.active-toggle" in css
+assert "local-output-selected" not in read("crates/ui/src/player/outputs.rs")
+print("PASS: CP02-A independent local instrument memory, explicit compact reopening, constant requested dock height and open-output highlighting; Windows interaction pending.")

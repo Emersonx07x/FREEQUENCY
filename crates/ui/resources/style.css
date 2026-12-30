@@ -3761,7 +3761,20 @@ entry.lyrics-offset-value.flat:focus-within {
   padding: 4px 6px;
   border-left: 1px solid var(--shell-separator-color);
 }
-.freequency-dock-toggle.active-toggle {
+/* Equal hit areas regardless of the action's original host or pressed state. */
+.freequency-desktop-dock button.freequency-dock-toggle {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  margin: 0;
+  border-width: 0;
+  -gtk-icon-size: 16px;
+}
+.freequency-desktop-dock button.freequency-dock-toggle image {
+  -gtk-icon-size: 16px;
+}
+.freequency-dock-toggle.active-toggle,
+.freequency-dock-toggle:checked {
   color: var(--accent-color);
   background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
 }
@@ -3801,7 +3814,7 @@ entry.lyrics-offset-value.flat:focus-within {
   border-radius: 8px;
 }
 
-.freequency-local-output-button.local-output-selected {
+.freequency-local-output-button.active-toggle {
   color: var(--accent-color);
   background: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
 }

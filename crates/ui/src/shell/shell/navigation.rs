@@ -455,6 +455,9 @@ impl Shell {
         if previous.layout != current.layout {
             self.update_layout();
         }
+        if previous.layout.dock_instruments != current.layout.dock_instruments {
+            self.player_ui.apply_bottom_player_layout();
+        }
         if previous.volume_step != current.volume_step {
             self.player_ui.sync_volume_step();
         }

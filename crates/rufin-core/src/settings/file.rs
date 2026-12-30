@@ -429,6 +429,7 @@ const STATE: &[&str] = &[
     "/layout/preferred_right_sidebar_width",
     "/layout/narrow_left_sidebar_width",
     "/layout/narrow_right_sidebar_width",
+    "/layout/dock_instruments",
     "/library_lists",
     "/lyrics_cache_prompt_dismissed",
     "/lyrics_provider_settings_version",
@@ -868,6 +869,22 @@ mod tests {
         ).unwrap()).unwrap();
         assert_eq!(state["freequency_sleep_timer"]["minutes"], 47);
         assert!(state["freequency_sleep_timer"].get("deadline").is_none());
+    }
+
+    #[test]
+    fn freequency_panel_memory_instruments_round_trip_as_local_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "layout": {"dock_instruments": {"monitor": "expanded", "equalizer": "compact"}}
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let state: Value = serde_json::from_str(&fs::read_to_string(
+            sibling(&path, STATE_FILE),
+        ).unwrap()).unwrap();
+        assert_eq!(state["layout"]["dock_instruments"], document["layout"]["dock_instruments"]);
+        assert!(!fs::read_to_string(&path).unwrap_or_default().contains("dock_instruments"));
     }
 
     #[test]

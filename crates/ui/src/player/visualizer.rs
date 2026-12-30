@@ -1264,6 +1264,7 @@ impl crate::player::PlayerUi {
         // The same map/minimize/restore events gate both dock audio surfaces.
         self.refresh_peak_meter();
         self.refresh_dock_equalizer();
+        self.sync_dock_instrument_anchors();
         let Some(shell) = self.shell() else {
             return;
         };
