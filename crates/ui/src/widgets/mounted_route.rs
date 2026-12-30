@@ -237,6 +237,7 @@ pub struct MountedRoute {
     pub widget: gtk::Widget,
     pub resume: MountedRouteResume,
     pub catalog_refresh: MountedRouteResume,
+    source_status: Option<MountedRouteResume>,
     pub item_navigation: Option<MountedRouteItemNavigation>,
     pub item_scroll: Option<Rc<dyn Fn() -> Option<NativeListScroll>>>,
     pub search: Option<MountedRouteSearchProvider>,
@@ -264,6 +265,7 @@ impl MountedRoute {
         Self {
             widget,
             catalog_refresh: Rc::clone(&resume),
+            source_status: None,
             resume,
             item_navigation: None,
             item_scroll: None,
@@ -288,6 +290,17 @@ impl MountedRoute {
     pub fn with_catalog_refresh(mut self, refresh: MountedRouteResume) -> Self {
         self.catalog_refresh = refresh;
         self
+    }
+
+    pub fn with_source_status(mut self, update: MountedRouteResume) -> Self {
+        self.source_status = Some(update);
+        self
+    }
+
+    pub fn refresh_source_status(&self) {
+        if let Some(update) = &self.source_status {
+            update();
+        }
     }
 
     pub fn with_item_navigation(mut self, item_navigation: MountedRouteItemNavigation) -> Self {

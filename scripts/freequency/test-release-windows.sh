@@ -40,6 +40,7 @@ run_filter ui freequency_album_
 run_filter ui freequency_library_grid_
 run_filter ui freequency_folder_grid_
 run_filter rufin-core freequency_folder_grid_
+run_filter rufin-core freequency_folder_status_
 run_filter ui collection_grid_columns_follow_the_shared_card_width_band
 run_filter ui bottom_player_actions_
 run_filter ui freequency_dock_

@@ -9154,3 +9154,27 @@ msgstr "Editor de Letras 2.0"
 
 msgid "Synchronization editor"
 msgstr "Editor de sincronização"
+
+msgid "Folder indexed"
+msgstr "Pasta indexada"
+
+msgid "Folder not indexed"
+msgstr "Pasta não indexada"
+
+msgid "Folder index status unknown"
+msgstr "Estado de indexação desconhecido"
+
+msgid "Library update in progress"
+msgstr "Biblioteca em atualização"
+
+msgid "Folder or drive unavailable"
+msgstr "Pasta ou unidade indisponível"
+
+msgid "Some folders are unavailable"
+msgstr "Algumas pastas estão indisponíveis"
+
+msgid "Source unavailable"
+msgstr "Fonte indisponível"
+
+msgid "Reconnect the source and refresh."
+msgstr "Reconecte a fonte e atualize."

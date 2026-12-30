@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
 use crate::runtime::SelectedLibrary;
+use crate::runtime::source::{ConfiguredSources, SourceOperation};
+use crate::route::FolderPathItem;
 use library::{FolderKey, LibraryError, LibraryResult, ReadCancellation};
 
 #[derive(Clone)]
@@ -8,11 +10,40 @@ pub enum FolderProjection {
     Live {
         folders: Arc<[sources::LiveFolder]>,
         objects: Arc<[String]>,
+        index: FolderIndex,
     },
     Cached(Option<FolderKey>),
 }
 
+/// Evidence about the folder itself, not about all of its tracks.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FolderIndex {
+    Root,
+    Indexed,
+    NotIndexed,
+    Unknown,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FolderStatus {
+    Indexed,
+    NotIndexed,
+    Unknown,
+    Refreshing,
+    FolderUnavailable,
+    SomeFoldersUnavailable,
+    SourceUnavailable,
+}
+
 impl FolderProjection {
+    pub fn index(&self) -> FolderIndex {
+        match self {
+            Self::Live { index, .. } => *index,
+            Self::Cached(Some(_)) => FolderIndex::Indexed,
+            Self::Cached(None) => FolderIndex::Root,
+        }
+    }
+
     /// The tracks it lists: the live folder's own, or the source's in [`Self::folder`].
     pub fn collection(&self, source: library::SourceKey) -> library::Collection {
         match self {
@@ -85,9 +116,32 @@ pub async fn resolve_folder(
                 owner.tell_folders_apart(&mut page.folders);
                 page.folders
                     .sort_by_cached_key(|folder| folder.name.to_lowercase());
+                let index = match folder_object_id.or(selected.music_folder_object_id.as_deref()) {
+                    None => FolderIndex::Root,
+                    Some(path) => {
+                        let is_file = owner.configuration(&selected.source_id)
+                            .is_some_and(|source| source.is(library::SourceKind::file_library));
+                        let result = if is_file {
+                            catalog.file_folder_indexed(selected.source_key, path, cancellation).await
+                        } else {
+                            folder_key(catalog, selected.source_key, Some(path), cancellation)
+                                .await.map(|key| key.is_some())
+                        };
+                        match result {
+                            Ok(true) => FolderIndex::Indexed,
+                            Ok(false) => FolderIndex::NotIndexed,
+                            Err(LibraryError::ReadCancelled) => return Err(LibraryError::ReadCancelled),
+                            Err(error) => {
+                                tracing::debug!(%error, "folder index status unknown");
+                                FolderIndex::Unknown
+                            }
+                        }
+                    }
+                };
                 return Ok(FolderProjection::Live {
                     folders: page.folders.into(),
                     objects: page.tracks.into(),
+                    index,
                 });
             }
             Err(error) => {
@@ -102,6 +156,62 @@ pub async fn resolve_folder(
         selected.music_folder_key,
     )
     .map(FolderProjection::Cached)
+}
+
+// Match only a genuine ancestor (not "Music" against "Music2").
+fn in_local_root(id: &str, root: &str) -> bool {
+    if root.is_empty() { return false; }
+    if id == root { return true; }
+    if root.contains("://") {
+        let root = root.trim_end_matches('/');
+        return id.strip_prefix(root).is_some_and(|tail| tail.starts_with('/'));
+    }
+    let root = std::path::Path::new(root);
+    root.is_absolute() && std::path::Path::new(id).starts_with(root)
+}
+
+/// Derive presentation from existing source notices, without touching the
+/// drive, inferring deletion, or initiating another scan.
+pub fn folder_status(
+    selected: &SelectedLibrary,
+    path: &[FolderPathItem],
+    index: FolderIndex,
+    configured: &ConfiguredSources,
+    operation: &SourceOperation,
+) -> Option<FolderStatus> {
+    if configured.selected_source_id.as_ref() != Some(&selected.source_id) {
+        return None;
+    }
+    let source = configured.sources.iter().find(|source| source.id == selected.source_id)?;
+    if source.kind == "local" {
+        if configured.local_folders.iter().any(|root| root.unavailable
+            && (path.iter().any(|item| in_local_root(&item.id, &root.root))
+                || selected.music_folder_object_id.as_deref()
+                    .is_some_and(|id| in_local_root(id, &root.root)))) {
+            return Some(FolderStatus::FolderUnavailable);
+        }
+        if path.is_empty() && selected.music_folder_object_id.is_none()
+            && configured.local_folders.iter().any(|root| root.unavailable)
+        {
+            return Some(if configured.local_folders.len() == 1 {
+                FolderStatus::FolderUnavailable
+            } else {
+                FolderStatus::SomeFoldersUnavailable
+            });
+        }
+    }
+    if source.unreachable {
+        return Some(FolderStatus::SourceUnavailable);
+    }
+    if matches!(operation, SourceOperation::Refreshing { source_id, .. } if source_id == &selected.source_id) {
+        return Some(FolderStatus::Refreshing);
+    }
+    match index {
+        FolderIndex::Root => None,
+        FolderIndex::Indexed => Some(FolderStatus::Indexed),
+        FolderIndex::NotIndexed => Some(FolderStatus::NotIndexed),
+        FolderIndex::Unknown => Some(FolderStatus::Unknown),
+    }
 }
 
 impl super::SourceOwner {
@@ -175,6 +285,79 @@ fn exact_cached_folder_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_folder_status_matches_only_exact_roots_or_components() {
+        assert!(in_local_root("smb://host/Music", "smb://host/Music"));
+        assert!(in_local_root("smb://host/Music/Albums", "smb://host/Music"));
+        assert!(!in_local_root("smb://host/Music2", "smb://host/Music"));
+        assert!(!in_local_root("unrelated", ""));
+        let root = std::env::temp_dir().join("Music");
+        let child = root.join("Artist");
+        assert!(in_local_root(child.to_str().unwrap(), root.to_str().unwrap()));
+        assert!(!in_local_root(root.with_file_name("Music2").to_str().unwrap(), root.to_str().unwrap()));
+    }
+
+    #[test]
+    fn freequency_folder_status_is_scoped_and_preserves_index_evidence() {
+        use crate::runtime::source::{LocalFolder, SourceSummary};
+        let id = library::SourceId::new("local");
+        let selected = SelectedLibrary {
+            source_id: id.clone(), source_key: library::SourceKey::from_raw(1),
+            music_folder_key: None, music_folder_object_id: None,
+            music_folders: Arc::from([]), here_only: false,
+        };
+        let mut configured = ConfiguredSources {
+            selected_source_id: Some(id.clone()),
+            sources: vec![SourceSummary {
+                id: id.clone(), kind: "local".into(), name: "Local".into(),
+                half_stars_enabled: false, owns_playlists: false,
+                supports_playlist_public: false, smart_playlists: false,
+                file_library: true, stores_lyrics_locally: true, unreachable: false,
+            }],
+            local_folders: vec![LocalFolder {
+                root: "smb://host/Music".into(), path: "smb://host/Music".into(),
+                location: "Music".into(), name: "Music".into(),
+                unavailable: true, unwatched: false,
+            }, LocalFolder {
+                root: "smb://host/Music2".into(), path: "smb://host/Music2".into(),
+                location: "Music2".into(), name: "Music2".into(),
+                unavailable: false, unwatched: false,
+            }],
+            ..Default::default()
+        };
+        let path = |id: &str| vec![FolderPathItem { id: id.into(), name: id.into() }];
+        let missing = path("smb://host/Music/Album");
+        let available = path("smb://host/Music2");
+        let idle = SourceOperation::Idle;
+        assert_eq!(folder_status(&selected, &missing, FolderIndex::Indexed, &configured, &idle),
+            Some(FolderStatus::FolderUnavailable));
+        assert_eq!(folder_status(&selected, &[], FolderIndex::Root, &configured, &idle),
+            Some(FolderStatus::SomeFoldersUnavailable));
+        assert_eq!(folder_status(&selected, &available, FolderIndex::NotIndexed, &configured, &idle),
+            Some(FolderStatus::NotIndexed));
+        assert_eq!(folder_status(&selected, &available, FolderIndex::Unknown, &configured, &idle),
+            Some(FolderStatus::Unknown));
+        configured.local_folders[0].unavailable = false;
+        assert_eq!(folder_status(&selected, &missing, FolderIndex::Indexed, &configured, &idle),
+            Some(FolderStatus::Indexed));
+        let progress = sources::SourceProgress {
+            stage: sources::SourceProgressStage::Tracks, completed: 0, total: None,
+        };
+        let refreshing = SourceOperation::Refreshing { source_id: id, progress };
+        let other_refresh = SourceOperation::Refreshing {
+            source_id: library::SourceId::new("other"), progress,
+        };
+        assert_eq!(folder_status(&selected, &available, FolderIndex::NotIndexed, &configured, &refreshing),
+            Some(FolderStatus::Refreshing));
+        assert_eq!(folder_status(&selected, &available, FolderIndex::NotIndexed, &configured, &other_refresh),
+            Some(FolderStatus::NotIndexed));
+        configured.sources[0].unreachable = true;
+        assert_eq!(folder_status(&selected, &available, FolderIndex::Indexed, &configured, &idle),
+            Some(FolderStatus::SourceUnavailable));
+        configured.selected_source_id = Some(library::SourceId::new("other"));
+        assert_eq!(folder_status(&selected, &available, FolderIndex::Indexed, &configured, &idle), None);
+    }
 
     #[test]
     fn missing_nested_folder_never_substitutes_the_root_scope() {

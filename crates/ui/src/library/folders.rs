@@ -16,6 +16,8 @@ use rufin_core::view::Opened;
 
 use crate::widgets::view_model::{Rows, connect_row_bind};
 use rufin_core::route::{FolderPathItem, Route};
+use rufin_core::source::folders::{FolderStatus, folder_status};
+use rufin_core::runtime::SelectedLibrary;
 
 type FolderResume = Rc<dyn Fn()>;
 
@@ -52,7 +54,16 @@ impl CatalogUi {
             .imp()
             .breadcrumb_host
             .append(&folder_path_switcher(self, &path));
-        let (content, rows, resume, refresh, collection) = folder_page(self, search.clone(), read);
+        let status = gtk::Label::new(None);
+        status.set_xalign(0.0);
+        status.set_margin_start(10);
+        status.set_margin_end(10);
+        status.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        status.add_css_class("caption");
+        status.set_visible(false);
+        wrapper.append(&status);
+        let (content, rows, resume, refresh, status_update, collection) =
+            folder_page(self, search.clone(), status, read);
         wrapper.append(&content);
         let layout_cycle = toolbar.layout_cycle();
         let shell = Rc::downgrade(self);
@@ -70,6 +81,7 @@ impl CatalogUi {
         });
         MountedRoute::new(wrapper.upcast(), resume)
             .with_catalog_refresh(refresh)
+            .with_source_status(status_update)
             .with_search(search)
             .with_layout_cycle(layout_cycle)
             .with_item_navigation(collection.item_navigation())
@@ -84,8 +96,9 @@ impl CatalogUi {
 fn folder_page(
     shell: &Rc<CatalogUi>,
     search: gtk::SearchEntry,
+    status: gtk::Label,
     mut read: Opened,
-) -> (gtk::Widget, Rows<Row>, FolderResume, FolderResume, LibraryCollectionProjection) {
+) -> (gtk::Widget, Rows<Row>, FolderResume, FolderResume, FolderResume, LibraryCollectionProjection) {
     search.set_visible(true);
     // Child folders, then the folder's tracks, as the View lists them.
     let rows = Rows::over_view(shell.products.runtime.clone(), &mut read);
@@ -123,20 +136,68 @@ fn folder_page(
     table_stack.set_hexpand(true);
     table_stack.set_vexpand(true);
     table_stack.add_named(&table_view, Some("content"));
-    table_stack.add_named(&folder_empty_view(shell), Some("empty"));
+    table_stack.add_named(&folder_empty_view(shell, &tr(msgid("Nothing in this folder"))), Some("empty"));
+    table_stack.add_named(
+        &folder_empty_view(shell, &tr(msgid("Reconnect the source and refresh."))),
+        Some("unavailable"),
+    );
     let no_results = gtk::Label::new(Some(&tr("No results")));
     no_results.add_css_class("empty-state");
     no_results.set_vexpand(true);
     table_stack.add_named(&no_results, Some("search-empty"));
-    table_stack.set_visible_child_name(folder_page_child(rows.is_empty(), search.text().as_str()));
-
-    let apply = {
-        let stack = table_stack.clone();
+    let status_update: FolderResume = {
+        let shell = Rc::downgrade(shell);
+        let stack = table_stack.downgrade();
+        let status = status.downgrade();
+        let search = search.downgrade();
         let rows = rows.clone();
-        let search = search.clone();
-        move |_| {
-            stack.set_visible_child_name(folder_page_child(rows.is_empty(), search.text().as_str()));
-        }
+        Rc::new(move || {
+            let (Some(shell), Some(stack), Some(status), Some(search)) =
+                (shell.upgrade(), stack.upgrade(), status.upgrade(), search.upgrade())
+            else { return };
+            let state = rows.view().and_then(|view| {
+                let selected = view.selected()?;
+                if !SelectedLibrary::same(
+                    Some(selected), shell.products.source.selected_library().as_ref(), true,
+                ) {
+                    return None;
+                }
+                let Route::Folders { path } = view.route() else { return None };
+                folder_status(
+                    selected, path, view.folder_index()?,
+                    &shell.source.configured.borrow(), &shell.source.operation.borrow(),
+                )
+            });
+            let unavailable = matches!(state, Some(
+                FolderStatus::FolderUnavailable | FolderStatus::SomeFoldersUnavailable | FolderStatus::SourceUnavailable
+            ));
+            let message = match state {
+                None => "",
+                Some(FolderStatus::Indexed) => msgid("Folder indexed"),
+                Some(FolderStatus::NotIndexed) => msgid("Folder not indexed"),
+                Some(FolderStatus::Unknown) => msgid("Folder index status unknown"),
+                Some(FolderStatus::Refreshing) => msgid("Library update in progress"),
+                Some(FolderStatus::FolderUnavailable) => msgid("Folder or drive unavailable"),
+                Some(FolderStatus::SomeFoldersUnavailable) => msgid("Some folders are unavailable"),
+                Some(FolderStatus::SourceUnavailable) => msgid("Source unavailable"),
+            };
+            let message = if message.is_empty() { String::new() } else { tr(message) };
+            if status.text().as_str() != message.as_str() {
+                status.set_text(&message);
+                status.set_tooltip_text((!message.is_empty()).then_some(message.as_str()));
+            }
+            status.set_visible(!message.is_empty());
+            stack.set_visible_child_name(if unavailable && rows.is_empty() {
+                "unavailable"
+            } else {
+                folder_page_child(rows.is_empty(), search.text().as_str())
+            });
+        })
+    };
+    status_update();
+    let apply = {
+        let status_update = status_update.clone();
+        move |_| status_update()
     };
     let reads = crate::library::routes::PageReads::new(
         &rows,
@@ -168,7 +229,7 @@ fn folder_page(
         }) as FolderResume
     };
     let refresh = Rc::new(move || reads.refresh()) as FolderResume;
-    (table_stack.upcast(), rows, resume, refresh, collection)
+    (table_stack.upcast(), rows, resume, refresh, status_update, collection)
 }
 
 fn folder_page_child(empty: bool, search: &str) -> &'static str {
@@ -705,14 +766,14 @@ fn folder_path_button(
     button
 }
 
-fn folder_empty_view(shell: &Rc<CatalogUi>) -> gtk::Widget {
+fn folder_empty_view(shell: &Rc<CatalogUi>, message: &str) -> gtk::Widget {
     let view = gtk::Box::new(gtk::Orientation::Vertical, 12);
     view.add_css_class("empty-state");
     view.set_vexpand(true);
     view.set_hexpand(true);
     view.set_valign(gtk::Align::Center);
     view.set_halign(gtk::Align::Center);
-    let label = gtk::Label::new(Some(&tr(msgid("Nothing in this folder"))));
+    let label = gtk::Label::new(Some(message));
     label.add_css_class("muted");
     view.append(&label);
     let refresh = gtk::Button::with_label(&tr(msgid("Refresh")));

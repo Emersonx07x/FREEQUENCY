@@ -1715,6 +1715,14 @@ impl View {
         results.plugins[range.start.min(end)..end].to_vec()
     }
 
+    /// Index evidence about the current physical folder.
+    pub fn folder_index(&self) -> Option<crate::source::folders::FolderIndex> {
+        match &self.body {
+            Body::Folders { projection, .. } => Some(projection.index()),
+            _ => None,
+        }
+    }
+
     /// How many child folders come before a folder's tracks.
     pub fn folder_len(&self) -> Option<usize> {
         match &self.body {

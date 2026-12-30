@@ -829,3 +829,12 @@ pendentes nesta etapa.
       avaliações, playlists, DSP ou mecanismos de atualização. A árvore,
       ações contextuais complementares e Smart Folder Status permanecem
       requisitos da 0.6.0, não homologados por esta etapa.
+
+### CP32-I2 — Folder Experience 2.0: estado da pasta atual (pendente Windows)
+
+- [ ] Pasta indexada (inclusive vazia registrada) e pasta não indexada são distinguíveis; falha de consulta não é tratada como inexistência.
+- [ ] Desconectar a unidade/pasta configurada: preservar catálogo e itens recuperáveis; indicar indisponibilidade, sem inferir exclusão, iniciar outra varredura ou alterar reprodução.
+- [ ] Fonte remota indisponível: não confundir com pasta vazia; manter conteúdo disponível offline; se não houver itens, oferecer reconexão/atualização.
+- [ ] Duas raízes locais, somente uma indisponível: o status agregado indica indisponibilidade parcial; a raiz irmã não recebe estado errado.
+- [ ] Atualização de índice aparece apenas para a fonte selecionada. Trocar fonte e reconectar: estado acompanha avisos existentes, sem vazar entre fontes.
+- [ ] Alternar grade/lista, pesquisar e navegar: estado continua associado ao caminho atual; dados existentes não são escondidos, sem varredura adicional; pt-BR, layout estreito e ultrawide.

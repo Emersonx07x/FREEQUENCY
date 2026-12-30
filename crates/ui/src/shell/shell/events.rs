@@ -242,6 +242,7 @@ fn apply_source_configuration(shell: &Rc<Shell>) {
             .clear_sticky(&folder_recovery_key(&folder.path));
     }
     *shell.source.configured.borrow_mut() = configured;
+    shell.refresh_mounted_source_status();
     for folder in newly_lost {
         show_local_folder_recovery(shell, folder);
     }
@@ -357,6 +358,7 @@ fn apply_source_operation(shell: &Rc<Shell>, operation: SourceOperation) {
     let previously_blocked = previous_operation.blocks_library();
     let started_blocking = source_operation_started_blocking(&previous_operation, &operation);
     *shell.source.operation.borrow_mut() = operation.clone();
+    shell.refresh_mounted_source_status();
     // An added server ends the add once it is selected, whatever the watch shows next.
     if matches!(previous_operation, SourceOperation::Adding { .. })
         && !matches!(

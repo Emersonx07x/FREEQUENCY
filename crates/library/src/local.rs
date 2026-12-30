@@ -120,6 +120,35 @@ pub struct MappingTrackRow {
 }
 
 impl Catalog {
+    /// Check the exact directory or a descendant in the existing file inventory.
+    pub async fn file_folder_indexed(
+        &self,
+        source: SourceKey,
+        path: &str,
+        cancel: &ReadCancellation,
+    ) -> LibraryResult<bool> {
+        if path.is_empty() {
+            return Ok(false);
+        }
+        // Match the same component boundary as local_folder_contents. The
+        // unique (source_key, path) index can answer both existence probes.
+        let separator = if url::Url::parse(path).is_ok_and(|url| url.has_host()) {
+            '/'
+        } else {
+            std::path::MAIN_SEPARATOR
+        };
+        let prefix = format!("{}{separator}", path.trim_end_matches(separator));
+        let mut connection = self.acquire_cancellable(cancel).await?;
+        let indexed: i64 = tokio::select! {
+            result = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM files WHERE source_key=?1 AND path=?2 AND kind='directory')
+                 OR EXISTS(SELECT 1 FROM files WHERE source_key=?1 AND path>=?3 AND path<?3||char(1114111) AND path<>?3)"
+            ).bind(source).bind(path).bind(&prefix).fetch_one(&mut *connection) => result?,
+            () = cancel.cancelled() => return Err(crate::LibraryError::ReadCancelled),
+        };
+        Ok(indexed != 0)
+    }
+
     /// Uses the saved file inventory for the shared source folder browser. A folder is one
     /// the walk listed, or one a file's path names: the device's media collection lists its
     /// files flat, each under the path of its folder.

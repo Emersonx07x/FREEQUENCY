@@ -8659,3 +8659,27 @@ msgstr ""
 #: crates/ui/src/player/lyrics/view.rs
 msgid "Synchronization editor"
 msgstr ""
+
+msgid "Folder indexed"
+msgstr ""
+
+msgid "Folder not indexed"
+msgstr ""
+
+msgid "Folder index status unknown"
+msgstr ""
+
+msgid "Library update in progress"
+msgstr ""
+
+msgid "Folder or drive unavailable"
+msgstr ""
+
+msgid "Some folders are unavailable"
+msgstr ""
+
+msgid "Source unavailable"
+msgstr ""
+
+msgid "Reconnect the source and refresh."
+msgstr ""

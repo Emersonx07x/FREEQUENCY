@@ -1046,6 +1046,14 @@ impl Shell {
         viewport.fading.replace(Some(fading));
     }
 
+    pub(crate) fn refresh_mounted_source_status(&self) {
+        let view = self.route_viewport.mounted_route.borrow().as_ref()
+            .map(|entry| entry.view.clone());
+        if let Some(view) = view {
+            view.refresh_source_status();
+        }
+    }
+
     pub(crate) fn reconcile_mounted_route(&self) {
         if let Some(view) = self
             .route_viewport

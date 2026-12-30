@@ -2575,3 +2575,33 @@ assert "freequency_folder_grid_live_rows_do_not_invent_counts_or_duration" in fo
 assert "freequency_folder_grid_distinguishes_empty_and_unmatched_search" in folder_page
 assert "run_filter ui freequency_folder_grid_" in folder_runner and "run_filter rufin-core freequency_folder_grid_" in folder_runner
 print("PASS: CP32-I1 paged physical-folder grid/list, shared selection/search/actions, bounded artwork, known totals and guarded one-time preferences migration; native checks pending.")
+
+# CP32-I2: evidence-only current-folder status, using the existing source notices.
+import sqlite3
+folder_status_core = read("crates/rufin-core/src/source/folders.rs")
+folder_inventory = read("crates/library/src/local.rs")
+folder_events = read("crates/ui/src/shell/shell/events.rs")
+folder_mount = read("crates/ui/src/widgets/mounted_route.rs")
+assert "file_folder_indexed(selected.source_key, path, cancellation)" in folder_status_core
+assert "folder_status" in folder_page and "SelectedLibrary::same(" in folder_page
+assert "unavailable && rows.is_empty()" in folder_page and '.with_source_status(status_update)' in folder_page
+assert folder_events.count("shell.refresh_mounted_source_status();") == 2
+assert "source_status: Option<MountedRouteResume>" in folder_mount
+assert "configured.selected_source_id.as_ref() != Some(&selected.source_id)" in folder_status_core
+assert "freequency_folder_status_is_scoped_and_preserves_index_evidence" in folder_status_core
+assert "run_filter rufin-core freequency_folder_status_" in folder_runner
+sql = folder_inventory.split('"SELECT EXISTS(SELECT 1 FROM files WHERE source_key=?1 AND path=?2 AND kind=\'directory\')', 1)[1].split('"', 1)[0]
+sql = "SELECT EXISTS(SELECT 1 FROM files WHERE source_key=?1 AND path=?2 AND kind='directory')" + sql
+with sqlite3.connect(":memory:") as db:
+    db.execute("CREATE TABLE files (source_key INTEGER, path TEXT, kind TEXT, UNIQUE(source_key,path))")
+    db.executemany("INSERT INTO files VALUES(?,?,?)", [
+        (1, "/Music/Empty", "directory"), (1, "/Music/Artist/song.flac", "file"),
+        (1, "/Music2/Other/song.flac", "file"), (2, "/Music/Foreign/song.flac", "file"),
+        (1, "/Music/Track.flac", "file"), (1, "smb://host/Share/Album/song.flac", "file"),
+    ])
+    for path, expected in [("/Music/Empty", True), ("/Music/Artist", True),
+                           ("/Music2", True), ("/Music", True), ("/Music/Foreign", False),
+                           ("/Music/Art", False), ("/Mus", False), ("/Music/Track.flac", False),
+                           ("smb://host/Share/Album", True), ("smb://host/Share/Al", False)]:
+        assert bool(db.execute(sql, (1, path, path.rstrip("/") + "/")).fetchone()[0]) == expected, path
+print("PASS: CP32-I2 exact catalog folder evidence, scoped status and non-destructive unavailable presentation; 10 SQLite cases passed, native checks pending.")
