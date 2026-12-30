@@ -335,7 +335,7 @@ impl LibraryPresentationProjection {
 
     fn fit_scroller_allocation(&self, scroller: &gtk::ScrolledWindow, width: i32) {
         match self {
-            Self::Row(table) => table.width_fit.fit_scroller_allocation(scroller, width),
+            Self::Row(table) => table.fit_scroller_allocation(scroller, width),
             Self::Grid(grid) => grid.fit_allocation(width),
             Self::AlbumDetail(detail) => detail.fit_allocation(width),
         }
