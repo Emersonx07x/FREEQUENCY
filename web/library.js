@@ -27,6 +27,7 @@ import {
   slideText,
 } from "./ui.js";
 
+import { navigationRoute, reopenInScope } from "./folder-scope.js";
 import { api, browserHeaders, fragment, session, state } from "./connection.js";
 
 import {
@@ -397,7 +398,7 @@ function navigate(target, record = true) {
     forwardStack.length = 0;
   }
   opened = typeof target === "string"
-    ? { route: target, source: state.source || undefined, folder: state.selectedLibrary || undefined }
+    ? { route: navigationRoute(target), source: state.source || undefined, folder: state.selectedLibrary || undefined }
     : target;
   shown = {};
   $("search").value = opened.options?.filter || "";
@@ -410,7 +411,7 @@ function navigate(target, record = true) {
 // The page opened again in the selected source and music folder, searching what it searched,
 // as GTK opens its page again.
 function reopen() {
-  navigate({ ...opened, source: state.source || undefined, folder: state.selectedLibrary || undefined }, false);
+  navigate(reopenInScope(opened, state.source, state.selectedLibrary), false);
 }
 
 // The name of the field the sort menu has picked, none where the list is in its own order.

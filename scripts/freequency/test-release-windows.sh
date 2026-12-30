@@ -43,6 +43,7 @@ run_filter rufin-core freequency_folder_grid_
 run_filter rufin-core freequency_folder_status_
 run_filter rufin-core freequency_folder_navigation_
 run_filter rufin-core freequency_folder_shortcut_
+run_filter web freequency_folder_web_navigation_
 run_filter rufin-core freequency_folder_playback_
 run_filter rufin-core freequency_folder_import_
 run_filter ui freequency_folder_navigation_

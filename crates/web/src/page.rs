@@ -784,6 +784,10 @@ pub(super) fn title(
             Some(section) => format!("{} – {}", name(header), localization::tr(section)),
             None => name(header),
         },
+        (Route::Folders { path }, None) => path.last()
+            .map(|folder| folder.name.clone())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| localization::tr("Folders")),
         (Route::PlaylistFolder { key, .. }, None) => products
             .library
             .playlist_folder_choices("", &[])
@@ -801,6 +805,9 @@ pub(super) fn title(
 /// The page a page's Back button opens.
 pub(super) fn parent(token: &PageToken) -> Option<PageToken> {
     Some(token.at(match &token.route {
+        Route::Folders { path } if !path.is_empty() => Route::Folders {
+            path: path[..path.len() - 1].to_vec(),
+        },
         Route::AlbumDetail(_) => Route::Albums,
         Route::ArtistDetail(_) => Route::Artists,
         Route::AlbumArtistDetail(_) => Route::AlbumArtists,
@@ -846,6 +853,7 @@ pub(super) fn section(route: &Route) -> &'static str {
         | Route::SmartPlaylistDetail(_)
         | Route::PlaylistFolder { smart: true, .. } => "SmartPlaylists",
         Route::Radio => "Radio",
+        Route::Folders { .. } => "Folders",
         _ => "Tracks",
     }
 }
@@ -1026,4 +1034,31 @@ pub(super) fn home_json(
         })
         .collect::<Vec<_>>();
     json!({"sections":sections})
+}
+
+
+#[cfg(test)]
+mod folder_scope_tests {
+    use super::*;
+    use rufin_core::route::FolderPathItem;
+
+    #[test]
+    fn freequency_folder_web_navigation_preserves_typed_root_and_scope() {
+        let descriptor = rufin_core::route::sidebar_route_descriptor(
+            rufin_core::settings::SidebarRouteItem::Folders,
+        );
+        let root = descriptor.root_route.unwrap();
+        assert_eq!(serde_json::to_value(&root).unwrap(), serde_json::json!({"Folders": {"path": []}}));
+        let mut token = PageToken::new(Route::Folders {
+            path: vec![FolderPathItem { id: "album".into(), name: "Album".into() }],
+        });
+        token.source = Some(sources::SourceId::new("local"));
+        token.folder = Some("Music".into());
+        assert_eq!(section(&token.route), "Folders");
+        let back = parent(&token).unwrap();
+        assert_eq!(back.route, root);
+        assert_eq!(back.source, token.source);
+        assert_eq!(back.folder, token.folder);
+        assert!(parent(&back).is_none());
+    }
 }

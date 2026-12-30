@@ -876,3 +876,11 @@ pendentes nesta etapa.
 - [ ] Limites: até 192 filhos adicionais retidos, 4 solicitações concorrentes, 32 níveis de expansão adicional. Recolher libera orçamento; caminho ativo é preservado independentemente. Testar IDs duplicados/cíclicos, resposta atrasada após recolher/reabrir, trocar fonte/raiz e sair do modo árvore.
 - [ ] Alteração de catálogo ou disponibilidade invalida expansões adicionais sem solicitar automaticamente os ramos. Confirmar desligamento, retorno, estado por tooltip sem verificar cada arquivo, foco de teclado, seleção por nome, pesquisa localizada na página principal, rolagem e DPI.
 - [ ] Memória persistente continua limitada ao modo e último caminho aprovado; expansões extras são transitórias ao montar a página. Confirmar lista/grade, atalhos Salvos, reprodução direta/recursiva, fila, importação, metadados e perfil privado sem regressões.
+
+### CP32-J1 — integração do controlador web e escopo de Pastas (pendente Windows)
+
+- [ ] Abrir controlador web, com Pastas visível e oculta; carregar Home e biblioteca sem erro de serialização, navegar para Pastas pelo menu e por link direto, abrir filho, confirmar título, destaque e retorno ao pai; voltar/avançar preservam a origem e raiz do token.
+- [ ] Fixar pasta física em Salvos, abrir/remover/reordenar; o ícone é de pasta, não oferece editor de filtro; renomear a pasta mantendo ID preserva correspondência do destaque. Filtros salvos, playlists e estações mantêm as ações anteriores.
+- [ ] Trocar fonte/raiz com página de pasta aberta: nova raiz, sem reaproveitar caminho ou token de leitura antigo. Atalho físico de outra fonte/raiz não navega, indica seleção original; mesmo ID em escopos diferentes não fica destacado.
+- [ ] Repetir em raiz local selecionada, biblioteca Local integral e WebDAV/SMB quando disponíveis. Caminho externo, raiz irmã com prefixo semelhante e segmentos de traversal não ampliam a seleção, mesmo com fallback offline; fonte/plugin de identificadores opacos não recebe regra de caminho nativo.
+- [ ] Executar os testes Rust freequency_folder_shortcut_ e freequency_folder_web_navigation_ no gate Windows e testar em navegador real; três testes puros JS do escopo foram aprovados com Node, mas não substituem integração nativa/DOM.

@@ -1,5 +1,6 @@
-import { api, session } from "./connection.js";
+import { api, session, state } from "./connection.js";
 import { navigate, opened, bindCards, cardCover } from "./library.js";
+import { physicalFolderPath, folderScopeMatches, samePhysicalFolderPage } from "./folder-scope.js";
 import { sourceIcon } from "./sources.js";
 import { showMenu } from "./menus.js";
 import { play as playStation } from "./radio.js";
@@ -9,6 +10,7 @@ import {
   cover,
   el,
   icon,
+  notice,
   run,
   tr,
   coverGroup,
@@ -60,6 +62,9 @@ async function editSaved(item) {
 // A station has no page: it plays.
 function open(item) {
   if (item.kind === "station") return playStation(item, item.channel);
+  if (physicalFolderPath(item.page?.route) !== null &&
+      !folderScopeMatches(item.page, state.source, state.selectedLibrary))
+    return notice(tr("Select the original source and music folder"));
   return navigate(item.page);
 }
 
@@ -76,6 +81,7 @@ function render() {
     row.dataset.pin = JSON.stringify(item.pin);
     const station = item.kind === "station";
     const view = item.kind === "view";
+    const folder = view && physicalFolderPath(item.page?.route) !== null;
     row.dataset.kind = item.kind;
     // A station is no row of the library: its menu is its pin alone. A saved filter's edits it too.
     if (station)
@@ -87,7 +93,7 @@ function render() {
       row.addEventListener("contextmenu", (event) => {
         event.preventDefault();
         showMenu(
-          [
+          folder ? [pinAction(item.pin)] : [
             [tr("Edit"), () => editSaved(item), "rufin-document-edit-symbolic"],
             pinAction(item.pin),
           ],
@@ -99,7 +105,7 @@ function render() {
     const title = item.title || item.name;
     const openButton = button(title, () => open(item), null, "pin-open");
     const artwork = el("span", "pin-cover");
-    artwork.append(icon(station ? "rufin-radio-station-symbolic" : view ? "rufin-filter-symbolic" : "rufin-symbolic"));
+    artwork.append(icon(station ? "rufin-radio-station-symbolic" : folder ? "rufin-folders-symbolic" : view ? "rufin-filter-symbolic" : "rufin-symbolic"));
     const label = el("span", "pin-label");
     const metadata = el("span", "pin-metadata");
     if (station) {
@@ -112,7 +118,7 @@ function render() {
       // The list it opens and its filters stand where a collection's tracks and length do.
       const summary = el("span", "pin-duration", item.summary);
       summary.title = item.summary;
-      metadata.append(icon("rufin-filter-symbolic"), summary);
+      metadata.append(icon(folder ? "rufin-folders-symbolic" : "rufin-filter-symbolic"), summary);
     } else {
       const durationLabel = el("span", "pin-duration", item.duration_text);
       durationLabel.title = item.duration_text;
@@ -279,7 +285,9 @@ function markPins() {
     const same = (value) => JSON.stringify(value);
     const filters = (set) => same(Object.entries(set ?? {}).sort());
     const selected =
-      opened &&
+      physicalFolderPath(item.page?.route) !== null
+        ? samePhysicalFolderPage(item.page, opened)
+        : opened &&
       same(item.page?.route) === same(opened.route) &&
       (item.kind !== "view" ||
         (item.page.options.category === opened.options?.category && filters(item.page.options.filters) === filters(opened.options?.filters)));

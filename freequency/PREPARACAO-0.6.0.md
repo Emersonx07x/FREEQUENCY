@@ -1227,3 +1227,22 @@ uma causa única comprovada no Windows.
 - Próximo: integração pré-compilação e auditoria das pendências do escopo
   congelado, correção de bloqueios, build e teste em ambiente Windows
   UCRT64. Não declarar a 0.6.0 homologada nem iniciar 0.7.0.
+
+### CP32-J1 — integração pré-build: Pastas e controlador web
+
+- Navegação web usa as rotas tipadas existentes do núcleo, evitando tratar
+  Pastas como variante unitária (possível falha de serialização/abertura).
+  Título, ancestral e seção de Pastas passam a refletir o caminho.
+- Atalhos físicos preservam a identidade da fonte, raiz e IDs, sem editor
+  de filtro; mudança de biblioteca não reatribui caminho antigo, reinicia
+  na raiz de Pastas. Mantém filtros, estações e playlists existentes.
+- Validação lexical de escopo antes da leitura live e do fallback em cache
+  para raiz de caminho nativo/URI de fonte Local, WebDAV ou SMB. Não altera
+  o catálogo, o sistema de arquivos, DSP ou identificadores opacos.
+- 108 grupos estáticos 0.6.0, 16 legados, integridade da fonte, 3 testes
+  JavaScript, sintaxe JS/shell e git diff --check aprovados. Dois testes
+  Rust adicionados aos filtros do gate nativo, não executados; sem cargo,
+  rustc, just e msgfmt no ambiente. Sem build ou instalador Windows.
+- Próximo: integração restante do escopo congelado e gate Windows.
+  A consulta GitHub retorna histórico antigo, não confirma branch/commit
+  local; não publicar nem substituir referências remotas sem sincronização.

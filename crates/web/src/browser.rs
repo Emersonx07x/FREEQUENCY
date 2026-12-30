@@ -1942,24 +1942,23 @@ impl Page {
     pub fn navigation(&self) -> Vec<(&'static str, String, &'static str, String, bool, bool)> {
         self.routes
             .iter()
-            .map(|(item, visible)| {
+            .filter_map(|(item, visible)| {
                 let entry = rufin_core::route::sidebar_route_descriptor(*item);
-                (
+                let route = entry.root_route?;
+                Some((
                     entry.stable_id,
                     localization::tr(entry.title),
                     entry.icon_name,
-                    self.nav(entry.stable_id),
+                    self.nav(route),
                     self.section == entry.stable_id,
                     *visible,
-                )
+                ))
             })
             .collect()
     }
 
     /// A link to the navigation entry `route`, in this page's source and music folder.
-    fn nav(&self, route: &str) -> String {
-        let route: rufin_core::route::Route =
-            serde_json::from_value(json!(route)).expect("navigation route");
+    fn nav(&self, route: rufin_core::route::Route) -> String {
         // Without a page, the entry opens in the selected source and music folder.
         let token = self.token.as_ref().map_or_else(
             || page::PageToken::new(route.clone()),

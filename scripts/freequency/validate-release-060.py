@@ -2716,3 +2716,24 @@ assert "freequency_folder_tree_pages_bound_concurrency_and_reject_cycles" in fol
 assert "freequency_folder_tree_budget_releases_on_collapse_and_retry" in folder_tree
 assert "run_filter ui freequency_folder_tree_" in folder_runner
 print("PASS: CP32-I6 bounded independent sibling expansion, folder-only paging, scoped cancellation and active path preservation; native checks pending.")
+
+# CP32-J1: ensure folder routes are typed and never rebound across scope.
+folder_browser = read("crates/web/src/browser.rs")
+folder_page = read("crates/web/src/page.rs")
+folder_js = read("web/folder-scope.js")
+folder_pins_js = read("web/pins.js")
+folder_library_js = read("web/library.js")
+assert "let route = entry.root_route?;" in folder_browser
+assert 'expect("navigation route")' not in folder_browser
+assert 'Route::Folders { .. } => "Folders"' in folder_page
+assert "path: path[..path.len() - 1].to_vec()" in folder_page
+assert "samePhysicalFolderPage(item.page, opened)" in folder_pins_js
+assert "folder ? [pinAction(item.pin)]" in folder_pins_js
+assert "reopenInScope(opened, state.source, state.selectedLibrary)" in folder_library_js
+assert 'return { route: navigationRoute("Folders"), ...scope };' in folder_js
+folder_core = read("crates/rufin-core/src/source/folders.rs")
+assert folder_core.index("!file_folder_within_scope(id, root)") < folder_core.index("if !selected.here_only")
+assert "freequency_folder_shortcut_rejects_paths_outside_selected_root" in folder_core
+assert "run_filter web freequency_folder_web_navigation_" in folder_runner
+assert "freequency_folder_web_navigation_preserves_typed_root_and_scope" in folder_page
+print("PASS: CP32-J1 typed web folder routes and scoped folder navigation/pins; native checks pending.")

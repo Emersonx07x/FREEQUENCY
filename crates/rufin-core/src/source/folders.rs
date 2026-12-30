@@ -98,6 +98,21 @@ pub async fn resolve_folder(
     folder_object_id: Option<&str>,
     cancellation: &ReadCancellation,
 ) -> LibraryResult<FolderProjection> {
+    // File-backed path IDs may name another configured root. Check the selected
+    // music folder before either the live read or the cached fallback. Opaque
+    // server/plugin identifiers are not filesystem paths.
+    if let (Some(root), Some(id)) = (selected.music_folder_object_id.as_deref(), folder_object_id) {
+        let path_based = owner.configuration(&selected.source_id)
+            .is_some_and(|source| source.is(|kind| matches!(kind,
+                library::SourceKind::Local | library::SourceKind::Webdav | library::SourceKind::Smb)));
+        if path_based && (root.contains("://") || std::path::Path::new(root).is_absolute())
+            && !file_folder_within_scope(id, root)
+        {
+            return Err(LibraryError::InvalidRequest(
+                localization::tr("Select the original source and music folder"),
+            ));
+        }
+    }
     // While pages show only what plays here, the Store's folders list, which count downloads.
     if !selected.here_only {
         let live = async {
@@ -174,6 +189,20 @@ fn in_local_root(id: &str, root: &str) -> bool {
     }
     let root = std::path::Path::new(root);
     root.is_absolute() && std::path::Path::new(id).starts_with(root)
+}
+
+// The catalog uses lexical path IDs. Do not canonicalize on disk or follow
+// symlinks here; this guard also applies when the root is offline.
+fn file_folder_within_scope(id: &str, root: &str) -> bool {
+    if !in_local_root(id, root) { return false; }
+    if root.contains("://") {
+        return !id.split('/').any(|part| {
+            let dots = part.to_ascii_lowercase().replace("%2e", ".");
+            matches!(dots.as_str(), "." | "..")
+        });
+    }
+    let path = std::path::Path::new(id);
+    path.is_absolute() && !path.components().any(|part| part == std::path::Component::ParentDir)
 }
 
 /// Existing local inventory paths may open in the native file manager. Reject
@@ -340,6 +369,24 @@ mod tests {
         assert_eq!(empty.direct_collection(source), Some(library::Collection::Objects {
             source, ids: Arc::from([]),
         }));
+    }
+
+    #[test]
+    fn freequency_folder_shortcut_rejects_paths_outside_selected_root() {
+        let root = "smb://host/Music";
+        assert!(file_folder_within_scope(root, root));
+        assert!(file_folder_within_scope("smb://host/Music/Albums", root));
+        assert!(!file_folder_within_scope("smb://host/Music2", root));
+        assert!(!file_folder_within_scope("smb://host/Music/../Music2", root));
+        assert!(!file_folder_within_scope("smb://host/Music/%2E%2e/Music2", root));
+        let root = std::env::temp_dir().join("Music");
+        let child = root.join("Artist");
+        let sibling = root.with_file_name("Music2");
+        let escape = root.join("..").join("Music2");
+        let root = root.to_str().unwrap();
+        assert!(file_folder_within_scope(child.to_str().unwrap(), root));
+        assert!(!file_folder_within_scope(sibling.to_str().unwrap(), root));
+        assert!(!file_folder_within_scope(escape.to_str().unwrap(), root));
     }
 
     #[test]
