@@ -198,6 +198,18 @@ msgid ""
 "token."
 msgstr "Nenhum navegador se conectou a este FREEQUENCY ainda. O primeiro não precisa de token de acesso."
 
+#: crates/ui/resources/preferences/dialogs/metadata.ui
+msgid "Cataloging"
+msgstr "Catalogação"
+
+#: crates/ui/resources/preferences/dialogs/metadata.ui
+msgid "Covers"
+msgstr "Capas"
+
+#: crates/ui/resources/preferences/dialogs/metadata.ui
+msgid "File"
+msgstr "Arquivo"
+
 msgid "No results ¯\\_(°╭╮°)_/¯"
 msgstr "Nenhum resultado ¯\\_(°╭╮°)_/¯"
 

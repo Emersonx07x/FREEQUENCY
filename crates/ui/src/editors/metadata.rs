@@ -19,6 +19,7 @@ use rufin_core::metadata::{MetadataEditor, mixed_field_label};
 
 mod artwork;
 mod batch;
+mod file;
 mod kinds;
 mod lookup;
 mod lyrics;
@@ -50,9 +51,14 @@ struct Editor {
     artwork: artwork::ArtworkEditor,
     lyrics: lyrics::LyricsPane,
     pages: gtk::Stack,
-    page_switcher: gtk::StackSwitcher,
+    page_switcher_host: gtk::ScrolledWindow,
+    detail_page: gtk::StackPage,
+    catalog_page: gtk::StackPage,
+    file_page: gtk::StackPage,
+    file: file::FilePane,
     artwork_page: gtk::StackPage,
     lyrics_page: gtk::StackPage,
+    lookup_actions: gtk::Box,
     scope_label: gtk::Label,
     scope_spacer: gtk::Box,
     lock_group: adw::PreferencesGroup,
@@ -94,10 +100,14 @@ fn build_editor_view(
         editor_toolbar: adw::ToolbarView,
         editor_header: adw::HeaderBar,
         editor_pages: gtk::Stack,
-        page_switcher: gtk::StackSwitcher,
+        page_switcher_host: gtk::ScrolledWindow,
         fields: gtk::Box,
+        detail_fields: gtk::Box,
+        catalog_fields: gtk::Box,
+        file_host: gtk::Box,
         artwork_host: gtk::Box,
         lyrics_host: gtk::Box,
+        lookup_actions: gtk::Box,
         scope_label: gtk::Label,
         scope_spacer: gtk::Box,
         lookup: gtk::Button,
@@ -130,10 +140,19 @@ fn build_editor_view(
     let mut locked = None;
     append_draft_fields(&model, &mut entries, &mut locked);
     for row in &entries {
-        fields.append(&row.group);
+        let host = match field_page(&row.field) {
+            FieldPage::General => &fields,
+            FieldPage::Details => &detail_fields,
+            FieldPage::Catalog => &catalog_fields,
+        };
+        host.append(&row.group);
     }
     let lock_group = compact_field_row_group(locked.as_ref().unwrap());
     fields.append(&lock_group);
+    let detail_page = editor_pages.page(&detail_fields);
+    let catalog_page = editor_pages.page(&catalog_fields);
+    let file_page = editor_pages.page(&file_host);
+    let file = file::FilePane::new(file_host);
     let artwork_page = editor_pages.page(&artwork_host);
     let lyrics_page = editor_pages.page(&lyrics_host);
     editor_pages.set_transition_type(gtk::StackTransitionType::Crossfade);
@@ -146,9 +165,14 @@ fn build_editor_view(
         locked,
         model: RefCell::new(model),
         pages: editor_pages,
-        page_switcher,
+        page_switcher_host,
+        detail_page,
+        catalog_page,
+        file_page,
+        file,
         artwork_page,
         lyrics_page,
+        lookup_actions,
         scope_label,
         scope_spacer,
         lock_group,
@@ -164,6 +188,7 @@ fn build_editor_view(
         artwork,
         lyrics,
     });
+    editor.lookup.set_visible(outer.is_none());
     connect_editor_changes(&editor);
     connect_suggestions(&editor);
     refresh_editor_fields(&editor);
@@ -174,7 +199,6 @@ fn build_editor_view(
             dialog.close();
         }
     });
-    editor.lookup.set_visible(outer.is_none());
     let parent = outer.unwrap_or(&editor_dialog).downgrade();
     let weak = Rc::downgrade(&editor);
     editor.lookup.connect_clicked(move |_| {
@@ -213,7 +237,7 @@ fn build_editor_view(
     });
     artwork::connect(&editor);
     lyrics::connect(&editor);
-    refresh_pages(&editor);
+    file::connect(&editor);
     connect_save(outer.unwrap_or(&editor_dialog), &editor);
     (editor_dialog, MetadataView { content, editor })
 }
@@ -533,21 +557,57 @@ fn refresh_editor_fields(editor: &Editor) {
         editor.scope_label.set_visible(false);
         editor.scope_spacer.set_visible(true);
     }
+    editor.lookup_actions.set_visible(snapshot.track_count > 1 || editor.lookup.property::<bool>("visible"));
     editor.updating.set(false);
+    refresh_pages(editor, &snapshot);
 }
 
-fn refresh_pages(editor: &Rc<Editor>) {
-    let model = editor.model();
-    let single = model.snapshot().selected_count == 1;
-    if !single && editor.pages.visible_child_name().as_deref() != Some("tags") {
-        editor.pages.set_visible_child_name("tags");
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FieldPage {
+    General,
+    Details,
+    Catalog,
+}
+
+/// Route each existing draft field once. Unknown/provider-specific fields
+/// remain editable on General rather than silently disappearing.
+fn field_page(key: &str) -> FieldPage {
+    if key.starts_with("musicbrainz_") || key.starts_with("theaudiodb_") {
+        return FieldPage::Catalog;
     }
+    match key {
+        "sort_title" | "artist_sort" | "album_artist_sort" | "album_sort" | "composer_sort"
+        | "recording_date" | "release_date" | "original_release_date" | "grouping"
+        | "compilation" | "release_type" | "secondary_release_types" | "collections"
+        | "tags" | "catalog_number" => FieldPage::Catalog,
+        "composer" | "performer" | "label" | "labels" | "copyright" | "comment" | "mood"
+        | "key" | "rating" | "bpm" | "disc_subtitle" | "country" | "style" | "studios"
+        | "studio" => FieldPage::Details,
+        _ => FieldPage::General,
+    }
+}
+
+fn refresh_pages(editor: &Editor, snapshot: &rufin_core::metadata::MetadataEditorSnapshot) {
+    let model = editor.model();
+    let single = snapshot.selected_count == 1;
+    let track = model.draft.kind == sources::SourceEntityKind::Track;
+    let has_fields = |page| {
+        snapshot.fields.iter().any(|presented| {
+            let field = &presented.field;
+            field_page(&field.key) == page
+                && (field.writable || !field.value.is_empty() || field.mixed)
+        })
+    };
+    let details = has_fields(FieldPage::Details);
+    let catalog = has_fields(FieldPage::Catalog);
+    // Preserve existing draft/tab when possible. Only single-track operations
+    // require a single selection; shared batch fields keep their own tabs.
+    editor.detail_page.set_visible(details);
+    editor.catalog_page.set_visible(catalog);
     editor.artwork_page.set_visible(single);
-    // Tags alone needs no switcher.
-    editor.page_switcher.set_visible(single);
-    editor
-        .lyrics_page
-        .set_visible(single && model.draft.kind == sources::SourceEntityKind::Track);
+    editor.lyrics_page.set_visible(single && track);
+    editor.file_page.set_visible(single && track);
+    editor.page_switcher_host.set_visible(details || catalog || single);
 }
 
 fn refresh_identified_field(editor: &Editor, field: &str, identified: bool) {
@@ -685,11 +745,14 @@ impl Editor {
         self.lyrics.cancel();
         self.model.replace(model);
         self.lyrics.reset();
+        self.file.reset();
         self.status.set_visible(false);
         refresh_editor_fields(self);
         refresh_save_state(self);
-        refresh_pages(self);
         artwork::refresh(self);
+        if self.pages.visible_child_name().as_deref() == Some("file") {
+            file::activate(self);
+        }
         if self.pages.visible_child_name().as_deref() == Some("lyrics") {
             lyrics::activate(self);
         }
@@ -927,4 +990,22 @@ fn present_local_access_recovery(
         retry,
     );
     shell.present_selected_dialog(&recovery_dialog);
+}
+
+#[cfg(test)]
+mod field_page_tests {
+    use super::{FieldPage, field_page};
+
+    #[test]
+    fn freequency_metadata_pages_route_known_and_provider_fields_without_dropping_them() {
+        for key in ["title", "artist", "album", "album_artist", "genre", "year", "track_number", "disc_number", "provider_specific"] {
+            assert_eq!(field_page(key), FieldPage::General, "{key}");
+        }
+        for key in ["composer", "label", "copyright", "comment", "mood", "key", "rating"] {
+            assert_eq!(field_page(key), FieldPage::Details, "{key}");
+        }
+        for key in ["musicbrainz_recording_id", "theaudiodb_artist_id", "release_date", "grouping", "compilation", "artist_sort"] {
+            assert_eq!(field_page(key), FieldPage::Catalog, "{key}");
+        }
+    }
 }

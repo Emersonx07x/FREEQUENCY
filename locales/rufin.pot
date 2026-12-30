@@ -1263,6 +1263,9 @@ msgstr ""
 msgid "Catalog number"
 msgstr ""
 
+msgid "Cataloging"
+msgstr ""
+
 msgid "Center"
 msgstr ""
 
@@ -1804,6 +1807,9 @@ msgid "Country"
 msgstr ""
 
 msgid "Cover"
+msgstr ""
+
+msgid "Covers"
 msgstr ""
 
 msgid "Covers and artist images your library doesn't have"
@@ -2535,6 +2541,9 @@ msgid "Few"
 msgstr ""
 
 msgid "Field"
+msgstr ""
+
+msgid "File"
 msgstr ""
 
 msgid "File connection"

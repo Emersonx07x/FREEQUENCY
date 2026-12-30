@@ -91,6 +91,33 @@ impl MetadataEditor {
 }
 
 impl MetadataEditor {
+    /// A read-only view of the selected track's catalog facts, unavailable for
+    /// a multi-track, album or artist draft. No edit session is created.
+    pub async fn file_details(&self) -> Result<Vec<super::MediaDetailSection>, SourceMetadataError> {
+        if self.draft.kind != SourceEntityKind::Track {
+            return Err(SourceMetadataError::Unavailable);
+        }
+        let uri = if let Some(scope) = &self.batch {
+            if scope.indices.len() != 1 {
+                return Err(SourceMetadataError::Unavailable);
+            }
+            scope.batch.uri(scope.indices[0])
+        } else {
+            &self
+                .session
+                .as_ref()
+                .ok_or(SourceMetadataError::Unavailable)?
+                .media_uri
+        };
+        let runtime = self.source.shared.runtime.clone();
+        super::on_runtime(runtime, async {
+            super::details::editor_file_details(&self.source.shared.catalog, uri)
+                .await
+                .map_err(|error| SourceMetadataError::Write(error.to_string()))
+        })
+        .await
+    }
+
     pub(super) fn state(&self) -> MutexGuard<'_, Editing> {
         self.state.lock()
     }

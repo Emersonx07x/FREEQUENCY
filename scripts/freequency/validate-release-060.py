@@ -2313,3 +2313,47 @@ assert "identify_radio_music" in radio_ui
 for name in ("My stations", "Discover stations", "All genres", "Song announced by the station (metadata)"):
     assert pt[(None, name)][1][0]
 print("PASS: Radio tabs, real genre metadata/search, existing station history and explicit announced-song matching; capture, country/language and native checks pending.")
+
+# CP32-H3B: new presentation only; preserve one draft and existing guards.
+import xml.etree.ElementTree as ET
+
+editor_ui = ET.fromstring(read("crates/ui/resources/preferences/dialogs/metadata.ui"))
+stack = editor_ui.find(".//object[@id='editor_pages']")
+assert stack is not None
+pages = [
+    (page.findtext("property[@name='name']"), page.findtext("property[@name='title']"))
+    for page in stack.findall("./child/object[@class='GtkStackPage']")
+]
+assert pages == [
+    ("tags", "General"), ("details", "Details"), ("catalog", "Cataloging"),
+    ("artwork", "Covers"), ("lyrics", "Lyrics"), ("file", "File"),
+]
+ids = [obj.attrib["id"] for obj in editor_ui.iter("object") if "id" in obj.attrib]
+assert len(ids) == len(set(ids))
+for label, translation in (("General", "Geral"), ("Details", "Detalhes"),
+                           ("Cataloging", "Catalogação"), ("Covers", "Capas"),
+                           ("Lyrics", "Letras"), ("File", "Arquivo")):
+    assert pt[(None, label)][1] == [translation]
+editor = read("crates/ui/src/editors/metadata.rs")
+for host in ("fields", "detail_fields", "catalog_fields"):
+    assert f"=> &{host}," in editor
+assert editor.count("host.append(&row.group)") == 1
+assert "append_draft_fields(&model, &mut entries, &mut locked)" in editor
+assert "editor.artwork_page.set_visible(single)" in editor
+assert "editor.lyrics_page.set_visible(single && track)" in editor
+assert "editor.file_page.set_visible(single && track)" in editor
+assert "editor.page_switcher_host.set_visible(details || catalog || single)" in editor
+assert "editor_changed.model().set_field(field.clone(), text)" in editor
+assert "model.prepare_save().await?" in editor and "model.save().await?" in editor
+file_pane = read("crates/ui/src/editors/metadata/file.rs")
+assert 'Some("file")' in file_pane and "model.file_details().await" in file_pane
+assert "Arc::ptr_eq(&editor.model(), &model)" in file_pane
+assert "task.abort()" in file_pane and "self.file.reset()" in editor
+assert "set_field(" not in file_pane and ".save(" not in file_pane
+core_editor = read("crates/rufin-core/src/metadata/editor.rs")
+assert "scope.indices.len() != 1" in core_editor and "scope.batch.uri(scope.indices[0])" in core_editor
+assert "super::details::editor_file_details" in core_editor
+details = read("crates/rufin-core/src/metadata/details.rs")
+assert "track_audio_section(&track)" in details and "file_size(catalog, track.track_key).await?" in details
+assert "run_filter ui freequency_metadata_pages_" in read("scripts/freequency/test-release-windows.sh")
+print("PASS: CP32-H3B six metadata tabs, shared draft/batch operations, selected-track read-only file facts and stale-result guards; native checks pending.")

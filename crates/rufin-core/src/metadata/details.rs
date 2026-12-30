@@ -141,38 +141,8 @@ pub async fn media_details(
                     push_field(&mut general, fact);
                 }
                 details.sections.push(general);
-                let mut audio = section(msgid("Original audio"));
-                for field in [
-                    LibraryField::Format,
-                    LibraryField::Bitrate,
-                    LibraryField::SampleRate,
-                    LibraryField::BitDepth,
-                    LibraryField::Channels,
-                    LibraryField::Duration,
-                ] {
-                    let value = if field == LibraryField::Format {
-                        presentation::audio_source_label(
-                            track.metadata.source_format.as_deref(),
-                            track.access.source_path.as_deref(),
-                        )
-                        .unwrap_or_default()
-                    } else {
-                        detail_track_field(&track, field)
-                    };
-                    let fact = field_value(field, value);
-                    if !fact.value.is_empty()
-                        && matches!(
-                            field,
-                            LibraryField::Format
-                                | LibraryField::Bitrate
-                                | LibraryField::SampleRate
-                                | LibraryField::BitDepth
-                        )
-                    {
-                        details.audio_summary.push(fact.clone());
-                    }
-                    push_field(&mut audio, fact);
-                }
+                let (audio, summary) = track_audio_section(&track);
+                details.audio_summary = summary;
                 details.sections.push(audio);
                 if let Some(current) = playback
                     .current_media()
@@ -228,32 +198,7 @@ pub async fn media_details(
                     }
                 }
                 details.sections.push(loudness);
-                add(
-                    &mut origin,
-                    msgid("Source"),
-                    Some(track.access.source_name.clone()),
-                );
-                copy(
-                    &mut origin,
-                    msgid("File path"),
-                    track.access.source_path.clone(),
-                );
-                if let Some(size) = file_size(catalog, track.track_key).await? {
-                    add(
-                        &mut origin,
-                        if track.access.cue_path.is_some() {
-                            msgid("Shared file size")
-                        } else {
-                            msgid("File size")
-                        },
-                        Some(glib::format_size(size.max(0) as u64).to_string()),
-                    );
-                }
-                copy(
-                    &mut origin,
-                    msgid("CUE file"),
-                    track.access.cue_path.clone(),
-                );
+                append_track_file_origin(&mut origin, catalog, &track).await?;
                 if let Some(start) = track.access.cue_start_millis {
                     add(
                         &mut origin,
@@ -489,6 +434,82 @@ fn set_links(field: &mut MediaDetailField, links: DetailLinks) {
             target: None,
         });
     }
+}
+
+/// The stored audio facts, shared by media details and the metadata editor.
+fn track_audio_section(track: &library::TrackView) -> (MediaDetailSection, Vec<MediaDetailField>) {
+    let mut audio = section(msgid("Original audio"));
+    let mut summary = Vec::new();
+    for field in [
+        LibraryField::Format,
+        LibraryField::Bitrate,
+        LibraryField::SampleRate,
+        LibraryField::BitDepth,
+        LibraryField::Channels,
+        LibraryField::Duration,
+    ] {
+        let value = if field == LibraryField::Format {
+            presentation::audio_source_label(
+                track.metadata.source_format.as_deref(),
+                track.access.source_path.as_deref(),
+            )
+            .unwrap_or_default()
+        } else {
+            detail_track_field(track, field)
+        };
+        let fact = field_value(field, value);
+        if !fact.value.is_empty()
+            && matches!(
+                field,
+                LibraryField::Format
+                    | LibraryField::Bitrate
+                    | LibraryField::SampleRate
+                    | LibraryField::BitDepth
+            )
+        {
+            summary.push(fact.clone());
+        }
+        push_field(&mut audio, fact);
+    }
+    (audio, summary)
+}
+
+/// Technical information from the selected track, never the playing track.
+/// Only the catalog and existing local file-size helper are consulted.
+pub(super) async fn editor_file_details(
+    catalog: &library::Catalog,
+    uri: &str,
+) -> LibraryResult<Vec<MediaDetailSection>> {
+    let cancel = ReadCancellation::new();
+    let track = catalog.track(uri, &cancel).await?.ok_or_else(|| {
+        LibraryError::InvalidRequest(tr(msgid("Item is no longer available")))
+    })?;
+    let (audio, _) = track_audio_section(&track);
+    let mut origin = section(msgid("Source"));
+    append_track_file_origin(&mut origin, catalog, &track).await?;
+    Ok(vec![audio, origin])
+}
+
+async fn append_track_file_origin(
+    origin: &mut MediaDetailSection,
+    catalog: &library::Catalog,
+    track: &library::TrackView,
+) -> LibraryResult<()> {
+    add(origin, msgid("Source"), Some(track.access.source_name.clone()));
+    copy(origin, msgid("File path"), track.access.source_path.clone());
+    if let Some(size) = file_size(catalog, track.track_key).await? {
+        add(
+            origin,
+            if track.access.cue_path.is_some() {
+                msgid("Shared file size")
+            } else {
+                msgid("File size")
+            },
+            Some(glib::format_size(size.max(0) as u64).to_string()),
+        );
+    }
+    copy(origin, msgid("CUE file"), track.access.cue_path.clone());
+    Ok(())
 }
 
 fn detail_track_field(track: &library::TrackView, field: LibraryField) -> String {
