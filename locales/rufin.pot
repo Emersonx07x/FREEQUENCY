@@ -1732,6 +1732,9 @@ msgstr ""
 msgid "Core stream only"
 msgstr ""
 
+msgid "Correct the lyrics or finish selecting artwork before continuing."
+msgstr ""
+
 msgid "Could not load listening overview"
 msgstr ""
 
@@ -6291,6 +6294,9 @@ msgstr ""
 msgid "The line being sung"
 msgstr ""
 
+msgid "The metadata changes have not been saved."
+msgstr ""
+
 msgid "The old invite no longer lets anyone in"
 msgstr ""
 
@@ -6661,6 +6667,9 @@ msgid "Unmuted"
 msgstr ""
 
 msgid "Unplayed"
+msgstr ""
+
+msgid "Unsaved changes"
 msgstr ""
 
 #, rust-format

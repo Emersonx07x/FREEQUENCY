@@ -202,6 +202,9 @@ msgstr "Nenhum navegador se conectou a este FREEQUENCY ainda. O primeiro não pr
 msgid "Cataloging"
 msgstr "Catalogação"
 
+msgid "Correct the lyrics or finish selecting artwork before continuing."
+msgstr "Corrija as letras ou conclua a seleção da capa antes de continuar."
+
 #: crates/ui/resources/preferences/dialogs/metadata.ui
 msgid "Covers"
 msgstr "Capas"
@@ -6331,6 +6334,9 @@ msgstr "O anfitrião controla a reprodução"
 msgid "The line being sung"
 msgstr "A linha que está sendo cantada"
 
+msgid "The metadata changes have not been saved."
+msgstr "As alterações nos metadados não foram salvas."
+
 msgid "The old invite no longer lets anyone in"
 msgstr "O convite antigo não permite mais a entrada"
 
@@ -6701,6 +6707,9 @@ msgstr "Com som ativado"
 
 msgid "Unplayed"
 msgstr "Não reproduzido"
+
+msgid "Unsaved changes"
+msgstr "Alterações não salvas"
 
 msgid "Until {year}"
 msgstr "Até {year}"

@@ -13,6 +13,16 @@
       <response id="save" translatable="yes" appearance="suggested">Save</response>
     </responses>
   </object>
+  <object class="AdwAlertDialog" id="discard_changes">
+    <property name="heading" translatable="yes">Discard changes?</property>
+    <property name="body" translatable="yes">The metadata changes have not been saved.</property>
+    <property name="close-response">keep</property>
+    <property name="default-response">keep</property>
+    <responses>
+      <response id="keep" translatable="yes">Keep Editing</response>
+      <response id="discard" translatable="yes" appearance="destructive">Discard</response>
+    </responses>
+  </object>
   <object class="AdwDialog" id="recovery_dialog">
     <property name="title" translatable="yes">Edit metadata</property>
     <style><class name="preferences"/></style>
@@ -199,6 +209,16 @@
                 <child>
                   <object class="GtkBox">
                     <property name="hexpand">true</property>
+                    <property name="orientation">vertical</property>
+                    <property name="spacing">2</property>
+                    <child>
+                      <object class="GtkLabel" id="save_state">
+                        <property name="visible">false</property>
+                        <property name="halign">start</property>
+                        <property name="ellipsize">end</property>
+                        <style><class name="dim-label"/></style>
+                      </object>
+                    </child>
                     <child>
                       <object class="GtkLabel" id="status">
                         <property name="visible">false</property>

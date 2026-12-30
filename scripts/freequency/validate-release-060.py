@@ -2357,3 +2357,32 @@ details = read("crates/rufin-core/src/metadata/details.rs")
 assert "track_audio_section(&track)" in details and "file_size(catalog, track.track_key).await?" in details
 assert "run_filter ui freequency_metadata_pages_" in read("scripts/freequency/test-release-windows.sh")
 print("PASS: CP32-H3B six metadata tabs, shared draft/batch operations, selected-track read-only file facts and stale-result guards; native checks pending.")
+
+# CP32-H3C: same dialog close policy for individual and full batch; do not
+# lose invalid lyrics, pending artwork or changes staged outside the selection.
+close_policy = read("crates/ui/src/editors/metadata/close.rs")
+batch_editor = read("crates/ui/src/editors/metadata/batch.rs")
+discard = editor_ui.find(".//object[@id='discard_changes']")
+assert discard is not None
+assert discard.findtext("property[@name='default-response']") == "keep"
+assert discard.findtext("property[@name='close-response']") == "keep"
+assert discard.find("responses/response[@id='discard']").attrib["appearance"] == "destructive"
+assert editor_ui.find(".//object[@id='save_state']") is not None
+assert "dialog.set_can_close(false)" in close_policy
+assert "connect_close_attempt" in close_policy and 'response == "discard"' in close_policy
+assert "state() != Decision::Wait" in close_policy and "confirming.get()" in close_policy
+assert "close::install(&dialog" in editor and "close::install(&batch_dialog" in batch_editor
+assert "editor.save_state.set_visible(dirty)" in editor
+assert "!self.lyrics.valid() || self.artwork.pending()" in editor
+assert "self.finished_commit.get()" in editor
+assert "Arc::ptr_eq(&editor.model(), &model)" in editor
+assert "self.batch.has_changes()" in batch_editor
+assert "self.switching.get() || self.opening_lookup.get()" in batch_editor
+assert "self.restore_active_scope()" in batch_editor
+assert "previous.stage_changes().await?" in batch_editor
+assert "view.restore_selection(&selected)" in batch_editor
+assert "run_filter ui freequency_metadata_close_" in read("scripts/freequency/test-release-windows.sh")
+for label in ("The metadata changes have not been saved.", "Unsaved changes",
+              "Correct the lyrics or finish selecting artwork before continuing."):
+    assert pt[(None, label)][1][0]
+print("PASS: CP32-H3C close/discard policy, live draft status, entire batch protection, guarded scope changes and undo; GTK/Windows checks pending.")

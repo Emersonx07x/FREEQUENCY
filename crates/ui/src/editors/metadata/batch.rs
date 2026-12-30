@@ -1,4 +1,4 @@
-use super::{MetadataView, build_editor_view};
+use super::{MetadataView, build_editor_view, close};
 use crate::widgets::view_model::{RowItem, Rows, connect_row_bind};
 use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -34,6 +34,7 @@ struct BatchView {
     runtime: tokio::runtime::Handle,
     on_error: Rc<dyn Fn(SourceMetadataError, Rc<dyn Fn()>)>,
     opening_lookup: Cell<bool>,
+    switching: Cell<bool>,
     restoring_selection: Cell<bool>,
     /// Whether the first editor shown opens on its picture, from a cover's Artwork button.
     artwork_page: Cell<bool>,
@@ -134,6 +135,7 @@ pub fn build_batch_dialog(
         runtime,
         on_error,
         opening_lookup: Cell::new(false),
+        switching: Cell::new(false),
         restoring_selection: Cell::new(false),
         artwork_page: Cell::new(artwork_page),
     });
@@ -145,6 +147,9 @@ pub fn build_batch_dialog(
                 button.set_active(selection.selection().size() == selection.n_items() as u64);
             }
             if let Some(view) = weak.upgrade() {
+                if view.restoring_selection.get() {
+                    return;
+                }
                 if !selection.selection().is_empty() {
                     view.scope_selected.set(false);
                     view.scope_button.set_active(false);
@@ -177,6 +182,10 @@ pub fn build_batch_dialog(
         if let Some(view) = weak.upgrade() {
             view.open_lookup();
         }
+    });
+    let weak = Rc::downgrade(&view);
+    close::install(&batch_dialog, move || {
+        weak.upgrade().map_or(close::Decision::Close, |view| view.close_decision())
     });
     view.change_scope();
     let owner = RefCell::new(Some(view));
@@ -239,21 +248,55 @@ impl BatchView {
             .bind_property("sensitive", &self.lookup, "sensitive")
             .sync_create()
             .build();
-        let header = self.lookup.downgrade();
-        view.editor
-            .pages
-            .connect_visible_child_name_notify(move |pages| {
-                if let Some(header) = header.upgrade() {
-                    header.set_visible(pages.visible_child_name().as_deref() == Some("tags"));
-                }
-            });
+        self.lookup.set_visible(true);
         self.host.append(&view.content);
         self.current.replace(Some(view));
     }
 
+    fn close_decision(&self) -> close::Decision {
+        if self.switching.get() || self.opening_lookup.get() {
+            return close::Decision::Wait;
+        }
+        let current = self
+            .current()
+            .map_or(close::Decision::Close, |editor| editor.close_decision());
+        if current == close::Decision::Wait {
+            return current;
+        }
+        close::decision(false, current == close::Decision::Confirm || self.batch.has_changes())
+    }
+
+    /// Restore the selection and scope belonging to the editor still mounted.
+    fn restore_active_scope(&self) {
+        if let Some(current) = self.current() {
+            let scope = current.model().draft.kind != sources::SourceEntityKind::Track;
+            self.scope_selected.set(scope);
+            self.scope_button.set_active(scope);
+            let selected = self.active_selection.borrow().clone();
+            self.restore_selection(&selected);
+        }
+    }
+
+    /// Stage the previous draft before replacing it, and reject malformed UI-only
+    /// lyrics or unfinished artwork selection instead of silently losing them.
     fn change_scope(self: &Rc<Self>) {
-        if self.opening_lookup.get() || self.restoring_selection.get() {
+        if self.restoring_selection.get() {
             return;
+        }
+        if self.opening_lookup.get() || self.switching.get() {
+            self.restore_active_scope();
+            return;
+        }
+        if let Some(editor) = self.current() {
+            if !editor.can_leave_draft() {
+                self.restore_active_scope();
+                return;
+            }
+            super::lyrics::commit(&editor);
+            if !editor.can_leave_draft() {
+                self.restore_active_scope();
+                return;
+            }
         }
         let selected = self.selection.selection();
         if selected.is_empty() && !self.scope_selected.get() {
@@ -266,9 +309,11 @@ impl BatchView {
         }
         let indices = self.indices();
         let scope_selected = self.scope_selected.get();
+        self.switching.set(true);
+        self.sidebar.set_sensitive(false);
         self.host.set_sensitive(false);
+        self.lookup.set_sensitive(false);
         let previous = self.current().map(|editor| {
-            super::lyrics::commit(&editor);
             super::artwork::cancel(&editor);
             editor.lyrics.cancel();
             editor.model()
@@ -292,6 +337,11 @@ impl BatchView {
                     Ok(model) => {
                         view.mount(model);
                         view.active_selection.replace(selected.clone());
+                        // Programmatic selection changes during a staged transition
+                        // must not leave the list pointing at a different draft.
+                        view.scope_selected.set(scope_selected);
+                        view.scope_button.set_active(scope_selected);
+                        view.restore_selection(&selected);
                         view.content.set_visible_child_name("editor");
                     }
                     Err(error) => {
@@ -322,7 +372,15 @@ impl BatchView {
                         }
                     }
                 }
+                view.switching.set(false);
+                view.sidebar.set_sensitive(true);
                 view.host.set_sensitive(true);
+                if let Some(editor) = view.current() {
+                    super::refresh_save_state(&editor);
+                    view.lookup.set_sensitive(editor.lookup.is_sensitive());
+                } else {
+                    view.lookup.set_sensitive(view.batch.external_lookup_allowed());
+                }
                 view.refresh_rows();
             }
         });
@@ -339,9 +397,19 @@ impl BatchView {
     }
 
     fn open_lookup(self: &Rc<Self>) {
-        if self.opening_lookup.replace(true) {
+        if self.opening_lookup.get() || self.switching.get() {
             return;
         }
+        if let Some(editor) = self.current() {
+            if !editor.can_leave_draft() {
+                return;
+            }
+            super::lyrics::commit(&editor);
+            if !editor.can_leave_draft() {
+                return;
+            }
+        }
+        self.opening_lookup.set(true);
         if let Some(task) = self.task.borrow_mut().take() {
             task.abort();
         }
@@ -349,7 +417,6 @@ impl BatchView {
         self.host.set_sensitive(false);
         self.lookup.set_sensitive(false);
         let previous = self.current().map(|editor| {
-            super::lyrics::commit(&editor);
             super::artwork::cancel(&editor);
             editor.lyrics.cancel();
             editor.model()
@@ -369,8 +436,12 @@ impl BatchView {
                 view.opening_lookup.set(false);
                 view.sidebar.set_sensitive(true);
                 view.host.set_sensitive(true);
-                view.lookup
-                    .set_sensitive(view.batch.external_lookup_allowed());
+                if let Some(editor) = view.current() {
+                    super::refresh_save_state(&editor);
+                    view.lookup.set_sensitive(editor.lookup.is_sensitive());
+                } else {
+                    view.lookup.set_sensitive(view.batch.external_lookup_allowed());
+                }
                 match result {
                     Ok(review) => {
                         if let Some(dialog) = view.dialog.upgrade() {

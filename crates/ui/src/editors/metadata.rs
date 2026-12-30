@@ -19,6 +19,7 @@ use rufin_core::metadata::{MetadataEditor, mixed_field_label};
 
 mod artwork;
 mod batch;
+mod close;
 mod file;
 mod kinds;
 mod lookup;
@@ -40,12 +41,14 @@ struct Editor {
     locked: Option<adw::SwitchRow>,
     model: RefCell<Arc<MetadataEditor>>,
     status: gtk::Label,
+    save_state: gtk::Label,
     lookup: gtk::Button,
     runtime: tokio::runtime::Handle,
     on_change: Option<Rc<dyn Fn()>>,
     save: gtk::Button,
     cancel: gtk::Button,
     busy: Cell<bool>,
+    finished_commit: Cell<bool>,
     updating: Cell<bool>,
     scope_controls: Option<gtk::Widget>,
     artwork: artwork::ArtworkEditor,
@@ -79,6 +82,10 @@ fn build_dialog(
         artwork::show_artwork_page(&view.editor);
     }
     dialog.set_child(Some(&view.content));
+    let weak = Rc::downgrade(&view.editor);
+    close::install(&dialog, move || {
+        weak.upgrade().map_or(close::Decision::Close, |editor| editor.close_decision())
+    });
     let owner = RefCell::new(Some(view));
     dialog.connect_closed(move |_| {
         owner.borrow_mut().take();
@@ -114,6 +121,7 @@ fn build_editor_view(
         lookup_content: adw::ButtonContent,
         musicbrainz_lookup_label: gtk::Label,
         status: gtk::Label,
+        save_state: gtk::Label,
         cancel: gtk::Button,
         save: gtk::Button,
     });
@@ -177,12 +185,14 @@ fn build_editor_view(
         scope_spacer,
         lock_group,
         status,
+        save_state,
         lookup,
         runtime,
         on_change,
         save,
         cancel,
         busy: Cell::new(false),
+        finished_commit: Cell::new(false),
         updating: Cell::new(false),
         scope_controls: scope_controls.cloned(),
         artwork,
@@ -203,6 +213,13 @@ fn build_editor_view(
     let weak = Rc::downgrade(&editor);
     editor.lookup.connect_clicked(move |_| {
         let Some(editor) = weak.upgrade() else { return };
+        if !editor.can_leave_draft() {
+            return;
+        }
+        lyrics::commit(&editor);
+        if !editor.can_leave_draft() {
+            return;
+        }
         artwork::cancel(&editor);
         editor.lyrics.cancel();
         let model = editor.model();
@@ -485,16 +502,24 @@ fn connect_editor_changes(editor: &Rc<Editor>) {
             let Some(editor_undo) = editor_undo.upgrade() else {
                 return;
             };
+            if !editor_undo.can_leave_draft() {
+                return;
+            }
+            editor_undo.set_busy(true, &tr("Save"));
             let model = editor_undo.model().clone();
             let field = field.clone();
             let weak = Rc::downgrade(&editor_undo);
             // A reset is quick work on the editor's own state: the page stays as it is.
             gtk::glib::spawn_future_local(async move {
                 let result = model.reset_field(field).await;
-                if let Some(editor) = weak.upgrade() {
+                if let Some(editor) = weak
+                    .upgrade()
+                    .filter(|editor| Arc::ptr_eq(&editor.model(), &model))
+                {
                     if let Err(error) = result {
                         editor.show_error(&error.to_string());
                     }
+                    editor.set_busy(false, &tr("Save"));
                     refresh_editor_fields(&editor);
                     refresh_save_state(&editor);
                     editor.changed();
@@ -640,12 +665,19 @@ fn refresh_identified_field(editor: &Editor, field: &str, identified: bool) {
 fn refresh_save_state(editor: &Editor) {
     let state = editor.model().snapshot();
     let editable = !editor.busy.get() && state.committed.is_none();
+    let dirty = state.committed.is_none()
+        && (state.has_changes
+            || !editor.lyrics.valid()
+            || editor.artwork.pending()
+            || editor.model().track_batch().is_some_and(|batch| batch.has_changes()));
+    editor.save_state.set_label(&tr("Unsaved changes"));
+    editor.save_state.set_visible(dirty);
     editor
         .save
         .set_sensitive(editable && !editor.artwork.pending() && editor.lyrics.valid() && state.has_changes);
-    editor
-        .lookup
-        .set_sensitive(editable && state.external_lookup_allowed);
+    editor.lookup.set_sensitive(
+        editable && state.external_lookup_allowed && editor.lyrics.valid() && !editor.artwork.pending(),
+    );
 }
 
 fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
@@ -656,7 +688,13 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
         let Some(editor) = editor.upgrade() else {
             return;
         };
+        if !editor.can_leave_draft() {
+            return;
+        }
         lyrics::commit(&editor);
+        if !editor.can_leave_draft() {
+            return;
+        }
         editor.lyrics.cancel();
         editor.set_busy(true, &tr("Saving..."));
         let model = editor.model().clone();
@@ -736,6 +774,31 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
 }
 
 impl Editor {
+    /// Live close policy. Invalid lyrics may exist only in the UI buffer, and a
+    /// cover selection may still be in flight; neither is allowed to vanish unnoticed.
+    fn close_decision(&self) -> close::Decision {
+        if self.busy.get() {
+            // Do not read a potentially locked batch record during a save.
+            return close::decision(!self.finished_commit.get(), false);
+        }
+        let snapshot = self.model().snapshot();
+        close::decision(false, snapshot.committed.is_none()
+            && (snapshot.has_changes || !self.lyrics.valid() || self.artwork.pending()))
+
+    }
+
+    /// Changing batch scope or opening lookup must not discard a UI-only draft.
+    fn can_leave_draft(&self) -> bool {
+        if self.busy.get() {
+            return false;
+        }
+        if !self.lyrics.valid() || self.artwork.pending() {
+            self.show_error(&tr("Correct the lyrics or finish selecting artwork before continuing."));
+            return false;
+        }
+        true
+    }
+
     fn model(&self) -> Arc<MetadataEditor> {
         self.model.borrow().clone()
     }
@@ -766,6 +829,7 @@ impl Editor {
 
     fn set_busy(&self, busy: bool, label: &str) {
         self.busy.set(busy);
+        self.finished_commit.set(false);
         if let Some(controls) = &self.scope_controls {
             controls.set_sensitive(!busy);
         }
@@ -793,6 +857,7 @@ impl Editor {
 
     fn finish_committed_save(&self, fully_saved: bool) {
         self.busy.set(true);
+        self.finished_commit.set(true);
         self.artwork.set_busy(true);
         self.lookup.set_sensitive(false);
         self.save.set_sensitive(false);
@@ -800,6 +865,7 @@ impl Editor {
             .set_label(&if fully_saved { tr("Saved") } else { tr("Save") });
         self.cancel.set_sensitive(true);
         self.cancel.set_label(&tr("Close"));
+        self.save_state.set_visible(false);
         for row in self.entries.iter() {
             row.row.set_sensitive(false);
         }
