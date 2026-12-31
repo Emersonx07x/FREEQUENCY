@@ -2769,6 +2769,22 @@ popover.player-slider-preview label.freequency-seek-lyrics {
   padding-top: 2px;
 }
 
+/* The bottom bar value previews follow the current theme without changing
+   the legacy video-frame preview or unrelated setting sliders. */
+popover.freequency-player-value-preview > contents {
+  padding: 5px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-color) 55%, var(--window-fg-color));
+  border-radius: 8px;
+  background: var(--window-bg-color);
+}
+popover.freequency-player-value-preview label {
+  color: var(--window-fg-color);
+}
+popover.freequency-player-value-preview label.freequency-seek-lyrics {
+  border-top: 1px solid color-mix(in srgb, var(--window-fg-color) 25%, transparent);
+  padding-top: 4px;
+}
+
 .volume-slider-slot:dir(ltr) {
   margin-left: -5px;
 }

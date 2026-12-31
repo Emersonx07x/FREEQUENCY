@@ -1725,7 +1725,7 @@ for token in (
     assert token in quad_layout, token
 for token in (
     "dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2]",
-    "self.align_dock_popup_at(&aux, right, offset)",
+    "self.align_dock_popup_at(&aux, Some(right), offset)",
     "Self::set_dock_popup_height(&scroller, height)",
     "self.close_dock_aux(right)",
     "popover.set_autohide(false)",
@@ -3064,3 +3064,26 @@ assert 'super::outputs::fit_legacy_local_output(&player)' in bottom
 assert 'run_filter ui freequency_local_output_' in test_runner
 assert pt[(None, "Applying audio output…")][1]
 print("PASS: CP02-C3 live physical output picker, projection-confirmed highlight, stale device guard, bounded mapped discovery and adaptive list height (source checks only).")
+
+# CP02-C4 — centered volume, moving seek preview and common dock anchors.
+volume_preview = bottom.split("fn dock_volume_preview_anchor(", 1)[1].split("pub fn build_player_action_controls(", 1)[0]
+volume_builder = bottom.split("pub fn build_player_action_controls(", 1)[1].split("    PlayerActionControls {", 1)[0]
+for token in ("x + width.max(1) / 2", "y - 9", 'format!("{:.0}%"',
+              "scale.range_rect()", "set_dock_popup_point(preview, x, y)"):
+    assert token in volume_preview, token
+assert "point_value_bubble_at_slider" not in volume_builder
+for token in ("Some(dock_volume_percent(value))", "point_volume_preview(&volume, &preview)",
+              "volume.connect_unmap", 'Some("orientation")', "volume.connect_sensitive_notify"):
+    assert token in volume_builder, token
+volume_label = bottom_ui.find(".//object[@id='volume_preview_level']")
+assert volume_label.find("./property[@name='width-chars']").text == "4"
+assert "freequency-player-value-preview" in css
+assert 'preview.measure(gtk::Orientation::Horizontal, -1)' in hover
+assert 'dock != preview.has_css_class("freequency-player-value-preview")' in hover
+assert "if !preview.is_visible() { preview.popup(); }" in scale
+assert "self.align_dock_popup_at(popover, None, 0);" in bottom
+assert 'popover.notify("pointing-to");' in bottom
+assert 'popover.connect_notify_local(Some("pointing-to")' in extras
+assert "scroller.max_content_height() != height" in extras
+assert "fn freequency_dock_volume_preview_is_centered_and_percent_is_bounded()" in bottom
+print("PASS: CP02-C4 centered percentage, fixed width and dismissal; moving lyric/seek bubble, shared dock anchor and live Extras viewport fitting (source checks only).")

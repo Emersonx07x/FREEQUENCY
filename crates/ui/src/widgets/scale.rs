@@ -79,13 +79,17 @@ pub fn install_pointer_value_bubble_at(
         }
         // Leave 6px above the 12px thumb, independent of the host's padding and height, and
         // stay above the widget: the pointer on it is never under the bubble.
-        preview.set_pointing_to(Some(&gtk::gdk::Rectangle::new(
+        let rect = gtk::gdk::Rectangle::new(
             anchor_x.round() as i32,
             (track_center_y - 12.0).min(0.0).round() as i32,
             1,
             1,
-        )));
-        preview.popup();
+        );
+        let (has_anchor, old) = preview.pointing_to();
+        if !has_anchor || (old.x(), old.y()) != (rect.x(), rect.y()) {
+            preview.set_pointing_to(Some(&rect));
+        }
+        if !preview.is_visible() { preview.popup(); }
     });
     install_value_bubble_dismissal(&motion, &bubble);
     widget.add_controller(motion);

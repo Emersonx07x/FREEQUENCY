@@ -11,7 +11,7 @@ use crate::widgets::{
     localization::{bind_widget_accessible_label, bind_widget_tooltip},
     scale::{
         install_pointer_value_bubble_at, install_scale_fill_updates, install_value_bubble_dismissal,
-        point_value_bubble_at_slider, scale_value_at,
+        scale_value_at,
     },
     swipe::{SWIPE_ACTION_DISTANCE, SwipeAxis, install_touch_swipe},
 };
@@ -1322,6 +1322,14 @@ fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
                 && !frame.is_visible();
             // Reuse the current ready document, which identity-checks against the current
             // media. No search, I/O, lyric seek, or additional playback clock on hover.
+            let preview = &controls.seek_hover.popover;
+            if dock != preview.has_css_class("freequency-player-value-preview") {
+                if dock {
+                    preview.add_css_class("freequency-player-value-preview");
+                } else {
+                    preview.remove_css_class("freequency-player-value-preview");
+                }
+            }
             let document = dock.then(|| player.visible_lyrics()).flatten();
             let line = document.as_ref().and_then(|document| {
                 dock_seek_lyric(&document.lines, player.lyrics_position_millis(millis))
@@ -1337,7 +1345,8 @@ fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
             // Video frame previews retain their existing placement. A lyric bubble stays
             // inside the progress row, even with both side panels open.
             let anchor = if line.is_some() {
-                let (_, natural, _, _) = lyric.measure(gtk::Orientation::Horizontal, -1);
+                let (_, natural, _, _) = preview.measure(gtk::Orientation::Horizontal, -1);
+                let natural = natural.max(lyric.measure(gtk::Orientation::Horizontal, -1).1);
                 dock_seek_preview_anchor(x, f64::from(stack.width()), f64::from(natural))
             } else {
                 x
@@ -1355,6 +1364,33 @@ fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
             player.dismiss_seek_hover();
         }
     });
+}
+
+/// The volume preview stays over the range center, independent of level and
+/// direction. For the narrow vertical fallback it stays above the range too.
+fn dock_volume_preview_anchor(x: i32, y: i32, width: i32) -> (i32, i32) {
+    (x + width.max(1) / 2, y - 9)
+}
+
+fn dock_volume_percent(value: f64) -> String {
+    format!("{:.0}%", value.clamp(0.0, 1.0) * 100.0)
+}
+
+fn point_volume_preview(scale: &gtk::Scale, preview: &gtk::Popover) {
+    let range = scale.range_rect();
+    let (x, y) = dock_volume_preview_anchor(range.x(), range.y(), range.width());
+    set_dock_popup_point(preview, x, y);
+}
+
+/// Avoid invalidating the native popup geometry when the anchor has not moved.
+fn set_dock_popup_point(popover: &gtk::Popover, x: i32, y: i32) {
+    let rect = gtk::gdk::Rectangle::new(x, y, 1, 1);
+    let (has_anchor, old) = popover.pointing_to();
+    if !has_anchor || (old.x(), old.y(), old.width(), old.height()) !=
+        (rect.x(), rect.y(), rect.width(), rect.height())
+    {
+        popover.set_pointing_to(Some(&rect));
+    }
 }
 
 pub fn build_player_action_controls(
@@ -1448,17 +1484,17 @@ pub fn build_player_action_controls(
     volume_group.append(&volume_slot);
     install_scale_fill_updates(&volume);
     volume_preview.set_parent(&volume);
-    volume_preview.set_offset(0, -4);
+    volume_preview.set_offset(0, 0);
     volume
         .adjustment()
         .bind_property("value", &volume_preview_level, "label")
-        .transform_to(|_, value: f64| Some(format!("{:.0}", value * 100.0)))
+        .transform_to(|_, value: f64| Some(dock_volume_percent(value)))
         .sync_create()
         .build();
     let preview = volume_preview.downgrade();
     volume.connect_value_changed(move |scale| {
-        if let Some(preview) = preview.upgrade() {
-            point_value_bubble_at_slider(scale, &preview);
+        if let Some(preview) = preview.upgrade().filter(|preview| preview.is_visible()) {
+            point_volume_preview(scale, &preview);
         }
     });
     let motion = gtk::EventControllerMotion::new();
@@ -1483,7 +1519,7 @@ pub fn build_player_action_controls(
                     f64::from(point.y()),
                 ));
             }
-            point_value_bubble_at_slider(&volume, &preview);
+            point_volume_preview(&volume, &preview);
             if !preview.is_visible() {
                 preview.popup();
             }
@@ -1494,6 +1530,21 @@ pub fn build_player_action_controls(
     motion.connect_motion(move |_, x, y| show_preview(x, y));
     install_value_bubble_dismissal(&motion, &volume_preview);
     volume_slot.add_controller(motion);
+    // A popup must not survive a layout transition, hidden control or fixed level.
+    let preview = volume_preview.downgrade();
+    volume.connect_unmap(move |_| {
+        if let Some(preview) = preview.upgrade() { preview.popdown(); }
+    });
+    let preview = volume_preview.downgrade();
+    volume.connect_notify_local(Some("orientation"), move |_, _| {
+        if let Some(preview) = preview.upgrade() { preview.popdown(); }
+    });
+    let preview = volume_preview.downgrade();
+    volume.connect_sensitive_notify(move |scale| {
+        if !scale.is_sensitive() {
+            if let Some(preview) = preview.upgrade() { preview.popdown(); }
+        }
+    });
     volume.connect_destroy(move |_| volume_preview.unparent());
     PlayerActionControls {
         root,
@@ -3630,10 +3681,10 @@ impl crate::player::PlayerUi {
     /// Align the floating surface to the allocated playback bar, not to the
     /// center of its toggle. The same anchor policy can serve Queue and Output.
     fn align_dock_instrument(&self, popover: &gtk::Popover, right: bool) {
-        self.align_dock_popup_at(popover, right, 0);
+        self.align_dock_popup_at(popover, Some(right), 0);
     }
 
-    fn align_dock_popup_at(&self, popover: &gtk::Popover, right: bool, offset: i32) {
+    fn align_dock_popup_at(&self, popover: &gtk::Popover, side: Option<bool>, offset: i32) {
         let player = &self.views.player_controls;
         if !player.bar.has_css_class("freequency-desktop-dock") {
             return;
@@ -3646,16 +3697,15 @@ impl crate::player::PlayerUi {
         let width = popover.measure(gtk::Orientation::Horizontal, -1).1.max(
             popover.child().map_or(1, |child| widget_natural_width(&child) + 18),
         );
-        let x = freequency_dock_popup_center(
-            bounds.x().round() as i32, bounds.width().round() as i32, width, right,
+        let x = side.map_or_else(
+            || (bounds.x() + bounds.width() / 2.0).round() as i32,
+            |right| freequency_dock_popup_center(
+                bounds.x().round() as i32, bounds.width().round() as i32, width, right,
+            ),
         );
         // Anchor vertically above the whole surface, including the spectrum.
         let top = player.root.compute_bounds(&parent).map_or(bounds.y(), |root| root.y());
-        let rect = gtk::gdk::Rectangle::new(x, top.round() as i32 - super::dock_layout::GAP - offset, 1, 1);
-        let (has_anchor, old) = popover.pointing_to();
-        if !has_anchor || (old.x(), old.y(), old.width(), old.height()) != (rect.x(), rect.y(), rect.width(), rect.height()) {
-            popover.set_pointing_to(Some(&rect));
-        }
+        set_dock_popup_point(popover, x, top.round() as i32 - super::dock_layout::GAP - offset);
     }
 
     pub(super) fn quad_dock_active(&self) -> bool {
@@ -3672,23 +3722,7 @@ impl crate::player::PlayerUi {
         if !self.dock_extras_active() {
             return;
         }
-        let player = &self.views.player_controls;
-        let Some(parent) = popover.parent() else { return };
-        let Some(bounds) = player.bar.compute_bounds(&parent) else { return };
-        if bounds.width() <= 1.0 {
-            return;
-        }
-        let top = player.root.compute_bounds(&parent).map_or(bounds.y(), |root| root.y());
-        let x = bounds.x() + bounds.width() / 2.0;
-        let rect = gtk::gdk::Rectangle::new(
-            x.round() as i32, top.round() as i32 - super::dock_layout::GAP, 1, 1,
-        );
-        let (has_anchor, old) = popover.pointing_to();
-        if !has_anchor || (old.x(), old.y(), old.width(), old.height()) !=
-            (rect.x(), rect.y(), rect.width(), rect.height())
-        {
-            popover.set_pointing_to(Some(&rect));
-        }
+        self.align_dock_popup_at(popover, None, 0);
     }
 
     fn visible_dock_extras(&self) -> Option<gtk::Popover> {
@@ -3827,6 +3861,9 @@ impl crate::player::PlayerUi {
         }
         if let Some(popover) = self.visible_dock_extras() {
             self.align_dock_extras(&popover);
+            // The relative anchor can stay identical on a height-only resize.
+            // Refresh the viewport budget even in that case.
+            popover.notify("pointing-to");
         }
         let Some(room) = self.quad_dock_room() else { return };
         let player = &self.views.player_controls;
@@ -3924,7 +3961,7 @@ impl crate::player::PlayerUi {
                 } else if let Some(scroller) = aux.child().and_downcast::<gtk::ScrolledWindow>() {
                     Self::set_dock_popup_height(&scroller, height);
                 }
-                self.align_dock_popup_at(&aux, right, offset);
+                self.align_dock_popup_at(&aux, Some(right), offset);
             }
         }
     }
@@ -4410,6 +4447,16 @@ mod tests {
         assert_eq!(super::dock_seek_lyric(&lines, 5_000), Some("Third test line"));
         assert_eq!(super::dock_seek_lyric(&lines, -100), None);
         assert_eq!(super::dock_seek_lyric(&[line("Untimed", None, None)], 8_000), None);
+    }
+
+    #[test]
+    fn freequency_dock_volume_preview_is_centered_and_percent_is_bounded() {
+        assert_eq!(super::dock_volume_preview_anchor(4, 12, 100), (54, 3));
+        assert_eq!(super::dock_volume_preview_anchor(4, 12, 20), (14, 3));
+        assert_eq!(super::dock_volume_preview_anchor(0, 0, 0), (0, -9));
+        for (value, expected) in [(-0.2, "0%"), (0.0, "0%"), (0.42, "42%"), (1.0, "100%"), (1.2, "100%")] {
+            assert_eq!(super::dock_volume_percent(value), expected);
+        }
     }
 
     #[test]

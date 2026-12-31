@@ -120,7 +120,7 @@ fn playback_settings_popover(
     }
     let header_height = equalizer_page.spacing();
     let stack = pages.clone();
-    popover.connect_show(move |popover| {
+    let fit = Rc::new(move |popover: &gtk::Popover| {
         let Some(button) = popover.parent() else {
             return;
         };
@@ -131,16 +131,30 @@ fn playback_settings_popover(
         let frame = natural(popover.upcast_ref()) - natural(stack.upcast_ref());
         let (anchored, anchor) = popover.pointing_to();
         let top = bounds.y() as i32 + if extras && anchored { anchor.y() } else { 0 };
-        let room = (top - frame).max(1);
-        settings_scroller.set_max_content_height(room);
+        let room = (top - frame - if extras { 40 } else { 0 }).max(1);
+        let limit = |scroller: &gtk::ScrolledWindow, height: i32| {
+            if scroller.max_content_height() != height {
+                scroller.set_max_content_height(height);
+            }
+        };
+        limit(&settings_scroller, room);
         if let Some(timer) = timer_scroller.as_ref() {
             // Leave room for the back button and the page margin.
-            timer.set_max_content_height((room - 48).max(1));
+            limit(timer, (room - 48).max(1));
         }
-        equalizer_scroller.set_max_content_height(
+        limit(&equalizer_scroller,
             (room - natural(equalizer_header.upcast_ref()) - header_height).max(1),
         );
     });
+    let on_show = fit.clone();
+    popover.connect_show(move |popover| on_show(popover));
+    if extras {
+        // The dock's coalesced allocation pass owns both anchor and viewport
+        // updates; never create a second resize timer for this menu.
+        popover.connect_notify_local(Some("pointing-to"), move |popover, _| {
+            if popover.is_visible() { fit(popover); }
+        });
+    }
     let owner = window.products.playback.clone();
     let show_state = move |label: &gtk::Label| {
         let view = owner.equalizer_view(String::new());
