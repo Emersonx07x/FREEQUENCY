@@ -763,10 +763,17 @@ impl Drop for EqSubscription {
 impl PlaybackOwner {
     /// Meter-only snapshot for the desktop bar; avoids cloning presets/profiles on each poll.
     pub fn current_meter_peaks(&self) -> Vec<f64> {
+        self.current_meter_snapshot().1
+    }
+
+    /// The route identity and measured peaks must come from the same lock
+    /// acquisition so a retained peak can never be attributed to another output.
+    pub fn current_meter_snapshot(&self) -> (String, Vec<f64>) {
         let state = self.equalizer.lock();
-        state.facts.get(&state.current_output)
+        let peaks = state.facts.get(&state.current_output)
             .map(|facts| facts.peak_db.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        (state.current_output.clone(), peaks)
     }
 }
 #[cfg_attr(feature = "bindings", uniffi::export)]

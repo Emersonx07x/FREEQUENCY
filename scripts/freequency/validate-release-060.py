@@ -924,7 +924,7 @@ assert "meter.connect_unmap(move |_| stop())" in meter
 assert "self.refresh_peak_meter()" in read("crates/ui/src/player/visualizer.rs")
 assert "if was_playing != playing" in read("crates/ui/src/player/mod.rs")
 assert "renderable && state == Some(TransportStatus::Playing)" in meter_bar
-assert "owner.current_meter_peaks()" in meter
+assert "owner.current_meter_snapshot()" in meter
 for package, prefix in (("rufin-core", "freequency_scrobbling_status_"),
                         ("ui", "freequency_cache_"), ("ui", "freequency_peak_meter_")):
     assert f"run_filter {package} {prefix}" in test_runner
@@ -1103,18 +1103,18 @@ assert "fn freequency_dock_special_layouts_keep_zero_margin()" in bottom
 print("PASS: centered desktop dock, independent single seek row, real dock width for timer/format, legacy hosts and dedicated regression filter. Native GTK layout pending.")
 
 # Expansion respects the core width and reuses the existing audio state.
-assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 220" in bottom
-assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = 360" in bottom
+assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 240" in bottom
+assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = FREEQUENCY_DOCK_MONITOR_WIDTH" in bottom
 assert "let width = available_width - 2 * margin - compact_panels.width();" in dock
 assert "requested, remembered, player.dock_prefer_eq.get()" in dock
 assert "player.dock_visible.set(panels);" in dock
-assert dock.index("if panels.equalizer && player.dock_eq_host.child().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
+assert dock.index("if panels.equalizer && player.dock_eq_refresh.borrow().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
 assert "root.append(&dock_monitor);" in bottom and "root.append(&dock_equalizer);" in bottom
 # The monitor heading must not shadow the track label returned to playback code.
 bottom_builder = bottom.split("pub fn build_bottom_player(", 1)[1].split("fn build_now_playing_controls(", 1)[0]
 assert bottom_builder.count("title: track_title,") == 2
-assert 'let monitor_title = gtk::Label::new(Some(&tr(msgid("Audio monitoring"))));' in bottom_builder
+assert 'let monitor_title = gtk::Label::new(Some("dB"));' in bottom_builder
 assert "header.append(&monitor_title);" in bottom_builder
 assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
 assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
@@ -1130,28 +1130,28 @@ assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
 assert "QuickEditor::build(shell, expand, None, &more)" in eq
 assert "configure(&more, shell);" in eq
 assert "let compact = scroller.is_none();" in eq
-assert "scale.set_size_request(-1, 105);" in eq
+assert "scale.set_size_request(-1, if compact { 48 } else { 105 });" in eq
 assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
 suspend = eq.split("fn suspend(&self)", 1)[1].split("fn subscribe", 1)[0]
 assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
 assert "self.refresh_dock_equalizer();" in read("crates/ui/src/player/visualizer.rs")
-assert "self.status.set_visible(!self.compact.get() || !available || !classic);" in eq
+assert "self.status.set_visible(true);" in eq
 assert "EqEdit::Layout" not in eq
 assert "let (compact_panels, expanded) = freequency_dock_presentations(" in dock
-assert "requested.without(compact)" in bottom
+assert "requested.without(compact).union(requested.intersection(remembered_expanded))" in bottom
 assert "header.append(&dock_monitor_expand);" in bottom_builder
 assert bottom_builder.index("header.append(&dock_monitor_expand);") < bottom_builder.index("header.append(&monitor_title);")
 assert "header.append(&close);" in eq
 assert "player.toggle_dock_expansion(equalizer);" in bottom
 assert "fn freequency_dock_instrument_modes_are_independent_and_remembered()" in bottom
 instrument = bottom.split("fn sync_dock_instrument(", 1)[1].split("/// The controls layout", 1)[0]
-for hook in ("slot.remove_overlay(host);", "popover.set_child(Some(host));",
+for hook in ("slot.remove_overlay(host);", "popover.set_child(Some(float_host));",
              "popover.set_child(None::<&gtk::Widget>);", "slot.add_overlay(host);",
              ".autohide(false)", "slot.set_visible(compact);", "popup.take()"):
     assert hook in instrument, hook
 assert "self.update_dock_mode(equalizer, DockInstrumentMode::toggled_expansion);" in bottom
-assert "self.fader_row.set_visible(classic && !self.compact.get());" in eq
-assert "preset_row.set_visible(expanded);" in eq and "footer.set_visible(expanded);" in eq
+assert "self.fader_row.set_visible(classic);" in eq
+assert "preset_row.set_visible(!compact);" in eq and "root.append(&host);" in eq
 assert "self.control_feedback.set_dock_clearance(clearance);" in read("crates/ui/src/shell/shell/layout.rs")
 assert "overlay.height() - self.bottom.get()" in read("crates/ui/src/widgets/feedback.rs")
 assert "fn fit_dock_popovers" in bottom
@@ -2080,7 +2080,7 @@ assert "if controls.progress.value() != value" in bottom
 assert "if controls.progress_stack.visible_child().as_ref() != Some(target)" in bottom
 assert "!super::widget_can_render(&self.views.player_controls.root)" in bottom
 assert "!super::widget_can_render(&player.root)" in dock
-assert "if aux.is_some() {\n                    let width = instrument.measure" in dock
+assert "if show_instrument && aux.is_some() {\n                    let width = instrument.measure" in dock
 assert bottom.count("player.sync_dock_instrument_anchors();") >= 2
 assert "freequency_dock_seek_presentation_preserves_time_width_and_positions" in bottom
 assert "run_filter ui freequency_dock_" in test_runner
@@ -2874,7 +2874,7 @@ for token in ("const DOCK_PRESET_ORDER", "fn shortcut_indices(", "fn shortcut_se
               '"preset-selected", chosen && view.enabled',
               '"preset-bypassed", chosen && !view.enabled',
               "owner.select_equalizer_preset(output, preset).await",
-              "self.fader_row.set_visible(classic && !self.compact.get());",
+              "self.fader_row.set_visible(classic);",
               "self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);"):
     assert token in eq, token
 assert "shortcut_indices(7, Some(6), 102)" in eq
@@ -2884,3 +2884,29 @@ for name in ("treble", "vocal", "rock", "pop", "more"):
 for msg in ("EQ", "More presets", "Restore original preset"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: CP02-B1 compact preset shortcut projection, adaptive overflow, bypass styling, original preset restoration and real profile identity; native validation pending.")
+
+# CP02-B2 replaces the mutually-exclusive presentation with complementary
+# projections. Verify geometry, one analysis owner and the native migration
+# hooks without pretending that a source check is live GTK validation.
+for token in (
+    "requested.without(compact).union(requested.intersection(remembered_expanded))",
+    "let float_compact = expanded && !compact;",
+    "player.dock_detail_requested.set(panels.intersection(remembered));",
+    "player.dock_details[1].append(&detail);",
+    "body.append(host);", "slot.add_overlay(host);",
+    "host.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Never);",
+    'instrument.add_css_class("freequency-dock-space-suspended");',
+    "let required = super::dock_layout::FRAME + detail_min + compact_min",
+    "fn place_dock_spectrum(", "target.append(spectrum);", "target.prepend(spectrum);",
+    "struct DockPeakHold", "fn freequency_dock_peak_hold_uses_real_channels_and_resets_on_route_change()",
+    "owner.current_meter_snapshot()", "readout.borrow_mut().sample(output, &peaks)",
+    "clear_hold.borrow_mut().reset();",
+):
+    assert token in bottom, token
+assert "content.append(&detail_title);" in eq and "root.append(&host);" in eq
+assert "let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more);" in eq
+assert "fn freequency_dock_dual_level_budget_keeps_compact_in_short_windows()" in quad_layout
+for msg in ("Current peak", "Held peak", "Reset peaks", "CLIP",
+            "Peak reached 0 dBFS; not a true-peak measurement"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: CP02-B2 complementary instruments, shared spectrum relocation, symmetric allocation, retained real channel peaks and non-scrolling detail budget; Windows layout and playback tests pending.")

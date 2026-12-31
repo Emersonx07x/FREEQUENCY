@@ -35,7 +35,7 @@ assert 'FREEQUENCY-0.6.0-setup.exe' in read('.github/workflows/freequency-window
 assert '7_680' in read('crates/rufin-core/src/settings/layout.rs')
 assert 'FREEQUENCY_UPDATES_ENABLED: bool = false' in read('crates/rufin-core/src/release_update.rs')
 assert 'subscribe_equalizer' in read('crates/ui/src/player/bottom.rs')
-assert 'current_meter_peaks' in read('crates/ui/src/player/bottom.rs')
+assert 'current_meter_snapshot' in read('crates/ui/src/player/bottom.rs')
 assert 'current_meter_peaks' in read('crates/rufin-core/src/playback/equalizer.rs')
 assert 'InMemoryRandomAccessStream' in read('crates/desktop-integration/src/media_controls.rs')
 assert 'identity_actions' in read('crates/ui/src/player/bottom.rs')

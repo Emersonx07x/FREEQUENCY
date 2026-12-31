@@ -236,7 +236,7 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
 pub(super) fn dock_editor(
     shell: &Rc<Shell>,
     expand: gtk::Button,
-) -> (gtk::Box, Rc<dyn Fn()>, Rc<dyn Fn(bool)>) {
+) -> (gtk::Box, Rc<dyn Fn()>, gtk::Box) {
     let more = gtk::MenuButton::builder()
         .icon_name("rufin-applications-system-symbolic")
         .tooltip_text(tr("Advanced"))
@@ -244,8 +244,8 @@ pub(super) fn dock_editor(
         .build();
     more.update_property(&[gtk::accessible::Property::Label(&tr("Advanced"))]);
     configure(&more, shell);
-    let (root, _, refresh, presentation) = QuickEditor::build(shell, expand, None, &more);
-    (root, refresh, presentation)
+    let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more);
+    (root, refresh, detail)
 }
 
 struct Fader {
@@ -256,7 +256,6 @@ struct Fader {
 
 struct QuickEditor {
     owner: Arc<PlaybackOwner>,
-    compact: Cell<bool>,
     dock: bool,
     runtime: tokio::runtime::Handle,
     feedback: Rc<crate::widgets::feedback::ControlFeedbackState>,
@@ -301,7 +300,7 @@ impl QuickEditor {
         close: gtk::Button,
         scroller: Option<&gtk::ScrolledWindow>,
         advanced: &impl IsA<gtk::Widget>,
-    ) -> (gtk::Box, gtk::Box, Rc<dyn Fn()>, Rc<dyn Fn(bool)>) {
+    ) -> (gtk::Box, gtk::Box, Rc<dyn Fn()>, gtk::Box) {
         let compact = scroller.is_none();
         let root = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
         root.add_css_class("freequency-quick-eq");
@@ -325,17 +324,21 @@ impl QuickEditor {
         enabled.set_tooltip_text(Some(&tr("Equalizer")));
         enabled.update_property(&[gtk::accessible::Property::Label(&tr("Equalizer"))]);
         header.append(&enabled);
-        if compact {
-            header.append(advanced);
-        }
         header.append(&close);
         root.append(&header);
-        let content = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
+        // The detail surface is not a second editor. All controls below and
+        // the compact shortcuts share this QuickEditor and its subscription.
+        let content = gtk::Box::new(gtk::Orientation::Vertical, if compact { 4 } else { 8 });
         if let Some(scroller) = scroller {
             scroller.set_child(Some(&content));
             root.append(scroller);
         } else {
-            root.append(&content);
+            content.set_vexpand(true);
+            content.add_css_class("freequency-quick-eq");
+            content.add_css_class("freequency-dock-eq-detail");
+            let detail_title = gtk::Label::new(Some(&tr("Equalizer")));
+            detail_title.add_css_class("heading");
+            content.append(&detail_title);
         }
 
         let preset_row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
@@ -356,12 +359,13 @@ impl QuickEditor {
         let shortcuts = compact.then(PresetShortcuts::new);
         let shortcut_host = shortcuts.as_ref().map(|shortcuts| {
             let host = crate::widgets::layout::width_allocation_owner(&shortcuts.row, |_| {});
-            content.append(&host);
+            root.append(&host);
             host
         });
 
         let fader_row = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         fader_row.set_homogeneous(true);
+        fader_row.set_vexpand(true);
         fader_row.add_css_class("freequency-quick-eq-bands");
         let mut faders = Vec::with_capacity(BAND_COUNT);
         for index in 0..BAND_COUNT {
@@ -372,7 +376,7 @@ impl QuickEditor {
             scale.set_inverted(true);
             scale.set_draw_value(false);
             scale.set_round_digits(1);
-            scale.set_size_request(-1, 105);
+            scale.set_size_request(-1, if compact { 48 } else { 105 });
             scale.set_vexpand(true);
             scale.set_hexpand(true);
             scale.add_css_class("quick-eq-scale");
@@ -381,7 +385,8 @@ impl QuickEditor {
             scale.add_mark(0.0, gtk::PositionType::Left, (index == 0 && !compact).then_some("0"));
             let frequency = gtk::Label::new(None);
             frequency.add_css_class("quick-eq-frequency");
-            value.set_visible(!compact);
+            value.set_visible(true);
+            column.set_vexpand(true);
             column.append(&value);
             column.append(&scale);
             column.append(&frequency);
@@ -398,7 +403,7 @@ impl QuickEditor {
         let gain = gtk::Label::new(None);
         gain.set_xalign(0.0);
         gain.add_css_class("dim-label");
-        gain.set_visible(!compact);
+        gain.set_visible(true);
         content.append(&gain);
         let error = gtk::Label::new(None);
         error.set_wrap(true);
@@ -416,19 +421,15 @@ impl QuickEditor {
         restore_preset.update_property(&[gtk::accessible::Property::Label(&restore_label)]);
         restore_preset.set_visible(false);
         footer.append(&restore_preset);
-        if !compact {
-            advanced.set_hexpand(true);
-            advanced.set_halign(gtk::Align::End);
-            footer.append(advanced);
-        }
-        footer.set_visible(!compact);
+        advanced.set_hexpand(true);
+        advanced.set_halign(gtk::Align::End);
+        footer.append(advanced);
         content.append(&footer);
 
         let owner = shell.products.playback.clone();
         let view = owner.equalizer_view(String::new());
         let editor = Rc::new(Self {
             owner,
-            compact: Cell::new(compact),
             dock: compact,
             runtime: shell.products.runtime.clone(),
             feedback: shell.player_ui.control_feedback.clone(),
@@ -483,43 +484,9 @@ impl QuickEditor {
                 editor.suspend();
             }
         });
-        // Same widget, faders and owner subscription in both dock modes.
-        // Commit/suspend still belongs to the root's map/unmap lifecycle.
-        let weak = Rc::downgrade(&editor);
-        let weak_root = root.downgrade();
-        let weak_preset = preset_row.downgrade();
-        let weak_footer = footer.downgrade();
-        let weak_title = title.downgrade();
-        let weak_shortcuts = shortcut_host.as_ref().map(|host| host.downgrade());
-        let presentation: Rc<dyn Fn(bool)> = Rc::new(move |expanded| {
-            let (Some(editor), Some(root), Some(preset_row), Some(footer)) =
-                (weak.upgrade(), weak_root.upgrade(), weak_preset.upgrade(), weak_footer.upgrade())
-            else { return };
-            if !editor.dock || editor.compact.replace(!expanded) == !expanded {
-                return;
-            }
-            if expanded {
-                root.add_css_class("freequency-dock-instrument-expanded");
-            } else {
-                root.remove_css_class("freequency-dock-instrument-expanded");
-            }
-            root.set_spacing(if expanded { 8 } else { 2 });
-            preset_row.set_visible(expanded);
-            footer.set_visible(expanded);
-            if let Some(title) = weak_title.upgrade() {
-                title.set_text(&tr(if expanded { "Equalizer" } else { "EQ" }));
-            }
-            if let Some(host) = weak_shortcuts.as_ref().and_then(|host| host.upgrade()) {
-                host.set_visible(!expanded);
-            }
-            for fader in &editor.faders {
-                fader.value.set_visible(expanded);
-            }
-            editor.refresh(editor.owner.equalizer_view(String::new()));
-        });
         // The root owns the UI projection; every signal callback refers to it weakly.
         let _ = root.add_weak_ref_notify_local(move || drop(editor));
-        (root, header, refresh, presentation)
+        (root, header, refresh, content)
     }
 
     fn suspend(&self) {
@@ -856,7 +823,7 @@ impl QuickEditor {
         self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);
         self.restore_preset.set_sensitive(editable);
         self.refresh_shortcuts(&view);
-        self.fader_row.set_visible(classic && !self.compact.get());
+        self.fader_row.set_visible(classic);
         if classic {
             for (fader, band) in self.faders.iter().zip(&view.profile.bands) {
                 let frequency = band.frequency_hz;
@@ -880,8 +847,13 @@ impl QuickEditor {
             format!("{}: −24 / +12", tr("Gain · dB"))
         };
         self.status.set_text(&status);
-        self.status.set_visible(!self.compact.get() || !available || !classic);
-        self.gain.set_visible(!self.compact.get() && available);
+        if self.dock {
+            let title = if available && classic { tr("Equalizer") } else { status.clone() };
+            self.enabled.set_tooltip_text(Some(&title));
+            self.enabled.update_property(&[gtk::accessible::Property::Description(&title)]);
+        }
+        self.status.set_visible(true);
+        self.gain.set_visible(available);
         self.gain.set_text(&format!("{}: {:+.1} dB", tr("Output gain"),
             if view.enabled { view.preamp_db } else { 0.0 }));
         self.error.set_visible(view.error.is_some());

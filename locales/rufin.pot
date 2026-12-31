@@ -8749,3 +8749,21 @@ msgstr ""
 
 msgid "Restore original preset"
 msgstr ""
+
+msgid "Current peak"
+msgstr ""
+
+msgid "Held peak"
+msgstr ""
+
+msgid "Reset peaks"
+msgstr ""
+
+msgid "CLIP"
+msgstr ""
+
+msgid "Peak reached 0 dBFS; not a true-peak measurement"
+msgstr ""
+
+msgid "Expanded view returns when space is available"
+msgstr ""

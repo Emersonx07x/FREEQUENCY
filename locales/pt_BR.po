@@ -9239,3 +9239,21 @@ msgstr "Mais presets"
 
 msgid "Restore original preset"
 msgstr "Restaurar preset original"
+
+msgid "Current peak"
+msgstr "Pico atual"
+
+msgid "Held peak"
+msgstr "Pico retido"
+
+msgid "Reset peaks"
+msgstr "Zerar picos"
+
+msgid "CLIP"
+msgstr "CLIP"
+
+msgid "Peak reached 0 dBFS; not a true-peak measurement"
+msgstr "Pico atingiu 0 dBFS; não é uma medição de pico verdadeiro"
+
+msgid "Expanded view returns when space is available"
+msgstr "A visualização expandida retorna quando houver espaço"

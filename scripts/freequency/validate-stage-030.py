@@ -122,8 +122,8 @@ assert "present_local_output_popover(button, &app)" in bar
 assert "player.local_output_button.set_visible(!popover)" in bar
 assert "BOTTOM_PLAYER_ACTION_BUTTON_SIZE * 6" in bar
 assert "FREEQUENCY_FLOATING_PLAYER_MARGIN: i32 = 14" in bar
-assert '[("L", &left, &left_value), ("R", &right, &right_value)]' in bar
-assert "owner.current_meter_peaks()" in bar
+assert '[("L", &left), ("R", &right)]' in bar
+assert "owner.current_meter_snapshot()" in bar
 assert 'popover.set_position(gtk::PositionType::Top)' in outputs
 assert "playback_output_options(discovered)" in outputs
 assert 'tr("Unavailable output"), false' in outputs

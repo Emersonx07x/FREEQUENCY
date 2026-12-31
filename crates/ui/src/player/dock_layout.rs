@@ -23,13 +23,37 @@ impl Column {
 /// Reduce the instrument to its usable minimum before sacrificing the
 /// auxiliary. If both cannot be used, leave the instrument alone; callers
 /// opening a new auxiliary may instead explicitly close the instrument.
-pub(super) fn column(room: i32, instrument: bool, auxiliary: bool, right: bool) -> Column {
+pub(super) fn column(room: i32, instrument: bool, auxiliary: bool, _right: bool) -> Column {
+    allocate_column(room, instrument.then_some((284, 220)), auxiliary)
+}
+
+/// Budget of the complementary detail, including its frame and a compact
+/// projection only when it must float. Below this budget retain the request
+/// without putting inaccessible sliders behind a scrollbar.
+pub(super) fn detail_budget(room: i32, floating_compact: bool, requested: bool, _right: bool) -> bool {
+    requested && room >= 220 + if floating_compact { 104 } else { 0 }
+}
+
+/// When width is scarce the same compact controls float below the detail.
+/// The short-window fallback still exposes those controls and the arrows.
+pub(super) fn projection_column(
+    room: i32, floating_compact: bool, detail: bool, auxiliary: bool, right: bool,
+) -> Column {
+    let detail = detail_budget(room, floating_compact, detail, right);
+    let sizes = match (floating_compact, detail) {
+        (true, true) => Some((388, 324)),
+        (true, false) => Some((128, 104)),
+        (false, true) => return column(room, true, auxiliary, right),
+        (false, false) => return column(room, false, auxiliary, right),
+    };
+    allocate_column(room, sizes, auxiliary)
+}
+
+fn allocate_column(room: i32, sizes: Option<(i32, i32)>, auxiliary: bool) -> Column {
     let room = room.max(0);
-    let (preferred, minimum) = if right { (260 + FRAME, 160 + FRAME) }
-        else { (150 + FRAME, 100 + FRAME) };
-    if !instrument {
+    let Some((preferred, minimum)) = sizes else {
         return Column { instrument: 0, auxiliary: if auxiliary { room.min(AUX_PREFERRED) } else { 0 } };
-    }
+    };
     if !auxiliary || room < minimum + GAP + AUX_MINIMUM {
         return Column { instrument: room.min(preferred), auxiliary: 0 };
     }
@@ -67,14 +91,38 @@ mod tests {
     }
 
     #[test]
+    fn freequency_dock_dual_level_budget_keeps_compact_in_short_windows() {
+        for room in 0..=2160 {
+            for floating in [false, true] {
+                for requested in [false, true] {
+                    for auxiliary in [false, true] {
+                        let p = projection_column(room, floating, requested, auxiliary, true);
+                        assert!(p.instrument + p.auxiliary <= room);
+                        assert_eq!(p, projection_column(room, floating, requested, auxiliary, false));
+                        if !floating && !detail_budget(room, false, requested, true) {
+                            assert_eq!(p.instrument, 0);
+                        }
+                        if floating && detail_budget(room, true, requested, true) {
+                            assert!(p.instrument >= 324);
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(projection_column(900, true, true, false, true).instrument, 388);
+        assert_eq!(projection_column(200, true, true, false, true).instrument, 128);
+        assert_eq!(projection_column(200, false, true, false, true).instrument, 0);
+    }
+
+    #[test]
     fn freequency_dock_quad_full_and_short_desktops() {
         let left = column(900, true, true, false);
         let right = column(900, true, true, true);
-        assert_eq!(left, Column { instrument: 174, auxiliary: 480 });
+        assert_eq!(left, Column { instrument: 284, auxiliary: 480 });
         assert_eq!(right, Column { instrument: 284, auxiliary: 480 });
         assert_eq!(column(360, true, true, true).auxiliary, 0);
         assert_eq!(column(360, false, true, true).auxiliary, 360);
-        assert_eq!(column(400, true, true, true), Column { instrument: 212, auxiliary: 180 });
+        assert_eq!(column(400, true, true, true), Column { instrument: 284, auxiliary: 0 });
         assert_eq!(column(0, true, true, true), Column::default());
     }
 }

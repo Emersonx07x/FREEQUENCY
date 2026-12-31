@@ -5605,3 +5605,22 @@ label.freequency-radio-status.on-air {
   border-color: color-mix(in srgb, var(--accent-color) 50%, transparent);
   background: transparent;
 }
+
+/* Compact and detail surfaces share the theme and keep a single fixed-height bar. */
+.freequency-dock-eq-detail,
+.freequency-dock-monitor-detail {
+  padding: 6px;
+}
+.freequency-dock-eq-detail .quick-eq-frequency,
+.freequency-dock-eq-detail .quick-eq-value {
+  font-size: 9pt;
+}
+.freequency-meter-channel-card {
+  border: 1px solid var(--shell-separator-color);
+  border-radius: 8px;
+  padding: 5px;
+}
+.freequency-meter-number {
+  font-weight: bold;
+  font-family: monospace;
+}
