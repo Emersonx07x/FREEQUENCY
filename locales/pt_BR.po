@@ -9329,3 +9329,6 @@ msgstr "Isso remove a faixa atual e interrompe a reprodução."
 
 msgid "No other tracks to clear"
 msgstr "Não há outras faixas para limpar"
+
+msgid "Applying audio output…"
+msgstr "Aplicando saída de áudio…"

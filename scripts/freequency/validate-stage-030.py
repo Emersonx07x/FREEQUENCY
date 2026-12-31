@@ -471,7 +471,7 @@ assert "output_projection_matches(&player.controls, id)" in outputs
 assert "stream.held_format.as_ref()?" in outputs
 assert "presentation::output_check(Some(current))" in outputs
 assert 'tr("Output format not reported")' in outputs
-assert "follow_while_mapped(row" in outputs
+assert "follow_while_mapped(&content" in outputs
 assert "old_output_projection_does_not_label_a_new_device" in outputs
 presentation = read("crates/rufin-core/src/settings/presentation.rs")
 assert "held_output_format_uses_negotiated_valid_bits_and_rate" in presentation

@@ -3736,9 +3736,7 @@ impl crate::player::PlayerUi {
         popover.set_has_arrow(false);
         popover.add_css_class("freequency-dock-instrument-popover");
         player.dock_aux_popovers[index].replace(Some(popover.downgrade()));
-        if right {
-            set_active(&player.local_output_button, true);
-        }
+        // Hardware output styling follows its map/unmap lifecycle.
         let weak = Rc::downgrade(self);
         let forget = move |popover: &gtk::Popover| {
             if popover.has_css_class("freequency-dock-dialog-suspended") { return; }
@@ -3921,7 +3919,9 @@ impl crate::player::PlayerUi {
                     self.close_dock_aux(right);
                     continue;
                 }
-                if let Some(scroller) = aux.child().and_downcast::<gtk::ScrolledWindow>() {
+                if aux.has_css_class("freequency-local-output-popover") {
+                    super::outputs::fit_local_output_popover(&aux, height);
+                } else if let Some(scroller) = aux.child().and_downcast::<gtk::ScrolledWindow>() {
                     Self::set_dock_popup_height(&scroller, height);
                 }
                 self.align_dock_popup_at(&aux, right, offset);
@@ -3933,11 +3933,12 @@ impl crate::player::PlayerUi {
     /// sidebar, window, content and toggle events into a single idle.
     pub(crate) fn sync_dock_instrument_anchors(&self) {
         let player = &self.views.player_controls;
-        if !self.quad_dock_active()
-            || !super::widget_can_render(&player.root)
-            || (player.dock_popovers.iter().all(|popup| popup.borrow().is_none())
-                && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none()
-                && self.visible_dock_extras().is_none())
+        let legacy_output = !self.quad_dock_active() && self.controls.local_output_picker.borrow().is_some();
+        if !super::widget_can_render(&player.root)
+            || (!legacy_output && (!self.quad_dock_active()
+                || (player.dock_popovers.iter().all(|popup| popup.borrow().is_none())
+                    && self.dock_aux_popover(false).is_none() && self.dock_aux_popover(true).is_none()
+                    && self.visible_dock_extras().is_none())))
             || player.dock_reflow_queued.replace(true)
         {
             return;
@@ -3950,6 +3951,7 @@ impl crate::player::PlayerUi {
         glib::idle_add_local_once(move || {
             if let Some(player) = weak.upgrade() {
                 player.views.player_controls.dock_reflow_queued.set(false);
+                super::outputs::fit_legacy_local_output(&player);
                 player.reflow_dock_popovers();
             }
         });

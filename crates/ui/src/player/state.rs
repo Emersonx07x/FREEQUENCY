@@ -26,6 +26,7 @@ pub struct PlaybackState {
     /// The output being set up or checked, for its dialog.
     pub output_setup: tokio::sync::watch::Sender<Option<playback::OutputSetupView>>,
     pub audio_output_refreshed_at: Cell<Option<Instant>>,
+    pub(super) local_output_picker: RefCell<Option<std::rc::Rc<super::outputs::LocalOutputPicker>>>,
     pub remote_output_options: RefCell<Vec<RemoteOutput>>,
 }
 

@@ -8839,3 +8839,6 @@ msgstr ""
 
 msgid "No other tracks to clear"
 msgstr ""
+
+msgid "Applying audio output…"
+msgstr ""

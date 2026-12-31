@@ -550,7 +550,7 @@ assert 'crate::player::outputs::local_output_options(' in tray_lifecycle
 assert 'crate::player::outputs::select_tray_audio_output(&shell, id)' in tray_lifecycle
 assert 'tray_output_allowed(' in tray_outputs
 assert 'is_physical_output(output) && id.is_none_or' in tray_outputs
-assert 'discovered.iter().any(|output| output.id == id)' in tray_outputs
+assert 'discovered.iter().any(|device| device.id == id)' in tray_outputs
 assert 'update_playback_settings(|settings| settings.audio_output = id)' in tray_outputs
 assert 'shell.refresh_tray_audio_outputs();' in tray_outputs
 assert 'previous.playback.audio_output != current.playback.audio_output' in read("crates/ui/src/shell/shell/navigation.rs")
@@ -1743,8 +1743,8 @@ assert ".autohide(!quad)" in right_panel
 quad_outputs = read("crates/ui/src/player/outputs.rs")
 for token in (
     "player.register_dock_aux(&popover, true)",
-    "player.close_dock_aux(true)",
-    "host.set_child(Some(&content))",
+    "existing.popdown()",
+    "dock_aux_host(&content)",
     "shell.player_ui.sync_dock_instrument_anchors()",
     "popover.set_autohide(!quad)",
 ):
@@ -3046,3 +3046,21 @@ for label in ("Clear queue?", "Clear room queue?", "Clear and stop", "Queue chan
               "Allow clearing the current song", "Offer Clear and stop as a separate confirmation option"):
     assert pt[(None, label)][1], label
 print("PASS: CP02-C2 shared clear confirmation, explicit stop opt-in, stale target guard and queue suspension; native validation pending.")
+
+
+# CP02-C3 — physical audio picker retains its own presentation and live list.
+for token in (
+    "struct LocalOutputPicker", "local_output_picker", "local_output_mark(",
+    "output_projection_matches(controls, id)", "LocalOutputMark::Pending",
+    "LocalOutputMark::Unavailable", "local_output_allowed(",
+    "rendered.borrow()", "if rebuild", "row.connect_activated",
+    "timeout_future(AUDIO_OUTPUT_REFRESH_INTERVAL)", "task.abort()",
+    "fit_local_output_popover", "fit_legacy_local_output",
+    "popover.connect_map", "popover.connect_unmap",
+):
+    assert token in tray_outputs, token
+assert 'super::outputs::fit_local_output_popover(&aux, height)' in bottom
+assert 'super::outputs::fit_legacy_local_output(&player)' in bottom
+assert 'run_filter ui freequency_local_output_' in test_runner
+assert pt[(None, "Applying audio output…")][1]
+print("PASS: CP02-C3 live physical output picker, projection-confirmed highlight, stale device guard, bounded mapped discovery and adaptive list height (source checks only).")

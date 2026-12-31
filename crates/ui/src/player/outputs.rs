@@ -361,30 +361,6 @@ fn local_output_signal(shell: &Shell, id: Option<&str>) -> Option<String> {
     presentation::output_check(Some(current))
 }
 
-fn bind_local_output_signal(shell: &Rc<Shell>, row: &adw::ActionRow, id: Option<String>) {
-    let refresh = {
-        let shell = Rc::downgrade(shell);
-        let row = row.downgrade();
-        move || {
-            let (Some(shell), Some(row)) = (shell.upgrade(), row.upgrade()) else { return };
-            let subtitle = if is_physical_output(&shell.products.playback.playback_output())
-                && shell.settings.current.borrow().playback.audio_output.as_deref() == id.as_deref()
-            {
-                local_output_signal(&shell, id.as_deref())
-                    .unwrap_or_else(|| tr("Output format not reported"))
-            } else {
-                String::new()
-            };
-            row.set_subtitle(&gtk::glib::markup_escape_text(&subtitle));
-        }
-    };
-    refresh();
-    let checked = shell.player_ui.controls.output_check.subscribe();
-    let checked_refresh = refresh.clone();
-    follow_while_mapped(row, move || checked.clone(), move |_| checked_refresh());
-    shell.settings.refresh_while_mapped(row, move |_| refresh());
-}
-
 pub(crate) fn update_local_output_button(shell: &Shell) {
     let button = &shell.player_ui.views.player_controls.local_output_button;
     let local = is_physical_output(&shell.products.playback.playback_output());
@@ -396,8 +372,15 @@ pub(crate) fn update_local_output_button(shell: &Shell) {
         button.set_icon_name(icon);
     }
     button.set_sensitive(local);
-    if !local {
-        shell.player_ui.close_dock_aux(true);
+    let picker = shell.player_ui.controls.local_output_picker.borrow().clone();
+    if let Some(picker) = picker {
+        if let Some(popover) = picker.popover.upgrade() {
+            if local && popover.is_mapped() {
+                picker.refresh(shell);
+            } else if !local {
+                popover.popdown();
+            }
+        }
     }
     let tooltip = if local {
         let mut title = format!("{} · {}", tr("Audio output"), name.unwrap_or(""));
@@ -413,175 +396,340 @@ pub(crate) fn update_local_output_button(shell: &Shell) {
     if button.tooltip_text().as_deref() != Some(tooltip.as_str()) {
         button.set_tooltip_text(Some(&tooltip));
     }
-    // The selected physical output is already represented by the icon and
-    // tooltip. Pressed styling belongs exclusively to the open popup.
+    // Pressed styling belongs exclusively to the mapped popup, not the device.
+    let open = shell.player_ui.controls.local_output_picker.borrow().as_ref()
+        .and_then(|picker| picker.popover.upgrade())
+        .is_some_and(|popover| popover.is_mapped());
+    if button.has_css_class("active-toggle") != (local && open) { set_active(button, local && open); }
 }
 
-fn local_output_content(shell: &Rc<Shell>, popover: &gtk::Popover) -> gtk::Box {
-    let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    content.set_width_request(300);
-    let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    header.append(&gtk::Image::from_icon_name("rufin-audio-x-generic-symbolic"));
-    let title = gtk::Label::new(Some(&tr("Audio output")));
-    title.set_xalign(0.0);
-    title.set_hexpand(true);
-    title.add_css_class("heading");
-    header.append(&title);
-    let close = gtk::Button::builder().icon_name("rufin-window-close-symbolic").build();
-    close.add_css_class("flat");
-    close.set_tooltip_text(Some(&tr("Close")));
-    let weak_popover = popover.downgrade();
-    close.connect_clicked(move |_| {
-        if let Some(popover) = weak_popover.upgrade() {
-            popover.popdown();
-        }
-    });
-    header.append(&close);
-    content.append(&header);
-    content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+type LocalOutputChoice = (Option<String>, String, bool);
 
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    list.add_css_class("boxed-list");
-    let selected_id = shell.settings.current.borrow().playback.audio_output.clone();
-    let choices = local_output_options(&shell.player_ui.controls.audio_outputs.borrow(), selected_id.as_deref());
-    for (id, name, available) in choices {
-        let active = id == selected_id;
-        let row = adw::ActionRow::builder()
-            .title(gtk::glib::markup_escape_text(&name))
-            .activatable(available)
-            .sensitive(available)
+struct LocalOutputRow {
+    choice: LocalOutputChoice,
+    row: adw::ActionRow,
+    check: gtk::Image,
+    rendered: RefCell<Option<(LocalOutputMark, String)>>,
+}
+
+/// One live list for this presentation. Keep its rows and scroll position on
+/// selection/transport updates; rebuild only when the device inventory changes.
+pub(super) struct LocalOutputPicker {
+    popover: gtk::glib::WeakRef<gtk::Popover>,
+    list: gtk::ListBox,
+    scroller: gtk::ScrolledWindow,
+    rows: RefCell<Vec<LocalOutputRow>>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum LocalOutputMark { None, Confirmed, Pending, Unavailable }
+
+fn local_output_mark(
+    id: Option<&str>, available: bool, requested: Option<&str>,
+    projected: Option<&playback::ControlsView>,
+) -> LocalOutputMark {
+    if available && projected.is_some_and(|controls| output_projection_matches(controls, id)) {
+        LocalOutputMark::Confirmed
+    } else if id == requested {
+        if available { LocalOutputMark::Pending } else { LocalOutputMark::Unavailable }
+    } else {
+        LocalOutputMark::None
+    }
+}
+
+fn local_output_allowed(output: &PlaybackOutput, discovered: &[AudioOutput], id: Option<&str>) -> bool {
+    is_physical_output(output) && id.is_none_or(|id| {
+        !id.is_empty() && discovered.iter().any(|device| device.id == id)
+    })
+}
+
+impl LocalOutputPicker {
+    fn new(shell: &Rc<Shell>, popover: &gtk::Popover) -> (Rc<Self>, gtk::Box) {
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let width = shell.chrome.window.width();
+        content.set_width_request(if width > 0 { (width - 32).clamp(1, 300) } else { 300 });
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        header.append(&gtk::Image::from_icon_name("rufin-audio-x-generic-symbolic"));
+        let title = gtk::Label::new(Some(&tr("Audio output")));
+        title.set_xalign(0.0);
+        title.set_hexpand(true);
+        title.add_css_class("heading");
+        header.append(&title);
+        let close = gtk::Button::builder().icon_name("rufin-window-close-symbolic").build();
+        close.add_css_class("flat");
+        close.set_tooltip_text(Some(&tr("Close")));
+        close.update_property(&[gtk::accessible::Property::Label(&tr("Close"))]);
+        let weak_popover = popover.downgrade();
+        close.connect_clicked(move |_| {
+            if let Some(popover) = weak_popover.upgrade() { popover.popdown(); }
+        });
+        header.append(&close);
+        content.append(&header);
+        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        let list = gtk::ListBox::new();
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.add_css_class("boxed-list");
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .max_content_height(320)
+            .propagate_natural_height(true)
             .build();
-        row.add_css_class("playback-output-row");
-        row.set_tooltip_text(Some(&name));
-        row.add_prefix(&gtk::Image::from_icon_name(local_output_icon(id.as_ref().map(|_| name.as_str()))));
-        if active {
-            row.add_css_class("selected-output");
-            row.add_suffix(&gtk::Image::from_icon_name("rufin-object-select-symbolic"));
-            if available {
-                bind_local_output_signal(shell, &row, id.clone());
+        scroller.set_child(Some(&list));
+        content.append(&scroller);
+        let picker = Rc::new(Self {
+            popover: popover.downgrade(), list, scroller,
+            rows: RefCell::new(Vec::new()),
+        });
+        picker.refresh(shell);
+        (picker, content)
+    }
+
+    fn refresh(&self, shell: &Shell) {
+        let requested = shell.settings.current.borrow().playback.audio_output.clone();
+        let mut choices = local_output_options(&shell.player_ui.controls.audio_outputs.borrow(), requested.as_deref());
+        // Keep a disconnected device's known name for this open session.
+        {
+            let rows = self.rows.borrow();
+            for choice in &mut choices {
+                if !choice.2 && let Some(previous) = rows.iter().find(|row| row.choice.0 == choice.0) {
+                    choice.1 = previous.choice.1.clone();
+                }
             }
         }
-        let weak_shell = Rc::downgrade(shell);
-        let weak_popover = popover.downgrade();
-        row.connect_activated(move |_| {
-            let Some(shell) = weak_shell.upgrade() else { return };
-            if !available || !is_physical_output(&shell.products.playback.playback_output()) {
-                if let Some(popover) = weak_popover.upgrade() {
-                    popover.popdown();
+        let rebuild = !self.rows.borrow().iter().map(|row| &row.choice).eq(choices.iter());
+        if rebuild {
+            let adjustment = self.scroller.vadjustment();
+            let scroll = adjustment.value();
+            let focus = self.rows.borrow().iter().find(|row| row.row.has_focus())
+                .map(|row| row.choice.0.clone());
+            while let Some(child) = self.list.first_child() { self.list.remove(&child); }
+            let mut rows = Vec::new();
+            for choice in choices {
+                let (id, name, available) = &choice;
+                let row = adw::ActionRow::builder()
+                    .title(gtk::glib::markup_escape_text(name))
+                    .title_lines(1).subtitle_lines(1)
+                    .activatable(*available).sensitive(*available)
+                    .build();
+                row.add_css_class("playback-output-row");
+                row.add_prefix(&gtk::Image::from_icon_name(local_output_icon(id.as_ref().map(|_| name.as_str()))));
+                let check = gtk::Image::from_icon_name("rufin-object-select-symbolic");
+                check.set_opacity(0.0);
+                row.add_suffix(&check);
+                let weak_shell = shell.player_ui.shell().map(|shell| Rc::downgrade(&shell));
+                let weak_popover = self.popover.clone();
+                let id = id.clone();
+                row.connect_activated(move |_| {
+                    let Some(shell) = weak_shell.as_ref().and_then(|weak| weak.upgrade()) else { return };
+                    let Some(popover) = weak_popover.upgrade().filter(|popover| popover.is_mapped()) else { return };
+                    let current = shell.player_ui.controls.local_output_picker.borrow().as_ref()
+                        .and_then(|picker| picker.popover.upgrade());
+                    if current.as_ref() != Some(&popover) { return; }
+                    if !local_output_allowed(&shell.products.playback.playback_output(),
+                        &shell.player_ui.controls.audio_outputs.borrow(), id.as_deref())
+                    {
+                        shell.control_feedback.show_feedback_toast(tr("Unavailable output"));
+                        request_audio_output_refresh(&shell);
+                        return;
+                    }
+                    // Do not dismiss the list: the confirmed projection updates the check.
+                    shell.player_ui.update_playback_settings(|settings| settings.audio_output = id.clone());
+                    update_local_output_button(&shell);
+                    request_audio_output_refresh(&shell);
+                });
+                self.list.append(&row);
+                if focus.as_ref() == Some(&choice.0) && choice.2 { row.grab_focus(); }
+                rows.push(LocalOutputRow { choice, row, check, rendered: RefCell::new(None) });
+            }
+            self.rows.replace(rows);
+            // Selection is not a rebuild. On hotplug, keep the previous viewport
+            // as far as the new list allows after GTK computes its new bounds.
+            let weak = self.scroller.downgrade();
+            gtk::glib::idle_add_local_once(move || {
+                if let Some(scroller) = weak.upgrade() {
+                    let adj = scroller.vadjustment();
+                    adj.set_value(scroll.clamp(adj.lower(), (adj.upper() - adj.page_size()).max(adj.lower())));
                 }
-                return;
+            });
+            shell.player_ui.sync_dock_instrument_anchors();
+        }
+        let projection = shell.products.playback.updates.current();
+        let confirmed = projection.as_ref().map(|view| &view.controls);
+        for LocalOutputRow { choice: (id, name, available), row, check, rendered } in self.rows.borrow().iter() {
+            let mark = local_output_mark(id.as_deref(), *available, requested.as_deref(), confirmed);
+            let subtitle = match mark {
+                LocalOutputMark::Confirmed => local_output_signal(shell, id.as_deref())
+                    .unwrap_or_else(|| tr("Output format not reported")),
+                LocalOutputMark::Pending => tr("Applying audio output…"),
+                LocalOutputMark::Unavailable => tr("Unavailable output"),
+                LocalOutputMark::None => String::new(),
+            };
+            if rendered.borrow().as_ref().is_some_and(|(shown, text)| *shown == mark && text == &subtitle) {
+                continue;
             }
-            shell.player_ui.update_playback_settings(|settings| settings.audio_output = id.clone());
-            update_local_output_button(&shell);
-            if let Some(popover) = weak_popover.upgrade() {
-                popover.popdown();
-            }
-        });
-        list.append(&row);
+            let active = mark == LocalOutputMark::Confirmed;
+            if active { row.add_css_class("selected-output"); } else { row.remove_css_class("selected-output"); }
+            row.update_state(&[gtk::accessible::State::Selected(Some(active))]);
+            check.set_opacity(if active { 1.0 } else { 0.0 });
+            row.set_subtitle(&gtk::glib::markup_escape_text(&subtitle));
+            let tooltip = if subtitle.is_empty() { name.clone() } else { format!("{name}\n{subtitle}") };
+            row.set_tooltip_text(Some(&tooltip));
+            rendered.replace(Some((mark, subtitle)));
+        }
     }
-    let scroller = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .max_content_height(320)
-        .propagate_natural_height(true)
-        .build();
-    scroller.set_child(Some(&list));
-    content.append(&scroller);
-    content
+}
+
+fn local_output_list_cap(budget: i32, header: i32) -> i32 {
+    (budget.saturating_sub(header).saturating_sub(16)).clamp(1, 320)
+}
+
+/// Keep the header visible when the list fits and scroll only the device list
+/// under a height budget. The outer dock scroller is a tiny-window fallback.
+pub(super) fn fit_local_output_popover(popover: &gtk::Popover, total: i32) {
+    let Some(child) = popover.child() else { return };
+    let frame = super::dock_layout::FRAME;
+    let (content, outer) = if let Ok(outer) = child.clone().downcast::<gtk::ScrolledWindow>() {
+        let Some(content) = outer.child().and_downcast::<gtk::Box>() else { return };
+        (content, Some(outer))
+    } else {
+        let Ok(content) = child.downcast::<gtk::Box>() else { return };
+        (content, None)
+    };
+    let budget = (total - frame).max(1);
+    let header = content.first_child().map_or(0, |widget| widget.measure(gtk::Orientation::Vertical, -1).1);
+    if let Some(list) = content.last_child().and_downcast::<gtk::ScrolledWindow>() {
+        let cap = local_output_list_cap(budget, header);
+        if list.max_content_height() != cap { list.set_max_content_height(cap); }
+    }
+    if let Some(outer) = outer {
+        if outer.min_content_height() != -1 { outer.set_min_content_height(-1); }
+        if outer.max_content_height() != budget { outer.set_max_content_height(budget); }
+    }
+}
+
+pub(super) fn fit_legacy_local_output(player: &crate::player::PlayerUi) {
+    if player.quad_dock_active() { return; }
+    let Some(shell) = player.shell() else { return };
+    let Some(popover) = player.controls.local_output_picker.borrow().as_ref()
+        .and_then(|picker| picker.popover.upgrade()) else { return };
+    let Some(anchor) = popover.parent() else { return };
+    let Some(bounds) = anchor.compute_bounds(&shell.chrome.window) else { return };
+    if let Some(content) = popover.child() {
+        let width = shell.chrome.window.width();
+        if width > 0 {
+            let width = (width - 32).clamp(1, 300);
+            if content.width_request() != width { content.set_width_request(width); }
+        }
+    }
+    let rect = gtk::gdk::Rectangle::new(anchor.width() / 2, -super::dock_layout::GAP, 1, 1);
+    let (has_anchor, old) = popover.pointing_to();
+    if !has_anchor || (old.x(), old.y(), old.width(), old.height()) != (rect.x(), rect.y(), rect.width(), rect.height()) {
+        popover.set_pointing_to(Some(&rect));
+    }
+    fit_local_output_popover(&popover, (bounds.y() as i32 - super::dock_layout::GAP).max(1));
+}
+
+fn forget_local_output(shell: &Shell, popover: &gtk::Popover) {
+    let slot = &shell.player_ui.controls.local_output_picker;
+    let matches = slot.borrow().as_ref().and_then(|picker| picker.popover.upgrade())
+        .is_some_and(|current| current == *popover);
+    if matches {
+        slot.take();
+        if let Some(anchor) = popover.parent().and_downcast::<gtk::Button>() {
+            set_active(&anchor, false);
+        }
+    }
 }
 
 /// One click on the inline hardware-output button opens this list over the bottom bar.
-/// Reuses the same enumeration, settings update, and cache as Playback Settings.
 pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shell>) {
-    if !is_physical_output(&shell.products.playback.playback_output()) {
-        return;
-    }
+    if !is_physical_output(&shell.products.playback.playback_output()) { return; }
     let player = &shell.player_ui;
-    let quad = player.quad_dock_active();
-    if quad && player.dock_aux_popover(true).is_some() {
-        player.close_dock_aux(true);
+    let existing = player.controls.local_output_picker.borrow().as_ref()
+        .and_then(|picker| picker.popover.upgrade());
+    if let Some(existing) = existing {
+        existing.popdown();
         return;
     }
+    let quad = player.quad_dock_active();
     let popover = gtk::Popover::new();
     popover.add_css_class("freequency-local-output-popover");
     popover.set_position(gtk::PositionType::Top);
+    popover.set_has_arrow(false);
     popover.set_autohide(!quad);
     popover.set_parent(anchor);
-    let content = local_output_content(shell, &popover);
+    let (picker, content) = LocalOutputPicker::new(shell, &popover);
+    player.controls.local_output_picker.replace(Some(picker));
     if quad {
-        popover.set_child(Some(&crate::player::PlayerUi::dock_aux_host(&content)));
+        let host = crate::player::PlayerUi::dock_aux_host(&content);
+        host.set_propagate_natural_height(true);
+        popover.set_child(Some(&host));
         player.register_dock_aux(&popover, true);
     } else {
         popover.set_child(Some(&content));
-        let weak_anchor = anchor.downgrade();
-        popover.connect_map(move |_| {
-            if let Some(anchor) = weak_anchor.upgrade() {
-                set_active(&anchor, true);
-            }
-        });
-        let weak_anchor = anchor.downgrade();
-        popover.connect_unmap(move |_| {
-            if let Some(anchor) = weak_anchor.upgrade() {
-                set_active(&anchor, false);
-            }
-        });
+        fit_legacy_local_output(player);
     }
-    popover.connect_closed(|popover| {
+
+    let task = Rc::new(RefCell::new(None::<gtk::glib::JoinHandle<()>>));
+    let running = task.clone();
+    let weak_shell = Rc::downgrade(shell);
+    let weak_anchor = anchor.downgrade();
+    popover.connect_map(move |_| {
+        let (Some(shell), Some(anchor)) = (weak_shell.upgrade(), weak_anchor.upgrade()) else { return };
+        set_active(&anchor, true);
+        request_audio_output_refresh(&shell);
+        let weak_shell = Rc::downgrade(&shell);
+        let next = gtk::glib::spawn_future_local(async move {
+            loop {
+                gtk::glib::timeout_future(AUDIO_OUTPUT_REFRESH_INTERVAL).await;
+                let Some(shell) = weak_shell.upgrade() else { break };
+                request_audio_output_refresh(&shell);
+            }
+        });
+        if let Some(previous) = running.replace(Some(next)) { previous.abort(); }
+    });
+    let weak_shell = Rc::downgrade(shell);
+    popover.connect_unmap(move |popover| {
+        if let Some(task) = task.take() { task.abort(); }
+        if let Some(shell) = weak_shell.upgrade() { forget_local_output(&shell, popover); }
+        let popover = popover.clone();
+        gtk::glib::idle_add_local_once(move || {
+            if !popover.is_mapped() && popover.parent().is_some() { popover.unparent(); }
+        });
+    });
+    let weak_shell = Rc::downgrade(shell);
+    popover.connect_closed(move |popover| {
+        if let Some(shell) = weak_shell.upgrade() { forget_local_output(&shell, popover); }
         if popover.parent().is_some() { popover.unparent(); }
     });
-    if quad {
-        popover.connect_unmap(|popover| {
-            let popover = popover.clone();
-            gtk::glib::idle_add_local_once(move || {
-                if !popover.is_mapped() && popover.parent().is_some() {
-                    popover.unparent();
-                }
-            });
-        });
-    }
-    request_audio_output_refresh(shell);
-    let mut refresh = shell.player_ui.controls.audio_output_refresh_running.subscribe();
-    if *refresh.borrow() {
-        let weak_popover = popover.downgrade();
-        let weak_shell = Rc::downgrade(shell);
-        let task = gtk::glib::spawn_future_local(async move {
-            if refresh.wait_for(|running| !running).await.is_err() {
-                return;
-            }
-            if let (Some(popover), Some(shell)) = (weak_popover.upgrade(), weak_shell.upgrade())
-                && popover.is_visible()
-            {
-                let content = local_output_content(&shell, &popover);
-                if let Some(host) = popover.child().and_downcast::<gtk::ScrolledWindow>() {
-                    host.set_child(Some(&content));
-                    shell.player_ui.sync_dock_instrument_anchors();
-                } else {
-                    popover.set_child(Some(&content));
-                }
-            }
-        });
-        let _ = popover.add_weak_ref_notify_local(move || task.abort());
-    }
+    // Settings or backend feedback may update independently of the picker.
+    let weak_shell = Rc::downgrade(shell);
+    shell.settings.refresh_while_mapped(&content, move |_| {
+        if let Some(shell) = weak_shell.upgrade() { update_local_output_button(&shell); }
+    });
+    let checked = player.controls.output_check.subscribe();
+    let weak_shell = Rc::downgrade(shell);
+    follow_while_mapped(&content, move || checked.clone(), move |_| {
+        if let Some(shell) = weak_shell.upgrade() { update_local_output_button(&shell); }
+    });
     popover.popup();
-    if quad {
-        player.sync_dock_instrument_anchors();
-        let weak = popover.downgrade();
-        gtk::glib::idle_add_local_once(move || {
-            if let Some(popover) = weak.upgrade()
-                && !popover.is_mapped() && popover.parent().is_some()
-            {
-                popover.unparent();
-            }
-        });
-    }
+    if quad { player.sync_dock_instrument_anchors(); }
+    let weak = popover.downgrade();
+    let weak_shell = Rc::downgrade(shell);
+    gtk::glib::idle_add_local_once(move || {
+        if let Some(popover) = weak.upgrade() && !popover.is_mapped() {
+            if let Some(shell) = weak_shell.upgrade() { forget_local_output(&shell, &popover); }
+            if popover.parent().is_some() { popover.unparent(); }
+        }
+    });
 }
 
 /// A delayed menu event must not send a stale index or affect a cast route.
 #[cfg(any(target_os = "windows", test))]
 fn tray_output_allowed(output: &PlaybackOutput, discovered: &[AudioOutput], id: Option<&str>) -> bool {
-    is_physical_output(output) && id.is_none_or(|id| {
-        !id.is_empty() && discovered.iter().any(|output| output.id == id)
-    })
+    local_output_allowed(output, discovered, id)
 }
 
 /// Tray uses the same physical-output and availability rules as the picker.
@@ -761,6 +909,30 @@ fn adjacent_audio_output_index(
 #[cfg(test)]
 mod tests {
     use super::{adjacent_audio_output_index, audio_output_index, local_output_icon, local_output_options, playback_output_options};
+
+    #[test]
+    fn freequency_local_output_marks_follow_projection_not_request_alone() {
+        use super::{LocalOutputMark, local_output_mark};
+        let controls = playback::ControlsView {
+            audio_output: Some("old".into()), ..Default::default()
+        };
+        assert_eq!(local_output_mark(Some("new"), true, Some("new"), Some(&controls)), LocalOutputMark::Pending);
+        assert_eq!(local_output_mark(Some("old"), true, Some("new"), Some(&controls)), LocalOutputMark::Confirmed);
+        assert_eq!(local_output_mark(Some("other"), true, Some("new"), Some(&controls)), LocalOutputMark::None);
+        assert_eq!(local_output_mark(Some("old"), true, Some("old"), Some(&controls)), LocalOutputMark::Confirmed);
+        assert_eq!(local_output_mark(Some("old"), false, Some("old"), Some(&controls)), LocalOutputMark::Unavailable);
+        assert_eq!(local_output_mark(None, true, None, None), LocalOutputMark::Pending);
+        let default = playback::ControlsView::default();
+        assert_eq!(local_output_mark(None, true, None, Some(&default)), LocalOutputMark::Confirmed);
+    }
+
+    #[test]
+    fn freequency_local_output_height_leaves_header_and_caps_list_only() {
+        assert_eq!(super::local_output_list_cap(600, 36), 320);
+        assert_eq!(super::local_output_list_cap(180, 36), 128);
+        assert_eq!(super::local_output_list_cap(20, 36), 1);
+        assert_eq!(super::local_output_list_cap(300, 80), 204);
+    }
 
     #[test]
     fn freequency_tray_output_guard_rejects_removed_devices_and_casting() {
