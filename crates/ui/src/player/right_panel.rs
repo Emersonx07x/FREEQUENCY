@@ -61,7 +61,6 @@ pub struct RightPanelWidgets {
     lyrics_header_fallback: gtk::Label,
     lyrics_more: gtk::MenuButton,
     lyrics_overflow: gtk::Box,
-    collapse_button: gtk::Button,
     sidebar_settings: gtk::MenuButton,
     artist_tile: crate::widgets::artwork::ArtworkTile,
     lyrics_layer: gtk::Overlay,
@@ -105,7 +104,6 @@ pub(crate) fn build_right_panel(
     right_split: gtk::Paned,
     right_panel_slot: gtk::ScrolledWindow,
     right_resize_handle: gtk::Box,
-    collapse_button: &gtk::Button,
 ) -> RightPanelWidgets {
     let resource = "player/right_panel.ui";
     crate::widgets::layout::AllocationOwner::static_type();
@@ -236,7 +234,6 @@ pub(crate) fn build_right_panel(
     sidebar_settings.update_property(&[gtk::accessible::Property::Label(&tr("Settings"))]);
     // Fallback for a visible right sidebar with no enabled modules yet.
     root.append(&sidebar_settings);
-    root.append(collapse_button);
     right_panel_slot.set_child(Some(&root));
     RightPanelWidgets {
         right_split,
@@ -254,7 +251,6 @@ pub(crate) fn build_right_panel(
         lyrics_header_fallback,
         lyrics_more,
         lyrics_overflow,
-        collapse_button: collapse_button.clone(),
         sidebar_settings,
         artist_tile,
         lyrics_layer,
@@ -323,25 +319,22 @@ impl RightPanelWidgets {
 
     /// Keep one action attached to the first actual module in the saved order.
     /// The full right sidebar may also be empty (all modules disabled).
-    fn place_collapse_button(&self, order: &[SidebarPanel]) {
+    fn place_sidebar_settings(&self, order: &[SidebarPanel]) {
         let host = match collapse_header_panel(order) {
             Some(SidebarPanel::Lyrics) => &self.lyrics_header,
             Some(SidebarPanel::Queue) => &self.queue.tabs_header,
             Some(SidebarPanel::Visualizer) => &self.visualizer_controls,
             None => &self.root,
         };
-        if self.collapse_button.parent().as_ref() == Some(host.upcast_ref())
-            && self.sidebar_settings.parent().as_ref() == Some(host.upcast_ref())
+        if self.sidebar_settings.parent().as_ref() == Some(host.upcast_ref())
         {
             return;
         }
         self.sidebar_settings.popdown();
-        for button in [self.sidebar_settings.upcast_ref::<gtk::Widget>(), self.collapse_button.upcast_ref()] {
-            if let Some(previous) = button.parent().and_downcast::<gtk::Box>() {
-                previous.remove(button);
-            }
-            host.append(button);
+        if let Some(previous) = self.sidebar_settings.parent().and_downcast::<gtk::Box>() {
+            previous.remove(&self.sidebar_settings);
         }
+        host.append(&self.sidebar_settings);
     }
 
     fn rebuild(
@@ -357,7 +350,7 @@ impl RightPanelWidgets {
         );
         let combined = settings.combined;
         if *self.visible_panels.borrow() == order && self.combined.get() == combined {
-            self.place_collapse_button(&order);
+            self.place_sidebar_settings(&order);
             return;
         }
         // Retain the modules and their content while replacing only the split structure.
@@ -425,7 +418,7 @@ impl RightPanelWidgets {
             traversal.reverse();
         }
         let Some(first) = traversal.first() else {
-            self.place_collapse_button(&order);
+            self.place_sidebar_settings(&order);
             self.visible_panels.replace(order);
             return;
         };
@@ -494,7 +487,7 @@ impl RightPanelWidgets {
             remainder.insert(0, *panel);
         }
         self.root.append(&child);
-        self.place_collapse_button(&order);
+        self.place_sidebar_settings(&order);
         self.visible_panels.replace(order);
     }
 }
@@ -543,7 +536,20 @@ impl crate::player::PlayerUi {
         let show_preview = show_identity && has_image && settings.appearance.freequency_artist_above;
         panel.artist_banner.set_visible(show_preview);
         panel.artist_preview.set_visible(show_preview);
-        panel.artist_background.set_visible(has_image && !video && settings.appearance.freequency_artist_background);
+        let background_visible = has_image && !video && settings.appearance.freequency_artist_background;
+        panel.artist_background.set_visible(background_visible);
+        let background_alpha = if panel.artist_background_frame.active() {
+            panel.artist_background_frame.opacity()
+        } else {
+            panel.artist_background.opacity()
+        };
+        let motion_material = lyrics_visible && background_visible
+            && settings.appearance.freequency_artist_motion
+            && !settings.application.decorative_motion_reduced()
+            && panel.artist_tile.is_animated();
+        shell.set_right_sidebar_artist_material(
+            motion_material.then_some((background_alpha.clamp(0.0, 1.0) * 100.0).round() as u8),
+        );
         self.views.fullscreen_player.artist_lyrics_background.set_visible(
             has_image && settings.appearance.freequency_artist_background);
     }
@@ -1154,6 +1160,7 @@ pub fn connect_sidebar_controls(shell: &Rc<crate::player::PlayerUi>) {
 
 pub fn apply_sidebar_media_visibility(shell: Rc<crate::player::PlayerUi>) {
     shell.arrange_sidebar_panels();
+    shell.refresh_freequency_artist_photo();
     shell
         .views
         .visualizer

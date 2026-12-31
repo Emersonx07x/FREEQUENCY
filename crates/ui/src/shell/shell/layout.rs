@@ -16,6 +16,7 @@ use super::Shell;
 pub(super) const COMPACT_RAIL_WIDTH: i32 = 72;
 pub(super) const LEFT_PANE_SEPARATOR_WIDTH: i32 = 8;
 pub(super) const RIGHT_PANE_SEPARATOR_WIDTH: i32 = 8;
+pub(super) const SIDEBAR_RESIZE_WIDTH: i32 = 8;
 /// The margin between each window edge and the panes.
 pub(super) const SHELL_GUTTER_WIDTH: i32 = 8;
 pub(super) const NORMAL_SIDEBAR_WIDTH: i32 = rufin_core::settings::DEFAULT_LEFT_SIDEBAR_WIDTH;
@@ -1134,8 +1135,12 @@ impl Shell {
     }
 }
 
+fn left_resize_start(sidebar_width: i32) -> i32 {
+    (sidebar_width - LEFT_PANE_SEPARATOR_WIDTH - SIDEBAR_RESIZE_WIDTH).max(0)
+}
+
 fn position_left_resize_handle(handle: &gtk::Box, sidebar_width: i32) {
-    handle.set_margin_start((sidebar_width - LEFT_PANE_SEPARATOR_WIDTH).max(0));
+    handle.set_margin_start(left_resize_start(sidebar_width));
 }
 
 fn set_widget_visible(widget: &impl IsA<gtk::Widget>, visible: bool) {
@@ -1173,7 +1178,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         if !handle.is_mapped()
             || drag_shell.fullscreen_player_visible()
             || start_x < handle_start
-            || start_x > handle_end
+            || start_x >= handle_end
             || start_y < 0.0
             || start_y > f64::from(handle.height())
         {
@@ -1455,9 +1460,13 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
         .add_controller(drag);
 }
 
+fn right_resize_start(position: i32) -> i32 {
+    position.max(0) + RIGHT_PANE_SEPARATOR_WIDTH
+}
+
 fn position_right_resize_handle(handle: &gtk::Box, position: i32) {
-    // The resize target fills the gutter without covering either pane.
-    handle.set_margin_start(position.max(0));
+    // The click strip owns the gutter. Resize occupies the adjacent inner margin.
+    handle.set_margin_start(right_resize_start(position));
 }
 
 fn right_sidebar_handle_hit(start: f64, width: i32, x: f64) -> bool {
@@ -1671,9 +1680,13 @@ mod tests {
     }
 
     #[test]
-    fn right_resize_target_covers_the_eight_pixel_gutter() {
+    fn freequency_panel_edge_resize_targets_are_adjacent_not_overlapping() {
         let separator_position = 450;
-        let handle_start = f64::from(separator_position);
+        let handle_start = f64::from(right_resize_start(separator_position));
+        assert_eq!(handle_start, 458.0);
+        for width in [COMPACT_RAIL_WIDTH + LEFT_PANE_SEPARATOR_WIDTH, 240, 320] {
+            assert_eq!(left_resize_start(width) + SIDEBAR_RESIZE_WIDTH, width - LEFT_PANE_SEPARATOR_WIDTH);
+        }
         let handle_width = super::super::chrome::RIGHT_RESIZE_HANDLE_WIDTH;
 
         assert!(!right_sidebar_handle_hit(

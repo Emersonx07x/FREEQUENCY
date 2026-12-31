@@ -34,7 +34,7 @@ use localization::{msgid, tr};
 const COMPACT_NAV_ICON_SIZE: i32 = 24;
 const MOUSE_BACK_BUTTON: u32 = 8;
 const MOUSE_FORWARD_BUTTON: u32 = 9;
-const COMPACT_RAIL_LABEL_WIDTH: i32 = super::layout::COMPACT_RAIL_WIDTH - 16;
+const COMPACT_RAIL_LABEL_WIDTH: i32 = super::layout::COMPACT_RAIL_WIDTH - super::layout::SIDEBAR_RESIZE_WIDTH - 16;
 const COMPACT_RAIL_LABEL_WIDTH_CHARS: i32 = 8;
 const NAV_SELECTED_CLASS: &str = "selected";
 const SIDEBAR_PINS_HEADING_CLASS: &str = "sidebar-pins-heading";

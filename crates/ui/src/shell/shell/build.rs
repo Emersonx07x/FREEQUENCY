@@ -79,7 +79,7 @@ pub async fn build(
         app_content_overlay: gtk::Overlay,
         app_content_stack: gtk::Stack,
         upper: gtk::Box,
-        shell_layout: gtk::Overlay,
+        shell_edge_host: gtk::Overlay,
         split_view: adw::OverlaySplitView,
         content_row: gtk::Box,
         left_resize_handle: gtk::Box,
@@ -255,17 +255,19 @@ pub async fn build(
     brand_width_owner.set_minimum_size(Some(1), None);
     brand_width_owner.set_vexpand(false);
     normal_nav.prepend(&brand_width_owner);
-    compact_nav_slot.set_width_request(COMPACT_RAIL_WIDTH);
-    compact_nav_scroller.set_min_content_width(COMPACT_RAIL_WIDTH);
-    compact_nav_scroller.set_max_content_width(COMPACT_RAIL_WIDTH);
-    compact_nav.set_width_request(COMPACT_RAIL_WIDTH);
+    let compact_content_width = COMPACT_RAIL_WIDTH - super::layout::SIDEBAR_RESIZE_WIDTH;
+    compact_nav_slot.set_width_request(compact_content_width);
+    compact_nav_scroller.set_min_content_width(compact_content_width);
+    compact_nav_scroller.set_max_content_width(compact_content_width);
+    compact_nav.set_width_request(compact_content_width);
     let visualizer = build_visualizer();
     let content_chrome = build_content_chrome();
     let route_host = content_chrome.route_host;
     let route_loading = content_chrome.route_loading;
     let startup_loading_status = content_chrome.route_loading_status;
     let panel_controls = super::panel_controls::PanelControls::new(
-        &shell_layout,
+        &shell_edge_host,
+        &content_chrome.root,
         &content_chrome.right_split,
         &content_chrome.right_panel_slot,
     );
@@ -275,7 +277,6 @@ pub async fn build(
         content_chrome.right_split,
         content_chrome.right_panel_slot,
         content_chrome.right_resize_handle,
-        panel_controls.right_header(),
     );
     let fullscreen_player = build_fullscreen_player(&visualizer, &settings);
     topbar.host_player_buttons(&fullscreen_player.topbar);

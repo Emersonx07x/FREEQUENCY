@@ -1,6 +1,6 @@
-//! Sidebar-owned controls in library mode. The edge tabs are overlays, not layout columns:
-//! hiding a sidebar makes all of its width available to the page.
-use std::{cell::Cell, rc::Rc};
+//! Sidebar-owned controls in library mode. The click strips reuse the reserved
+//! pane separators and outer shell gutters; they never cover the page.
+use std::{cell::{Cell, RefCell}, rc::Rc};
 
 use adw::prelude::*;
 use localization::tr;
@@ -20,19 +20,36 @@ pub(super) struct PanelControls {
     right_tab: gtk::Button,
     right_frame: gtk::Box,
     right_rail: gtk::Box,
-    right_rail_header: gtk::Button,
     right_mode: Cell<RightSidebarMode>,
+    right_media_opacity: Cell<Option<u8>>,
+    right_material: gtk::CssProvider,
+    right_shortcut: RefCell<Option<String>>,
 }
 
 impl PanelControls {
     pub(super) fn new(
-        shell_layout: &gtk::Overlay,
+        shell_edge_host: &gtk::Overlay,
+        right_overlay: &gtk::Overlay,
         right_split: &gtk::Paned,
         right_slot: &gtk::ScrolledWindow,
     ) -> Self {
-        let left_header = header_button(gtk::Align::Start, "freequency-panel-collapse-left-symbolic");
-        let right_header = header_button(gtk::Align::End, "freequency-panel-collapse-right-symbolic");
-        right_header.add_css_class("freequency-panel-over-art");
+        let left_header = edge_strip(gtk::Align::End, "freequency-panel-collapse-left-symbolic");
+        let right_header = edge_strip(gtk::Align::Start, "freequency-panel-collapse-right-symbolic");
+        left_header.add_css_class("freequency-strip-left");
+        right_header.add_css_class("freequency-strip-right");
+        let right_material = gtk::CssProvider::new();
+        #[allow(deprecated)]
+        right_header.style_context().add_provider(&right_material, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        right_overlay.add_overlay(&right_header);
+        right_overlay.set_measure_overlay(&right_header, false);
+        right_overlay.set_clip_overlay(&right_header, true);
+        right_header.set_margin_start(right_split.position().max(0));
+        let edge = right_header.downgrade();
+        right_split.connect_position_notify(move |split| {
+            if let Some(edge) = edge.upgrade() {
+                edge.set_margin_start(split.position().max(0));
+            }
+        });
         set_label(&left_header, &tr("Collapse left sidebar"));
         set_label(&right_header, &tr("Collapse sidebar"));
 
@@ -41,13 +58,13 @@ impl PanelControls {
         set_label(&left_tab, &tr("Show left sidebar"));
         set_label(&right_tab, &tr("Show right sidebar"));
         for tab in [&left_tab, &right_tab] {
-            shell_layout.add_overlay(tab);
-            shell_layout.set_measure_overlay(tab, false);
-            shell_layout.set_clip_overlay(tab, true);
+            shell_edge_host.add_overlay(tab);
+            shell_edge_host.set_measure_overlay(tab, false);
+            shell_edge_host.set_clip_overlay(tab, true);
         }
 
-        // The right panel owns the button inside its first visible module.
-        // Keep only the frame here so the edge tab still controls its visibility.
+        // Keep resize in the adjacent inner margin, not on the click strip.
+        right_slot.set_margin_start(super::layout::SIDEBAR_RESIZE_WIDTH);
         right_split.set_end_child(None::<&gtk::Widget>);
         let right_frame = gtk::Box::new(gtk::Orientation::Vertical, 4);
         right_frame.set_overflow(gtk::Overflow::Hidden);
@@ -59,10 +76,6 @@ impl PanelControls {
         right_rail.set_vexpand(true);
         right_rail.set_visible(false);
         right_rail.add_css_class("freequency-right-rail");
-        let right_rail_header = header_button(gtk::Align::Center, "freequency-panel-expand-right-symbolic");
-        right_rail_header.set_margin_top(1);
-        set_label(&right_rail_header, &tr("Expand sidebar"));
-        right_rail.append(&right_rail_header);
         for (icon, label, action) in [
             ("rufin-rich-text-symbolic", tr("Lyrics"), "win.show-lyrics-panel"),
             ("rufin-waves-and-screen-symbolic", tr("Visualizer"), "win.show-visualizer-panel"),
@@ -83,17 +96,15 @@ impl PanelControls {
             right_tab,
             right_frame,
             right_rail,
-            right_rail_header,
             right_mode: Cell::new(RightSidebarMode::Visible),
+            right_media_opacity: Cell::new(None),
+            right_material,
+            right_shortcut: RefCell::new(None),
         }
     }
 
     pub(super) fn right_mode(&self) -> RightSidebarMode {
         self.right_mode.get()
-    }
-
-    pub(super) fn right_header(&self) -> &gtk::Button {
-        &self.right_header
     }
 
     pub(super) fn refresh_right_shortcut_tooltips(
@@ -103,14 +114,47 @@ impl PanelControls {
         let tooltip = super::shortcuts::shortcut_tooltip(
             input, rufin_core::settings::shortcuts::ShortcutAction::ToggleRightSidebar,
         );
-        self.right_header.set_tooltip_text(Some(&format!("{} · {}", tr("Collapse sidebar"), tooltip)));
-        self.right_rail_header.set_tooltip_text(Some(&format!("{} · {}", tr("Expand sidebar"), tooltip)));
+        self.right_shortcut.replace(Some(tooltip.clone()));
+        self.sync_right_label();
         self.right_tab.set_tooltip_text(Some(&tooltip));
     }
 
-    /// Both sidebar shapes are already laid out during the morph. Reserve the
-    /// same amount of space *inside* each existing surface and draw one shared
-    /// control above them, rather than giving the header its own background.
+    fn sync_right_label(&self) {
+        let label = if self.right_mode.get() == RightSidebarMode::Compact {
+            tr("Expand sidebar")
+        } else {
+            tr("Collapse sidebar")
+        };
+        let tooltip = self.right_shortcut.borrow().as_ref()
+            .map(|shortcut| format!("{label} · {shortcut}")).unwrap_or_else(|| label.clone());
+        if self.right_header.tooltip_text().as_deref() != Some(tooltip.as_str()) {
+            self.right_header.set_tooltip_text(Some(&tooltip));
+            self.right_header.update_property(&[gtk::accessible::Property::Label(&label)]);
+        }
+    }
+
+    /// Match the existing Artist Motion background's alpha, not its pixels.
+    /// The material is applied only to the strip background; the icon stays opaque.
+    fn set_right_media_opacity(&self, opacity: Option<u8>) {
+        if self.right_media_opacity.replace(opacity) != opacity {
+            self.sync_right_material();
+        }
+    }
+
+    fn sync_right_material(&self) {
+        if let Some(theme_percent) = right_media_theme_percent(self.right_mode.get(), self.right_media_opacity.get()) {
+            self.right_material.load_from_string(&format!(
+                "button.freequency-strip-right.artist-motion-edge:not(:hover):not(:active) {{ background: color-mix(in srgb, var(--shell-right-sidebar-bg-color) {theme_percent}%, transparent); }}"
+            ));
+            self.right_header.add_css_class("artist-motion-edge");
+        } else {
+            self.right_header.remove_css_class("artist-motion-edge");
+            self.right_material.load_from_string("");
+        }
+    }
+
+    /// Reserve the resize lane inside both shapes; the existing separator
+    /// becomes the continuous click target without changing outer width.
     pub(super) fn attach_left(
         &self,
         sidebar: &gtk::Overlay,
@@ -118,18 +162,10 @@ impl PanelControls {
         compact: &gtk::Box,
     ) {
         for shape in [expanded, compact] {
-            let inset = gtk::Box::new(gtk::Orientation::Vertical, 0);
-            inset.set_height_request(34);
-            inset.set_can_target(false);
-            inset.set_accessible_role(gtk::AccessibleRole::Presentation);
-            shape.prepend(&inset);
+            shape.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH);
         }
         sidebar.set_vexpand(true);
         sidebar.set_overflow(gtk::Overflow::Hidden);
-        self.left_header.set_valign(gtk::Align::Start);
-        self.left_header.set_margin_top(1);
-        // Keep the button inside the surface, excluding the resize gutter.
-        self.left_header.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH);
         sidebar.add_overlay(&self.left_header);
         sidebar.set_measure_overlay(&self.left_header, false);
         sidebar.set_clip_overlay(&self.left_header, true);
@@ -164,13 +200,11 @@ impl PanelControls {
         let weak = Rc::downgrade(shell);
         self.right_header.connect_clicked(move |_| {
             if let Some(shell) = weak.upgrade() {
-                shell.set_right_sidebar_mode(RightSidebarMode::Compact);
-            }
-        });
-        let weak = Rc::downgrade(shell);
-        self.right_rail_header.connect_clicked(move |_| {
-            if let Some(shell) = weak.upgrade() {
-                show_right_sidebar(&shell);
+                if shell.right_sidebar_mode() == RightSidebarMode::Compact {
+                    show_right_sidebar(&shell);
+                } else {
+                    shell.set_right_sidebar_mode(RightSidebarMode::Compact);
+                }
             }
         });
         let weak = Rc::downgrade(shell);
@@ -186,7 +220,7 @@ impl PanelControls {
         // The same entry points work on both the header and its recovery tab.
         // No new panel state or side effects on the opposite sidebar.
         for (button, boundary) in [
-            (&self.left_header, self.left_header.parent().unwrap_or_else(|| self.left_header.clone().upcast())),
+            (&self.left_header, self.left_header.clone().upcast::<gtk::Widget>()),
             (&self.left_tab, self.left_tab.clone().upcast()),
         ] {
             let edge = boundary.downgrade();
@@ -223,8 +257,7 @@ impl PanelControls {
             }));
         }
         for (button, boundary) in [
-            (&self.right_header, self.right_frame.clone().upcast::<gtk::Widget>()),
-            (&self.right_rail_header, self.right_frame.clone().upcast()),
+            (&self.right_header, self.right_header.clone().upcast::<gtk::Widget>()),
             (&self.right_tab, self.right_tab.clone().upcast()),
         ] {
             let edge = boundary.downgrade();
@@ -282,10 +315,20 @@ impl PanelControls {
         right_mode: RightSidebarMode,
     ) {
         self.sync_left(left_mode, left_shown);
-        self.right_mode.set(right_mode);
+        if self.right_mode.replace(right_mode) != right_mode {
+            self.sync_right_material();
+        }
         let right_shown = right_mode.is_visible();
         set_visible(&self.right_rail, right_mode == RightSidebarMode::Compact);
         set_visible(&self.right_frame, right_shown);
+        set_visible(&self.right_header, right_shown);
+        let icon = if right_mode == RightSidebarMode::Compact {
+            "freequency-panel-expand-right-symbolic"
+        } else {
+            "freequency-panel-collapse-right-symbolic"
+        };
+        self.sync_right_label();
+        set_edge_icon(&self.right_header, icon);
         set_visible(&self.right_tab, !right_shown);
     }
 
@@ -296,17 +339,7 @@ impl PanelControls {
             ResolvedLeftSidebarMode::Hidden => (tr("Hide left sidebar"), "freequency-panel-collapse-left-symbolic"),
         };
         set_label(&self.left_header, &label);
-        if self.left_header.icon_name().as_deref() != Some(icon) {
-            self.left_header.set_icon_name(icon);
-        }
-        let align = if mode == ResolvedLeftSidebarMode::Compact {
-            gtk::Align::Center
-        } else {
-            gtk::Align::Start
-        };
-        if self.left_header.halign() != align {
-            self.left_header.set_halign(align);
-        }
+        set_edge_icon(&self.left_header, icon);
         set_visible(&self.left_tab, !shown);
     }
 }
@@ -336,7 +369,7 @@ fn anchor_sidebar_menu(
         );
         let width = popover.measure(gtk::Orientation::Horizontal, -1).1;
         let height = popover.measure(gtk::Orientation::Vertical, width).1;
-        // Top-align with the button where possible, clamp to window vertically.
+        // Center on the entire strip, regardless of the pointer position.
         let top = at.y().round() as i32;
         let offset_y = sidebar_menu_y_offset(top, y, height, root.height());
         let geometry = (x, y, gap, offset_y, root.width(), root.height());
@@ -363,7 +396,8 @@ fn sidebar_anchor_point(on_right: bool, x: f32, width: f32, button_height: i32) 
 }
 
 fn sidebar_menu_y_offset(top: i32, anchor_y: i32, height: i32, root_height: i32) -> i32 {
-    top.clamp(0, (root_height - height).max(0)) - top - anchor_y + height / 2
+    let center = top + anchor_y;
+    (center - height / 2).clamp(0, (root_height - height).max(0)) + height / 2 - center
 }
 
 fn show_right_sidebar(shell: &Rc<Shell>) {
@@ -418,22 +452,49 @@ fn header_button(align: gtk::Align, icon: &str) -> gtk::Button {
         .build()
 }
 
-fn edge_tab(align: gtk::Align, icon: &str) -> gtk::Button {
-    let tab = gtk::Button::builder()
-        .icon_name(icon)
+fn edge_strip(align: gtk::Align, icon: &str) -> gtk::Button {
+    let image = gtk::Image::builder().icon_name(icon).pixel_size(8).build();
+    gtk::Button::builder()
+        .child(&image)
         .halign(align)
-        .valign(gtk::Align::Center)
-        .width_request(32)
-        .height_request(32)
-        .visible(false)
-        .css_classes(["freequency-panel-edge-tab"])
-        .build();
-    tab.add_css_class(if align == gtk::Align::Start {
-        "freequency-panel-edge-left"
+        .valign(gtk::Align::Fill)
+        .vexpand(true)
+        .width_request(super::layout::SHELL_GUTTER_WIDTH)
+        .css_classes(["freequency-panel-edge-strip"])
+        .build()
+}
+
+fn set_edge_icon(button: &gtk::Button, icon: &str) {
+    if let Some(image) = button.child().and_downcast::<gtk::Image>() {
+        if image.icon_name().as_deref() != Some(icon) {
+            image.set_icon_name(Some(icon));
+        }
+    }
+}
+
+fn right_media_theme_percent(mode: RightSidebarMode, opacity: Option<u8>) -> Option<u8> {
+    if mode == RightSidebarMode::Visible {
+        opacity.map(|alpha| 100 - alpha.min(100))
     } else {
-        "freequency-panel-edge-right"
+        None
+    }
+}
+
+fn edge_tab(align: gtk::Align, icon: &str) -> gtk::Button {
+    let tab = edge_strip(align, icon);
+    tab.set_visible(false);
+    tab.add_css_class(if align == gtk::Align::Start {
+        "freequency-strip-left"
+    } else {
+        "freequency-strip-right"
     });
     tab
+}
+
+impl Shell {
+    pub(crate) fn set_right_sidebar_artist_material(&self, opacity: Option<u8>) {
+        self.chrome.panel_controls.set_right_media_opacity(opacity);
+    }
 }
 
 fn set_visible(widget: &impl IsA<gtk::Widget>, visible: bool) {
@@ -462,8 +523,19 @@ mod tests {
         assert_eq!(sidebar_anchor_point(false, -20.0, 72.0, 32), (-20, 16, -8));
         assert_eq!(sidebar_anchor_point(true, 0.0, 32.0, 32), (32, 16, 8));
         assert_eq!(sidebar_anchor_point(false, 0.0, 32.0, 32), (0, 16, -8));
-        assert_eq!(sidebar_menu_y_offset(50, 16, 100, 900), 34);
+        assert_eq!(sidebar_menu_y_offset(50, 16, 100, 900), 0);
         assert_eq!(sidebar_menu_y_offset(850, 16, 100, 900), -16);
+        assert_eq!(sidebar_menu_y_offset(40, 400, 180, 900), 0);
+        assert_eq!(sidebar_menu_y_offset(0, 8, 100, 900), 42);
+    }
+
+    #[test]
+    fn freequency_panel_edge_artist_material_only_follows_expanded_motion() {
+        assert_eq!(right_media_theme_percent(RightSidebarMode::Visible, Some(38)), Some(62));
+        assert_eq!(right_media_theme_percent(RightSidebarMode::Visible, Some(19)), Some(81));
+        assert_eq!(right_media_theme_percent(RightSidebarMode::Visible, None), None);
+        assert_eq!(right_media_theme_percent(RightSidebarMode::Compact, Some(38)), None);
+        assert_eq!(right_media_theme_percent(RightSidebarMode::Hidden, Some(38)), None);
     }
 
     #[test]

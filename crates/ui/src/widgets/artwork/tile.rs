@@ -755,7 +755,7 @@ impl ArtworkTile {
         }
     }
 
-    pub(super) fn is_animated(&self) -> bool {
+    pub(crate) fn is_animated(&self) -> bool {
         self.animated.get()
     }
 

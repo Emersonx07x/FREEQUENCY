@@ -60,44 +60,50 @@
                           <object class="GtkStackPage">
                             <property name="name">main</property>
                             <property name="child">
-                              <object class="GtkBox" id="upper">
-                                <property name="orientation">horizontal</property>
+                              <object class="GtkOverlay" id="shell_edge_host">
                                 <property name="hexpand">true</property>
                                 <property name="vexpand">true</property>
-                                <child>
-                                  <object class="GtkOverlay" id="shell_layout">
+                                <property name="child">
+                                  <object class="GtkBox" id="upper">
+                                    <property name="orientation">horizontal</property>
                                     <property name="hexpand">true</property>
                                     <property name="vexpand">true</property>
-                                    <property name="child">
-                                      <object class="AdwOverlaySplitView" id="split_view">
+                                    <child>
+                                      <object class="GtkOverlay" id="shell_layout">
                                         <property name="hexpand">true</property>
                                         <property name="vexpand">true</property>
-                                        <property name="enable-hide-gesture">false</property>
-                                        <property name="enable-show-gesture">false</property>
-                                        <property name="sidebar-width-unit">px</property>
-                                        <property name="content">
-                                          <object class="GtkBox" id="content_row">
-                                            <property name="orientation">horizontal</property>
+                                        <property name="child">
+                                          <object class="AdwOverlaySplitView" id="split_view">
                                             <property name="hexpand">true</property>
                                             <property name="vexpand">true</property>
+                                            <property name="enable-hide-gesture">false</property>
+                                            <property name="enable-show-gesture">false</property>
+                                            <property name="sidebar-width-unit">px</property>
+                                            <property name="content">
+                                              <object class="GtkBox" id="content_row">
+                                                <property name="orientation">horizontal</property>
+                                                <property name="hexpand">true</property>
+                                                <property name="vexpand">true</property>
+                                              </object>
+                                            </property>
                                           </object>
                                         </property>
-                                      </object>
-                                    </property>
-                                    <child type="overlay">
-                                      <object class="GtkBox" id="left_resize_handle">
-                                        <property name="orientation">vertical</property>
-                                        <property name="width-request">8</property>
-                                        <property name="halign">start</property>
-                                        <property name="valign">fill</property>
-                                        <property name="vexpand">true</property>
-                                        <property name="focusable">false</property>
-                                        <accessibility><property name="label" translatable="yes">Hold and drag to resize</property></accessibility>
-                                        <style><class name="sidebar-resize-handle"/></style>
+                                        <child type="overlay">
+                                          <object class="GtkBox" id="left_resize_handle">
+                                            <property name="orientation">vertical</property>
+                                            <property name="width-request">8</property>
+                                            <property name="halign">start</property>
+                                            <property name="valign">fill</property>
+                                            <property name="vexpand">true</property>
+                                            <property name="focusable">false</property>
+                                            <accessibility><property name="label" translatable="yes">Hold and drag to resize</property></accessibility>
+                                            <style><class name="sidebar-resize-handle"/></style>
+                                          </object>
+                                        </child>
                                       </object>
                                     </child>
                                   </object>
-                                </child>
+                                </property>
                               </object>
                             </property>
                           </object>

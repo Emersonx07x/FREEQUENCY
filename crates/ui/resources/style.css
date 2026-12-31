@@ -5532,13 +5532,8 @@ menubutton.freequency-connect-menu.accent > button image {
   padding: 0;
   border-radius: 7px;
 }
-/* 30px content + 1px border on each side = 32px click target.
- * Keep the same geometry for both collapse and edge reopen controls. */
-.freequency-module-header button.freequency-panel-toggle {
-  margin-left: 3px;
-}
-button.freequency-panel-toggle,
-button.freequency-panel-edge-tab {
+/* Compact rail actions retain their 32px hit target. */
+button.freequency-panel-toggle {
   min-width: 30px;
   min-height: 30px;
   padding: 0;
@@ -5549,46 +5544,44 @@ button.freequency-panel-edge-tab {
   box-shadow: none;
   transition: none;
 }
-button.freequency-panel-edge-left {
-  border-radius: 0 8px 8px 0;
-}
-button.freequency-panel-edge-right {
-  border-radius: 8px 0 0 8px;
-}
-button.freequency-panel-toggle:hover,
-button.freequency-panel-edge-tab:hover {
+button.freequency-panel-toggle:hover {
   color: var(--window-fg-color);
   background: color-mix(in srgb, var(--accent-bg-color) 16%, var(--shell-content-bg-color));
   border-color: var(--accent-color);
 }
-/* This single control moves with the first visible right-side module.
- * Its contrast must not depend on the artist photo/video or theme. */
-button.freequency-panel-toggle.freequency-panel-over-art {
-  color: #ffffff;
-  background: rgba(16, 16, 16, 0.85);
-  border-color: rgba(255, 255, 255, 0.24);
+button.freequency-panel-edge-strip {
+  min-width: 8px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: var(--window-fg-color);
+  transition: none;
 }
-button.freequency-panel-toggle.freequency-panel-over-art:hover {
-  color: #ffffff;
-  background: rgba(16, 16, 16, 0.95);
-  border-color: var(--accent-color);
+button.freequency-strip-left {
+  background: var(--shell-sidebar-bg-color);
+}
+button.freequency-strip-right {
+  background: var(--shell-right-sidebar-bg-color);
+}
+button.freequency-panel-edge-strip:hover,
+button.freequency-panel-edge-strip:active {
+  color: var(--accent-color);
+  background: color-mix(in srgb, var(--accent-bg-color) 22%, var(--shell-content-bg-color));
 }
 button.freequency-panel-toggle:focus-visible,
-button.freequency-panel-edge-tab:focus-visible {
+button.freequency-panel-edge-strip:focus-visible {
   outline: 2px solid var(--accent-color);
   outline-offset: -2px;
 }
-button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
-  outline-color: #ffffff;
-}
 @media (prefers-contrast: more) {
-  button.freequency-panel-toggle,
-  button.freequency-panel-edge-tab {
+  button.freequency-panel-toggle {
     border-color: currentColor;
   }
-  button.freequency-panel-toggle.freequency-panel-over-art {
-    background: #101010;
-    border-color: #ffffff;
+  button.freequency-panel-edge-strip {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
   }
 }
 

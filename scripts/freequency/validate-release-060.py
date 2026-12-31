@@ -729,8 +729,8 @@ print("PASS: grouped/pinned Connect controls, startup defaults, persistence mapp
 assert topbar_ui.find(".//object[@id='sidebar']") is None
 panel_controls = read("crates/ui/src/shell/shell/panel_controls.rs")
 for token in (
-    "shell_layout.set_measure_overlay(tab, false)",
-    "shell_layout.set_clip_overlay(tab, true)",
+    "shell_edge_host.set_measure_overlay(tab, false)",
+    "shell_edge_host.set_clip_overlay(tab, true)",
     "right_frame.append(right_slot)",
     "right_split.set_end_child(Some(&right_frame))",
     "set_visible(&self.left_tab, !shown)",
@@ -749,15 +749,14 @@ assert "panel_controls.attach_left(&sidebar_layers, &normal_nav_panel, &compact_
 assert "split_view.set_sidebar(Some(&sidebar_layers))" in build
 for token in (
     "for shape in [expanded, compact]",
-    "inset.set_height_request(34)",
-    "inset.set_can_target(false)",
-    "inset.set_accessible_role(gtk::AccessibleRole::Presentation)",
-    "shape.prepend(&inset)",
+    "shape.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH)",
     "sidebar.add_overlay(&self.left_header)",
     "sidebar.set_measure_overlay(&self.left_header, false)",
     "sidebar.set_clip_overlay(&self.left_header, true)",
-    "self.left_header.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH)",
-    "if mode == ResolvedLeftSidebarMode::Compact",
+    "right_overlay.add_overlay(&right_header)",
+    "right_overlay.set_measure_overlay(&right_header, false)",
+    "set_edge_icon(&self.left_header, icon)",
+    ".valign(gtk::Align::Fill)",
 ):
     assert token in panel_controls, token
 assert "fn left_frame(" not in panel_controls
@@ -780,7 +779,7 @@ for key in (
 ):
     assert pt[(None, key)][1]
 assert "run_filter ui freequency_panel_edge_" in read("scripts/freequency/test-release-windows.sh")
-print("PASS: integrated left sidebar control, no separate header background, equal internal insets for morph, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
+print("PASS: integrated left sidebar control, no separate header background, continuous strips, reserved resize lanes, non-measured edge tabs, responsive reopen, separate fullscreen queue and PT-BR wiring; live GTK checks pending.")
 
 # Album Experience, first increment: static wiring, not rendered UI/playback.
 album_detail = read("crates/ui/src/library/album_detail_view.rs")
@@ -1427,23 +1426,23 @@ right_panel = read("crates/ui/src/player/right_panel.rs")
 lyrics_view = read("crates/ui/src/player/lyrics/view.rs")
 queue_panel = read("crates/ui/src/player/queue_panel.rs")
 assert 'right_frame.append(&header(&right_header' not in panel_controls
-assert "panel_controls.right_header()" in build
+assert "panel_controls.right_header()" not in build
 for token in (
     "Some(SidebarPanel::Lyrics) => &self.lyrics_header",
     "Some(SidebarPanel::Queue) => &self.queue.tabs_header",
     "Some(SidebarPanel::Visualizer) => &self.visualizer_controls",
     "None => &self.root",
-    "previous.remove(button)",
-    "host.append(button)",
+    "previous.remove(&self.sidebar_settings)",
+    "host.append(&self.sidebar_settings)",
     "collapse_header_panel(order)",
-    "root.append(collapse_button)",
+    "root.append(&sidebar_settings)",
     "lyrics_overflow.append(&controls[0].1.root)",
     "pane.mount_sidebar_tools(",
     "panel.lyrics_header_fallback.set_visible(!show_identity)",
     "freequency_panel_edge_integrated_host_follows_visible_module_order",
 ):
     assert token in right_panel, token
-assert right_panel.count("self.place_collapse_button(&order)") == 3
+assert right_panel.count("self.place_sidebar_settings(&order)") == 3
 for token in (
     "self.root.remove_overlay(&self.top_controls)",
     "self.top_controls.remove(&self.top_spacer)",
@@ -1459,7 +1458,7 @@ assert "panel.prepend(&header)" in queue_panel
 assert 'parent.orientation() == gtk::Orientation::Horizontal' in queue_panel
 assert "run_filter ui freequency_panel_edge_" in test_runner
 assert ".freequency-right-panel-header" not in css
-print("PASS: single module-integrated collapse action, responsive existing lyrics controls, empty/combined fallback, original fullscreen path and existing edge gate (source checks only).")
+print("PASS: single independent edge control and module-integrated settings, responsive existing lyrics controls, empty/combined fallback, original fullscreen path and existing edge gate (source checks only).")
 
 # Library queue floating access: use the same sidebar QueuePanel and preserve the
 # stored pin preference/default until a native test confirms the new access.
@@ -1603,16 +1602,18 @@ for action in ("collapse", "expand"):
         svg = ET.fromstring(read(f"resources/icons/hicolor/scalable/actions/{name}.svg"))
         assert svg.attrib["viewBox"] == "0 0 16 16"
         assert name in panel_controls
-assert 'right_header.add_css_class("freequency-panel-over-art")' in panel_controls
-assert panel_controls.count(".width_request(32)") == 2
-assert panel_controls.count(".height_request(32)") == 2
-assert "rgba(16, 16, 16, 0.85)" in css
-assert "rgba(255, 255, 255, 0.24)" in css
-assert "freequency-panel-toggle.freequency-panel-over-art:focus-visible" in css
+assert 'right_header.add_css_class("freequency-strip-right")' in panel_controls
+assert panel_controls.count(".width_request(32)") == 1
+assert panel_controls.count(".height_request(32)") == 1
+assert "button.freequency-strip-left" in css
+assert "button.freequency-strip-right" in css
+assert "button.freequency-panel-edge-strip:focus-visible" in css
+assert "sidebar_width - LEFT_PANE_SEPARATOR_WIDTH - SIDEBAR_RESIZE_WIDTH" in layout
+assert "position.max(0) + RIGHT_PANE_SEPARATOR_WIDTH" in layout
 assert "freequency_panel_edge_icons_are_compiled_resources" in read("crates/ui/src/ui_resource.rs")
 # Worst-case white artwork under the 85%-opaque dark background.
 assert (luminance("#ffffff") + 0.05) / (luminance("#343434") + 0.05) > 7
-print("PASS: sidebar control icons, static dimensions, photo-safe contrast, focus and existing resource test gate (source checks only).")
+print("PASS: sidebar control icons, static dimensions, sidebar theme contrast, focus and existing resource test gate (source checks only).")
 
 # The mark, not the rectangular button, receives the pointer hover feedback.
 brand_art = navigation_ui.find(".//object[@id='brand_art']")
@@ -3191,3 +3192,20 @@ assert "shell.restore_sidebar_width(true)" in panel_controls
 assert "shell.restore_sidebar_width(false)" in panel_controls
 assert pt[(None, "Restore default sidebar width")][1]
 print("PASS: CP03-E1 per-profile requested visible-shape memory, local width reset and responsive recovery fallback (source checks only).")
+
+# CP03-E2: the same reserved gutters host the hidden and visible recovery strips;
+# artist presentation updates the material only, independently from interaction.
+assert "shell_edge_host.add_overlay(tab)" in panel_controls
+assert 'id="shell_edge_host"' in read("crates/ui/resources/shell/root.ui")
+assert "upper.set_margin_start(SHELL_GUTTER_WIDTH)" in build
+assert "upper.set_margin_end(SHELL_GUTTER_WIDTH)" in build
+assert "let tab = edge_strip(align, icon)" in panel_controls
+assert "right_media_theme_percent" in panel_controls
+assert "mode == RightSidebarMode::Visible" in panel_controls
+assert "shell.set_right_sidebar_artist_material(" in right_panel
+assert "panel.artist_background_frame.opacity()" in right_panel
+assert "panel.artist_tile.is_animated()" in right_panel
+assert "freequency_panel_edge_artist_material_only_follows_expanded_motion" in panel_controls
+assert "freequency_panel_edge_resize_targets_are_adjacent_not_overlapping" in layout
+assert 'widget.has_css_class("freequency-panel-edge-strip")' in bottom
+print("PASS: CP03-E2 continuous mirrored edge strips in reserved gutters, independent resize lanes, centered anchored menus and Artist Motion material isolated from hidden/compact states (source checks only).")

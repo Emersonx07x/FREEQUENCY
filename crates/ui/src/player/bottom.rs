@@ -5662,6 +5662,7 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         let mut hit = window.pick(x, y, gtk::PickFlags::DEFAULT);
         while let Some(widget) = hit {
             if widget.has_css_class("freequency-panel-toggle")
+                || widget.has_css_class("freequency-panel-edge-strip")
                 || widget.has_css_class("freequency-panel-resize-handle")
             {
                 return;
