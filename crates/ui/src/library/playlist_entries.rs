@@ -440,7 +440,7 @@ fn playlist_entry_handle_column(
         };
         let handle = gtk::Image::from_icon_name("rufin-list-drag-handle-symbolic");
         handle.add_css_class("dim-label");
-        handle.set_cursor_from_name(Some("grab"));
+        crate::widgets::reorder::set_reorder_cursor(&handle);
         handle.set_tooltip_text(Some(&localization::tr(msgid("Drag to reorder"))));
         let current = list_item_entry(item);
         install_playlist_entry_context(&handle, &setup_shell, Rc::clone(&current));

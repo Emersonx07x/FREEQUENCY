@@ -67,6 +67,25 @@ enum Shape {
     MiniShort,
 }
 
+/// The application palette follows the settled playback cover, independent of the
+/// route, the fullscreen backdrop, and animated frames. Identical textures reuse
+/// the extracted color, including theme changes and repeated notifications.
+struct PlaybackPalette<T> {
+    texture: Option<T>,
+    color: Option<[f32; 3]>,
+}
+
+impl<T: PartialEq> PlaybackPalette<T> {
+    fn update(&mut self, texture: Option<T>, extract: impl FnOnce(&T) -> [f32; 3]) -> bool {
+        if self.texture == texture {
+            return false;
+        }
+        self.color = texture.as_ref().map(extract);
+        self.texture = texture;
+        true
+    }
+}
+
 pub struct FullscreenPlayerParts {
     pub root: gtk::Overlay,
     /// Holds the player's parts and lays them out for the size it is given.
@@ -128,6 +147,8 @@ pub struct FullscreenPlayerParts {
     pub visualizer_enabled: Rc<Cell<bool>>,
     details: gtk::Box,
     background: crate::player::fullscreen_background::FullscreenBackground,
+    playback_palette: RefCell<PlaybackPalette<gtk::gdk::Texture>>,
+    palette_pending: Cell<bool>,
     /// The bar's accent, from the colour the background is toned from.
     accent: gtk::CssProvider,
     /// The accent is the cover's: the player shows over its toned background.
@@ -863,6 +884,8 @@ pub fn build_fullscreen_player(
         )),
         details,
         background,
+        playback_palette: RefCell::new(PlaybackPalette { texture: None, color: None }),
+        palette_pending: Cell::new(false),
         accent: gtk::CssProvider::new(),
         accent_on: Rc::new(Cell::new(false)),
         accent_tick: Rc::new(Cell::new(false)),
@@ -1342,6 +1365,25 @@ pub fn connect_fullscreen_player_controls(shell: &Rc<crate::player::PlayerUi>) {
             present_fullscreen_settings(&shell);
         }
     });
+    // Update the global accent directly from completed playback artwork, including
+    // a promoted preview or a missing cover. Coalesce synchronous clear/load pairs.
+    let weak = Rc::downgrade(shell);
+    shell.views.player_controls.cover.connect_settled_texture(Rc::new(move |texture| {
+        let Some(player) = weak.upgrade() else { return };
+        let parts = &player.views.fullscreen_player;
+        let changed = parts.playback_palette.borrow_mut().update(
+            texture, super::fullscreen_background::artwork_color,
+        );
+        if changed && !parts.palette_pending.replace(true) {
+            let weak = Rc::downgrade(&player);
+            glib::idle_add_local_once(move || {
+                if let Some(player) = weak.upgrade() {
+                    player.views.fullscreen_player.palette_pending.set(false);
+                    player.apply_bar_accent();
+                }
+            });
+        }
+    }));
     // A tile notifies its still poster before marking the request complete.
     // Defer until those flags settle and never re-extract the palette for each
     // animated artwork frame.
@@ -1526,9 +1568,7 @@ impl crate::player::PlayerUi {
         if self.fullscreen_player_visible() && parts.animation_tick.borrow().is_none() {
             self.apply_fullscreen_background();
         } else if !self.fullscreen_player_visible() {
-            // Extract from the small current-track cover even when Now Playing is closed.
-            let paintable = self.views.player_controls.cover.drag_paintable_source().paintable();
-            parts.background.update(paintable, false, 0.0);
+            // The global palette is already sourced from the settled playback cover.
             self.apply_bar_accent();
         }
     }
@@ -1621,16 +1661,15 @@ impl crate::player::PlayerUi {
         let high_contrast = style.is_high_contrast();
         let settings = shell.settings.current.borrow();
         let intensity = settings.appearance.freequency_intensity;
-        let auto = settings.appearance.freequency_dynamic_accent && !high_contrast
-            && self.views.player_controls.cover.loaded_paintable().is_some();
+        let auto = settings.appearance.freequency_dynamic_accent && !high_contrast;
         let base = shell.appearance.freequency_theme_accent(&settings);
-        let color = parts.background.color();
-        let colors = auto.then(|| {
+        let color = parts.playback_palette.borrow().color;
+        let colors = color.filter(|_| auto).and_then(|color| {
             let blend = std::array::from_fn(|i| base[i] + (color[i] - base[i]) * intensity.artwork_share());
             let surfaces = shell.appearance.freequency_contrast_surfaces(&settings);
             accessible_accent(blend, &surfaces, style.is_dark()).map(|accent|
                 (accent, accent_foreground(accent)))
-        }).flatten();
+        });
         let on = colors.is_some() && parts.visible.get() && !parts.mini()
             && settings.player_display.fullscreen_dynamic_background;
         drop(settings);
@@ -2421,7 +2460,22 @@ fn accent_foreground(accent: [f32; 3]) -> [f32; 3] {
 
 #[cfg(test)]
 mod adaptive_accent_tests {
-    use super::{accessible_accent, accent_foreground, contrast};
+    use super::{PlaybackPalette, accessible_accent, accent_foreground, contrast};
+
+    #[test]
+    fn freequency_playback_palette_reuses_still_and_resets_for_missing_artwork() {
+        let mut palette = PlaybackPalette { texture: None, color: None };
+        assert!(!palette.update(None, |_: &u8| panic!("no artwork")));
+        assert!(palette.update(Some(1), |_| [0.9, 0.1, 0.2]));
+        assert_eq!(palette.color, Some([0.9, 0.1, 0.2]));
+        assert!(!palette.update(Some(1), |_| panic!("same poster")));
+        assert!(palette.update(None, |_| panic!("new track loading")));
+        assert_eq!(palette.color, None);
+        assert!(palette.update(Some(2), |_| [0.1, 0.2, 0.9]));
+        assert_eq!(palette.color, Some([0.1, 0.2, 0.9]));
+        assert!(palette.update(None, |_| panic!("missing cover")));
+        assert_eq!(palette.color, None);
+    }
 
     #[test]
     fn corrects_dark_and_light_artwork_for_both_theme_modes() {

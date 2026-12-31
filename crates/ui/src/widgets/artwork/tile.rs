@@ -9,6 +9,7 @@ use super::CoverSlot;
 
 const ARTWORK_RESIZE_STEP: i32 = 128;
 type RefreshBoundTile = dyn Fn(&Rc<super::ArtworkState>);
+type SettledTexture = dyn Fn(Option<gtk::gdk::Texture>);
 
 struct RegisteredTile {
     request: Weak<RefCell<Option<BoundRequest>>>,
@@ -108,6 +109,7 @@ pub struct ArtworkTile {
     image: gtk::Picture,
     size: Rc<Cell<i32>>,
     request_complete: Rc<Cell<bool>>,
+    settled_texture: Rc<std::cell::OnceCell<Rc<SettledTexture>>>,
     image_is_preview: Rc<Cell<bool>>,
     artwork_request: Rc<RefCell<Option<glib::JoinHandle<()>>>>,
     generation: Rc<Cell<u64>>,
@@ -139,6 +141,7 @@ pub struct ArtworkTileWeak {
     image: glib::WeakRef<gtk::Picture>,
     size: Rc<Cell<i32>>,
     request_complete: Rc<Cell<bool>>,
+    settled_texture: Rc<std::cell::OnceCell<Rc<SettledTexture>>>,
     image_is_preview: Rc<Cell<bool>>,
     artwork_request: Rc<RefCell<Option<glib::JoinHandle<()>>>>,
     generation: Rc<Cell<u64>>,
@@ -222,6 +225,7 @@ impl ArtworkTile {
             image,
             size,
             request_complete,
+            settled_texture: Rc::default(),
             image_is_preview: Rc::new(Cell::new(false)),
             artwork_request,
             generation,
@@ -434,6 +438,7 @@ impl ArtworkTile {
             image: self.image.downgrade(),
             size: Rc::clone(&self.size),
             request_complete: Rc::clone(&self.request_complete),
+            settled_texture: Rc::clone(&self.settled_texture),
             image_is_preview: Rc::clone(&self.image_is_preview),
             artwork_request: Rc::clone(&self.artwork_request),
             generation: Rc::clone(&self.generation),
@@ -681,6 +686,10 @@ impl ArtworkTile {
             self.area.set_opacity(1.0);
         }
         self.area.queue_draw();
+        if !same_artwork {
+            // Never keep the previous track's palette while a different asset loads.
+            self.publish_settled_texture(None);
+        }
         self.start_artwork_request();
     }
 
@@ -863,7 +872,23 @@ impl ArtworkTile {
         if request_complete && !self.awaited.get() {
             self.release_held();
         }
+        if request_complete {
+            self.publish_settled_texture(texture);
+        }
         generation
+    }
+
+    /// Observe completed (or cleared) artwork, not paintable notifications. A preview can
+    /// become the final image without changing the paintable, and animated frames must
+    /// never drive the palette. Only the playback cover opts into this observer.
+    pub(crate) fn connect_settled_texture(&self, shown: Rc<SettledTexture>) {
+        let _ = self.settled_texture.set(shown);
+    }
+
+    fn publish_settled_texture(&self, texture: Option<gtk::gdk::Texture>) {
+        if let Some(shown) = self.settled_texture.get() {
+            shown(texture);
+        }
     }
 
     /// Calls `shown` with each texture the tile shows: its preview, then the cover. An animated
@@ -925,6 +950,7 @@ impl ArtworkTile {
         self.request_complete.set(complete);
         self.sync_presentation(true, true);
         if complete {
+            self.publish_settled_texture(Some(texture.clone()));
             self.complete_reveal();
             if !self.awaited.get() {
                 self.release_held();
@@ -1005,6 +1031,7 @@ impl ArtworkTile {
     pub(super) fn keep_preview(&self) {
         self.image_is_preview.set(false);
         self.request_complete.set(true);
+        self.publish_settled_texture(self.image.paintable().and_downcast::<gtk::gdk::Texture>());
         if !self.awaited.get() {
             self.release_held();
         }
@@ -1095,6 +1122,7 @@ impl ArtworkTile {
         self.request_complete.set(false);
         self.bound_request.borrow_mut().take();
         self.sync_presentation(false, false);
+        self.publish_settled_texture(None);
     }
 
     pub fn set_fallback_if_current(&self, generation: u64) -> bool {
@@ -1110,6 +1138,7 @@ impl ArtworkTile {
         self.request_complete.set(true);
         self.bound_request.borrow_mut().take();
         self.sync_presentation(false, true);
+        self.publish_settled_texture(None);
         if !self.awaited.get() {
             self.release_held();
         }
@@ -1126,6 +1155,7 @@ impl ArtworkTile {
         self.image.set_paintable(Option::<&gtk::gdk::Texture>::None);
         self.request_complete.set(true);
         self.sync_presentation(false, true);
+        self.publish_settled_texture(None);
         if !self.awaited.get() {
             self.release_held();
         }
@@ -1153,6 +1183,7 @@ impl ArtworkTileWeak {
             image: self.image.upgrade()?,
             size: Rc::clone(&self.size),
             request_complete: Rc::clone(&self.request_complete),
+            settled_texture: Rc::clone(&self.settled_texture),
             image_is_preview: Rc::clone(&self.image_is_preview),
             artwork_request: Rc::clone(&self.artwork_request),
             generation: Rc::clone(&self.generation),

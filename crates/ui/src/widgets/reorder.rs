@@ -13,6 +13,28 @@ const DRAGGING_CLASS: &str = "reorder-dragging";
 
 type Dropped = Rc<dyn Fn(String, bool) -> bool>;
 
+/// The Windows GTK backend can draw the themed grab cursor invisibly. Keep the
+/// system arrow there (as on the EQ shortcut handle); the drag gesture and
+/// tooltip still communicate reordering. Other platforms retain their grab cursor.
+pub(crate) fn set_reorder_cursor(handle: &impl IsA<gtk::Widget>) {
+    handle.set_cursor_from_name(Some(reorder_cursor_name(cfg!(target_os = "windows"))));
+}
+
+fn reorder_cursor_name(windows: bool) -> &'static str {
+    if windows { "default" } else { "grab" }
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::reorder_cursor_name;
+
+    #[test]
+    fn freequency_reorder_cursor_uses_visible_windows_fallback() {
+        assert_eq!(reorder_cursor_name(true), "default");
+        assert_eq!(reorder_cursor_name(false), "grab");
+    }
+}
+
 struct Entry {
     row: glib::WeakRef<gtk::ListBoxRow>,
     handle: glib::WeakRef<gtk::Widget>,
@@ -98,7 +120,7 @@ pub fn install_row_reorder(
 ) {
     let handle = handle.upcast_ref::<gtk::Widget>();
     handle.add_css_class(HANDLE_CLASS);
-    handle.set_cursor_from_name(Some("grab"));
+    set_reorder_cursor(handle);
     let handle = handle.downgrade();
     let id = id.into();
     let dropped: Dropped = Rc::new(dropped);

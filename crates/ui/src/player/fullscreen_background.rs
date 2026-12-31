@@ -222,10 +222,6 @@ pub fn tone(c: f32, dark: bool) -> f32 {
 }
 
 impl FullscreenBackground {
-    pub fn color(&self) -> [f32; 3] {
-        self.imp().target_color.get()
-    }
-
     /// The colour as the fade between covers shows it now.
     pub fn shown_color(&self) -> [f32; 3] {
         let imp = self.imp();
@@ -276,18 +272,7 @@ impl FullscreenBackground {
         if *imp.current_source.borrow() != texture {
             *imp.current_source.borrow_mut() = texture.clone();
             let bg_texture = texture.clone();
-            let color = texture.as_ref().map_or([0.0; 3], |texture| {
-                let mut downloader = gdk::TextureDownloader::new(texture);
-                downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
-                let (bytes, stride) = downloader.download_bytes();
-                let (tw, th) = (texture.width() as usize, texture.height() as usize);
-                let samples = (0..th).step_by((th / 40).max(1)).flat_map(|y|
-                    (0..tw).step_by((tw / 40).max(1)).map(move |x| y * stride + x * 4));
-                dominant_color(samples.filter_map(|offset| {
-                    let pixel = bytes.get(offset..offset+4)?;
-                    Some([pixel[0], pixel[1], pixel[2], pixel[3]])
-                }))
-            });
+            let color = texture.as_ref().map_or([0.0; 3], artwork_color);
 
             let target = imp.target_color.get();
             let color_distance = (color[0] - target[0]).abs()
@@ -344,6 +329,21 @@ impl FullscreenBackground {
     }
 }
 
+
+/// Extract a still texture's palette. Both the stage and the playback accent reuse
+/// this sampler; neither needs to sample the rendered widget or animation frames.
+pub(super) fn artwork_color(texture: &gdk::Texture) -> [f32; 3] {
+    let mut downloader = gdk::TextureDownloader::new(texture);
+    downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
+    let (bytes, stride) = downloader.download_bytes();
+    let (tw, th) = (texture.width() as usize, texture.height() as usize);
+    let samples = (0..th).step_by((th / 40).max(1)).flat_map(|y|
+        (0..tw).step_by((tw / 40).max(1)).map(move |x| y * stride + x * 4));
+    dominant_color(samples.filter_map(|offset| {
+        let pixel = bytes.get(offset..offset + 4)?;
+        Some([pixel[0], pixel[1], pixel[2], pixel[3]])
+    }))
+}
 
 // Hue bins select a representative saturated color instead of averaging contrasting hues
 // into muddy grey. Transparent, almost black, and almost white samples have little weight.

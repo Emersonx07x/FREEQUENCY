@@ -3145,3 +3145,35 @@ assert "self.player_ui.dismiss_player_value_previews();" in desktop
 assert "connect_is_active_notify(&window" in bottom
 assert "freequency_dock_viewport_excludes_all_nine_sidebar_mode_combinations" in layout
 print("PASS: CP03-C transient seek/lyrics/volume preview dismissal and central-pane geometry coverage (source checks only).")
+
+# CP03-D: the application palette is driven by the settled playback poster, not
+# the fullscreen backdrop, a visible library route, or a transient animation.
+fullscreen = read("crates/ui/src/player/fullscreen.rs")
+tile = read("crates/ui/src/widgets/artwork/tile.rs")
+background = read("crates/ui/src/player/fullscreen_background.rs")
+palette = fullscreen.split("pub(crate) fn apply_bar_accent(&self)", 1)[1].split("fn fullscreen_bars(", 1)[0]
+assert "parts.playback_palette.borrow().color" in palette
+assert "parts.background.color()" not in palette
+assert "cover.connect_settled_texture" in fullscreen
+assert "palette_pending.replace(true)" in fullscreen
+assert "freequency_playback_palette_reuses_still_and_resets_for_missing_artwork" in fullscreen
+assert "pub(super) fn artwork_color" in background
+settled = tile.split("fn set_cover_texture(", 1)[1].split("fn fade_from(", 1)[0]
+assert settled.index("self.generation.get() != generation") < settled.index("self.publish_settled_texture(Some(texture.clone()))")
+assert settled.index("self.request_complete.set(complete)") < settled.index("self.publish_settled_texture(Some(texture.clone()))")
+assert "self.publish_settled_texture(self.image.paintable().and_downcast" in tile
+for method in ("clear_image", "set_missing_if_current", "set_fallback_if_current"):
+    assert "publish_settled_texture(None)" in tile.split("pub fn " + method + "(", 1)[1].split("\n    pub fn ", 1)[0]
+assert "if !same_artwork {\n            // Never keep" in tile
+reorder = read("crates/ui/src/widgets/reorder.rs")
+assert 'set_reorder_cursor(handle);' in reorder
+assert 'if windows { "default" } else { "grab" }' in reorder
+assert 'crate::widgets::reorder::set_reorder_cursor(&handle);' in read("crates/ui/src/library/playlist_entries.rs")
+assert "run_filter ui freequency_playback_palette_" in test_runner
+assert "run_filter ui freequency_reorder_cursor_" in test_runner
+assert "run_filter ui adaptive_accent_tests" in test_runner
+route = read("crates/ui/src/shell/shell/route.rs")
+for method in ("navigate", "go_back", "go_forward"):
+    assert "close_search_popup()" in route.split("pub(crate) fn " + method + "(self: &Rc<Self>", 1)[1].split("\n    pub(crate) fn ", 1)[0]
+assert "run_filter ui route_stack_tests" in test_runner
+print("PASS: CP03-D playback-owned settled palette, missing/preview handling, Windows reorder cursor fallback, and shared search dismissal on navigation (source checks only).")

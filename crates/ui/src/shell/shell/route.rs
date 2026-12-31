@@ -598,6 +598,10 @@ impl Shell {
 
     pub(crate) fn navigate(self: &Rc<Self>, route: Route) {
         self.close_activity();
+        // Sidebar, keyboard and search results share the same transition. Closing
+        // the command center preserves the session query; it must not cover the
+        // newly opened page (including navigation from mouse history buttons).
+        self.chrome.topbar.close_search_popup();
         debug!(?route, "navigate");
         self.player_ui.close_fullscreen_player();
         self.player_ui.close_video_fullscreen();
@@ -607,7 +611,6 @@ impl Shell {
 
     /// Navigation from a page or a menu, which also closes the search popup it may be shown in.
     pub(crate) fn open_route(self: &Rc<Self>, route: Route) {
-        self.chrome.topbar.close_search_popup();
         self.navigate(route);
     }
 
@@ -626,6 +629,7 @@ impl Shell {
         }
         let route = self.navigation.routes.borrow_mut().back().cloned();
         if let Some(route) = route {
+            self.chrome.topbar.close_search_popup();
             debug!(?route, "navigate back");
             gtk::prelude::RootExt::set_focus(&self.chrome.window, None::<&gtk::Widget>);
             self.render_current_route();
@@ -638,6 +642,7 @@ impl Shell {
         }
         let route = self.navigation.routes.borrow_mut().forward().cloned();
         if let Some(route) = route {
+            self.chrome.topbar.close_search_popup();
             debug!(?route, "navigate forward");
             gtk::prelude::RootExt::set_focus(&self.chrome.window, None::<&gtk::Widget>);
             self.render_current_route();
