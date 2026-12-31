@@ -1127,8 +1127,8 @@ assert "meter.set_visible(expanded || inline);" in meter
 assert "meter.set_visible(false);" in meter
 assert "if inline { 36 } else { 0 }" in meter
 assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
-assert "QuickEditor::build(shell, expand, None, &more, Some(manage))" in eq
-assert "configure(&more, shell);" in eq
+assert "QuickEditor::build(shell, expand, None, &more, Some(&more))" in eq
+assert "gear.set_create_popup_func(" in eq
 assert "let compact = scroller.is_none();" in eq
 assert "scale.set_size_request(-1, if compact { 48 } else { 105 });" in eq
 assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
@@ -2904,7 +2904,7 @@ for token in (
 ):
     assert token in bottom, token
 assert "content.append(&detail_title);" in eq and "root.append(&host);" in eq
-assert "let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(manage));" in eq
+assert "let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(&more));" in eq
 assert "fn freequency_dock_dual_level_budget_keeps_compact_in_short_windows()" in quad_layout
 for msg in ("Current peak", "Held peak", "Reset peaks", "CLIP",
             "Peak reached 0 dBFS; not a true-peak measurement"):
@@ -2928,7 +2928,7 @@ assert "if width > height" in ring and "cr.set_dash" in ring
 print("PASS: CP02-B3A shared desktop transport frame, rectangular accent and refill outline, unchanged row budget and library bottom attachment (source checks only).")
 
 # CP02-B3B: local shortcut preferences and one real-signal meter projection.
-for token in ("fn ordered_shortcuts(", "fn open_shortcut_preferences(", "fn populate_shortcut_preferences(",
+for token in ("fn ordered_shortcuts(", "fn shortcut_preferences_page(", "fn populate_shortcut_preferences(",
               'settings.layout.dock_eq_shortcuts = order;', "self.refresh_shortcuts(&self.view.borrow());",
               "fn freequency_dock_preset_shortcut_order_preserves_explicit_choices()",
               "selected.is_none_or(|id| items.iter().any(|item| item.id == id))"):
@@ -2978,6 +2978,26 @@ for token in ("struct PresetHint", "Duration::from_millis(250)", "Duration::from
     assert token in eq, token
 overflow = eq.split("fn open_presets(", 1)[1].split("fn shortcut_order(", 1)[0]
 assert "Customize preset shortcuts" not in overflow
-assert 'menu.append_fixed_action("Customize preset shortcuts"' in eq
+assert 'gtk::Button::with_label(&tr("Customize preset shortcuts"))' in eq
 assert ".freequency-eq-preset-hint" in read("crates/ui/resources/style.css")
 print("PASS: CP02-B3D1 non-measuring compact header hint, selection-only overflow and expanded management entry (source checks only).")
+
+# CP02-B3D2: one centered gear with stacked settings, one existing advanced
+# editor, and private local shortcut reorder (no playback actions).
+for token in ('let home = if dock.is_some() { "settings" } else { "quick" };',
+              'stack.add_named(&settings, Some("settings"));',
+              'stack.add_named(&page, Some("shortcuts"));',
+              'stack.set_visible_child_name("settings");',
+              'detail.compute_bounds(&button)',
+              'popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(',
+              'let quick = dock.is_none().then(|| scroller(360));',
+              'struct PresetShortcutDrag',
+              'payload.try_borrow::<PresetShortcutDrag>()',
+              'payload.list.upgrade().as_ref() != Some(&list)',
+              'fn freequency_dock_preset_shortcut_drag_reorders_only_pinned_ids()',
+              'reorder_preset_shortcut(&editor.shortcut_order(), &payload.id, &target_id, after)',
+              'editor.save_shortcut_order(Some(order));'):
+    assert token in eq, token
+assert 'action_button("rufin-view-list-symbolic", "Manage presets")' not in eq
+assert 'run_filter ui freequency_dock_' in test_runner
+print("PASS: CP02-B3D2 single gear stack, central anchor, lazy advanced surface and scoped shortcut reorder (source checks only).")

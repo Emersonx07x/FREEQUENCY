@@ -227,7 +227,7 @@ pub fn configure(button: &gtk::MenuButton, shell: &Rc<Shell>) -> Rc<dyn Fn()> {
     let callback = manager.clone();
     button.set_create_popup_func(move |button| {
         if let Some(shell) = weak.upgrade() {
-            let (popover, manage) = popover(&shell);
+            let (popover, manage) = popover(&shell, None);
             *callback.borrow_mut() = Some(manage);
             button.set_popover(Some(&popover));
         }
@@ -267,7 +267,10 @@ fn scroller(width: i32) -> gtk::ScrolledWindow {
         .build()
 }
 
-fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
+fn popover(
+    shell: &Rc<Shell>,
+    dock: Option<(&Rc<QuickEditor>, &gtk::Box)>,
+) -> (gtk::Popover, Rc<dyn Fn()>) {
     let popover = gtk::Popover::builder()
         .autohide(true)
         .position(gtk::PositionType::Top)
@@ -277,7 +280,7 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
         .hhomogeneous(false)
         .vhomogeneous(false)
         .build();
-    let quick = scroller(360);
+    let quick = dock.is_none().then(|| scroller(360));
     let advanced = scroller(420);
     // Construct the advanced surface only on request, and let its original map/unmap
     // lifecycle manage measurements, previews, persistence and device-specific profiles.
@@ -303,15 +306,41 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
             }
         }
     });
-    // Keep the power button and close button out of the scrolled gesture
-    // area. This also keeps them accessible on shorter windows.
-    let advanced_button = gtk::Button::with_label(&tr("Advanced"));
-    let show_advanced = open_advanced.clone();
-    advanced_button.connect_clicked(move |_| show_advanced(false));
-    let (quick_page, quick_header, _, _) = QuickEditor::build(
-        shell, close_button(&popover), Some(&quick), &advanced_button, None,
-    );
-    stack.add_named(&quick_page, Some("quick"));
+    // Legacy quick EQ keeps its original page. The dock already has that
+    // projection: its gear opens settings, never a second quick editor.
+    let quick_header = if let Some(quick) = quick.as_ref() {
+        let advanced_button = gtk::Button::with_label(&tr("Advanced"));
+        let show_advanced = open_advanced.clone();
+        advanced_button.connect_clicked(move |_| show_advanced(false));
+        let (quick_page, quick_header, _, _) = QuickEditor::build(
+            shell, close_button(&popover), Some(quick), &advanced_button, None,
+        );
+        stack.add_named(&quick_page, Some("quick"));
+        Some(quick_header)
+    } else { None };
+    let home = if dock.is_some() { "settings" } else { "quick" };
+    let shortcut_scroll = if let Some((editor, _)) = dock {
+        let settings = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        settings.set_width_request(300);
+        for (label, manage) in [("Advanced", false), ("Manage presets", true)] {
+            let button = gtk::Button::with_label(&tr(label));
+            button.add_css_class("flat");
+            let open = open_advanced.clone();
+            button.connect_clicked(move |_| open(manage));
+            settings.append(&button);
+        }
+        let shortcuts = gtk::Button::with_label(&tr("Customize preset shortcuts"));
+        shortcuts.add_css_class("flat");
+        let weak_stack = stack.downgrade();
+        shortcuts.connect_clicked(move |_| {
+            if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("shortcuts"); }
+        });
+        settings.append(&shortcuts);
+        stack.add_named(&settings, Some("settings"));
+        let (page, scroll) = editor.shortcut_preferences_page(&stack);
+        stack.add_named(&page, Some("shortcuts"));
+        Some(scroll)
+    } else { None };
 
     let advanced_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -324,7 +353,7 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
     let weak_stack = stack.downgrade();
     back.connect_clicked(move |_| {
         if let Some(stack) = weak_stack.upgrade() {
-            stack.set_visible_child_name("quick");
+            stack.set_visible_child_name(home);
         }
     });
     let title = gtk::Label::new(Some(&tr("Equalizer")));
@@ -336,12 +365,13 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
     advanced_page.append(&header);
     advanced_page.append(&advanced);
     stack.add_named(&advanced_page, Some("advanced"));
-    stack.set_visible_child_name("quick");
+    stack.set_visible_child_name(home);
     popover.set_child(Some(&stack));
 
     // Keep both pages above the bar, inside the application's vertical space.
     let weak_header = header.downgrade();
-    let weak_quick_header = quick_header.downgrade();
+    let weak_quick_header = quick_header.as_ref().map(|header| header.downgrade());
+    let dock_detail = dock.map(|(_, detail)| detail.downgrade());
     let weak_stack = stack.downgrade();
     popover.connect_show(move |popover| {
         let Some(stack) = weak_stack.upgrade() else { return };
@@ -350,12 +380,37 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
             return;
         };
         let height = gtk::Orientation::Vertical;
-        let frame = popover.measure(height, -1).1 - stack.measure(height, -1).1;
-        let room = (bounds.y() as i32 - frame).max(1);
-        let quick_header_height = weak_quick_header.upgrade().map_or(0, |h| h.measure(height, -1).1 + 16);
-        quick.set_max_content_height((room - quick_header_height).max(1));
+        let frame = (popover.measure(height, -1).1 - stack.measure(height, -1).1).max(0);
+        // The gear is on the footer, but its menu belongs above the whole
+        // expanded instrument. All stack pages keep the same central anchor.
+        let mut top = bounds.y() as i32;
+        if let Some(detail) = dock_detail.as_ref().and_then(|detail| detail.upgrade()) {
+            if let Some(detail_bounds) = detail.compute_bounds(&button) {
+                let proposed_top = bounds.y() + detail_bounds.y();
+                if proposed_top >= 160.0 {
+                    top = proposed_top.round() as i32;
+                    let center = detail_bounds.x() + detail_bounds.width() / 2.0;
+                    popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(
+                        center.round() as i32, detail_bounds.y().round() as i32 - 6, 1, 1,
+                    )));
+                } else {
+                    // If the panel reaches the top of a short screen, GTK can
+                    // place the menu relative to the actual gear instead.
+                    popover.set_pointing_to(None);
+                }
+            }
+        }
+        let room = (top - frame - 8).max(1);
+        let quick_header_height = weak_quick_header.as_ref().and_then(|h| h.upgrade())
+            .map_or(0, |h| h.measure(height, -1).1 + 16);
+        if let Some(quick) = quick.as_ref() {
+            quick.set_max_content_height((room - quick_header_height).max(1));
+        }
         let header_height = weak_header.upgrade().map_or(0, |h| h.measure(height, -1).1 + 6);
         advanced.set_max_content_height((room - header_height).max(1));
+        if let Some(scroll) = shortcut_scroll.as_ref() {
+            scroll.set_max_content_height((room - 76).max(1));
+        }
     });
     // Keep the selected page across dismissals, like Playback Settings. In particular,
     // an advanced preset dialog may hide and reopen this popover.
@@ -363,19 +418,18 @@ fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
 }
 
 /// A compact view of the same editor: the dock constructs it only on first
-/// expansion. Presets and the complete editor remain available from More.
+/// expansion. Selection stays in More; settings and management use the gear.
 pub(super) fn dock_editor(
     shell: &Rc<Shell>,
     expand: gtk::Button,
 ) -> (gtk::Box, Rc<dyn Fn()>, gtk::Box) {
     let more = gtk::MenuButton::builder()
         .icon_name("rufin-applications-system-symbolic")
-        .tooltip_text(tr("Advanced"))
+        .tooltip_text(tr("Settings"))
         .css_classes(["flat", "circular"])
         .build();
-    more.update_property(&[gtk::accessible::Property::Label(&tr("Advanced"))]);
-    let manage = configure(&more, shell);
-    let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(manage));
+    more.update_property(&[gtk::accessible::Property::Label(&tr("Settings"))]);
+    let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(&more));
     (root, refresh, detail)
 }
 
@@ -383,6 +437,23 @@ struct Fader {
     scale: gtk::Scale,
     frequency: gtk::Label,
     value: gtk::Label,
+}
+
+// A private, in-process drag payload; IDs from media or other Lists are
+// not accepted. The original list must still exist at drop time.
+struct PresetShortcutDrag {
+    id: String,
+    list: glib::WeakRef<gtk::ListBox>,
+}
+
+fn reorder_preset_shortcut(order: &[String], moved: &str, target: &str, after: bool) -> Option<Vec<String>> {
+    if moved == target { return None; }
+    let mut next = order.to_vec();
+    let from = next.iter().position(|id| id == moved)?;
+    let value = next.remove(from);
+    let to = next.iter().position(|id| id == target)? + usize::from(after);
+    next.insert(to, value);
+    (next != order).then_some(next)
 }
 
 struct QuickEditor {
@@ -435,7 +506,7 @@ impl QuickEditor {
         close: gtk::Button,
         scroller: Option<&gtk::ScrolledWindow>,
         advanced: &impl IsA<gtk::Widget>,
-        manage_action: Option<Rc<dyn Fn()>>,
+        dock_gear: Option<&gtk::MenuButton>,
     ) -> (gtk::Box, gtk::Box, Rc<dyn Fn()>, gtk::Box) {
         let compact = scroller.is_none();
         let root = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
@@ -580,7 +651,6 @@ impl QuickEditor {
             button
         };
         let save_preset = action_button("rufin-document-save-symbolic", "Save preset");
-        let manage = action_button("rufin-view-list-symbolic", "Manage presets");
 
         let undo = action_button("rufin-edit-undo-symbolic", "Undo");
         let redo = action_button("rufin-edit-redo-symbolic", "Redo");
@@ -607,22 +677,14 @@ impl QuickEditor {
             pending: RefCell::new(None),
         });
         editor.connect();
-        if let Some(action) = manage_action {
+        if let Some(gear) = dock_gear {
             let weak = Rc::downgrade(&editor);
-            manage.connect_clicked(move |button| {
-                let menu = crate::widgets::interactions::ContextMenuSurface::new(
-                    button.upcast_ref(), "eq-preset-management", None);
-                menu.popover().set_position(gtk::PositionType::Top);
-                let action = action.clone();
-                menu.append_fixed_action("Manage presets", "rufin-view-list-symbolic", move || action());
-                let weak = weak.clone();
-                let anchor = button.downgrade();
-                menu.append_fixed_action("Customize preset shortcuts", "rufin-sliders-vertical-symbolic", move || {
-                    if let (Some(editor), Some(anchor)) = (weak.upgrade(), anchor.upgrade()) {
-                        editor.open_shortcut_preferences(&anchor);
-                    }
-                });
-                menu.popup();
+            let detail = content.downgrade();
+            gear.set_create_popup_func(move |gear| {
+                let (Some(editor), Some(detail)) = (weak.upgrade(), detail.upgrade()) else { return };
+                let Some(shell) = editor.shell.upgrade() else { return };
+                let (settings, _) = popover(&shell, Some((&editor, &detail)));
+                gear.set_popover(Some(&settings));
             });
         }
         if let Some(host) = shortcut_host.as_ref() {
@@ -909,24 +971,38 @@ impl QuickEditor {
         self.refresh_shortcuts(&self.view.borrow());
     }
 
-    // A secondary surface, not another permanent button or EQ editor.
-    // Every action only writes local presentation preferences.
-    fn open_shortcut_preferences(self: &Rc<Self>, anchor: &gtk::Button) {
-        let Some(shell) = self.shell.upgrade() else { return };
-        let dialog = adw::PreferencesDialog::new();
-        dialog.set_title(&tr("Customize preset shortcuts"));
-        dialog.set_content_width(crate::widgets::layout::large_popup_content_width(520));
-        let page = adw::PreferencesPage::new();
-        let group = adw::PreferencesGroup::new();
-        group.set_title(&tr("Preset shortcuts"));
+    // The submenu replaces the gear menu in its stack, rather than opening
+    // a separately positioned dialog. Reuse the desktop editor and settings.
+    fn shortcut_preferences_page(self: &Rc<Self>, stack: &gtk::Stack) -> (gtk::Box, gtk::ScrolledWindow) {
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let back = gtk::Button::from_icon_name("rufin-go-previous-symbolic");
+        back.add_css_class("flat");
+        back.set_tooltip_text(Some(&tr("Back")));
+        back.update_property(&[gtk::accessible::Property::Label(&tr("Back"))]);
+        let weak_stack = stack.downgrade();
+        back.connect_clicked(move |_| {
+            if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("settings"); }
+        });
+        header.append(&back);
+        let title = gtk::Label::new(Some(&tr("Preset shortcuts")));
+        title.add_css_class("heading");
+        title.set_hexpand(true);
+        title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        header.append(&title);
+        let reset = gtk::Button::from_icon_name("rufin-view-refresh-symbolic");
+        reset.add_css_class("flat");
+        reset.set_tooltip_text(Some(&tr("Reset to defaults")));
+        reset.update_property(&[gtk::accessible::Property::Label(&tr("Reset to defaults"))]);
+        header.append(&reset);
+        page.append(&header);
+
         let list = gtk::ListBox::new();
         list.add_css_class("boxed-list");
         list.set_selection_mode(gtk::SelectionMode::None);
-        group.add(&list);
-        let reset = gtk::Button::with_label(&tr("Reset to defaults"));
-        group.set_header_suffix(Some(&reset));
-        page.add(&group);
-        dialog.add(&page);
+        let scroll = scroller(360);
+        scroll.set_child(Some(&list));
+        page.append(&scroll);
         let weak = Rc::downgrade(self);
         let weak_list = list.downgrade();
         reset.connect_clicked(move |_| {
@@ -934,10 +1010,11 @@ impl QuickEditor {
             editor.save_shortcut_order(None);
             editor.populate_shortcut_preferences(&list);
         });
-        self.populate_shortcut_preferences(&list);
-        crate::widgets::popup::hide_popover_while_open(&dialog, anchor);
-        dialog.set_content_height(crate::widgets::layout::large_popup_content_height(shell.chrome.window.height(), 560));
-        dialog.present(Some(&shell.chrome.window));
+        let weak = Rc::downgrade(self);
+        list.connect_map(move |list| {
+            if let Some(editor) = weak.upgrade() { editor.populate_shortcut_preferences(list); }
+        });
+        (page, scroll)
     }
 
     fn populate_shortcut_preferences(self: &Rc<Self>, list: &gtk::ListBox) {
@@ -955,6 +1032,58 @@ impl QuickEditor {
             let row = adw::ActionRow::builder().title(&name).use_markup(false).build();
             let icon = gtk::Image::from_icon_name(preset_icon(&id));
             row.add_prefix(&icon);
+            if position.is_some() {
+                let handle = gtk::Image::from_icon_name("rufin-list-drag-handle-symbolic");
+                handle.add_css_class("dim-label");
+                handle.set_tooltip_text(Some(&tr("Drag to reorder")));
+                // Keep the normal cursor visible; only the handle starts drag.
+                handle.set_cursor_from_name(Some("default"));
+                row.add_prefix(&handle);
+                let source = gtk::DragSource::builder().actions(gtk::gdk::DragAction::MOVE).build();
+                let preview = crate::widgets::media_drag::MediaDragPreviewBinding::default();
+                preview.connect(&source);
+                let weak_list = list.downgrade();
+                let moved = id.clone();
+                let drag_name = name.clone();
+                source.connect_prepare(move |_, _, _| {
+                    preview.clear();
+                    let list = weak_list.upgrade()?;
+                    preview.prepare(drag_name.clone(), None);
+                    let payload = glib::BoxedAnyObject::new(PresetShortcutDrag {
+                        id: moved.clone(), list: list.downgrade(),
+                    });
+                    Some(gtk::gdk::ContentProvider::for_value(&payload.to_value()))
+                });
+                handle.add_controller(source);
+
+                let drop = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gtk::gdk::DragAction::MOVE);
+                let weak = Rc::downgrade(self);
+                let weak_list = list.downgrade();
+                let target_id = id.clone();
+                drop.connect_drop(move |drop, value, _, y| {
+                    let (Some(editor), Some(list), Ok(payload)) =
+                        (weak.upgrade(), weak_list.upgrade(), value.get::<glib::BoxedAnyObject>())
+                    else { return false };
+                    let Ok(payload) = payload.try_borrow::<PresetShortcutDrag>() else { return false };
+                    if payload.list.upgrade().as_ref() != Some(&list) { return false; }
+                    let after = drop.widget().is_some_and(|widget| y >= f64::from(widget.height()) / 2.0);
+                    let Some(order) = reorder_preset_shortcut(&editor.shortcut_order(), &payload.id, &target_id, after)
+                    else { return false };
+                    editor.save_shortcut_order(Some(order));
+                    // Rebuild after the drop callback returns, not while GTK
+                    // still owns the source/target widgets for the native drag.
+                    let weak = Rc::downgrade(&editor);
+                    let weak_list = list.downgrade();
+                    glib::idle_add_local_once(move || {
+                        if let (Some(editor), Some(list)) = (weak.upgrade(), weak_list.upgrade()) {
+                            editor.populate_shortcut_preferences(&list);
+                        }
+                    });
+                    true
+                });
+                crate::widgets::media_drag::style_order_drop_target(&drop, true, |_| true);
+                row.add_controller(drop);
+            }
             // Only pinned rows have movement controls; all can be added/removed
             // without selecting the associated DSP preset.
             let actions = [
@@ -1240,6 +1369,19 @@ mod tests {
         assert_eq!(frequency_label(60.0), "60");
         assert_eq!(frequency_label(1000.0), "1k");
         assert_eq!(frequency_label(16000.0), "16k");
+    }
+
+    #[test]
+    fn freequency_dock_preset_shortcut_drag_reorders_only_pinned_ids() {
+        let order = ["flat", "rock", "", "pop"].map(str::to_owned);
+        assert_eq!(reorder_preset_shortcut(&order, "pop", "rock", false).unwrap(), ["flat", "pop", "rock", ""]);
+        assert_eq!(reorder_preset_shortcut(&order, "flat", "", true).unwrap(), ["rock", "", "flat", "pop"]);
+        assert_eq!(reorder_preset_shortcut(&order, "", "flat", false).unwrap(), ["", "flat", "rock", "pop"]);
+        assert!(reorder_preset_shortcut(&order, "flat", "rock", false).is_none());
+        assert!(reorder_preset_shortcut(&order, "rock", "rock", true).is_none());
+        assert!(reorder_preset_shortcut(&order, "vocal", "rock", true).is_none());
+        assert!(reorder_preset_shortcut(&order, "rock", "vocal", false).is_none());
+        assert_eq!(order, ["flat", "rock", "", "pop"]);
     }
 
     #[test]
