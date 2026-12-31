@@ -777,6 +777,7 @@ impl crate::player::PlayerUi {
             .has_arrow(false)
             .position(gtk::PositionType::Top)
             .build();
+        popover.add_css_class("freequency-queue-popover");
         if quad {
             popover.set_child(Some(&Self::dock_aux_host(&host)));
         } else {

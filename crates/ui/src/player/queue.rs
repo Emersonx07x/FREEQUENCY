@@ -1415,18 +1415,130 @@ fn queue_overlay_empty_label(
     Some(empty)
 }
 
+/// Only membership/target changes invalidate the confirmation, not a transport
+/// position tick or a pause. The snapshot does not copy queue rows.
+#[derive(Debug, PartialEq, Eq)]
+struct QueueClearSnapshot {
+    output: playback::PlaybackOutput,
+    room: Option<String>,
+    revision: u64,
+    total: usize,
+    current_index: Option<usize>,
+    current_media: Option<playback::CurrentMediaId>,
+    loading: bool,
+}
+
+impl QueueClearSnapshot {
+    fn read(shell: &crate::shell::shell::Shell) -> Option<Self> {
+        let room = shell.products.room.status();
+        if room.joining || room.room.as_ref().is_some_and(|room| !room.hosting) {
+            return None;
+        }
+        let owner = &shell.products.playback;
+        let output = owner.playback_output();
+        let view = owner.updates.current()?;
+        Some(Self {
+            output,
+            room: room.room.map(|room| room.invite),
+            revision: view.queue.revision,
+            total: view.queue.total,
+            current_index: view.queue.current_index,
+            current_media: view.transport.current.as_ref().map(|media| media.id.clone()),
+            loading: view.queue_loading,
+        })
+    }
+
+    fn has_other_tracks(&self) -> bool {
+        self.loading || self.total > usize::from(self.current_index.is_some())
+    }
+
+    fn can_stop(&self, allow_stop: bool) -> bool {
+        if self.room.is_some() {
+            self.total > 0 || self.loading
+        } else {
+            allow_stop && self.current_index.is_some()
+        }
+    }
+
+    /// Clear normally retains the current occurrence. Stopping is an
+    /// independent, explicit response, only when supported by the old opt-in
+    /// or necessary for the existing shared-room Clear protocol.
+    fn resolve(&self, response: &str, allow_stop: bool) -> Option<bool> {
+        match response {
+            "keep" if self.room.is_none() && self.has_other_tracks() => Some(false),
+            "stop" if self.can_stop(allow_stop) => Some(true),
+            _ => None,
+        }
+    }
+}
+
 impl crate::player::PlayerUi {
-    pub fn clear_queue(&self) {
-        let Some(shell) = self.shell() else {
+    pub fn clear_queue(self: &Rc<Self>) {
+        let Some(shell) = self.shell() else { return };
+        if self.queue_clear_pending.get() { return; }
+        let Some(snapshot) = QueueClearSnapshot::read(&shell) else { return };
+        let allow_stop = shell.settings.current.borrow().player_display.clear_queue_includes_current;
+        let in_room = snapshot.room.is_some();
+        let can_keep = !in_room && snapshot.has_other_tracks();
+        let can_stop = snapshot.can_stop(allow_stop);
+        if !can_keep && !can_stop {
+            self.control_feedback.show_feedback_toast(if snapshot.total == 0 {
+                tr("Nothing queued")
+            } else {
+                tr("No other tracks to clear")
+            });
             return;
-        };
-        let include_current = shell
-            .settings
-            .current
-            .borrow()
-            .player_display
-            .clear_queue_includes_current;
-        shell.products.playback.clear(include_current);
+        }
+
+        let dialog = adw::AlertDialog::builder()
+            .heading(if in_room { tr("Clear room queue?") } else { tr("Clear queue?") })
+            .body(if in_room {
+                // The current room protocol clears and stops all members.
+                tr("This clears the shared queue and stops playback for everyone in the room.")
+            } else if can_stop && can_keep {
+                tr("Keep the current track, or explicitly clear the entire queue and stop playback.")
+            } else if can_stop {
+                tr("This removes the current track and stops playback.")
+            } else {
+                tr("Remove the other tracks from the queue without stopping the current track.")
+            })
+            .build();
+        dialog.add_response("cancel", &tr("Cancel"));
+        if can_keep {
+            dialog.add_response("keep", &tr("Clear queue"));
+            dialog.set_response_appearance("keep", adw::ResponseAppearance::Destructive);
+        }
+        if can_stop {
+            dialog.add_response("stop", &tr("Clear and stop"));
+            dialog.set_response_appearance("stop", adw::ResponseAppearance::Destructive);
+        }
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        self.queue_clear_pending.set(true);
+        // Use the visible queue's anchor for both clicks and shortcuts; suspend
+        // a floating presentation while the modal is shown, not its destination.
+        let anchor = &self.queue_panel(self.fullscreen_player_visible()).clear_button;
+        if anchor.is_mapped() {
+            crate::widgets::popup::hide_popover_while_open(&dialog, anchor);
+        }
+        let weak = Rc::downgrade(self);
+        dialog.choose(Some(&shell.chrome.window), None::<&gio::Cancellable>, move |response| {
+            let Some(player) = weak.upgrade() else { return };
+            player.queue_clear_pending.set(false);
+            if response == "cancel" { return; }
+            let Some(shell) = player.shell() else { return };
+            // Use the live owner, not the potentially delayed GTK view. Do not
+            // apply an old prompt to another queue, output, song or room.
+            let current = QueueClearSnapshot::read(&shell);
+            if current.as_ref() != Some(&snapshot) {
+                player.control_feedback.show_feedback_toast(tr("Queue changed; reopen Clear queue"));
+                return;
+            }
+            let allow_stop = shell.settings.current.borrow().player_display.clear_queue_includes_current;
+            if let Some(include_current) = snapshot.resolve(response.as_str(), allow_stop) {
+                shell.products.playback.clear(include_current);
+            }
+        });
     }
 
     pub fn schedule_queue_panel_render(self: &Rc<Self>) {
@@ -2208,6 +2320,59 @@ impl crate::player::PlayerUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn clear_snapshot() -> QueueClearSnapshot {
+        QueueClearSnapshot {
+            output: playback::PlaybackOutput::Local,
+            room: None,
+            revision: 4,
+            total: 3,
+            current_index: Some(1),
+            current_media: None,
+            loading: false,
+        }
+    }
+
+    #[test]
+    fn freequency_queue_clear_responses_preserve_current_by_default() {
+        let mut snapshot = clear_snapshot();
+        assert_eq!(snapshot.resolve("keep", false), Some(false));
+        assert_eq!(snapshot.resolve("keep", true), Some(false));
+        assert_eq!(snapshot.resolve("cancel", true), None);
+        assert_eq!(snapshot.resolve("unknown", true), None);
+        assert_eq!(snapshot.resolve("stop", false), None);
+        assert_eq!(snapshot.resolve("stop", true), Some(true));
+        snapshot.total = 1;
+        assert!(!snapshot.has_other_tracks());
+        assert_eq!(snapshot.resolve("keep", false), None);
+        snapshot.loading = true;
+        assert_eq!(snapshot.resolve("keep", false), Some(false));
+        snapshot.current_index = None;
+        snapshot.total = 0;
+        assert_eq!(snapshot.resolve("keep", false), Some(false));
+        assert_eq!(snapshot.resolve("stop", true), None);
+        snapshot.loading = false;
+        assert_eq!(snapshot.resolve("keep", false), None);
+    }
+
+    #[test]
+    fn freequency_queue_clear_room_requires_explicit_stop_and_stale_snapshot_differs() {
+        let original = clear_snapshot();
+        let mut changed = clear_snapshot();
+        assert_eq!(original, changed);
+        changed.revision += 1;
+        assert_ne!(original, changed);
+        changed.revision = original.revision;
+        changed.current_index = Some(2);
+        assert_ne!(original, changed);
+        changed.current_index = original.current_index;
+        changed.room = Some("room-id".into());
+        assert_ne!(original, changed);
+        assert_eq!(changed.resolve("keep", true), None);
+        assert_eq!(changed.resolve("cancel", true), None);
+        assert_eq!(changed.resolve("stop", false), Some(true));
+    }
+
 
     fn row(position: usize, title: &str) -> Arc<QueueRow> {
         Arc::new(QueueRow {

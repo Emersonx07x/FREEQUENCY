@@ -8806,3 +8806,36 @@ msgstr ""
 
 msgid "Pin queue to right sidebar"
 msgstr ""
+
+msgid "Clear room queue?"
+msgstr ""
+
+msgid "Clear queue?"
+msgstr ""
+
+msgid "This clears the shared queue and stops playback for everyone in the room."
+msgstr ""
+
+msgid "Keep the current track, or explicitly clear the entire queue and stop playback."
+msgstr ""
+
+msgid "Remove the other tracks from the queue without stopping the current track."
+msgstr ""
+
+msgid "Clear and stop"
+msgstr ""
+
+msgid "Queue changed; reopen Clear queue"
+msgstr ""
+
+msgid "Allow clearing the current song"
+msgstr ""
+
+msgid "Offer Clear and stop as a separate confirmation option"
+msgstr ""
+
+msgid "This removes the current track and stops playback."
+msgstr ""
+
+msgid "No other tracks to clear"
+msgstr ""

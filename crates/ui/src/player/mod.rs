@@ -76,6 +76,7 @@ pub struct PlayerUi {
     // Optional inline meter, synchronized with transport and surface events.
     peak_meter_refresh: RefCell<Option<Rc<dyn Fn()>>>,
     queue: RefCell<QueueState>,
+    queue_clear_pending: Cell<bool>,
     /// The room this player follows, and the queue cells that show it by their positions.
     room: RefCell<Option<rufin_core::room::RoomView>>,
     room_cells: RefCell<Vec<(gtk::glib::WeakRef<gtk::Box>, usize)>>,
@@ -105,6 +106,7 @@ impl PlayerUi {
             playback: RefCell::new(None),
             peak_meter_refresh: RefCell::new(None),
             queue: RefCell::new(QueueState::new()),
+            queue_clear_pending: Cell::new(false),
             room: RefCell::new(None),
             room_cells: RefCell::new(Vec::new()),
             lyric_content: RefCell::new(SelectedLyricsState::new()),

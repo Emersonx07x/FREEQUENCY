@@ -23,7 +23,8 @@ pub fn hide_popover_while_open(dialog: &impl IsA<adw::Dialog>, parent: &impl IsA
     };
     // A floating dock editor is borrowed from its compact slot. Hiding
     // it for a confirmation dialog is not a request to return to compact.
-    let dock_instrument = popover.has_css_class("freequency-dock-instrument-popover");
+    let dock_instrument = popover.has_css_class("freequency-dock-instrument-popover")
+        || popover.has_css_class("freequency-queue-popover");
     if dock_instrument {
         popover.add_css_class("freequency-dock-dialog-suspended");
     }

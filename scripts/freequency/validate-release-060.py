@@ -3021,3 +3021,28 @@ for token in ("subscription.begin_peak_window();", "subscription.drain_peak_wind
     assert token in bottom, token
 assert "run_filter rufin-core freequency_equalizer_peak_window_" in test_runner
 print("PASS: CP02-B4 existing meter observer accumulates interval peaks, expires stale samples, resets route and clears only the presentation window (source checks only).")
+
+
+# CP02-C2: all desktop queue clear paths share the modal; pressing Escape or
+# Cancel must never dispatch an edit. The UI checks the authoritative target.
+queue_clear = read("crates/ui/src/player/queue.rs")
+queue_clear_flow = queue_clear[queue_clear.index("struct QueueClearSnapshot"):queue_clear.index("    pub fn schedule_queue_panel_render")]
+for token in (
+    "owner.updates.current()?", "owner.playback_output()", "shell.products.room.status()",
+    "queue_clear_pending", 'dialog.set_default_response(Some("cancel"))',
+    'dialog.set_close_response("cancel")', '"keep" if self.room.is_none()',
+    'if current.as_ref() != Some(&snapshot)', 'if response == "cancel" { return; }',
+    'shell.products.playback.clear(include_current)', 'hide_popover_while_open(&dialog, anchor)',
+):
+    assert token in queue_clear_flow, token
+assert queue_clear_flow.count("shell.products.playback.clear(") == 1
+assert "shell.player_ui.clear_queue()" in read("crates/ui/src/shell/shell/actions.rs")
+assert "shell.clear_queue();" in queue_clear
+assert 'freequency-queue-popover' in read("crates/ui/src/player/right_panel.rs")
+assert 'freequency-queue-popover' in read("crates/ui/src/widgets/popup.rs")
+assert "run_filter ui freequency_queue_clear_" in test_runner
+assert "run_filter rufin-core clearing_queue_" in test_runner
+for label in ("Clear queue?", "Clear room queue?", "Clear and stop", "Queue changed; reopen Clear queue",
+              "Allow clearing the current song", "Offer Clear and stop as a separate confirmation option"):
+    assert pt[(None, label)][1], label
+print("PASS: CP02-C2 shared clear confirmation, explicit stop opt-in, stale target guard and queue suspension; native validation pending.")

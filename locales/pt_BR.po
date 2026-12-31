@@ -9296,3 +9296,36 @@ msgstr "Mostrar acima da barra de reprodução"
 
 msgid "Pin queue to right sidebar"
 msgstr "Fixar fila na barra lateral direita"
+
+msgid "Clear room queue?"
+msgstr "Limpar fila da sala?"
+
+msgid "Clear queue?"
+msgstr "Limpar fila?"
+
+msgid "This clears the shared queue and stops playback for everyone in the room."
+msgstr "Isso limpa a fila compartilhada e interrompe a reprodução para todos na sala."
+
+msgid "Keep the current track, or explicitly clear the entire queue and stop playback."
+msgstr "Mantenha a faixa atual ou limpe toda a fila e interrompa a reprodução explicitamente."
+
+msgid "Remove the other tracks from the queue without stopping the current track."
+msgstr "Remova as demais faixas da fila sem interromper a faixa atual."
+
+msgid "Clear and stop"
+msgstr "Limpar e parar"
+
+msgid "Queue changed; reopen Clear queue"
+msgstr "A fila mudou; abra Limpar fila novamente"
+
+msgid "Allow clearing the current song"
+msgstr "Permitir limpar a faixa atual"
+
+msgid "Offer Clear and stop as a separate confirmation option"
+msgstr "Oferecer Limpar e parar como opção separada de confirmação"
+
+msgid "This removes the current track and stops playback."
+msgstr "Isso remove a faixa atual e interrompe a reprodução."
+
+msgid "No other tracks to clear"
+msgstr "Não há outras faixas para limpar"

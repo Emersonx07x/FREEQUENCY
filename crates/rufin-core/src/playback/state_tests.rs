@@ -580,6 +580,8 @@ async fn clearing_queue_without_current_keeps_the_active_run() {
     let (_directory, _catalog, mut session, _owner, commands, _playback, inbox) =
         active_two_track_session().await;
     let run = session.current_run().unwrap();
+    let occurrence = session.selected_occurrence().unwrap();
+    let desired_playing = session.view().transport.desired_playing;
     let sample = ClockSample {
         monotonic_millis: 0,
         unix_seconds: 0,
@@ -597,12 +599,16 @@ async fn clearing_queue_without_current_keeps_the_active_run() {
     finish_queue(&mut session, &inbox, &sample).await;
     assert_eq!(session.sequence.entries().len(), 1);
     assert_eq!(session.current_run(), Some(run));
+    assert_eq!(session.selected_occurrence(), Some(occurrence));
+    assert_eq!(session.view().transport.desired_playing, desired_playing);
     assert!(session.view().transport.current.is_some());
     assert!(
         !commands
             .lock()
             .iter()
-            .any(|command| matches!(command, BackendCommand::Stop { .. }))
+            .any(|command| matches!(command, BackendCommand::Stop { .. } | BackendCommand::Start { .. }
+                | BackendCommand::Seek { .. } | BackendCommand::Pause { .. }
+                | BackendCommand::Play { .. } | BackendCommand::FadeOut { .. }))
     );
 }
 

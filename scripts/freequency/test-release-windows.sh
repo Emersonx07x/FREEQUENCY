@@ -35,6 +35,8 @@ run_filter ui freequency_panel_memory_
 run_filter ui freequency_sidebar_
 run_filter library freequency_sidebar_
 run_filter ui freequency_panel_edge_
+run_filter ui freequency_queue_clear_
+run_filter rufin-core clearing_queue_
 run_filter ui freequency_brand_hover_
 run_filter ui freequency_album_
 run_filter ui freequency_library_grid_
