@@ -423,10 +423,10 @@ impl DecodedIndex {
             .retain(|_, entry| entry.image.strong_count() > 0);
         self.entries
             .iter()
-            .filter(|(key, _)| {
-                key.same_image(exact_key) && key.render_size >= exact_key.render_size
+            .filter_map(|(key, entry)| {
+                let size = key.compatible_render_size(exact_key)?;
+                entry.image.upgrade().map(|image| (size, image))
             })
-            .filter_map(|(key, entry)| entry.image.upgrade().map(|image| (key.render_size, image)))
             .min_by_key(|(size, _)| *size)
             .map(|(_, image)| image)
     }

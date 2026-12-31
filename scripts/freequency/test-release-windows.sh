@@ -40,6 +40,7 @@ run_filter rufin-core clearing_queue_
 run_filter ui freequency_brand_hover_
 run_filter ui freequency_album_
 run_filter ui freequency_library_grid_
+run_filter ui freequency_library_window_
 run_filter ui freequency_folder_grid_
 run_filter rufin-core freequency_folder_grid_
 run_filter rufin-core freequency_folder_status_

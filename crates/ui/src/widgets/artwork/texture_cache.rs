@@ -16,6 +16,9 @@ const LIVE_SWEEP_INTERVAL: usize = 128;
 pub struct TextureCache {
     entries: HashMap<ArtworkKey, TextureEntry>,
     live_textures: HashMap<ArtworkKey, LiveTexture>,
+    // Retained entries only: keep the secondary index within the same byte/count
+    // budget, with no duplicate GTK textures or alias entries.
+    image_keys: HashMap<String, BTreeSet<ArtworkKey>>,
     order: BTreeSet<TextureAccess>,
     bytes: usize,
     insertions_since_sweep: usize,
@@ -63,6 +66,7 @@ impl TextureCache {
         Self {
             entries: HashMap::new(),
             live_textures: HashMap::new(),
+            image_keys: HashMap::new(),
             order: BTreeSet::new(),
             bytes: 0,
             insertions_since_sweep: 0,
@@ -135,6 +139,7 @@ impl TextureCache {
                     last_used,
                 },
             );
+            self.image_keys.entry(key.image()).or_default().insert(key.clone());
             self.order.insert(TextureAccess { last_used, key });
             self.evict_to_limits();
         }
@@ -170,8 +175,30 @@ impl TextureCache {
         Some(cached)
     }
 
+    /// A still thumbnail can use the smallest adequate retained texture directly.
+    /// The exact key lookup remains first, and animated/original consumers retain
+    /// their existing path. On a cold miss only this image family is examined.
+    pub(super) fn cached_thumbnail(&mut self, requested: &ArtworkKey) -> Option<CachedTexture> {
+        if let Some(exact) = self.cached_texture(requested) {
+            return Some(exact);
+        }
+        let key = self.image_keys.get(&requested.image())?
+            .iter()
+            .filter_map(|key| key.compatible_render_size(requested).map(|size| (size, key)))
+            .min_by_key(|(size, _)| *size)
+            .map(|(_, key)| key.clone())?;
+        self.get(&key)
+    }
+
     fn remove(&mut self, key: &ArtworkKey) -> Option<TextureEntry> {
         let entry = self.entries.remove(key)?;
+        let family = key.image();
+        if let Some(keys) = self.image_keys.get_mut(&family) {
+            keys.remove(key);
+            if keys.is_empty() {
+                self.image_keys.remove(&family);
+            }
+        }
         self.order.remove(&TextureAccess {
             last_used: entry.last_used,
             key: key.clone(),
@@ -212,6 +239,11 @@ impl TextureCache {
         assert!(self.bytes <= self.max_bytes);
         assert!(self.order.len() <= self.max_textures);
         assert_eq!(self.order.len(), self.entries.len());
+        assert_eq!(self.image_keys.values().map(BTreeSet::len).sum::<usize>(), self.entries.len());
+        for (family, keys) in &self.image_keys {
+            assert!(!keys.is_empty());
+            assert!(keys.iter().all(|key| key.image() == *family && self.entries.contains_key(key)));
+        }
         for (key, entry) in &self.entries {
             let access = TextureAccess {
                 last_used: entry.last_used,
@@ -319,6 +351,43 @@ mod tests {
                 )
             })
         })
+    }
+
+    #[test]
+    fn freequency_cache_thumbnail_reuses_smallest_adequate_texture_without_aliases() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let catalog = runtime.block_on(library::Catalog::open(root.path().join("library.sqlite3"))).unwrap();
+        let artwork = rufin_core::artwork::Artwork::new(
+            root.path().join("covers"), runtime.handle().clone(), Arc::new(catalog), |_| None,
+        ).unwrap();
+        let binding = sources::native_artwork_binding(
+            "texture-test", &sources::NativeImageRef::new("same".to_string(), None),
+        ).unwrap();
+        let binding = rufin_core::artwork::ArtworkBinding::opaque(&binding);
+        let request = |size| rufin_core::artwork::ArtworkRequest::new(binding.clone(), size);
+        let small = artwork.key(&request(48));
+        let medium = artwork.key(&request(96));
+        let large = artwork.key(&request(256));
+        let original = artwork.key(&rufin_core::artwork::ArtworkRequest::original(binding.clone(), 48));
+        let cache_only = artwork.key(&request(48).cache_only());
+        let too_large = artwork.key(&request(512));
+        let mut cache = TextureCache::with_limits(2, 8);
+        let medium_texture = texture(1);
+        let large_texture = texture(2);
+        cache.insert(medium.clone(), (medium_texture.clone(), None), 4);
+        cache.insert(large.clone(), (large_texture.clone(), None), 4);
+        assert_eq!(cache.cached_thumbnail(&small).unwrap().0.as_ptr(), medium_texture.as_ptr());
+        assert_eq!(cache.entries.len(), 2);
+        assert_eq!(cache.bytes, 8);
+        assert!(cache.cached_thumbnail(&original).is_none());
+        assert!(cache.cached_thumbnail(&cache_only).is_none());
+        assert!(cache.cached_thumbnail(&too_large).is_none());
+        cache.remove(&medium);
+        assert_eq!(cache.cached_thumbnail(&small).unwrap().0.as_ptr(), large_texture.as_ptr());
+        cache.set_budget(TextureBudget { entries: 0, bytes: 0 });
+        assert!(cache.image_keys.is_empty());
+        cache.assert_consistent();
     }
 
     #[test]

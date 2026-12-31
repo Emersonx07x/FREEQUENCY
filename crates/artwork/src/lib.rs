@@ -155,6 +155,14 @@ impl ArtworkKey {
             && (self.fetch_size == ImageSize::Original) == (other.fetch_size == ImageSize::Original)
     }
 
+    /// A retained decoded image may serve a smaller request of the same kind,
+    /// revision and policy. Never substitute a smaller decode or a thumbnail
+    /// for an original.
+    pub fn compatible_render_size(&self, requested: &Self) -> Option<u32> {
+        (self.same_image(requested) && self.render_size >= requested.render_size)
+            .then_some(self.render_size)
+    }
+
     /// The image this key names at every display size: its revision and source policy.
     pub fn image(&self) -> String {
         format!("{}\0{}", self.binding, self.variant)
@@ -518,6 +526,10 @@ mod tests {
         let original = artwork.key(&ArtworkRequest::original(binding, 64));
         assert!(first.same_image(&larger));
         assert!(!first.same_image(&original));
+        assert_eq!(larger.compatible_render_size(&first), Some(256));
+        assert_eq!(first.compatible_render_size(&larger), None);
+        assert_eq!(larger.compatible_render_size(&revised), None);
+        assert_eq!(original.compatible_render_size(&first), None);
         assert!(first.same_asset(&original));
 
         let local = |source: &str, revision: &str, picture_index: Option<u32>| {

@@ -23,6 +23,26 @@ pub const WINDOW: usize = 64;
 const PENDING_CAP: usize = 8;
 const READY_CAP: usize = 3;
 
+// The existing three-window budget now applies to inactive metadata windows.
+// One adjacent window may be warmed only once visible demand is satisfied.
+fn inactive_window_evictions(
+    windows: &VecDeque<usize>,
+    mut live: impl FnMut(usize) -> bool,
+    stale: &BTreeSet<usize>,
+) -> Vec<usize> {
+    let mut inactive: Vec<_> = windows.iter().copied().filter(|window| !live(*window)).collect();
+    let mut evict: Vec<_> = inactive.iter().copied().filter(|window| stale.contains(window)).collect();
+    inactive.retain(|window| !stale.contains(window));
+    let excess = inactive.len().saturating_sub(READY_CAP);
+    evict.extend(inactive.into_iter().take(excess));
+    evict
+}
+
+fn next_metadata_window(last_live: usize, len: usize) -> Option<usize> {
+    let next = window_first(last_live).checked_add(WINDOW)?;
+    (next < len).then_some(next)
+}
+
 fn window_first(position: usize) -> usize {
     position / WINDOW * WINDOW
 }
@@ -348,22 +368,17 @@ impl<T> State<T> {
         self.windows.push_back(window);
     }
 
-    /// Drops the least recently used windows over the cap; windows on screen stay, so patches
-    /// reach every row shown, and so does the one touched last.
+    /// Keep the currently held GTK rows plus a bounded LRU of inactive metadata.
+    /// Stale inactive windows can never be mistaken for current prefetched rows.
     fn evict(&mut self) {
         if matches!(self.source, Source::Seeded) {
             return;
         }
-        let mut index = 0;
-        while self.windows.len() > READY_CAP && index + 1 < self.windows.len() {
-            if self.live(self.windows[index]) {
-                index += 1;
-                continue;
-            }
-            let evicted = self.windows.remove(index).expect("ready window");
+        let evictions = inactive_window_evictions(&self.windows, |window| self.live(window), &self.stale);
+        for evicted in evictions {
+            self.windows.retain(|window| *window != evicted);
             self.stale.remove(&evicted);
-            self.ready
-                .retain(|position, _| window_first(*position) != evicted);
+            self.ready.retain(|position, _| window_first(*position) != evicted);
         }
     }
 
@@ -406,6 +421,21 @@ impl<T> State<T> {
         windows.sort_unstable();
         windows.dedup();
         windows
+    }
+
+    /// Warm at most one forward metadata window of a catalog View. No bulk
+    /// reads, no prefetch for arbitrary page readers, and no artwork requests.
+    fn metadata_prefetch(&self) -> Option<usize> {
+        if !matches!(self.source, Source::View { .. }) {
+            return None;
+        }
+        let last = self.objects.iter().rev()
+            .find(|(_, item)| item.upgrade().is_some())
+            .map(|(position, _)| *position)?;
+        let next = next_metadata_window(last, self.len)?;
+        let end = next.saturating_add(WINDOW).min(self.len);
+        (self.stale.contains(&next) || !(next..end).all(|position| self.ready.contains_key(&position)))
+            .then_some(next)
     }
 
     /// Queues the windows `demanded`, and cancels the running read when it is not one.
@@ -960,7 +990,13 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Rows<T> {
             if state.deferred {
                 return None;
             }
-            let cold = state.cold_windows();
+            state.evict();
+            let mut cold = state.cold_windows();
+            // Cold held rows always take precedence. A read that has become
+            // irrelevant (including speculative work) is cancelled by want().
+            if cold.is_empty() {
+                cold.extend(state.metadata_prefetch());
+            }
             state.want(cold);
             if state.active.is_some() {
                 return None;
@@ -1472,8 +1508,33 @@ impl Rows<Row> {
 
 #[cfg(test)]
 mod freequency_page_read_tests {
-    use super::{OpenOptions, Reread, page_read_kind, requested_page_options};
+    use super::{OpenOptions, Reread, page_read_kind, requested_page_options,
+        inactive_window_evictions, next_metadata_window, WINDOW};
+    use std::collections::{BTreeSet, VecDeque};
     use rufin_core::filters::ListFilter;
+
+    #[test]
+    fn freequency_library_window_cache_keeps_live_rows_and_three_recent_inactive() {
+        let windows = VecDeque::from([0, 64, 128, 192, 256, 320, 384]);
+        let stale = BTreeSet::from([320, 384]);
+        let evicted = inactive_window_evictions(
+            &windows, |window| matches!(window, 128 | 384), &stale,
+        );
+        assert_eq!(evicted, vec![320, 0]);
+        assert!(!evicted.contains(&128));
+        assert!(!evicted.contains(&384));
+        assert!(inactive_window_evictions(&VecDeque::from([0, 64, 128]),
+            |_| false, &BTreeSet::new()).is_empty());
+    }
+
+    #[test]
+    fn freequency_library_window_prefetch_is_one_adjacent_bounded_window() {
+        assert_eq!(next_metadata_window(0, WINDOW * 3), Some(WINDOW));
+        assert_eq!(next_metadata_window(WINDOW - 1, WINDOW * 3), Some(WINDOW));
+        assert_eq!(next_metadata_window(WINDOW, WINDOW * 3), Some(WINDOW * 2));
+        assert_eq!(next_metadata_window(WINDOW, WINDOW * 2), None);
+        assert_eq!(next_metadata_window(usize::MAX, usize::MAX), None);
+    }
 
     #[test]
     fn freequency_library_grid_pending_filters_survive_two_removals_and_search() {

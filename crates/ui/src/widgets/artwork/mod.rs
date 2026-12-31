@@ -235,7 +235,13 @@ impl ArtworkState {
             }
         }
         if !refresh_desktop_on_ready {
-            let cached = self.textures.borrow_mut().cached_texture(&key);
+            let cached = if !animate && !request.cache_only
+                && matches!(request.fetch_size, ImageSize::Thumbnail(_))
+            {
+                self.textures.borrow_mut().cached_thumbnail(&key)
+            } else {
+                self.textures.borrow_mut().cached_texture(&key)
+            };
             if let Some((texture, animation)) = cached {
                 if tile.set_texture_if_current(generation, texture.clone())
                     && animate

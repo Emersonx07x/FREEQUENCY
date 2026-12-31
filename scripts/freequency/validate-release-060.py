@@ -3233,3 +3233,23 @@ assert ".freequency-resize-right.artist-motion-edge" in panel_controls
 for key in ("Left sidebar width", "Right sidebar width", "Highlight sidebar control on hover", "Sidebar control tooltips"):
     assert pt[(None, key)][1]
 print("PASS: CP03-E3 expanded-only resize, full compact label budget, independent profile width rows/reset, saved edge tooltip/hover preferences and delayed fixed anchor (source checks only).")
+
+# CP04-A — existing shared texture cache and bounded metadata windows.
+artwork_key = read("crates/artwork/src/lib.rs")
+artwork_ui = read("crates/ui/src/widgets/artwork/mod.rs")
+texture_cache = read("crates/ui/src/widgets/artwork/texture_cache.rs")
+rows = read("crates/ui/src/widgets/view_model.rs")
+assert "self.same_image(requested) && self.render_size >= requested.render_size" in artwork_key
+assert "self.textures.borrow_mut().cached_thumbnail(&key)" in artwork_ui
+assert "!animate && !request.cache_only" in artwork_ui
+assert "self.image_keys.entry(key.image()).or_default().insert(key.clone())" in texture_cache
+assert "key.compatible_render_size(requested)" in texture_cache
+assert "self.image_keys.remove(&family)" in texture_cache
+assert "freequency_cache_thumbnail_reuses_smallest_adequate_texture_without_aliases" in texture_cache
+assert "inactive.len().saturating_sub(READY_CAP)" in rows
+assert "if cold.is_empty() {\n                cold.extend(state.metadata_prefetch());" in rows
+assert "if !matches!(self.source, Source::View { .. })" in rows
+assert "freequency_library_window_cache_keeps_live_rows_and_three_recent_inactive" in rows
+assert "freequency_library_window_prefetch_is_one_adjacent_bounded_window" in rows
+assert "run_filter ui freequency_library_window_" in test_runner
+print("PASS: CP04-A shared compatible thumbnail textures, bounded metadata LRU and one demand-prioritized adjacent metadata window (source checks only).")
