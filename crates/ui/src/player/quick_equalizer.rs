@@ -29,6 +29,7 @@ const DOCK_PRESET_ORDER: &[(&str, &str)] = &[
     ("pop", "freequency-eq-pop-symbolic"),
     ("", "rufin-sliders-vertical-symbolic"),
 ];
+const MAX_PINNED_PRESETS: usize = DOCK_PRESET_ORDER.len();
 const PRESET_BUTTON_WIDTH: i32 = 32;
 const PRESET_BUTTON_GAP: i32 = 3;
 
@@ -56,6 +57,25 @@ fn shortcut_selection(view: &EqView) -> Option<&str> {
 fn preset_icon(id: &str) -> &'static str {
     DOCK_PRESET_ORDER.iter().find(|(key, _)| *key == id)
         .map_or("rufin-sliders-vertical-symbolic", |(_, icon)| *icon)
+}
+
+/// Project only real preset IDs. A missing default (e.g. Vocal) is not a
+/// synthetic curve. An explicit empty list is distinct from following defaults.
+fn ordered_shortcuts(configured: Option<&[String]>, available: &[EqPresetSummary]) -> Vec<String> {
+    let wanted: Vec<&str> = configured.map_or_else(
+        || DOCK_PRESET_ORDER.iter().map(|(id, _)| *id).collect(),
+        |ids| ids.iter().map(String::as_str).collect(),
+    );
+    let mut order = Vec::new();
+    for id in wanted {
+        if order.len() == MAX_PINNED_PRESETS { break; }
+        if (id.is_empty() || available.iter().any(|item| item.id == id))
+            && !order.iter().any(|prior| prior == id)
+        {
+            order.push(id.to_owned());
+        }
+    }
+    order
 }
 
 fn preset_label(item: &EqPresetSummary) -> String {
@@ -256,6 +276,7 @@ struct Fader {
 
 struct QuickEditor {
     owner: Arc<PlaybackOwner>,
+    shell: std::rc::Weak<Shell>,
     dock: bool,
     runtime: tokio::runtime::Handle,
     feedback: Rc<crate::widgets::feedback::ControlFeedbackState>,
@@ -430,6 +451,7 @@ impl QuickEditor {
         let view = owner.equalizer_view(String::new());
         let editor = Rc::new(Self {
             owner,
+            shell: Rc::downgrade(shell),
             dock: compact,
             runtime: shell.products.runtime.clone(),
             feedback: shell.player_ui.control_feedback.clone(),
@@ -567,9 +589,9 @@ impl QuickEditor {
             });
             let weak = Rc::downgrade(self);
             crate::widgets::interactions::install_control_context_menu(
-                &shortcuts.more, Rc::new(move |target, _| {
+                &shortcuts.more, Rc::new(move |_, _| {
                     if let Some(editor) = weak.upgrade() {
-                        editor.open_presets(target);
+                        editor.open_shortcut_preferences();
                     }
                 }),
             );
@@ -638,7 +660,10 @@ impl QuickEditor {
     }
 
     fn open_presets(self: &Rc<Self>, target: &gtk::Widget) {
-        let Some(output) = self.edit_output(false) else { return };
+        let Some(output) = self.edit_output(false) else {
+            self.open_shortcut_preferences();
+            return;
+        };
         let view = self.view.borrow();
         let selected = shortcut_selection(&view);
         let menu = crate::widgets::interactions::ContextMenuSurface::new(target, "eq-presets", None);
@@ -656,7 +681,117 @@ impl QuickEditor {
                 }
             });
         }
+        let weak = Rc::downgrade(self);
+        menu.append_fixed_action("Customize preset shortcuts", "rufin-sliders-vertical-symbolic", move || {
+            if let Some(editor) = weak.upgrade() { editor.open_shortcut_preferences(); }
+        });
         menu.popup();
+    }
+
+    fn shortcut_order(&self) -> Vec<String> {
+        let configured = self.shell.upgrade().and_then(|shell| {
+            shell.settings.current.borrow().layout.dock_eq_shortcuts.clone()
+        });
+        ordered_shortcuts(configured.as_deref(), &self.items.borrow())
+    }
+
+    fn save_shortcut_order(&self, order: Option<Vec<String>>) {
+        let Some(shell) = self.shell.upgrade() else { return };
+        shell.settings.update_app_settings("dock preset shortcuts", |settings| {
+            let changed = settings.layout.dock_eq_shortcuts != order;
+            settings.layout.dock_eq_shortcuts = order;
+            changed
+        });
+        self.refresh_shortcuts(&self.view.borrow());
+    }
+
+    // A secondary surface, not another permanent button or EQ editor.
+    // Every action only writes local presentation preferences.
+    fn open_shortcut_preferences(self: &Rc<Self>) {
+        let Some(shell) = self.shell.upgrade() else { return };
+        let dialog = adw::PreferencesDialog::new();
+        dialog.set_title(&tr("Customize preset shortcuts"));
+        dialog.set_content_width(crate::widgets::layout::large_popup_content_width(520));
+        let page = adw::PreferencesPage::new();
+        let group = adw::PreferencesGroup::new();
+        group.set_title(&tr("Preset shortcuts"));
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        group.add(&list);
+        let reset = gtk::Button::with_label(&tr("Reset to defaults"));
+        group.set_header_suffix(Some(&reset));
+        page.add(&group);
+        dialog.add(&page);
+        let weak = Rc::downgrade(self);
+        let weak_list = list.downgrade();
+        reset.connect_clicked(move |_| {
+            let (Some(editor), Some(list)) = (weak.upgrade(), weak_list.upgrade()) else { return };
+            editor.save_shortcut_order(None);
+            editor.populate_shortcut_preferences(&list);
+        });
+        self.populate_shortcut_preferences(&list);
+        if let Some(shortcuts) = self.shortcuts.as_ref() {
+            crate::widgets::popup::hide_popover_while_open(&dialog, &shortcuts.more);
+        }
+        dialog.set_content_height(crate::widgets::layout::large_popup_content_height(shell.chrome.window.height(), 560));
+        dialog.present(Some(&shell.chrome.window));
+    }
+
+    fn populate_shortcut_preferences(self: &Rc<Self>, list: &gtk::ListBox) {
+        while let Some(child) = list.first_child() { list.remove(&child); }
+        let order = self.shortcut_order();
+        let items = self.items.borrow();
+        let mut ids = order.clone();
+        for id in items.iter().map(|item| item.id.as_str()).chain(std::iter::once("")) {
+            if !ids.iter().any(|prior| prior == id) { ids.push(id.to_owned()); }
+        }
+        for id in ids {
+            let position = order.iter().position(|prior| prior == &id);
+            let name = items.iter().find(|item| item.id == id)
+                .map_or_else(|| tr("Custom"), preset_label);
+            let row = adw::ActionRow::builder().title(&name).use_markup(false).build();
+            let icon = gtk::Image::from_icon_name(preset_icon(&id));
+            row.add_prefix(&icon);
+            // Only pinned rows have movement controls; all can be added/removed
+            // without selecting the associated DSP preset.
+            let actions = [
+                ("Move up", "rufin-go-up-symbolic", position.is_some_and(|i| i > 0), -1),
+                ("Move down", "rufin-go-down-symbolic", position.is_some_and(|i| i + 1 < order.len()), 1),
+                (if position.is_some() { "Remove" } else { "Add" },
+                 if position.is_some() { "rufin-list-remove-symbolic" } else { "rufin-list-add-symbolic" },
+                 position.is_some() || order.len() < MAX_PINNED_PRESETS, 0),
+            ];
+            for (title, icon, enabled, delta) in actions {
+                if position.is_none() && delta != 0 { continue; }
+                let button = gtk::Button::from_icon_name(icon);
+                button.add_css_class("flat");
+                button.set_valign(gtk::Align::Center);
+                let hint = format!("{}: {name}", tr(title));
+                button.set_tooltip_text(Some(&hint));
+                button.update_property(&[gtk::accessible::Property::Label(&hint)]);
+                button.set_sensitive(enabled);
+                row.add_suffix(&button);
+                let weak = Rc::downgrade(self);
+                let weak_list = list.downgrade();
+                let id = id.clone();
+                button.connect_clicked(move |_| {
+                    let (Some(editor), Some(list)) = (weak.upgrade(), weak_list.upgrade()) else { return };
+                    let mut order = editor.shortcut_order();
+                    let index = order.iter().position(|prior| prior == &id);
+                    if delta == 0 {
+                        if let Some(index) = index { order.remove(index); }
+                        else if order.len() < MAX_PINNED_PRESETS { order.push(id.clone()); }
+                    } else if let Some(index) = index {
+                        let next = index as i32 + delta;
+                        if next >= 0 && (next as usize) < order.len() { order.swap(index, next as usize); }
+                    }
+                    editor.save_shortcut_order(Some(order));
+                    editor.populate_shortcut_preferences(&list);
+                });
+            }
+            list.append(&row);
+        }
     }
 
     fn refresh_shortcuts(&self, view: &EqView) {
@@ -664,17 +799,14 @@ impl QuickEditor {
         let items = self.items.borrow();
         let selected = shortcut_selection(view);
         let editable = !view.cast && view.unavailable.is_none() && !self.preset_busy.get();
-        let mut entries: Vec<Option<String>> = DOCK_PRESET_ORDER.iter().filter_map(|(id, _)| {
-            if id.is_empty() { Some(None) }
-            else { items.iter().find(|item| item.id == *id).map(|item| Some(item.id.clone())) }
-        }).collect();
+        let mut entries: Vec<Option<String>> = self.shortcut_order().into_iter()
+            .map(|id| (!id.is_empty()).then_some(id)).collect();
         // A selected custom-named or non-default built-in preset is a first-class
         // temporary shortcut. Never change the underlying saved order.
-        if let Some(id) = selected
-            && !entries.iter().any(|entry| entry.as_deref() == Some(id))
-            && items.iter().any(|item| item.id == id)
+        if !entries.iter().any(|entry| entry.as_deref() == selected)
+            && selected.is_none_or(|id| items.iter().any(|item| item.id == id))
         {
-            entries.push(Some(id.to_owned()));
+            entries.push(selected.map(str::to_owned));
         }
         let selected_index = entries.iter().position(|entry| entry.as_deref() == selected);
         let shown = shortcut_indices(entries.len(), selected_index, shortcuts.width.get());
@@ -701,7 +833,8 @@ impl QuickEditor {
             button.set_sensitive(editable);
             button.set_visible(shown.contains(&index));
         }
-        shortcuts.more.set_sensitive(editable);
+        // Customizing shortcuts remains available while DSP is unavailable.
+        shortcuts.more.set_sensitive(true);
         // With room for only the overflow, preserve the selected preset's name.
         let more_label = if selected_index.is_some_and(|index| !shown.contains(&index)) {
             let name = selected.and_then(|id| items.iter().find(|item| item.id == id))
@@ -881,6 +1014,20 @@ mod tests {
         assert_eq!(frequency_label(60.0), "60");
         assert_eq!(frequency_label(1000.0), "1k");
         assert_eq!(frequency_label(16000.0), "16k");
+    }
+
+    #[test]
+    fn freequency_dock_preset_shortcut_order_preserves_explicit_choices() {
+        let items = ["flat", "rock", "pop", "saved-1"].map(|id| EqPresetSummary {
+            id: id.into(), name: id.into(), builtin: true,
+        });
+        assert_eq!(ordered_shortcuts(None, &items), ["flat", "rock", "pop", ""]);
+        assert!(ordered_shortcuts(Some(&[]), &items).is_empty());
+        let configured = ["saved-1", "missing", "rock", "rock", "", "flat"].map(str::to_owned);
+        assert_eq!(ordered_shortcuts(Some(&configured), &items), ["saved-1", "rock", "", "flat"]);
+        // Ordering remains untouched by width/selected projection.
+        assert_eq!(shortcut_indices(4, Some(3), 102), [0, 3]);
+        assert_eq!(configured[0], "saved-1");
     }
 
     #[test]

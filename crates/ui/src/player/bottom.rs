@@ -5154,6 +5154,88 @@ fn freequency_dock_peak_hold_uses_real_channels_and_resets_on_route_change() {
 }
 
 /// FREEQUENCY's display is a peak meter in dBFS, not a volume-slider approximation.
+const DOCK_METER_SEGMENTS: usize = 30;
+
+fn dock_meter_fraction(db: Option<f64>) -> f64 {
+    db.filter(|value| value.is_finite())
+        .map_or(0.0, |value| ((value + 60.0) / 60.0).clamp(0.0, 1.0))
+}
+
+fn dock_meter_segment_fraction(db: Option<f64>, index: usize) -> f64 {
+    (dock_meter_fraction(db) * DOCK_METER_SEGMENTS as f64 - index as f64).clamp(0.0, 1.0)
+}
+
+/// One bounded drawing for both channel rails and their shared dBFS scale.
+/// No frame clock, new subscription, synthetic signal or independent timer.
+fn draw_dock_peak_meter(
+    area: &gtk::DrawingArea, cr: &gtk::cairo::Context, width: i32, peaks: [Option<f64>; 2],
+) {
+    let left = 17.0;
+    let right = f64::from(width) - 7.0;
+    let span = right - left;
+    if span < 12.0 { return; }
+    let step = span / DOCK_METER_SEGMENTS as f64;
+    let ink = area.color();
+    let contrast = adw::StyleManager::default().is_high_contrast();
+    let foreground = (f64::from(ink.red()), f64::from(ink.green()), f64::from(ink.blue()));
+    cr.set_font_size(10.0);
+    for (channel, peak) in peaks.into_iter().enumerate() {
+        let y = 4.0 + channel as f64 * 16.0;
+        cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 1.0);
+        cr.move_to(1.0, y + 9.0);
+        let _ = cr.show_text(if channel == 0 { "L" } else { "R" });
+        for index in 0..DOCK_METER_SEGMENTS {
+            let x = left + index as f64 * step;
+            let w = (step - 1.2).max(0.4);
+            let zone = if contrast { foreground }
+                else if index >= 27 { (0.91, 0.31, 0.34) }
+                else if index >= 21 { (0.94, 0.72, 0.30) }
+                else { (0.48, 0.75, 0.36) };
+            cr.set_source_rgba(zone.0, zone.1, zone.2, 0.20);
+            cr.rectangle(x, y, w, 9.0);
+            let _ = cr.fill();
+            let lit = dock_meter_segment_fraction(peak, index);
+            if lit > 0.0 {
+                cr.set_source_rgba(zone.0, zone.1, zone.2, 1.0);
+                cr.rectangle(x, y, w * lit, 9.0);
+                let _ = cr.fill();
+            }
+        }
+    }
+    cr.set_font_size(8.0);
+    cr.set_source_rgba(foreground.0, foreground.1, foreground.2, 0.85);
+    for db in [-60, -48, -36, -24, -12, -6, 0] {
+        // Tighter floating layouts drop the intermediate 6 dB marker, not
+        // the scale endpoints or the underlying measurement.
+        if db == -6 && span < 175.0 { continue; }
+        if span < 100.0 && ![-60, -24, 0].contains(&db) { continue; }
+        let x = left + span * dock_meter_fraction(Some(f64::from(db)));
+        let text = db.to_string();
+        let Ok(extents) = cr.text_extents(&text) else { continue };
+        let text_x = (x - extents.width() / 2.0 - extents.x_bearing())
+            .clamp(0.0, (f64::from(width) - extents.width()).max(0.0));
+        cr.move_to(text_x, 46.0);
+        let _ = cr.show_text(&text);
+    }
+}
+
+#[test]
+fn freequency_dock_meter_segments_follow_real_dbfs_scale() {
+    assert_eq!(dock_meter_fraction(None), 0.0);
+    assert_eq!(dock_meter_fraction(Some(f64::NAN)), 0.0);
+    assert_eq!(dock_meter_fraction(Some(-80.0)), 0.0);
+    assert_eq!(dock_meter_fraction(Some(-30.0)), 0.5);
+    assert_eq!(dock_meter_fraction(Some(0.0)), 1.0);
+    assert_eq!(dock_meter_segment_fraction(Some(-30.0), 14), 1.0);
+    assert_eq!(dock_meter_segment_fraction(Some(-30.0), 15), 0.0);
+    assert!((dock_meter_segment_fraction(Some(-29.0), 15) - 0.5).abs() < 1e-9);
+    for db in -60..=0 {
+        let total: f64 = (0..DOCK_METER_SEGMENTS)
+            .map(|index| dock_meter_segment_fraction(Some(f64::from(db)), index)).sum();
+        assert!((total / DOCK_METER_SEGMENTS as f64 - dock_meter_fraction(Some(f64::from(db)))).abs() < 1e-9);
+    }
+}
+
 fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let controls = &shell.player_ui.views.player_controls;
     let meter = gtk::Box::new(gtk::Orientation::Vertical, 2);
@@ -5167,6 +5249,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let right = gtk::ProgressBar::new();
     let label = gtk::Label::new(Some("— dBFS"));
     label.set_single_line_mode(true);
+    let legacy_rails = gtk::Box::new(gtk::Orientation::Vertical, 2);
     for (channel, bar) in [("L", &left), ("R", &right)] {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, 3);
         let channel = gtk::Label::new(Some(channel));
@@ -5176,8 +5259,20 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         bar.set_valign(gtk::Align::Center);
         row.append(&channel);
         row.append(bar);
-        meter.append(&row);
+        legacy_rails.append(&row);
     }
+    meter.append(&legacy_rails);
+    let segmented = gtk::DrawingArea::new();
+    segmented.set_content_height(49);
+    segmented.set_hexpand(true);
+    segmented.set_visible(false);
+    let segment_peaks = Rc::new(Cell::new([None::<f64>; 2]));
+    let draw_peaks = segment_peaks.clone();
+    segmented.set_draw_func(move |area, context, width, _| {
+        draw_dock_peak_meter(area, context, width, draw_peaks.get());
+    });
+    segmented.update_property(&[gtk::accessible::Property::Label(&tr("Audio monitoring"))]);
+    meter.append(&segmented);
     meter.append(&label);
 
     // Expanded projection: numerical current peak, retained peak and a
@@ -5233,6 +5328,8 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
 
     let weak_player = Rc::downgrade(&shell.player_ui);
     let weak_meter = meter.downgrade();
+    let weak_segmented = segmented.downgrade();
+    let weak_legacy = legacy_rails.downgrade();
     let sync: Rc<dyn Fn()> = Rc::new(move || {
         let (Some(player), Some(meter)) = (weak_player.upgrade(), weak_meter.upgrade()) else { return };
         let controls = &player.views.player_controls;
@@ -5261,6 +5358,12 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
                 controls.volume_slot.set_clip_overlay(&meter, true);
             }
         }
+        if let (Some(segmented), Some(legacy)) = (weak_segmented.upgrade(), weak_legacy.upgrade()) {
+            segmented.set_visible(expanded);
+            legacy.set_visible(!expanded);
+        }
+        meter.set_margin_end(if expanded { 0 } else { 5 });
+        meter.set_margin_bottom(if expanded { 0 } else { 2 });
         meter.set_visible(expanded || inline);
         meter.set_valign(if expanded { gtk::Align::Center } else { gtk::Align::End });
         controls.volume.set_margin_bottom(if inline { 36 } else { 0 });
@@ -5284,7 +5387,14 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let weak_right = right.downgrade();
     let weak_label = label.downgrade();
     let weak_values = [values[0].downgrade(), values[1].downgrade()];
+    let reset_peaks = segment_peaks.clone();
+    let reset_segmented = segmented.downgrade();
     let reset = Rc::new(move || {
+        reset_peaks.set([None; 2]);
+        if let Some(area) = reset_segmented.upgrade() {
+            area.queue_draw();
+            area.update_property(&[gtk::accessible::Property::Label(&tr("Audio monitoring"))]);
+        }
         for bar in [weak_left.upgrade(), weak_right.upgrade()].into_iter().flatten() {
             bar.set_fraction(0.0);
             bar.remove_css_class("clip");
@@ -5313,6 +5423,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let weak_values = [values[0].downgrade(), values[1].downgrade()];
     let weak_held = [held_values[0].downgrade(), held_values[1].downgrade()];
     let weak_clips = [clips[0].downgrade(), clips[1].downgrade()];
+    let weak_segmented = segmented.downgrade();
     let refresh: Rc<dyn Fn()> = Rc::new(move || {
         if !active() {
             stop_inactive();
@@ -5340,6 +5451,8 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         let held = weak_held.clone();
         let clips = weak_clips.clone();
         let readout = readout.clone();
+        let segmented = weak_segmented.clone();
+        let segment_peaks = segment_peaks.clone();
         let source = glib::timeout_add_local(Duration::from_millis(150), move || {
             let _keep_measurement = &subscription;
             let Some(task) = weak_task.upgrade() else {
@@ -5360,9 +5473,16 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             let (output, peaks) = owner.current_meter_snapshot();
             let current = readout.borrow_mut().sample(output, &peaks);
             let retained = readout.borrow().held;
+            if segment_peaks.replace(current) != current {
+                if let Some(area) = segmented.upgrade().filter(|area| area.is_mapped()) {
+                    area.queue_draw();
+                    let accessible = format!("L: {} · R: {}", dbfs_label(current[0]), dbfs_label(current[1]));
+                    area.update_property(&[gtk::accessible::Property::Label(&accessible)]);
+                }
+            }
             for (i, bar) in [&left, &right].into_iter().enumerate() {
                 let db = current[i];
-                bar.set_fraction(db.map_or(0., |v| ((v + 60.) / 60.).clamp(0., 1.)));
+                bar.set_fraction(dock_meter_fraction(db));
                 if let Some(value) = values[i].upgrade() {
                     set_label_text_if_changed(&value, &dbfs_label(db));
                 }

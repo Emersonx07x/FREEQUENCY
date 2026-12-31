@@ -9257,3 +9257,9 @@ msgstr "Pico atingiu 0 dBFS; não é uma medição de pico verdadeiro"
 
 msgid "Expanded view returns when space is available"
 msgstr "A visualização expandida retorna quando houver espaço"
+
+msgid "Customize preset shortcuts"
+msgstr "Personalizar atalhos de predefinições"
+
+msgid "Preset shortcuts"
+msgstr "Atalhos de predefinições"

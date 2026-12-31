@@ -8767,3 +8767,9 @@ msgstr ""
 
 msgid "Expanded view returns when space is available"
 msgstr ""
+
+msgid "Customize preset shortcuts"
+msgstr ""
+
+msgid "Preset shortcuts"
+msgstr ""

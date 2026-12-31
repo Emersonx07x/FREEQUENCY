@@ -2926,3 +2926,21 @@ assert bottom.index('transport_buttons.put(&transport_cluster') < bottom.index('
 ring = (ROOT / "crates/ui/src/player/refill_ring.rs").read_text(encoding="utf-8")
 assert "if width > height" in ring and "cr.set_dash" in ring
 print("PASS: CP02-B3A shared desktop transport frame, rectangular accent and refill outline, unchanged row budget and library bottom attachment (source checks only).")
+
+# CP02-B3B: local shortcut preferences and one real-signal meter projection.
+for token in ("fn ordered_shortcuts(", "fn open_shortcut_preferences(", "fn populate_shortcut_preferences(",
+              'settings.layout.dock_eq_shortcuts = order;', "self.refresh_shortcuts(&self.view.borrow());",
+              "fn freequency_dock_preset_shortcut_order_preserves_explicit_choices()",
+              "selected.is_none_or(|id| items.iter().any(|item| item.id == id))"):
+    assert token in eq, token
+assert '"/layout/dock_eq_shortcuts"' in read("crates/rufin-core/src/settings/file.rs")
+assert "pub dock_eq_shortcuts: Option<Vec<String>>" in read("crates/rufin-core/src/settings/layout.rs")
+for token in ("const DOCK_METER_SEGMENTS: usize = 30;", "fn dock_meter_segment_fraction(",
+              "draw_dock_peak_meter(area, context, width, draw_peaks.get());",
+              "if segment_peaks.replace(current) != current",
+              "legacy.set_visible(!expanded);", "reset_peaks.set([None; 2]);",
+              "fn freequency_dock_meter_segments_follow_real_dbfs_scale()"):
+    assert token in bottom, token
+for msg in ("Customize preset shortcuts", "Preset shortcuts"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: CP02-B3B local ordered preset shortcuts, adaptive selected projection, shared real dBFS segmented meter and legacy fallback (source checks only).")

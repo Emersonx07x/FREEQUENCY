@@ -430,6 +430,7 @@ const STATE: &[&str] = &[
     "/layout/narrow_left_sidebar_width",
     "/layout/narrow_right_sidebar_width",
     "/layout/dock_instruments",
+    "/layout/dock_eq_shortcuts",
     "/library_lists",
     "/lyrics_cache_prompt_dismissed",
     "/lyrics_provider_settings_version",
@@ -885,6 +886,22 @@ mod tests {
         ).unwrap()).unwrap();
         assert_eq!(state["layout"]["dock_instruments"], document["layout"]["dock_instruments"]);
         assert!(!fs::read_to_string(&path).unwrap_or_default().contains("dock_instruments"));
+    }
+
+    #[test]
+    fn freequency_panel_memory_eq_shortcuts_round_trip_as_local_state() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        for shortcuts in [serde_json::json!(["rock", "", "flat"]), serde_json::json!([])] {
+            let document = serde_json::json!({"layout": {"dock_eq_shortcuts": shortcuts}});
+            write(&path, &document).unwrap();
+            assert_eq!(read(&path).unwrap().unwrap(), document);
+            let state: Value = serde_json::from_str(&fs::read_to_string(
+                sibling(&path, STATE_FILE),
+            ).unwrap()).unwrap();
+            assert_eq!(state["layout"]["dock_eq_shortcuts"], document["layout"]["dock_eq_shortcuts"]);
+            assert!(!fs::read_to_string(&path).unwrap_or_default().contains("dock_eq_shortcuts"));
+        }
     }
 
     #[test]

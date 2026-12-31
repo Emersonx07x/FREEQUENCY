@@ -3762,7 +3762,7 @@ entry.lyrics-offset-value.flat:focus-within {
   border-right: 1px solid var(--shell-separator-color);
 }
 .freequency-quick-eq.freequency-dock-eq {
-  padding: 4px 6px;
+  padding: 4px 8px;
   border-left: 1px solid var(--shell-separator-color);
 }
 /* Equal hit areas regardless of the action's original host or pressed state. */
@@ -5624,14 +5624,20 @@ label.freequency-radio-status.on-air {
   min-height: 30px;
   padding: 0;
   margin: 0;
-  border: 1px solid transparent;
+  border: 1px solid var(--shell-separator-color);
   border-radius: 7px;
   -gtk-icon-size: 16px;
 }
+.freequency-dock-eq button.freequency-eq-preset:hover {
+  background: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
+}
 .freequency-dock-eq button.freequency-eq-preset.preset-selected {
-  color: var(--accent-color);
+  color: var(--accent-fg-color);
   border-color: var(--accent-color);
-  background: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
+  background: var(--accent-bg-color);
+}
+.freequency-dock-eq button.freequency-eq-preset.preset-selected:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 90%, var(--accent-fg-color));
 }
 .freequency-dock-eq button.freequency-eq-preset.preset-bypassed {
   color: var(--accent-color);

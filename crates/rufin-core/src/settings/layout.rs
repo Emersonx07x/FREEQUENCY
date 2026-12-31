@@ -142,6 +142,8 @@ pub struct LayoutSettings {
     pub narrow_profile: LayoutProfile,
     pub connect_shortcuts: ConnectShortcuts,
     pub dock_instruments: DockInstrumentMemory,
+    /// None follows the approved defaults; Some (including empty) is explicit local UI order.
+    pub dock_eq_shortcuts: Option<Vec<String>>,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
     /// Missing values inherit the existing widths until either profile is edited.
@@ -157,6 +159,7 @@ impl Default for LayoutSettings {
             narrow_profile: LayoutProfile::new(LeftSidebarMode::Compact, RightSidebarMode::Visible),
             connect_shortcuts: ConnectShortcuts::default(),
             dock_instruments: DockInstrumentMemory::default(),
+            dock_eq_shortcuts: None,
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
             narrow_left_sidebar_width: None,
