@@ -1130,7 +1130,7 @@ assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
 assert "QuickEditor::build(shell, expand, None, &more)" in eq
 assert "configure(&more, shell);" in eq
 assert "let compact = scroller.is_none();" in eq
-assert "if compact { 52 } else { 105 }" in eq
+assert "scale.set_size_request(-1, 105);" in eq
 assert "editor.suspend();" in eq and "super::widget_can_render(&root)" in eq
 suspend = eq.split("fn suspend(&self)", 1)[1].split("fn subscribe", 1)[0]
 assert "self.commit_pending();" in suspend and "listener.abort();" in suspend
@@ -1150,7 +1150,7 @@ for hook in ("slot.remove_overlay(host);", "popover.set_child(Some(host));",
              ".autohide(false)", "slot.set_visible(compact);", "popup.take()"):
     assert hook in instrument, hook
 assert "self.update_dock_mode(equalizer, DockInstrumentMode::toggled_expansion);" in bottom
-assert "fader.scale.set_height_request(if expanded { 105 } else { 52 });" in eq
+assert "self.fader_row.set_visible(classic && !self.compact.get());" in eq
 assert "preset_row.set_visible(expanded);" in eq and "footer.set_visible(expanded);" in eq
 assert "self.control_feedback.set_dock_clearance(clearance);" in read("crates/ui/src/shell/shell/layout.rs")
 assert "overlay.height() - self.bottom.get()" in read("crates/ui/src/widgets/feedback.rs")
@@ -2864,3 +2864,23 @@ for msg, translated in {
 }.items():
     assert pt[(None, msg)][1] == [translated]
 print("PASS: Windows three-control topbar, native three-mode selection, shared contextual keyboard access and independent instrument view selection; native/visual validation pending.")
+
+# CP02-B1: compact EQ shortcuts project the real per-output preset identities.
+# The core continues to own processing, saved curves and drafts.
+for token in ("const DOCK_PRESET_ORDER", "fn shortcut_indices(", "fn shortcut_selection(",
+              "if view.modified { None } else { view.preset_id.as_deref() }",
+              "editor.refresh_shortcuts(&editor.view.borrow());",
+              "shortcut_indices(entries.len(), selected_index, shortcuts.width.get())",
+              '"preset-selected", chosen && view.enabled',
+              '"preset-bypassed", chosen && !view.enabled',
+              "owner.select_equalizer_preset(output, preset).await",
+              "self.fader_row.set_visible(classic && !self.compact.get());",
+              "self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);"):
+    assert token in eq, token
+assert "shortcut_indices(7, Some(6), 102)" in eq
+assert "run_filter ui freequency_dock_" in test_runner
+for name in ("treble", "vocal", "rock", "pop", "more"):
+    ET.fromstring(read(f"resources/icons/hicolor/scalable/actions/freequency-eq-{name}-symbolic.svg"))
+for msg in ("EQ", "More presets", "Restore original preset"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: CP02-B1 compact preset shortcut projection, adaptive overflow, bypass styling, original preset restoration and real profile identity; native validation pending.")

@@ -9230,3 +9230,12 @@ msgstr "Expandido"
 
 msgid "View modes: right click or Shift+F10"
 msgstr "Modos de exibição: clique direito ou Shift+F10"
+
+msgid "EQ"
+msgstr "EQ"
+
+msgid "More presets"
+msgstr "Mais presets"
+
+msgid "Restore original preset"
+msgstr "Restaurar preset original"

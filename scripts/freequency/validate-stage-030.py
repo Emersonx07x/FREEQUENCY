@@ -151,7 +151,7 @@ for hook in (
     'EqEdit::Flatten',
     'EqEdit::Enabled',
     'view.profile.bands',
-    'editor.commit_pending()',
+    'self.commit_pending()',
     'listener.abort()',
 ):
     assert hook in quick, hook

@@ -18,6 +18,87 @@ use crate::shell::shell::Shell;
 const BAND_COUNT: usize = 10;
 const COMMIT_DELAY: Duration = Duration::from_millis(200);
 
+// IDs, not localized names, identify the existing per-output presets.
+// Vocal is intentionally included only if the backend actually supplies it.
+const DOCK_PRESET_ORDER: &[(&str, &str)] = &[
+    ("flat", "rufin-list-remove-symbolic"),
+    ("full-bass", "rufin-audio-volume-high-symbolic"),
+    ("full-treble", "freequency-eq-treble-symbolic"),
+    ("vocal", "freequency-eq-vocal-symbolic"),
+    ("rock", "freequency-eq-rock-symbolic"),
+    ("pop", "freequency-eq-pop-symbolic"),
+    ("", "rufin-sliders-vertical-symbolic"),
+];
+const PRESET_BUTTON_WIDTH: i32 = 32;
+const PRESET_BUTTON_GAP: i32 = 3;
+
+/// Keep the selection in the visible subset without changing the underlying
+/// order. The last slot is reserved for an explicit overflow menu.
+fn shortcut_indices(count: usize, selected: Option<usize>, width: i32) -> Vec<usize> {
+    let capacity = ((width.max(0) + PRESET_BUTTON_GAP)
+        / (PRESET_BUTTON_WIDTH + PRESET_BUTTON_GAP)).saturating_sub(1).max(0) as usize;
+    let mut result: Vec<_> = (0..count.min(capacity)).collect();
+    if let Some(selected) = selected.filter(|&index| index < count)
+        && !result.contains(&selected)
+        && let Some(last) = result.last_mut()
+    {
+        *last = selected;
+        result.sort_unstable();
+    }
+    result
+}
+
+fn shortcut_selection(view: &EqView) -> Option<&str> {
+    // A modified preset remains the core's save target, not its UI selection.
+    if view.modified { None } else { view.preset_id.as_deref() }
+}
+
+fn preset_icon(id: &str) -> &'static str {
+    DOCK_PRESET_ORDER.iter().find(|(key, _)| *key == id)
+        .map_or("rufin-sliders-vertical-symbolic", |(_, icon)| *icon)
+}
+
+fn preset_label(item: &EqPresetSummary) -> String {
+    if item.builtin { equalizer_preset_title(&item.name) } else { item.name.clone() }
+}
+
+fn shortcut_button(icon: &str) -> gtk::Button {
+    gtk::Button::builder().icon_name(icon)
+        .css_classes(["flat", "freequency-eq-preset"])
+        .width_request(PRESET_BUTTON_WIDTH)
+        .height_request(PRESET_BUTTON_WIDTH)
+        .build()
+}
+
+struct PresetShortcuts {
+    row: gtk::Box,
+    buttons: Vec<gtk::Button>,
+    more: gtk::Button,
+    entries: RefCell<Vec<Option<String>>>,
+    width: Cell<i32>,
+}
+
+impl PresetShortcuts {
+    fn new() -> Self {
+        let row = gtk::Box::new(gtk::Orientation::Horizontal, PRESET_BUTTON_GAP);
+        row.set_halign(gtk::Align::Center);
+        let buttons: Vec<_> = (0..DOCK_PRESET_ORDER.len() + 1)
+            .map(|_| {
+                let button = shortcut_button("rufin-sliders-vertical-symbolic");
+                button.set_visible(false);
+                row.append(&button);
+                button
+            }).collect();
+        let more = shortcut_button("freequency-eq-more-symbolic");
+        let label = tr("More presets");
+        more.set_tooltip_text(Some(&label));
+        more.update_property(&[gtk::accessible::Property::Label(&label)]);
+        row.append(&more);
+        Self { row, buttons, more, entries: RefCell::new(Vec::new()), width: Cell::new(0) }
+    }
+}
+
+
 fn supports_quick_layout(layout: BandLayout, count: usize) -> bool {
     layout == BandLayout::Classic10 && count == BAND_COUNT
 }
@@ -157,11 +238,11 @@ pub(super) fn dock_editor(
     expand: gtk::Button,
 ) -> (gtk::Box, Rc<dyn Fn()>, Rc<dyn Fn(bool)>) {
     let more = gtk::MenuButton::builder()
-        .icon_name("rufin-view-more-symbolic")
-        .tooltip_text(tr("More"))
+        .icon_name("rufin-applications-system-symbolic")
+        .tooltip_text(tr("Advanced"))
         .css_classes(["flat", "circular"])
         .build();
-    more.update_property(&[gtk::accessible::Property::Label(&tr("More"))]);
+    more.update_property(&[gtk::accessible::Property::Label(&tr("Advanced"))]);
     configure(&more, shell);
     let (root, _, refresh, presentation) = QuickEditor::build(shell, expand, None, &more);
     (root, refresh, presentation)
@@ -187,6 +268,8 @@ struct QuickEditor {
     names: gtk::StringList,
     items: RefCell<Vec<EqPresetSummary>>,
     preset_modified: gtk::Label,
+    shortcuts: Option<PresetShortcuts>,
+    restore_preset: gtk::Button,
     fader_row: gtk::Box,
     faders: Vec<Fader>,
     reset: gtk::Button,
@@ -226,7 +309,8 @@ impl QuickEditor {
             root.add_css_class("freequency-dock-eq");
         }
         let header = gtk::Box::new(gtk::Orientation::Horizontal, if compact { 3 } else { 8 });
-        let title = gtk::Label::new(Some(&tr("Equalizer")));
+        let title = gtk::Label::new(Some(&tr(if compact { "EQ" } else { "Equalizer" })));
+        title.set_tooltip_text(Some(&tr("Equalizer")));
         title.add_css_class("heading");
         title.set_xalign(0.0);
         title.set_hexpand(true);
@@ -269,6 +353,12 @@ impl QuickEditor {
         preset_row.append(&preset_modified);
         preset_row.set_visible(!compact);
         content.append(&preset_row);
+        let shortcuts = compact.then(PresetShortcuts::new);
+        let shortcut_host = shortcuts.as_ref().map(|shortcuts| {
+            let host = crate::widgets::layout::width_allocation_owner(&shortcuts.row, |_| {});
+            content.append(&host);
+            host
+        });
 
         let fader_row = gtk::Box::new(gtk::Orientation::Horizontal, 1);
         fader_row.set_homogeneous(true);
@@ -282,7 +372,8 @@ impl QuickEditor {
             scale.set_inverted(true);
             scale.set_draw_value(false);
             scale.set_round_digits(1);
-            scale.set_size_request(-1, if compact { 52 } else { 105 });
+            scale.set_size_request(-1, 105);
+            scale.set_vexpand(true);
             scale.set_hexpand(true);
             scale.add_css_class("quick-eq-scale");
             // The real engine's graphic range is -24..+12 dB, not a symmetric
@@ -319,6 +410,12 @@ impl QuickEditor {
         let reset = gtk::Button::with_label(&tr("Reset bands"));
         reset.set_halign(gtk::Align::Start);
         footer.append(&reset);
+        let restore_preset = gtk::Button::from_icon_name("rufin-edit-undo-symbolic");
+        let restore_label = tr("Restore original preset");
+        restore_preset.set_tooltip_text(Some(&restore_label));
+        restore_preset.update_property(&[gtk::accessible::Property::Label(&restore_label)]);
+        restore_preset.set_visible(false);
+        footer.append(&restore_preset);
         if !compact {
             advanced.set_hexpand(true);
             advanced.set_halign(gtk::Align::End);
@@ -339,11 +436,22 @@ impl QuickEditor {
             syncing: Cell::new(false),
             preset_busy: Cell::new(false),
             enabled, presets, names, items: RefCell::new(Vec::new()), preset_modified,
+            shortcuts, restore_preset,
             fader_row, faders, reset, gain, status, error,
             listener: RefCell::new(None),
             pending: RefCell::new(None),
         });
         editor.connect();
+        if let Some(host) = shortcut_host.as_ref() {
+            let weak = Rc::downgrade(&editor);
+            host.set_width_callback(Some(Rc::new(move |width| {
+                let Some(editor) = weak.upgrade() else { return };
+                let Some(shortcuts) = editor.shortcuts.as_ref() else { return };
+                if shortcuts.width.replace(width) != width {
+                    editor.refresh_shortcuts(&editor.view.borrow());
+                }
+            })));
+        }
         editor.refresh(view);
         let weak = Rc::downgrade(&editor);
         let weak_window = shell.chrome.window.downgrade();
@@ -381,6 +489,8 @@ impl QuickEditor {
         let weak_root = root.downgrade();
         let weak_preset = preset_row.downgrade();
         let weak_footer = footer.downgrade();
+        let weak_title = title.downgrade();
+        let weak_shortcuts = shortcut_host.as_ref().map(|host| host.downgrade());
         let presentation: Rc<dyn Fn(bool)> = Rc::new(move |expanded| {
             let (Some(editor), Some(root), Some(preset_row), Some(footer)) =
                 (weak.upgrade(), weak_root.upgrade(), weak_preset.upgrade(), weak_footer.upgrade())
@@ -396,8 +506,13 @@ impl QuickEditor {
             root.set_spacing(if expanded { 8 } else { 2 });
             preset_row.set_visible(expanded);
             footer.set_visible(expanded);
+            if let Some(title) = weak_title.upgrade() {
+                title.set_text(&tr(if expanded { "Equalizer" } else { "EQ" }));
+            }
+            if let Some(host) = weak_shortcuts.as_ref().and_then(|host| host.upgrade()) {
+                host.set_visible(!expanded);
+            }
             for fader in &editor.faders {
-                fader.scale.set_height_request(if expanded { 105 } else { 52 });
                 fader.value.set_visible(expanded);
             }
             editor.refresh(editor.owner.equalizer_view(String::new()));
@@ -463,23 +578,43 @@ impl QuickEditor {
                     Some(item.id)
                 }
             };
-            editor.commit_pending();
-            editor.preset_busy.set(true);
-            editor.refresh(editor.owner.equalizer_view(String::new()));
-            let owner = editor.owner.clone();
-            let task = editor.runtime.spawn(async move { owner.select_equalizer_preset(output, preset).await });
-            let weak = Rc::downgrade(&editor);
-            glib::spawn_future_local(async move {
-                let result = task.await;
-                let Some(editor) = weak.upgrade() else { return };
-                editor.preset_busy.set(false);
-                editor.refresh(editor.owner.equalizer_view(String::new()));
-                match result {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => editor.feedback.show_feedback_toast(error.to_string()),
-                    Err(error) => editor.feedback.show_feedback_toast(error.to_string()),
+            editor.select_preset(output, preset);
+        });
+        if let Some(shortcuts) = self.shortcuts.as_ref() {
+            for (index, button) in shortcuts.buttons.iter().enumerate() {
+                let weak = Rc::downgrade(self);
+                button.connect_clicked(move |_| {
+                    let Some(editor) = weak.upgrade() else { return };
+                    let Some(output) = editor.edit_output(false) else { return };
+                    let Some(preset) = editor.shortcuts.as_ref()
+                        .and_then(|shortcuts| shortcuts.entries.borrow().get(index).cloned())
+                    else { return };
+                    editor.select_preset(output, preset);
+                });
+            }
+            let weak = Rc::downgrade(self);
+            shortcuts.more.connect_clicked(move |button| {
+                if let Some(editor) = weak.upgrade() {
+                    editor.open_presets(button.upcast_ref());
                 }
             });
+            let weak = Rc::downgrade(self);
+            crate::widgets::interactions::install_control_context_menu(
+                &shortcuts.more, Rc::new(move |target, _| {
+                    if let Some(editor) = weak.upgrade() {
+                        editor.open_presets(target);
+                    }
+                }),
+            );
+        }
+        let weak = Rc::downgrade(self);
+        self.restore_preset.connect_clicked(move |_| {
+            let Some(editor) = weak.upgrade() else { return };
+            let Some(output) = editor.edit_output(false) else { return };
+            let id = editor.view.borrow().preset_id.clone();
+            if id.is_some() {
+                editor.select_preset(output, id);
+            }
         });
         for (index, fader) in self.faders.iter().enumerate() {
             let weak = Rc::downgrade(self);
@@ -511,6 +646,112 @@ impl QuickEditor {
                 }
             });
         });
+    }
+
+    fn select_preset(self: &Rc<Self>, output: String, preset: Option<String>) {
+        self.commit_pending();
+        self.preset_busy.set(true);
+        self.refresh(self.owner.equalizer_view(String::new()));
+        let owner = self.owner.clone();
+        // Selection does not change Enabled. The core keeps the draft separately
+        // from a saved selection, including while the processing is bypassed.
+        let task = self.runtime.spawn(async move { owner.select_equalizer_preset(output, preset).await });
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = task.await;
+            let Some(editor) = weak.upgrade() else { return };
+            editor.preset_busy.set(false);
+            editor.refresh(editor.owner.equalizer_view(String::new()));
+            match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => editor.feedback.show_feedback_toast(error.to_string()),
+                Err(error) => editor.feedback.show_feedback_toast(error.to_string()),
+            }
+        });
+    }
+
+    fn open_presets(self: &Rc<Self>, target: &gtk::Widget) {
+        let Some(output) = self.edit_output(false) else { return };
+        let view = self.view.borrow();
+        let selected = shortcut_selection(&view);
+        let menu = crate::widgets::interactions::ContextMenuSurface::new(target, "eq-presets", None);
+        let items = self.items.borrow();
+        for (id, label) in items.iter().map(|item| (Some(item.id.clone()), preset_label(item)))
+            .chain(std::iter::once((None, tr("Custom"))))
+        {
+            let chosen = selected == id.as_deref();
+            let weak = Rc::downgrade(self);
+            let captured_output = output.clone();
+            menu.append_fixed_choice(&label, chosen, move || {
+                let Some(editor) = weak.upgrade() else { return };
+                if editor.edit_output(false).as_deref() == Some(captured_output.as_str()) {
+                    editor.select_preset(captured_output.clone(), id.clone());
+                }
+            });
+        }
+        menu.popup();
+    }
+
+    fn refresh_shortcuts(&self, view: &EqView) {
+        let Some(shortcuts) = self.shortcuts.as_ref() else { return };
+        let items = self.items.borrow();
+        let selected = shortcut_selection(view);
+        let editable = !view.cast && view.unavailable.is_none() && !self.preset_busy.get();
+        let mut entries: Vec<Option<String>> = DOCK_PRESET_ORDER.iter().filter_map(|(id, _)| {
+            if id.is_empty() { Some(None) }
+            else { items.iter().find(|item| item.id == *id).map(|item| Some(item.id.clone())) }
+        }).collect();
+        // A selected custom-named or non-default built-in preset is a first-class
+        // temporary shortcut. Never change the underlying saved order.
+        if let Some(id) = selected
+            && !entries.iter().any(|entry| entry.as_deref() == Some(id))
+            && items.iter().any(|item| item.id == id)
+        {
+            entries.push(Some(id.to_owned()));
+        }
+        let selected_index = entries.iter().position(|entry| entry.as_deref() == selected);
+        let shown = shortcut_indices(entries.len(), selected_index, shortcuts.width.get());
+        for (index, button) in shortcuts.buttons.iter().enumerate() {
+            let Some(id) = entries.get(index) else {
+                button.set_visible(false);
+                continue;
+            };
+            let chosen = id.as_deref() == selected;
+            let name = id.as_ref().and_then(|id| items.iter().find(|item| &item.id == id))
+                .map_or_else(|| tr("Custom"), preset_label);
+            let hint = if chosen { format!("{name} · {}", tr(if view.enabled { "On" } else { "Off" })) }
+                else { name.clone() };
+            let icon = preset_icon(id.as_deref().unwrap_or(""));
+            if button.icon_name().as_deref() != Some(icon) { button.set_icon_name(icon); }
+            if button.tooltip_text().as_deref() != Some(hint.as_str()) {
+                button.set_tooltip_text(Some(&hint));
+                button.update_property(&[gtk::accessible::Property::Label(&hint)]);
+            }
+            for (class, active) in [("preset-selected", chosen && view.enabled),
+                ("preset-bypassed", chosen && !view.enabled)] {
+                if active { button.add_css_class(class); } else { button.remove_css_class(class); }
+            }
+            button.set_sensitive(editable);
+            button.set_visible(shown.contains(&index));
+        }
+        shortcuts.more.set_sensitive(editable);
+        // With room for only the overflow, preserve the selected preset's name.
+        let more_label = if selected_index.is_some_and(|index| !shown.contains(&index)) {
+            let name = selected.and_then(|id| items.iter().find(|item| item.id == id))
+                .map_or_else(|| tr("Custom"), preset_label);
+            format!("{} · {name} · {}", tr("More presets"), tr(if view.enabled { "On" } else { "Off" }))
+        } else { tr("More presets") };
+        let more_selected = selected_index.is_some_and(|index| !shown.contains(&index));
+        for (class, active) in [("preset-selected", more_selected && view.enabled),
+            ("preset-bypassed", more_selected && !view.enabled)] {
+            if active { shortcuts.more.add_css_class(class); }
+            else { shortcuts.more.remove_css_class(class); }
+        }
+        if shortcuts.more.tooltip_text().as_deref() != Some(more_label.as_str()) {
+            shortcuts.more.set_tooltip_text(Some(&more_label));
+            shortcuts.more.update_property(&[gtk::accessible::Property::Label(&more_label)]);
+        }
+        *shortcuts.entries.borrow_mut() = entries;
     }
 
     fn classic(view: &EqView) -> bool {
@@ -597,7 +838,7 @@ impl QuickEditor {
         self.enabled.set_sensitive(editable);
         self.presets.set_sensitive(editable);
         self.reset.set_sensitive(editable && classic);
-        if !self.compact.get() {
+        {
             let items = self.owner.equalizer_presets();
             if *self.items.borrow() != items || self.names.n_items() == 0 {
                 let names = std::iter::once(tr("Custom")).chain(items.iter().map(|preset| {
@@ -607,12 +848,15 @@ impl QuickEditor {
                 *self.items.borrow_mut() = items;
             }
             let selected = self.items.borrow().iter()
-                .position(|preset| Some(&preset.id) == view.preset_id.as_ref())
+                .position(|preset| Some(preset.id.as_str()) == shortcut_selection(&view))
                 .map_or(0, |index| index as u32 + 1);
             self.presets.set_selected(selected);
             self.preset_modified.set_visible(view.preset_id.is_some() && view.modified);
         }
-        self.fader_row.set_visible(classic);
+        self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);
+        self.restore_preset.set_sensitive(editable);
+        self.refresh_shortcuts(&view);
+        self.fader_row.set_visible(classic && !self.compact.get());
         if classic {
             for (fader, band) in self.faders.iter().zip(&view.profile.bands) {
                 let frequency = band.frequency_hz;
@@ -665,5 +909,24 @@ mod tests {
         assert_eq!(frequency_label(60.0), "60");
         assert_eq!(frequency_label(1000.0), "1k");
         assert_eq!(frequency_label(16000.0), "16k");
+    }
+
+    #[test]
+    fn freequency_dock_preset_shortcuts_fit_and_prioritize_selection() {
+        for width in 0..=600 {
+            for count in 0..=8 {
+                for selected in 0..count {
+                    let visible = shortcut_indices(count, Some(selected), width);
+                    let capacity = ((width + PRESET_BUTTON_GAP)
+                        / (PRESET_BUTTON_WIDTH + PRESET_BUTTON_GAP)).saturating_sub(1).max(0) as usize;
+                    assert!(visible.len() <= capacity);
+                    assert!(visible.windows(2).all(|pair| pair[0] < pair[1]));
+                    assert!(visible.iter().all(|index| *index < count));
+                    if capacity > 0 { assert!(visible.contains(&selected)); }
+                }
+            }
+        }
+        assert_eq!(shortcut_indices(7, Some(6), 102), vec![0, 6]);
+        assert_eq!(shortcut_indices(7, None, 102), vec![0, 1]);
     }
 }

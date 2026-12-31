@@ -8740,3 +8740,12 @@ msgstr ""
 
 msgid "View modes: right click or Shift+F10"
 msgstr ""
+
+msgid "EQ"
+msgstr ""
+
+msgid "More presets"
+msgstr ""
+
+msgid "Restore original preset"
+msgstr ""
