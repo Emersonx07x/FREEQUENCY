@@ -90,16 +90,89 @@ fn shortcut_button(icon: &str) -> gtk::Button {
         .build()
 }
 
+// One non-interactive caption in the compact header, independent of the
+// hovered slot. A short grace period avoids flicker between adjacent buttons.
+struct PresetHint {
+    label: gtk::Label,
+    pending: RefCell<Option<glib::SourceId>>,
+}
+
+impl PresetHint {
+    fn new() -> Rc<Self> {
+        let label = gtk::Label::new(None);
+        label.add_css_class("freequency-eq-preset-hint");
+        label.set_halign(gtk::Align::Fill);
+        // Keep the caption clear of the power and expansion controls.
+        label.set_margin_start(80);
+        label.set_margin_end(80);
+        label.set_valign(gtk::Align::Center);
+        label.set_max_width_chars(14);
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_can_target(false);
+        label.set_visible(false);
+        Rc::new(Self { label, pending: RefCell::new(None) })
+    }
+
+    fn cancel(&self) {
+        if let Some(source) = self.pending.borrow_mut().take() { source.remove(); }
+    }
+
+    fn clear(&self) {
+        self.cancel();
+        self.label.set_visible(false);
+    }
+
+    fn enter(self: &Rc<Self>, text: String) {
+        self.cancel();
+        if self.label.is_visible() {
+            self.label.set_text(&text);
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        *self.pending.borrow_mut() = Some(glib::timeout_add_local_once(
+            Duration::from_millis(250), move || {
+                if let Some(hint) = weak.upgrade() {
+                    hint.pending.borrow_mut().take();
+                    hint.label.set_text(&text);
+                    hint.label.set_visible(true);
+                }
+            },
+        ));
+    }
+
+    fn leave(self: &Rc<Self>) {
+        self.cancel();
+        let weak = Rc::downgrade(self);
+        *self.pending.borrow_mut() = Some(glib::timeout_add_local_once(
+            Duration::from_millis(65), move || {
+                if let Some(hint) = weak.upgrade() {
+                    hint.pending.borrow_mut().take();
+                    hint.label.set_visible(false);
+                }
+            },
+        ));
+    }
+}
+
+impl Drop for PresetHint {
+    fn drop(&mut self) {
+        if let Some(source) = self.pending.get_mut().take() { source.remove(); }
+    }
+}
+
 struct PresetShortcuts {
     row: gtk::Box,
     buttons: Vec<gtk::Button>,
     more: gtk::Button,
     entries: RefCell<Vec<Option<String>>>,
     width: Cell<i32>,
+    hint: Rc<PresetHint>,
+    labels: Rc<RefCell<Vec<String>>>,
+    accessible_labels: RefCell<Vec<String>>,
 }
 
 impl PresetShortcuts {
-    fn new() -> Self {
+    fn new(hint: Rc<PresetHint>) -> Self {
         let row = gtk::Box::new(gtk::Orientation::Horizontal, PRESET_BUTTON_GAP);
         row.set_halign(gtk::Align::Center);
         let buttons: Vec<_> = (0..DOCK_PRESET_ORDER.len() + 1)
@@ -111,10 +184,27 @@ impl PresetShortcuts {
             }).collect();
         let more = shortcut_button("freequency-eq-more-symbolic");
         let label = tr("More presets");
-        more.set_tooltip_text(Some(&label));
         more.update_property(&[gtk::accessible::Property::Label(&label)]);
         row.append(&more);
-        Self { row, buttons, more, entries: RefCell::new(Vec::new()), width: Cell::new(0) }
+        let labels = Rc::new(RefCell::new(vec![String::new(); buttons.len() + 1]));
+        for (index, button) in buttons.iter().chain(std::iter::once(&more)).enumerate() {
+            let motion = gtk::EventControllerMotion::new();
+            let weak = Rc::downgrade(&hint);
+            let labels = labels.clone();
+            motion.connect_enter(move |_, _, _| {
+                if let Some(hint) = weak.upgrade() {
+                    let text = labels.borrow()[index].clone();
+                    if !text.is_empty() { hint.enter(text); }
+                }
+            });
+            let weak = Rc::downgrade(&hint);
+            motion.connect_leave(move |_| {
+                if let Some(hint) = weak.upgrade() { hint.leave(); }
+            });
+            button.add_controller(motion);
+        }
+        let accessible_labels = RefCell::new(vec![String::new(); buttons.len() + 1]);
+        Self { row, buttons, more, entries: RefCell::new(Vec::new()), width: Cell::new(0), hint, labels, accessible_labels }
     }
 }
 
@@ -371,7 +461,16 @@ impl QuickEditor {
         enabled.update_property(&[gtk::accessible::Property::Label(&tr("Equalizer"))]);
         header.append(&enabled);
         header.append(&close);
-        root.append(&header);
+        let preset_hint = compact.then(PresetHint::new);
+        if let Some(hint) = preset_hint.as_ref() {
+            let header_overlay = gtk::Overlay::new();
+            header_overlay.set_child(Some(&header));
+            header_overlay.add_overlay(&hint.label);
+            header_overlay.set_measure_overlay(&hint.label, false);
+            root.append(&header_overlay);
+        } else {
+            root.append(&header);
+        }
         // The detail surface is not a second editor. All controls below and
         // the compact shortcuts share this QuickEditor and its subscription.
         let content = gtk::Box::new(gtk::Orientation::Vertical, if compact { 4 } else { 8 });
@@ -402,7 +501,7 @@ impl QuickEditor {
         preset_row.append(&preset_modified);
         preset_row.set_visible(!compact);
         content.append(&preset_row);
-        let shortcuts = compact.then(PresetShortcuts::new);
+        let shortcuts = preset_hint.map(PresetShortcuts::new);
         let shortcut_host = shortcuts.as_ref().map(|shortcuts| {
             let host = crate::widgets::layout::width_allocation_owner(&shortcuts.row, |_| {});
             root.append(&host);
@@ -482,7 +581,7 @@ impl QuickEditor {
         };
         let save_preset = action_button("rufin-document-save-symbolic", "Save preset");
         let manage = action_button("rufin-view-list-symbolic", "Manage presets");
-        if let Some(action) = manage_action { manage.connect_clicked(move |_| action()); }
+
         let undo = action_button("rufin-edit-undo-symbolic", "Undo");
         let redo = action_button("rufin-edit-redo-symbolic", "Redo");
         advanced.set_hexpand(true);
@@ -508,6 +607,24 @@ impl QuickEditor {
             pending: RefCell::new(None),
         });
         editor.connect();
+        if let Some(action) = manage_action {
+            let weak = Rc::downgrade(&editor);
+            manage.connect_clicked(move |button| {
+                let menu = crate::widgets::interactions::ContextMenuSurface::new(
+                    button.upcast_ref(), "eq-preset-management", None);
+                menu.popover().set_position(gtk::PositionType::Top);
+                let action = action.clone();
+                menu.append_fixed_action("Manage presets", "rufin-view-list-symbolic", move || action());
+                let weak = weak.clone();
+                let anchor = button.downgrade();
+                menu.append_fixed_action("Customize preset shortcuts", "rufin-sliders-vertical-symbolic", move || {
+                    if let (Some(editor), Some(anchor)) = (weak.upgrade(), anchor.upgrade()) {
+                        editor.open_shortcut_preferences(&anchor);
+                    }
+                });
+                menu.popup();
+            });
+        }
         if let Some(host) = shortcut_host.as_ref() {
             let weak = Rc::downgrade(&editor);
             host.set_width_callback(Some(Rc::new(move |width| {
@@ -555,6 +672,7 @@ impl QuickEditor {
     }
 
     fn suspend(&self) {
+        if let Some(shortcuts) = self.shortcuts.as_ref() { shortcuts.hint.clear(); }
         self.commit_pending();
         if let Some(listener) = self.listener.borrow_mut().take() {
             listener.abort();
@@ -630,14 +748,6 @@ impl QuickEditor {
                     editor.open_presets(button.upcast_ref());
                 }
             });
-            let weak = Rc::downgrade(self);
-            crate::widgets::interactions::install_control_context_menu(
-                &shortcuts.more, Rc::new(move |_, _| {
-                    if let Some(editor) = weak.upgrade() {
-                        editor.open_shortcut_preferences();
-                    }
-                }),
-            );
         }
         let weak = Rc::downgrade(self);
         self.restore_preset.connect_clicked(move |_| {
@@ -754,16 +864,19 @@ impl QuickEditor {
     }
 
     fn open_presets(self: &Rc<Self>, target: &gtk::Widget) {
-        let Some(output) = self.edit_output(false) else {
-            self.open_shortcut_preferences();
-            return;
-        };
+        let Some(output) = self.edit_output(false) else { return };
         let view = self.view.borrow();
         let selected = shortcut_selection(&view);
+        let visible: Vec<Option<String>> = self.shortcuts.as_ref().map_or_else(Vec::new, |shortcuts| {
+            shortcuts.entries.borrow().iter().zip(&shortcuts.buttons)
+                .filter(|(_, button)| button.is_visible())
+                .map(|(id, _)| id.clone()).collect()
+        });
         let menu = crate::widgets::interactions::ContextMenuSurface::new(target, "eq-presets", None);
         let items = self.items.borrow();
         for (id, label) in items.iter().map(|item| (Some(item.id.clone()), preset_label(item)))
             .chain(std::iter::once((None, tr("Custom"))))
+            .filter(|(id, _)| !visible.contains(id))
         {
             let chosen = selected == id.as_deref();
             let weak = Rc::downgrade(self);
@@ -775,10 +888,7 @@ impl QuickEditor {
                 }
             });
         }
-        let weak = Rc::downgrade(self);
-        menu.append_fixed_action("Customize preset shortcuts", "rufin-sliders-vertical-symbolic", move || {
-            if let Some(editor) = weak.upgrade() { editor.open_shortcut_preferences(); }
-        });
+        menu.popover().set_position(gtk::PositionType::Top);
         menu.popup();
     }
 
@@ -801,7 +911,7 @@ impl QuickEditor {
 
     // A secondary surface, not another permanent button or EQ editor.
     // Every action only writes local presentation preferences.
-    fn open_shortcut_preferences(self: &Rc<Self>) {
+    fn open_shortcut_preferences(self: &Rc<Self>, anchor: &gtk::Button) {
         let Some(shell) = self.shell.upgrade() else { return };
         let dialog = adw::PreferencesDialog::new();
         dialog.set_title(&tr("Customize preset shortcuts"));
@@ -825,9 +935,7 @@ impl QuickEditor {
             editor.populate_shortcut_preferences(&list);
         });
         self.populate_shortcut_preferences(&list);
-        if let Some(shortcuts) = self.shortcuts.as_ref() {
-            crate::widgets::popup::hide_popover_while_open(&dialog, &shortcuts.more);
-        }
+        crate::widgets::popup::hide_popover_while_open(&dialog, anchor);
         dialog.set_content_height(crate::widgets::layout::large_popup_content_height(shell.chrome.window.height(), 560));
         dialog.present(Some(&shell.chrome.window));
     }
@@ -895,6 +1003,7 @@ impl QuickEditor {
         let editable = !view.cast && view.unavailable.is_none() && !self.preset_busy.get();
         let mut entries: Vec<Option<String>> = self.shortcut_order().into_iter()
             .map(|id| (!id.is_empty()).then_some(id)).collect();
+        let pinned_count = entries.len();
         // A selected custom-named or non-default built-in preset is a first-class
         // temporary shortcut. Never change the underlying saved order.
         if !entries.iter().any(|entry| entry.as_deref() == selected)
@@ -902,10 +1011,19 @@ impl QuickEditor {
         {
             entries.push(selected.map(str::to_owned));
         }
+        if *shortcuts.entries.borrow() != entries { shortcuts.hint.clear(); }
         let selected_index = entries.iter().position(|entry| entry.as_deref() == selected);
         let shown = shortcut_indices(entries.len(), selected_index, shortcuts.width.get());
+        // Even when there is more width, an overflow selection replaces the
+        // last visible slot rather than adding to the configured shortcut count.
+        let maximum = pinned_count.max(1);
+        let shown = if shown.len() > maximum {
+            shortcut_indices(entries.len(), selected_index,
+                (maximum as i32 + 1) * (PRESET_BUTTON_WIDTH + PRESET_BUTTON_GAP) - PRESET_BUTTON_GAP)
+        } else { shown };
         for (index, button) in shortcuts.buttons.iter().enumerate() {
             let Some(id) = entries.get(index) else {
+                if button.is_visible() { shortcuts.hint.clear(); }
                 button.set_visible(false);
                 continue;
             };
@@ -916,19 +1034,26 @@ impl QuickEditor {
                 else { name.clone() };
             let icon = preset_icon(id.as_deref().unwrap_or(""));
             if button.icon_name().as_deref() != Some(icon) { button.set_icon_name(icon); }
-            if button.tooltip_text().as_deref() != Some(hint.as_str()) {
-                button.set_tooltip_text(Some(&hint));
+            if shortcuts.labels.borrow()[index] != name {
+                shortcuts.labels.borrow_mut()[index] = name;
+            }
+            if shortcuts.accessible_labels.borrow()[index] != hint {
                 button.update_property(&[gtk::accessible::Property::Label(&hint)]);
+                shortcuts.accessible_labels.borrow_mut()[index] = hint;
             }
             for (class, active) in [("preset-selected", chosen && view.enabled),
                 ("preset-bypassed", chosen && !view.enabled)] {
                 if active { button.add_css_class(class); } else { button.remove_css_class(class); }
             }
             button.set_sensitive(editable);
-            button.set_visible(shown.contains(&index));
+            let visible = shown.contains(&index);
+            if !visible && button.is_visible() { shortcuts.hint.clear(); }
+            button.set_visible(visible);
         }
-        // Customizing shortcuts remains available while DSP is unavailable.
-        shortcuts.more.set_sensitive(true);
+        shortcuts.more.set_sensitive(editable);
+        let has_overflow = shown.len() < items.len() + 1;
+        if !has_overflow && shortcuts.more.is_visible() { shortcuts.hint.clear(); }
+        shortcuts.more.set_visible(has_overflow);
         // With room for only the overflow, preserve the selected preset's name.
         let more_label = if selected_index.is_some_and(|index| !shown.contains(&index)) {
             let name = selected.and_then(|id| items.iter().find(|item| item.id == id))
@@ -941,9 +1066,11 @@ impl QuickEditor {
             if active { shortcuts.more.add_css_class(class); }
             else { shortcuts.more.remove_css_class(class); }
         }
-        if shortcuts.more.tooltip_text().as_deref() != Some(more_label.as_str()) {
-            shortcuts.more.set_tooltip_text(Some(&more_label));
+        let index = shortcuts.buttons.len();
+        if shortcuts.accessible_labels.borrow()[index] != more_label {
             shortcuts.more.update_property(&[gtk::accessible::Property::Label(&more_label)]);
+            shortcuts.accessible_labels.borrow_mut()[index] = more_label.clone();
+            shortcuts.labels.borrow_mut()[index] = more_label;
         }
         *shortcuts.entries.borrow_mut() = entries;
     }

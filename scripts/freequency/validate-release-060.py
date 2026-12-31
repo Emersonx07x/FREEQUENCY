@@ -2968,3 +2968,16 @@ assert "editor.presets_dialog();" in full_eq and "pub(super) fn present_presets(
 for msg in ("Equalizer output changed", "Equalizer changed; reopen Save preset"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: CP02-B3C shared session history and save/manage actions, bounded profile domains, stale dialog guard, independent bypass and Windows regression filter (source checks only).")
+
+# CP02-B3D1: one compact header hint and selection-only overflow.
+for token in ("struct PresetHint", "Duration::from_millis(250)", "Duration::from_millis(65)",
+              "label.set_can_target(false)", "header_overlay.set_measure_overlay(&hint.label, false)",
+              "shortcuts.hint.clear()", "let maximum = pinned_count.max(1);",
+              "shortcuts.more.set_visible(has_overflow);",
+              ".filter(|(id, _)| !visible.contains(id))"):
+    assert token in eq, token
+overflow = eq.split("fn open_presets(", 1)[1].split("fn shortcut_order(", 1)[0]
+assert "Customize preset shortcuts" not in overflow
+assert 'menu.append_fixed_action("Customize preset shortcuts"' in eq
+assert ".freequency-eq-preset-hint" in read("crates/ui/resources/style.css")
+print("PASS: CP02-B3D1 non-measuring compact header hint, selection-only overflow and expanded management entry (source checks only).")
