@@ -886,7 +886,7 @@ impl Shell {
         }
         set_widget_visible(
             &self.navigation_view.left_resize_handle,
-            app_active && !hidden_sidebar,
+            app_active && left_resize_allowed(self.left_sidebar_mode()),
         );
         let right_visibility_changed = previous_right_visible != right_visible;
         if previous_right_visible && !right_visible {
@@ -894,6 +894,7 @@ impl Shell {
         }
         set_widget_visible(&self.player_ui.right_panel.right_panel_slot, right_visible);
         set_widget_visible(&self.player_ui.right_panel.root, right_visible);
+        self.chrome.panel_controls.sync_edge_preferences(&self.settings.current.borrow().layout);
         self.chrome.panel_controls.sync(
             self.left_sidebar_mode(),
             view.split_view.shows_sidebar(),
@@ -1135,6 +1136,10 @@ impl Shell {
     }
 }
 
+fn left_resize_allowed(mode: ResolvedLeftSidebarMode) -> bool {
+    mode == ResolvedLeftSidebarMode::Full
+}
+
 fn left_resize_start(sidebar_width: i32) -> i32 {
     (sidebar_width - LEFT_PANE_SEPARATOR_WIDTH - SIDEBAR_RESIZE_WIDTH).max(0)
 }
@@ -1176,6 +1181,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         let handle_start = f64::from(handle.margin_start());
         let handle_end = handle_start + f64::from(handle.width().max(8));
         if !handle.is_mapped()
+            || !left_resize_allowed(drag_shell.left_sidebar_mode())
             || drag_shell.fullscreen_player_visible()
             || start_x < handle_start
             || start_x >= handle_end
@@ -1684,7 +1690,10 @@ mod tests {
         let separator_position = 450;
         let handle_start = f64::from(right_resize_start(separator_position));
         assert_eq!(handle_start, 458.0);
-        for width in [COMPACT_RAIL_WIDTH + LEFT_PANE_SEPARATOR_WIDTH, 240, 320] {
+        assert!(left_resize_allowed(ResolvedLeftSidebarMode::Full));
+        assert!(!left_resize_allowed(ResolvedLeftSidebarMode::Compact));
+        assert!(!left_resize_allowed(ResolvedLeftSidebarMode::Hidden));
+        for width in [240, 320] {
             assert_eq!(left_resize_start(width) + SIDEBAR_RESIZE_WIDTH, width - LEFT_PANE_SEPARATOR_WIDTH);
         }
         let handle_width = super::super::chrome::RIGHT_RESIZE_HANDLE_WIDTH;

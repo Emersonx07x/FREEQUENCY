@@ -95,6 +95,7 @@ pub async fn build(
     });
     left_resize_handle.set_cursor_from_name(Some("col-resize"));
     left_resize_handle.add_css_class("freequency-panel-resize-handle");
+    left_resize_handle.add_css_class("freequency-resize-left");
     upper.set_margin_start(SHELL_GUTTER_WIDTH);
     upper.set_margin_end(SHELL_GUTTER_WIDTH);
 
@@ -255,7 +256,7 @@ pub async fn build(
     brand_width_owner.set_minimum_size(Some(1), None);
     brand_width_owner.set_vexpand(false);
     normal_nav.prepend(&brand_width_owner);
-    let compact_content_width = COMPACT_RAIL_WIDTH - super::layout::SIDEBAR_RESIZE_WIDTH;
+    let compact_content_width = COMPACT_RAIL_WIDTH;
     compact_nav_slot.set_width_request(compact_content_width);
     compact_nav_scroller.set_min_content_width(compact_content_width);
     compact_nav_scroller.set_max_content_width(compact_content_width);
@@ -270,6 +271,7 @@ pub async fn build(
         &content_chrome.root,
         &content_chrome.right_split,
         &content_chrome.right_panel_slot,
+        &content_chrome.right_resize_handle,
     );
     let player_right_panel = build_right_panel(
         &visualizer.sidebar_area,

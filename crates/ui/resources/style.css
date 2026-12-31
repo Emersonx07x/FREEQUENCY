@@ -5510,8 +5510,7 @@ menubutton.freequency-connect-menu.accent > button image {
   color: var(--accent-color);
 }
 
-/* FREEQUENCY panel controls: integrated sidebar headers and small edge
- * overlay tabs with no measured width when a panel is hidden. */
+/* FREEQUENCY panel controls: continuous strips inside reserved gutters. */
 .freequency-module-header {
   min-height: 32px;
   padding: 0 4px;
@@ -5559,13 +5558,28 @@ button.freequency-panel-edge-strip {
   color: var(--window-fg-color);
   transition: none;
 }
-button.freequency-strip-left {
+button.freequency-strip-left,
+.freequency-resize-left {
   background: var(--shell-sidebar-bg-color);
 }
-button.freequency-strip-right {
+button.freequency-strip-right,
+.freequency-resize-right {
   background: var(--shell-right-sidebar-bg-color);
 }
-button.freequency-panel-edge-strip:hover,
+/* The resize lane is adjacent, not a second border. Round only the outer
+ * corners of the assembly, keeping the seam and the pointer targets intact. */
+button.freequency-strip-left {
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+button.freequency-strip-right {
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+.wide-sidebar-slot,
+.compact-rail-slot {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+button.freequency-panel-edge-strip:not(.edge-hover-disabled):hover,
 button.freequency-panel-edge-strip:active {
   color: var(--accent-color);
   background: color-mix(in srgb, var(--accent-bg-color) 22%, var(--shell-content-bg-color));
@@ -5583,6 +5597,15 @@ button.freequency-panel-edge-strip:focus-visible {
     outline: 1px solid currentColor;
     outline-offset: -1px;
   }
+}
+
+popover.freequency-edge-tooltip > contents {
+  background: var(--shell-frame-bg-color);
+  color: var(--window-fg-color);
+  border: 1px solid color-mix(in srgb, var(--accent-color) 35%, var(--shell-separator-color));
+  border-radius: 8px;
+  padding: 6px 10px;
+  box-shadow: none;
 }
 
 /* The right compact rail shares the sidebar theme and the same control geometry. */

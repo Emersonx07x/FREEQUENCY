@@ -748,8 +748,8 @@ build = read("crates/ui/src/shell/shell/build.rs")
 assert "panel_controls.attach_left(&sidebar_layers, &normal_nav_panel, &compact_nav_slot)" in build
 assert "split_view.set_sidebar(Some(&sidebar_layers))" in build
 for token in (
-    "for shape in [expanded, compact]",
-    "shape.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH)",
+    "expanded.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH)",
+    "compact.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH)",
     "sidebar.add_overlay(&self.left_header)",
     "sidebar.set_measure_overlay(&self.left_header, false)",
     "sidebar.set_clip_overlay(&self.left_header, true)",
@@ -3209,3 +3209,27 @@ assert "freequency_panel_edge_artist_material_only_follows_expanded_motion" in p
 assert "freequency_panel_edge_resize_targets_are_adjacent_not_overlapping" in layout
 assert 'widget.has_css_class("freequency-panel-edge-strip")' in bottom
 print("PASS: CP03-E2 continuous mirrored edge strips in reserved gutters, independent resize lanes, centered anchored menus and Artist Motion material isolated from hidden/compact states (source checks only).")
+
+# CP03-E3: expand-only resizing, fixed edge tooltips, integrated visual preferences.
+assert "left_resize_allowed(self.left_sidebar_mode())" in layout
+assert "!left_resize_allowed(drag_shell.left_sidebar_mode())" in layout
+assert "let compact_content_width = COMPACT_RAIL_WIDTH;" in build
+assert "button.set_has_tooltip(false)" in panel_controls
+assert "Duration::from_millis(450)" in panel_controls
+assert "point_edge_tooltip(&popup, &button, side)" in panel_controls
+assert "dismiss_edge_tooltip(&due, &popup)" in panel_controls
+assert "popup.connect_unmap" in panel_controls
+assert "self.popup.unparent()" in panel_controls
+assert "sidebar_edge_hover: true" in layout_settings and "sidebar_edge_tooltips: true" in layout_settings
+assert "freequency_sidebar_edge_preferences_migrate_and_persist_independently" in layout_settings
+customization_edge = read("crates/ui/src/preferences/preferences/customization.rs")
+assert "sidebar_width_row(shell, &window_layout_group, false, true)" in customization_edge
+assert "sidebar_width_row(shell, &narrow_layout_group, true, false)" in customization_edge
+assert "layout.set_left_sidebar_width(narrow, default)" in customization_edge
+assert "layout.set_right_sidebar_width(narrow, default)" in customization_edge
+assert "layout.sidebar_edge_tooltips" in panel_controls
+assert "freequency-edge-tooltip > contents" in css
+assert ".freequency-resize-right.artist-motion-edge" in panel_controls
+for key in ("Left sidebar width", "Right sidebar width", "Highlight sidebar control on hover", "Sidebar control tooltips"):
+    assert pt[(None, key)][1]
+print("PASS: CP03-E3 expanded-only resize, full compact label budget, independent profile width rows/reset, saved edge tooltip/hover preferences and delayed fixed anchor (source checks only).")

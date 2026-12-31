@@ -87,6 +87,8 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
         pin_controller: adw::SwitchRow,
         pin_casting: adw::SwitchRow,
         pin_rooms: adw::SwitchRow,
+        window_layout_group: adw::PreferencesGroup,
+        narrow_layout_group: adw::PreferencesGroup,
         default_left: adw::ToggleGroup,
         default_right: adw::ToggleGroup,
         narrow_row: adw::SwitchRow,
@@ -218,10 +220,27 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
             layout.narrow_threshold = threshold
         });
     });
-    let narrow_rows: [gtk::Widget; 3] = [
+    sidebar_width_row(shell, &window_layout_group, false, true);
+    sidebar_width_row(shell, &window_layout_group, false, false);
+    let narrow_left_width = sidebar_width_row(shell, &narrow_layout_group, true, true);
+    let narrow_right_width = sidebar_width_row(shell, &narrow_layout_group, true, false);
+    for (title, field) in [
+        (tr("Highlight sidebar control on hover"), (|settings: &mut Settings| &mut settings.layout.sidebar_edge_hover) as fn(&mut Settings) -> &mut bool),
+        (tr("Sidebar control tooltips"), (|settings: &mut Settings| &mut settings.layout.sidebar_edge_tooltips) as fn(&mut Settings) -> &mut bool),
+    ] {
+        let row = adw::SwitchRow::builder().title(title).build();
+        window_layout_group.add(&row);
+        let weak = Rc::downgrade(shell);
+        shell.settings.bind_switch(&row, "sidebar edge preference", field, move |_| {
+            if let Some(shell) = weak.upgrade() { shell.update_layout(); }
+        });
+    }
+    let narrow_rows: [gtk::Widget; 5] = [
         threshold_row.upcast(),
         narrow_left_row.upcast(),
         narrow_right_row.upcast(),
+        narrow_left_width.upcast(),
+        narrow_right_width.upcast(),
     ];
     for row in &narrow_rows {
         row.set_sensitive(layout.narrow_enabled);
@@ -476,6 +495,79 @@ fn update_layout(shell: &Rc<Shell>, edit: impl FnOnce(&mut LayoutSettings)) {
             settings.layout != before
         });
     shell.update_layout();
+}
+
+/// Widths are latent expanded widths, independent of the current shape and
+/// profile. Following persisted settings must not create another edit.
+fn sidebar_width_row(
+    shell: &Rc<Shell>,
+    group: &adw::PreferencesGroup,
+    narrow: bool,
+    left: bool,
+) -> adw::ActionRow {
+    use rufin_core::settings::{
+        MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH, DEFAULT_LEFT_SIDEBAR_WIDTH,
+        MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH, DEFAULT_RIGHT_SIDEBAR_WIDTH,
+    };
+    let (title, min, max, default) = if left {
+        (tr("Left sidebar width"), MIN_LEFT_SIDEBAR_WIDTH, MAX_LEFT_SIDEBAR_WIDTH, DEFAULT_LEFT_SIDEBAR_WIDTH)
+    } else {
+        (tr("Right sidebar width"), MIN_RIGHT_SIDEBAR_WIDTH, MAX_RIGHT_SIDEBAR_WIDTH, DEFAULT_RIGHT_SIDEBAR_WIDTH)
+    };
+    let read = move |layout: &LayoutSettings| {
+        let (l, r) = layout.sidebar_widths(narrow);
+        if left { l } else { r }
+    };
+    let initial = read(&shell.settings.current.borrow().layout);
+    let adjustment = gtk::Adjustment::new(f64::from(initial), f64::from(min), f64::from(max), 1.0, 10.0, 0.0);
+    let spin = gtk::SpinButton::builder().adjustment(&adjustment).digits(0)
+        .numeric(true).valign(gtk::Align::Center).build();
+    spin.update_property(&[gtk::accessible::Property::Label(&title)]);
+    let reset = gtk::Button::builder().icon_name("rufin-edit-undo-symbolic")
+        .tooltip_text(tr("Restore default sidebar width")).valign(gtk::Align::Center)
+        .css_classes(["flat"]).build();
+    reset.update_property(&[gtk::accessible::Property::Label(&tr("Restore default sidebar width"))]);
+    reset.set_sensitive(initial != default);
+    let row = adw::ActionRow::builder().title(title).build();
+    row.add_suffix(&spin);
+    row.add_suffix(&gtk::Label::new(Some("px")));
+    row.add_suffix(&reset);
+    row.set_activatable_widget(Some(&spin));
+    group.add(&row);
+    let refreshing = Rc::new(std::cell::Cell::new(false));
+    let signal_refreshing = refreshing.clone();
+    let weak = Rc::downgrade(shell);
+    spin.connect_value_changed(move |spin| {
+        if signal_refreshing.get() { return; }
+        let Some(shell) = weak.upgrade() else { return };
+        let value = spin.value().round() as i32;
+        if read(&shell.settings.current.borrow().layout) == value { return; }
+        update_layout(&shell, |layout| {
+            if left { layout.set_left_sidebar_width(narrow, value); }
+            else { layout.set_right_sidebar_width(narrow, value); }
+        });
+    });
+    let weak = Rc::downgrade(shell);
+    reset.connect_clicked(move |_| {
+        if let Some(shell) = weak.upgrade() {
+            update_layout(&shell, |layout| {
+                if left { layout.set_left_sidebar_width(narrow, default); }
+                else { layout.set_right_sidebar_width(narrow, default); }
+            });
+        }
+    });
+    let shown_spin = spin.downgrade();
+    let shown_reset = reset.downgrade();
+    shell.settings.refresh_while_mapped(&row, move |settings| {
+        let value = read(&settings.layout);
+        if let Some(spin) = shown_spin.upgrade() {
+            refreshing.set(true);
+            spin.set_value(f64::from(value));
+            refreshing.set(false);
+        }
+        if let Some(reset) = shown_reset.upgrade() { reset.set_sensitive(value != default); }
+    });
+    row
 }
 
 fn bind_left(

@@ -194,6 +194,9 @@ pub struct LayoutSettings {
     pub dock_instruments: DockInstrumentMemory,
     /// None follows the approved defaults; Some (including empty) is explicit local UI order.
     pub dock_eq_shortcuts: Option<Vec<String>>,
+    /// Shared visual preferences for the two continuous edge controls.
+    pub sidebar_edge_hover: bool,
+    pub sidebar_edge_tooltips: bool,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
     /// Missing values inherit the existing widths until either profile is edited.
@@ -210,6 +213,8 @@ impl Default for LayoutSettings {
             connect_shortcuts: ConnectShortcuts::default(),
             dock_instruments: DockInstrumentMemory::default(),
             dock_eq_shortcuts: None,
+            sidebar_edge_hover: true,
+            sidebar_edge_tooltips: true,
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
             narrow_left_sidebar_width: None,
@@ -1785,6 +1790,20 @@ mod freequency_connect_tests {
         assert_eq!(settings.sidebar_widths(true), (220, 300));
         let restored: LayoutSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
         assert_eq!(restored, settings);
+    }
+
+    #[test]
+    fn freequency_sidebar_edge_preferences_migrate_and_persist_independently() {
+        let mut settings: LayoutSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert!(settings.sidebar_edge_hover && settings.sidebar_edge_tooltips);
+        let widths = settings.sidebar_widths(false);
+        let profile = settings.default_profile.clone();
+        settings.sidebar_edge_hover = false;
+        settings.sidebar_edge_tooltips = false;
+        let restored: LayoutSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored, settings);
+        assert_eq!(restored.sidebar_widths(false), widths);
+        assert_eq!(restored.default_profile, profile);
     }
 
     #[test]

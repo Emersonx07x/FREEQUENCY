@@ -8858,3 +8858,19 @@ msgstr ""
 
 msgid "Restore default sidebar width"
 msgstr ""
+
+#: crates/ui/src/preferences/preferences/customization.rs
+msgid "Left sidebar width"
+msgstr ""
+
+#: crates/ui/src/preferences/preferences/customization.rs
+msgid "Right sidebar width"
+msgstr ""
+
+#: crates/ui/src/preferences/preferences/customization.rs
+msgid "Highlight sidebar control on hover"
+msgstr ""
+
+#: crates/ui/src/preferences/preferences/customization.rs
+msgid "Sidebar control tooltips"
+msgstr ""

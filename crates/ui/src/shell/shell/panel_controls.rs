@@ -1,6 +1,6 @@
 //! Sidebar-owned controls in library mode. The click strips reuse the reserved
 //! pane separators and outer shell gutters; they never cover the page.
-use std::{cell::{Cell, RefCell}, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 use adw::prelude::*;
 use localization::tr;
@@ -23,7 +23,10 @@ pub(super) struct PanelControls {
     right_mode: Cell<RightSidebarMode>,
     right_media_opacity: Cell<Option<u8>>,
     right_material: gtk::CssProvider,
+    right_resize: gtk::Box,
     right_shortcut: RefCell<Option<String>>,
+    // Own the popup widgets; detach them before dropping their anchors.
+    edge_tooltips: [EdgeTooltip; 4],
 }
 
 impl PanelControls {
@@ -32,14 +35,19 @@ impl PanelControls {
         right_overlay: &gtk::Overlay,
         right_split: &gtk::Paned,
         right_slot: &gtk::ScrolledWindow,
+        right_resize: &gtk::Box,
     ) -> Self {
         let left_header = edge_strip(gtk::Align::End, "freequency-panel-collapse-left-symbolic");
         let right_header = edge_strip(gtk::Align::Start, "freequency-panel-collapse-right-symbolic");
         left_header.add_css_class("freequency-strip-left");
         right_header.add_css_class("freequency-strip-right");
         let right_material = gtk::CssProvider::new();
+        right_resize.add_css_class("freequency-resize-right");
         #[allow(deprecated)]
-        right_header.style_context().add_provider(&right_material, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        {
+            right_header.style_context().add_provider(&right_material, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            right_resize.style_context().add_provider(&right_material, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
         right_overlay.add_overlay(&right_header);
         right_overlay.set_measure_overlay(&right_header, false);
         right_overlay.set_clip_overlay(&right_header, true);
@@ -89,6 +97,12 @@ impl PanelControls {
         right_frame.append(&right_rail);
         right_split.set_end_child(Some(&right_frame));
 
+        let edge_tooltips = [
+            EdgeTooltip::new(&left_header, gtk::PositionType::Right),
+            EdgeTooltip::new(&left_tab, gtk::PositionType::Right),
+            EdgeTooltip::new(&right_header, gtk::PositionType::Left),
+            EdgeTooltip::new(&right_tab, gtk::PositionType::Left),
+        ];
         Self {
             left_header,
             right_header,
@@ -99,7 +113,9 @@ impl PanelControls {
             right_mode: Cell::new(RightSidebarMode::Visible),
             right_media_opacity: Cell::new(None),
             right_material,
+            right_resize: right_resize.clone(),
             right_shortcut: RefCell::new(None),
+            edge_tooltips,
         }
     }
 
@@ -116,7 +132,7 @@ impl PanelControls {
         );
         self.right_shortcut.replace(Some(tooltip.clone()));
         self.sync_right_label();
-        self.right_tab.set_tooltip_text(Some(&tooltip));
+        set_strip_tooltip(&self.right_tab, &format!("{} · {tooltip}", tr("Show right sidebar")));
     }
 
     fn sync_right_label(&self) {
@@ -128,7 +144,7 @@ impl PanelControls {
         let tooltip = self.right_shortcut.borrow().as_ref()
             .map(|shortcut| format!("{label} · {shortcut}")).unwrap_or_else(|| label.clone());
         if self.right_header.tooltip_text().as_deref() != Some(tooltip.as_str()) {
-            self.right_header.set_tooltip_text(Some(&tooltip));
+            set_strip_tooltip(&self.right_header, &tooltip);
             self.right_header.update_property(&[gtk::accessible::Property::Label(&label)]);
         }
     }
@@ -144,31 +160,45 @@ impl PanelControls {
     fn sync_right_material(&self) {
         if let Some(theme_percent) = right_media_theme_percent(self.right_mode.get(), self.right_media_opacity.get()) {
             self.right_material.load_from_string(&format!(
-                "button.freequency-strip-right.artist-motion-edge:not(:hover):not(:active) {{ background: color-mix(in srgb, var(--shell-right-sidebar-bg-color) {theme_percent}%, transparent); }}"
+                "button.freequency-strip-right.artist-motion-edge:not(:hover):not(:active), button.freequency-strip-right.artist-motion-edge.edge-hover-disabled:not(:active), .freequency-resize-right.artist-motion-edge {{ background: color-mix(in srgb, var(--shell-right-sidebar-bg-color) {theme_percent}%, transparent); }}"
             ));
             self.right_header.add_css_class("artist-motion-edge");
+            self.right_resize.add_css_class("artist-motion-edge");
         } else {
             self.right_header.remove_css_class("artist-motion-edge");
+            self.right_resize.remove_css_class("artist-motion-edge");
             self.right_material.load_from_string("");
         }
     }
 
-    /// Reserve the resize lane inside both shapes; the existing separator
-    /// becomes the continuous click target without changing outer width.
+    /// Reserve the resize lane only in the expanded shape; compact keeps
+    /// its full icon and label width. Both share the existing click gutter.
     pub(super) fn attach_left(
         &self,
         sidebar: &gtk::Overlay,
         expanded: &gtk::Box,
         compact: &gtk::Box,
     ) {
-        for shape in [expanded, compact] {
-            shape.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH);
-        }
+        expanded.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH + super::layout::SIDEBAR_RESIZE_WIDTH);
+        compact.set_margin_end(super::layout::LEFT_PANE_SEPARATOR_WIDTH);
         sidebar.set_vexpand(true);
         sidebar.set_overflow(gtk::Overflow::Hidden);
         sidebar.add_overlay(&self.left_header);
         sidebar.set_measure_overlay(&self.left_header, false);
         sidebar.set_clip_overlay(&self.left_header, true);
+    }
+
+    pub(super) fn sync_edge_preferences(&self, layout: &LayoutSettings) {
+        for (button, tooltip) in [&self.left_header, &self.left_tab, &self.right_header, &self.right_tab]
+            .into_iter().zip(&self.edge_tooltips)
+        {
+            if layout.sidebar_edge_hover {
+                button.remove_css_class("edge-hover-disabled");
+            } else {
+                button.add_css_class("edge-hover-disabled");
+            }
+            tooltip.set_enabled(layout.sidebar_edge_tooltips);
+        }
     }
 
     pub(super) fn bind(&self, shell: &Rc<Shell>) {
@@ -344,6 +374,136 @@ impl PanelControls {
     }
 }
 
+/// One delayed, non-interactive tooltip for each strip. The anchor is the
+/// arrow's center, not the pointer. Cancel on leave, press, unmap or mode change.
+struct EdgeTooltip {
+    popup: gtk::Popover,
+    pending: Rc<RefCell<Option<gtk::glib::SourceId>>>,
+    enabled: Rc<Cell<bool>>,
+}
+
+fn dismiss_edge_tooltip(pending: &RefCell<Option<gtk::glib::SourceId>>, popup: &gtk::Popover) {
+    if let Some(source) = pending.borrow_mut().take() {
+        source.remove();
+    }
+    popup.popdown();
+}
+
+impl EdgeTooltip {
+    fn new(button: &gtk::Button, side: gtk::PositionType) -> Self {
+        let label = gtk::Label::new(None);
+        label.set_wrap(true);
+        label.set_max_width_chars(28);
+        let popup = gtk::Popover::builder()
+            .child(&label)
+            .position(side)
+            .has_arrow(false)
+            .autohide(false)
+            .can_target(false)
+            .focusable(false)
+            .css_classes(["freequency-edge-tooltip"])
+            .build();
+        popup.set_parent(button);
+        let pending = Rc::new(RefCell::new(None));
+        let enabled = Rc::new(Cell::new(true));
+        let motion = gtk::EventControllerMotion::new();
+        let weak_button = button.downgrade();
+        let weak_popup = popup.downgrade();
+        let due = Rc::clone(&pending);
+        let active = Rc::clone(&enabled);
+        motion.connect_enter(move |_, _, _| {
+            let Some(popup) = weak_popup.upgrade() else { return };
+            dismiss_edge_tooltip(&due, &popup);
+            if !active.get() { return; }
+            let timer = Rc::clone(&due);
+            let allow = Rc::clone(&active);
+            let button = weak_button.clone();
+            let popup = weak_popup.clone();
+            let source = gtk::glib::timeout_add_local_once(Duration::from_millis(450), move || {
+                timer.borrow_mut().take();
+                let (Some(button), Some(popup)) = (button.upgrade(), popup.upgrade()) else { return };
+                if !allow.get() || !button.is_mapped() || !button.is_sensitive() { return; }
+                let Some(text) = button.tooltip_text() else { return };
+                if let Some(label) = popup.child().and_downcast::<gtk::Label>() {
+                    label.set_label(&text);
+                }
+                point_edge_tooltip(&popup, &button, side);
+                popup.popup();
+            });
+            due.replace(Some(source));
+        });
+        let weak = popup.downgrade();
+        let due = Rc::clone(&pending);
+        motion.connect_leave(move |_| {
+            if let Some(popup) = weak.upgrade() { dismiss_edge_tooltip(&due, &popup); }
+        });
+        button.add_controller(motion);
+        let press = gtk::GestureClick::new();
+        press.set_button(0);
+        press.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let weak = popup.downgrade();
+        let due = Rc::clone(&pending);
+        press.connect_pressed(move |_, _, _, _| {
+            if let Some(popup) = weak.upgrade() { dismiss_edge_tooltip(&due, &popup); }
+        });
+        button.add_controller(press);
+        let weak = popup.downgrade();
+        let due = Rc::clone(&pending);
+        button.connect_unmap(move |_| {
+            if let Some(popup) = weak.upgrade() { dismiss_edge_tooltip(&due, &popup); }
+        });
+        let weak = popup.downgrade();
+        let due = Rc::clone(&pending);
+        button.connect_notify_local(Some("tooltip-text"), move |_, _| {
+            if let Some(popup) = weak.upgrade() { dismiss_edge_tooltip(&due, &popup); }
+        });
+        // Follow a resize while mapped, without keeping an idle frame callback.
+        let weak_button = button.downgrade();
+        let tick = Rc::new(RefCell::new(None::<gtk::TickCallbackId>));
+        let mapped_tick = Rc::clone(&tick);
+        popup.connect_map(move |popup| {
+            if let Some(previous) = mapped_tick.borrow_mut().take() { previous.remove(); }
+            let button = weak_button.clone();
+            let previous = Cell::new(None);
+            let id = popup.add_tick_callback(move |popup, _| {
+                let Some(button) = button.upgrade() else { return gtk::glib::ControlFlow::Break };
+                let size = (button.width(), button.height());
+                if previous.replace(Some(size)) != Some(size) {
+                    point_edge_tooltip(popup, &button, side);
+                }
+                gtk::glib::ControlFlow::Continue
+            });
+            mapped_tick.replace(Some(id));
+        });
+        popup.connect_unmap(move |_| {
+            if let Some(id) = tick.borrow_mut().take() { id.remove(); }
+        });
+        Self { popup, pending, enabled }
+    }
+
+    fn set_enabled(&self, enabled: bool) {
+        if self.enabled.replace(enabled) != enabled && !enabled {
+            dismiss_edge_tooltip(&self.pending, &self.popup);
+        }
+    }
+}
+
+impl Drop for EdgeTooltip {
+    fn drop(&mut self) {
+        dismiss_edge_tooltip(&self.pending, &self.popup);
+        if self.popup.parent().is_some() {
+            self.popup.unparent();
+        }
+    }
+}
+
+fn point_edge_tooltip(popup: &gtk::Popover, button: &gtk::Button, side: gtk::PositionType) {
+    let (x, y, gap) = sidebar_anchor_point(
+        side == gtk::PositionType::Right, 0.0, button.width() as f32, button.height());
+    popup.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x, y, 1, 1)));
+    popup.set_offset(gap, 0);
+}
+
 /// The menu points to the *inner edge* of the real sidebar (or recovery tab),
 /// even when the original header is inset from that edge. GTK retains its
 /// native screen-edge fallback. Recompute only while this transient menu maps.
@@ -503,9 +663,17 @@ fn set_visible(widget: &impl IsA<gtk::Widget>, visible: bool) {
     }
 }
 
+fn set_strip_tooltip(button: &gtk::Button, text: &str) {
+    // Retain the text as widget state, but suppress the native pointer-following tooltip.
+    button.set_tooltip_text(Some(text));
+    if button.has_css_class("freequency-panel-edge-strip") {
+        button.set_has_tooltip(false);
+    }
+}
+
 fn set_label(button: &gtk::Button, label: &str) {
     if button.tooltip_text().as_deref() != Some(label) {
-        button.set_tooltip_text(Some(label));
+        set_strip_tooltip(button, label);
         button.update_property(&[gtk::accessible::Property::Label(label)]);
     }
 }
