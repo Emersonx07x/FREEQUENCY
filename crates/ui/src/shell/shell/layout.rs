@@ -348,6 +348,32 @@ fn fitted_left_sidebar_drag_width(
     })
 }
 
+/// A primary sidebar toggle alternates the two visible presentations.
+pub(crate) fn left_sidebar_toggle_target(mode: ResolvedLeftSidebarMode) -> LeftSidebarMode {
+    match mode {
+        ResolvedLeftSidebarMode::Full => LeftSidebarMode::Compact,
+        ResolvedLeftSidebarMode::Compact | ResolvedLeftSidebarMode::Hidden => LeftSidebarMode::Full,
+    }
+}
+
+/// Only the left preference changes; the fit resolver handles temporary space
+/// constraints without overwriting the right panel or the other profile.
+pub(crate) fn request_left_sidebar_mode(
+    settings: &mut LayoutSettings,
+    profile: ActiveLayoutProfile,
+    mode: LeftSidebarMode,
+) -> bool {
+    let profile = match profile {
+        ActiveLayoutProfile::Default => &mut settings.default_profile,
+        ActiveLayoutProfile::Narrow => &mut settings.narrow_profile,
+    };
+    if profile.left_sidebar == mode {
+        return false;
+    }
+    profile.left_sidebar = mode;
+    true
+}
+
 pub(crate) fn resolve_layout(settings: &LayoutSettings, window_width: i32) -> ResolvedLayout {
     let window_width = window_width.max(MIN_USEFUL_MAIN_WIDTH);
     let (profile, configured) =
@@ -1469,6 +1495,40 @@ mod tests {
     use rufin_core::settings::{LayoutSettings, LeftSidebarMode, RightSidebarMode};
 
     use super::*;
+
+    #[test]
+    fn freequency_panel_edge_left_toggle_alternates_visible_modes() {
+        assert_eq!(left_sidebar_toggle_target(ResolvedLeftSidebarMode::Full), LeftSidebarMode::Compact);
+        assert_eq!(left_sidebar_toggle_target(ResolvedLeftSidebarMode::Compact), LeftSidebarMode::Full);
+        assert_eq!(left_sidebar_toggle_target(ResolvedLeftSidebarMode::Hidden), LeftSidebarMode::Full);
+    }
+
+    #[test]
+    fn freequency_panel_edge_left_selection_preserves_right_and_other_profile() {
+        let mut settings = LayoutSettings::default();
+        let narrow = settings.narrow_profile.clone();
+        let right = settings.default_profile.right_sidebar;
+        let widths = settings.sidebar_widths(false);
+        for mode in [LeftSidebarMode::Compact, LeftSidebarMode::Hidden, LeftSidebarMode::Full] {
+            assert!(request_left_sidebar_mode(&mut settings, ActiveLayoutProfile::Default, mode));
+            assert!(!request_left_sidebar_mode(&mut settings, ActiveLayoutProfile::Default, mode));
+            assert_eq!(settings.default_profile.left_sidebar, mode);
+            let _ = resolve_layout(&settings, 500);
+            assert_eq!(settings.default_profile.right_sidebar, right);
+            assert_eq!(settings.narrow_profile, narrow);
+            assert_eq!(settings.sidebar_widths(false), widths);
+        }
+        let default = settings.default_profile.clone();
+        let narrow_right = settings.narrow_profile.right_sidebar;
+        let target = if settings.narrow_profile.left_sidebar == LeftSidebarMode::Hidden {
+            LeftSidebarMode::Full
+        } else {
+            LeftSidebarMode::Hidden
+        };
+        assert!(request_left_sidebar_mode(&mut settings, ActiveLayoutProfile::Narrow, target));
+        assert_eq!(settings.default_profile, default);
+        assert_eq!(settings.narrow_profile.right_sidebar, narrow_right);
+    }
 
     #[test]
     fn layout_compacts_left_before_hiding_requested_right_sidebar() {

@@ -1,5 +1,5 @@
 use crate::shell::shell::Shell;
-use crate::shell::shell::layout::{ActiveLayoutProfile, ResolvedLeftSidebarMode, resolve_layout};
+use crate::shell::shell::layout::{ActiveLayoutProfile, left_sidebar_toggle_target, request_left_sidebar_mode, resolve_layout};
 use adw::prelude::*;
 use rufin_core::runtime::ScrobblingPreferences;
 use rufin_core::settings::SecretStorageMode;
@@ -110,11 +110,7 @@ impl Shell {
 
 impl Shell {
     pub(crate) fn toggle_active_left_sidebar_size(self: &Rc<Self>) {
-        let next_mode = match self.left_sidebar_mode() {
-            ResolvedLeftSidebarMode::Full => LeftSidebarMode::Compact,
-            ResolvedLeftSidebarMode::Compact => LeftSidebarMode::Hidden,
-            ResolvedLeftSidebarMode::Hidden => LeftSidebarMode::Full,
-        };
+        let next_mode = left_sidebar_toggle_target(self.left_sidebar_mode());
         self.set_active_left_sidebar_mode(next_mode);
     }
 
@@ -125,28 +121,7 @@ impl Shell {
         if self
             .settings
             .update_app_settings("left sidebar setting", |settings| {
-                let mut requested = settings.layout.clone();
-                let profile = match active_profile {
-                    ActiveLayoutProfile::Default => &mut requested.default_profile,
-                    ActiveLayoutProfile::Narrow => &mut requested.narrow_profile,
-                };
-                profile.left_sidebar = mode;
-                if mode == LeftSidebarMode::Full
-                    && resolve_layout(&requested, window_width).left_sidebar
-                        != ResolvedLeftSidebarMode::Full
-                {
-                    let profile = match active_profile {
-                        ActiveLayoutProfile::Default => &mut requested.default_profile,
-                        ActiveLayoutProfile::Narrow => &mut requested.narrow_profile,
-                    };
-                    profile.right_sidebar = RightSidebarMode::Hidden;
-                }
-                requested.sanitize();
-                if settings.layout == requested {
-                    return false;
-                }
-                settings.layout = requested;
-                true
+                request_left_sidebar_mode(&mut settings.layout, active_profile, mode)
             })
             .is_none()
         {

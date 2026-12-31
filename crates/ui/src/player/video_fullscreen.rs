@@ -544,23 +544,16 @@ impl super::PlayerUi {
             }
         });
         root.add_controller(motion);
-        // The wheel turns the volume by its step, as the volume shortcuts do. The seek bar
-        // keeps the wheel to itself, and the volume slider moves itself.
-        let wheel = gtk::EventControllerScroll::new(
-            gtk::EventControllerScrollFlags::VERTICAL | gtk::EventControllerScrollFlags::DISCRETE,
-        );
-        let weak = Rc::downgrade(self);
+        // Scrolling outside the volume control must never change the volume.
+        // Wake the controls without consuming child scroll events (queue, menus,
+        // sliders); the real volume scale owns its single native adjustment.
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::BOTH_AXES);
+        wheel.set_propagation_phase(gtk::PropagationPhase::Capture);
         wheel.connect_scroll({
             let wake = wake.clone();
-            move |_, _, dy| {
-                if dy == 0.0 {
-                    return glib::Propagation::Proceed;
-                }
+            move |_, _, _| {
                 wake();
-                if let Some(shell) = weak.upgrade().and_then(|player| player.shell()) {
-                    crate::shell::shell::actions::adjust_volume(&shell, -dy);
-                }
-                glib::Propagation::Stop
+                glib::Propagation::Proceed
             }
         });
         root.add_controller(wheel);

@@ -4,7 +4,9 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use localization::tr;
-use rufin_core::settings::{LayoutSettings, RightSidebarMode};
+use rufin_core::settings::{LayoutSettings, LeftSidebarMode, RightSidebarMode};
+
+use crate::widgets::interactions::{ContextMenuSurface, install_control_context_menu};
 
 use super::{
     Shell,
@@ -132,18 +134,57 @@ impl PanelControls {
             if shell.right_sidebar_visible() {
                 return;
             }
-            let fits = right_sidebar_fits_when_shown(
-                &shell.settings.current.borrow().layout,
-                shell.layout_width(),
-            );
-            shell.set_right_sidebar_visible(true);
-            // Request persisted, but the resolver may still have to hide the panel.
-            if !fits {
-                shell.control_feedback.show_feedback_toast(tr(
-                    "Make the window wider to show the right sidebar",
-                ));
-            }
+            show_right_sidebar(&shell);
         });
+        // The same entry points work on both the header and its recovery tab.
+        // No new panel state or side effects on the opposite sidebar.
+        for button in [&self.left_header, &self.left_tab] {
+            let weak = Rc::downgrade(shell);
+            install_control_context_menu(button, Rc::new(move |target, _| {
+                let Some(shell) = weak.upgrade() else { return };
+                let current = shell.left_sidebar_mode();
+                let menu = ContextMenuSurface::new(target, "left-sidebar-mode", None);
+                for (mode, resolved, label) in [
+                    (LeftSidebarMode::Full, ResolvedLeftSidebarMode::Full, tr("Expanded")),
+                    (LeftSidebarMode::Compact, ResolvedLeftSidebarMode::Compact, tr("Compact")),
+                    (LeftSidebarMode::Hidden, ResolvedLeftSidebarMode::Hidden, tr("Hidden")),
+                ] {
+                    let weak = Rc::downgrade(&shell);
+                    menu.append_fixed_choice(&label, current == resolved, move || {
+                        if let Some(shell) = weak.upgrade() {
+                            shell.set_active_left_sidebar_mode(mode);
+                            if mode == LeftSidebarMode::Hidden {
+                                shell.navigation_view.split_view.set_show_sidebar(false);
+                            }
+                        }
+                    });
+                }
+                menu.popup();
+            }));
+        }
+        // The current right sidebar has two presentations; don't expose a
+        // fictitious compact mode before a real compact surface exists.
+        for button in [&self.right_header, &self.right_tab] {
+            let weak = Rc::downgrade(shell);
+            install_control_context_menu(button, Rc::new(move |target, _| {
+                let Some(shell) = weak.upgrade() else { return };
+                let current = shell.right_sidebar_visible();
+                let menu = ContextMenuSurface::new(target, "right-sidebar-mode", None);
+                for (visible, label) in [(true, tr("Expanded")), (false, tr("Hidden"))] {
+                    let weak = Rc::downgrade(&shell);
+                    menu.append_fixed_choice(&label, current == visible, move || {
+                        if let Some(shell) = weak.upgrade() {
+                            if visible {
+                                show_right_sidebar(&shell);
+                            } else {
+                                shell.set_right_sidebar_visible(false);
+                            }
+                        }
+                    });
+                }
+                menu.popup();
+            }));
+        }
         let weak = Rc::downgrade(shell);
         shell.navigation_view.split_view.connect_notify_local(
             Some("show-sidebar"),
@@ -170,13 +211,15 @@ impl PanelControls {
     }
 
     fn sync_left(&self, mode: ResolvedLeftSidebarMode, shown: bool) {
-        let label = match mode {
-            ResolvedLeftSidebarMode::Full => tr("Collapse left sidebar"),
-            ResolvedLeftSidebarMode::Compact | ResolvedLeftSidebarMode::Hidden => {
-                tr("Hide left sidebar")
-            }
+        let (label, icon) = match mode {
+            ResolvedLeftSidebarMode::Full => (tr("Collapse left sidebar"), "freequency-panel-collapse-left-symbolic"),
+            ResolvedLeftSidebarMode::Compact => (tr("Expand sidebar"), "freequency-panel-expand-left-symbolic"),
+            ResolvedLeftSidebarMode::Hidden => (tr("Hide left sidebar"), "freequency-panel-collapse-left-symbolic"),
         };
         set_label(&self.left_header, &label);
+        if self.left_header.icon_name().as_deref() != Some(icon) {
+            self.left_header.set_icon_name(icon);
+        }
         let align = if mode == ResolvedLeftSidebarMode::Compact {
             gtk::Align::Center
         } else {
@@ -186,6 +229,20 @@ impl PanelControls {
             self.left_header.set_halign(align);
         }
         set_visible(&self.left_tab, !shown);
+    }
+}
+
+fn show_right_sidebar(shell: &Rc<Shell>) {
+    let fits = right_sidebar_fits_when_shown(
+        &shell.settings.current.borrow().layout,
+        shell.layout_width(),
+    );
+    shell.set_right_sidebar_visible(true);
+    // Request persisted, but the resolver may still have to hide the panel.
+    if !fits {
+        shell.control_feedback.show_feedback_toast(tr(
+            "Make the window wider to show the right sidebar",
+        ));
     }
 }
 

@@ -3091,3 +3091,22 @@ assert 'popover.connect_notify_local(Some("pointing-to")' in timer
 assert "scroller.max_content_height() != height" in timer
 assert "fn freequency_dock_volume_preview_is_centered_and_percent_is_bounded()" in bottom
 print("PASS: CP02-C4 centered percentage, fixed width and dismissal; moving lyric/seek bubble, shared dock anchor and live timer viewport fitting (source checks only).")
+
+
+# CP03-A / final CP02 scroll audit: explicit controls preserve independent profiles.
+left_request = layout.split("pub(crate) fn request_left_sidebar_mode(", 1)[1].split("pub(crate) fn resolve_layout(", 1)[0]
+assert "profile.left_sidebar = mode;" in left_request
+assert "right_sidebar =" not in left_request
+assert "left_sidebar_toggle_target(self.left_sidebar_mode())" in read("crates/ui/src/preferences/preferences/persistence.rs")
+for token in ("left-sidebar-mode", "right-sidebar-mode", "install_control_context_menu",
+              "menu.append_fixed_choice", "shell.set_active_left_sidebar_mode(mode)",
+              "freequency-panel-expand-left-symbolic", "show_right_sidebar(&shell)"):
+    assert token in panel_controls, token
+assert "freequency_panel_edge_left_toggle_alternates_visible_modes" in layout
+assert "freequency_panel_edge_left_selection_preserves_right_and_other_profile" in layout
+assert "run_filter ui freequency_panel_edge_" in test_runner
+video_fullscreen = read("crates/ui/src/player/video_fullscreen.rs")
+assert "actions::adjust_volume" not in video_fullscreen
+assert "volume.connect_change_value" in video_fullscreen
+assert "seek.add_controller(wheel)" in video_fullscreen
+print("PASS: CP03-A independent sidebar selection, shared context controls and fullscreen volume scroll restriction (source checks only).")
