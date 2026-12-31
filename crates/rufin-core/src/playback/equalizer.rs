@@ -10,6 +10,7 @@ use std::sync::{
     Arc, Weak,
     atomic::{AtomicBool, Ordering},
 };
+use std::time::{Duration, Instant};
 use tokio::sync::{oneshot, watch};
 
 mod autoeq;
@@ -284,12 +285,44 @@ struct ExecutionFacts {
     spectrum_db: Vec<f64>,
     error: Option<String>,
 }
+// Accumulate the real samples delivered between desktop presentation ticks.
+// A bounded, opt-in window on the existing observer, never another analyzer.
+const PEAK_SAMPLE_MAX_AGE: Duration = Duration::from_millis(750);
+#[derive(Default)]
+struct PeakWindow {
+    current: [Option<f64>; 2],
+    maximum: [Option<f64>; 2],
+    sampled_at: Option<Instant>,
+    route_changed: bool,
+}
+impl PeakWindow {
+    fn ingest(&mut self, peaks: &[f64], now: Instant) {
+        self.current = std::array::from_fn(|i| peaks.get(i).copied().filter(|v| v.is_finite()));
+        for (maximum, current) in self.maximum.iter_mut().zip(self.current) {
+            if let Some(value) = current {
+                *maximum = Some(maximum.map_or(value, |prior| prior.max(value)));
+            }
+        }
+        self.sampled_at = Some(now);
+    }
+    fn change_route(&mut self) {
+        *self = Self { route_changed: true, ..Self::default() };
+    }
+    fn drain(&mut self, now: Instant) -> ([Option<f64>; 2], [Option<f64>; 2], bool) {
+        let current = if self.sampled_at.is_some_and(|at| now.saturating_duration_since(at) <= PEAK_SAMPLE_MAX_AGE) {
+            self.current
+        } else { [None; 2] };
+        (current, std::mem::take(&mut self.maximum), std::mem::take(&mut self.route_changed))
+    }
+}
+
 struct Observer {
     id: u64,
     output: String,
     sender: watch::Sender<EqView>,
     meter: bool,
     spectrum: bool,
+    peak_window: Option<PeakWindow>,
 }
 // Session history belongs to the same preference domain as the engine:
 // unassigned devices share the default profile, assigned devices are isolated.
@@ -393,6 +426,16 @@ impl EqualizerState {
         } else {
             output.into()
         }
+    }
+    fn set_current_output(&mut self, output: String) {
+        if self.current_output != output {
+            for observer in &mut self.observers {
+                if observer.output.is_empty() {
+                    if let Some(window) = observer.peak_window.as_mut() { window.change_route(); }
+                }
+            }
+        }
+        self.current_output = output;
     }
     fn history_key(&self, output: &str) -> String {
         if self.preferences.outputs.contains_key(output) { output.to_owned() }
@@ -580,6 +623,9 @@ impl EqualizerState {
     fn publish(&mut self, settings: &crate::settings::SettingsFile) {
         self.observers.retain(|o| o.sender.receiver_count() > 0);
         for observer in &self.observers {
+            // The desktop peak-only observer drains its bounded window and
+            // never consumes EqView. Do not clone profiles/spectrum for it.
+            if observer.peak_window.is_some() { continue; }
             let view = self.view(&observer.output, settings);
             observer.sender.send_if_modified(|old| {
                 if *old == view {
@@ -883,6 +929,41 @@ impl EqSubscription {
         }
     }
 }
+// Desktop-only readout. Keep these out of the cross-platform bindings and
+// leave shared EqView, DSP, measurement requests and clipping facts unchanged.
+impl EqSubscription {
+    /// Switch this dedicated subscription to the peak-only projection.
+    /// Callers must use drain_peak_window instead of next after switching.
+    pub fn begin_peak_window(&self) {
+        if let Some(owner) = self.owner.upgrade() {
+            let mut state = owner.equalizer.lock();
+            if let Some(observer) = state.observers.iter_mut().find(|o| o.id == self.id) {
+                observer.peak_window = Some(PeakWindow::default());
+            }
+        }
+    }
+
+    pub fn drain_peak_window(&self) -> Option<(String, [Option<f64>; 2], [Option<f64>; 2], bool)> {
+        let owner = self.owner.upgrade()?;
+        let mut state = owner.equalizer.lock();
+        let output = state.current_output.clone();
+        let observer = state.observers.iter_mut().find(|o| o.id == self.id)?;
+        let output = if observer.output.is_empty() { output } else { observer.output.clone() };
+        let (current, maximum, changed) = observer.peak_window.as_mut()?.drain(Instant::now());
+        Some((output, current, maximum, changed))
+    }
+
+    pub fn clear_pending_peaks(&self) {
+        if let Some(owner) = self.owner.upgrade() {
+            let mut state = owner.equalizer.lock();
+            if let Some(window) = state.observers.iter_mut().find(|o| o.id == self.id)
+                .and_then(|o| o.peak_window.as_mut())
+            {
+                window.maximum = [None; 2];
+            }
+        }
+    }
+}
 impl Drop for EqSubscription {
     fn drop(&mut self) {
         if let Some(owner) = self.owner.upgrade() {
@@ -926,7 +1007,7 @@ impl PlaybackOwner {
         let output = output_id(&selection, state.device());
         let previous = state.current_output.clone();
         state.finish_history_edit(&previous);
-        state.current_output = output.clone();
+        state.set_current_output(output.clone());
         state.submit(&output, false);
         state.publish(&self.settings);
         drop(state);
@@ -948,6 +1029,7 @@ impl PlaybackOwner {
             sender,
             meter: false,
             spectrum: false,
+            peak_window: None,
         });
         drop(state);
         self.look_up_autoeq_offer();
@@ -1607,7 +1689,7 @@ impl PlaybackOwner {
             let previous = state.current_output.clone();
             state.finish_history_edit(&previous);
         }
-        state.current_output = id.clone();
+        state.set_current_output(id.clone());
         if changed {
             state.submit(&id, false);
         }
@@ -1714,6 +1796,15 @@ impl PlaybackOwner {
     }
     pub(super) fn equalizer_meter(&self, output: String, peak_db: Vec<f64>, spectrum_db: Vec<f64>) {
         let mut state = self.equalizer.lock();
+        if !peak_db.is_empty() {
+            let now = Instant::now();
+            let active = state.current_output.clone();
+            for observer in &mut state.observers {
+                if observer.meter && ((observer.output.is_empty() && output == active) || observer.output == output) {
+                    if let Some(window) = observer.peak_window.as_mut() { window.ingest(&peak_db, now); }
+                }
+            }
+        }
         let facts = state.facts.entry(output).or_default();
         if !peak_db.is_empty() {
             facts.clipped_db = peak_db.iter().copied().fold(facts.clipped_db, f64::max);
@@ -2075,6 +2166,25 @@ fn export_apo(profile: &EqProfile, rate: u32) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_equalizer_peak_window_retains_intermediate_peaks_and_expires_current() {
+        let start = Instant::now();
+        let mut window = PeakWindow::default();
+        window.ingest(&[-1., -14.], start);
+        window.ingest(&[-15., -2.], start + Duration::from_millis(100));
+        let (current, maximum, changed) = window.drain(start + Duration::from_millis(150));
+        assert_eq!(current, [Some(-15.), Some(-2.)]);
+        assert_eq!(maximum, [Some(-1.), Some(-2.)]);
+        assert!(!changed);
+        assert_eq!(window.drain(start + Duration::from_millis(200)).1, [None; 2]);
+        assert_eq!(window.drain(start + Duration::from_secs(1)).0, [None; 2]);
+        window.ingest(&[0., f64::NAN], start + Duration::from_secs(2));
+        window.change_route();
+        assert_eq!(window.drain(start + Duration::from_secs(2)), ([None; 2], [None; 2], true));
+        window.ingest(&[-20.], start + Duration::from_secs(2));
+        assert_eq!(window.drain(start + Duration::from_secs(2)), ([Some(-20.), None], [Some(-20.), None], false));
+    }
 
     #[test]
     fn freequency_equalizer_history_groups_band_edits_and_preserves_bypass() {

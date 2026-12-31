@@ -2899,7 +2899,7 @@ for token in (
     "let required = super::dock_layout::FRAME + detail_min + compact_min",
     "fn place_dock_spectrum(", "target.append(spectrum);", "target.prepend(spectrum);",
     "struct DockPeakHold", "fn freequency_dock_peak_hold_uses_real_channels_and_resets_on_route_change()",
-    "owner.current_meter_snapshot()", "readout.borrow_mut().sample(output, &peaks)",
+    "owner.current_meter_snapshot()", "readout.borrow_mut().sample(output, current, maximum, route_changed)",
     "clear_hold.borrow_mut().reset();",
 ):
     assert token in bottom, token
@@ -3001,3 +3001,15 @@ for token in ('let home = if dock.is_some() { "settings" } else { "quick" };',
 assert 'action_button("rufin-view-list-symbolic", "Manage presets")' not in eq
 assert 'run_filter ui freequency_dock_' in test_runner
 print("PASS: CP02-B3D2 single gear stack, central anchor, lazy advanced surface and scoped shortcut reorder (source checks only).")
+
+# CP02-B4: bounded measurement window on the existing observer.
+for token in ("struct PeakWindow", "fn ingest(", "fn change_route(", "fn drain(",
+              "pub fn begin_peak_window(", "pub fn drain_peak_window(", "pub fn clear_pending_peaks(",
+              "if observer.peak_window.is_some() { continue; }",
+              "fn freequency_equalizer_peak_window_retains_intermediate_peaks_and_expires_current()"):
+    assert token in history_core, token
+for token in ("subscription.begin_peak_window();", "subscription.drain_peak_window()",
+              "subscription.clear_pending_peaks();", "if route_changed { self.reset(); }", "flush_window();"):
+    assert token in bottom, token
+assert "run_filter rufin-core freequency_equalizer_peak_window_" in test_runner
+print("PASS: CP02-B4 existing meter observer accumulates interval peaks, expires stale samples, resets route and clears only the presentation window (source checks only).")

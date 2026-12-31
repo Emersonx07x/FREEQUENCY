@@ -5110,10 +5110,10 @@ impl DockPeakHold {
         true
     }
 
-    fn sample(&mut self, output: String, peaks: &[f64]) -> [Option<f64>; 2] {
+    fn sample(&mut self, output: String, current: [Option<f64>; 2], maximum: [Option<f64>; 2], route_changed: bool) -> [Option<f64>; 2] {
+        if route_changed { self.reset(); }
         self.switch_output(output);
-        let current = std::array::from_fn(|i| peaks.get(i).copied().filter(|v| v.is_finite()));
-        for (held, now) in self.held.iter_mut().zip(current) {
+        for (held, now) in self.held.iter_mut().zip(maximum) {
             if let Some(now) = now {
                 *held = Some(held.map_or(now, |previous| previous.max(now)));
             }
@@ -5141,16 +5141,22 @@ fn update_retained_peak(value: &gtk::Label, clip: &gtk::Label, held: Option<f64>
 #[test]
 fn freequency_dock_peak_hold_uses_real_channels_and_resets_on_route_change() {
     let mut state = DockPeakHold::default();
-    assert_eq!(state.sample("local:a".into(), &[-9.0, -3.0]), [Some(-9.0), Some(-3.0)]);
-    state.sample("local:a".into(), &[-12.0, 0.0]);
-    assert_eq!(state.held, [Some(-9.0), Some(0.0)]);
-    assert_eq!(state.sample("local:a".into(), &[f64::NAN]), [None, None]);
-    assert_eq!(state.held, [Some(-9.0), Some(0.0)]);
+    assert_eq!(state.sample("local:a".into(), [Some(-9.), Some(-3.)], [Some(-9.), Some(-3.)], false), [Some(-9.), Some(-3.)]);
+    state.sample("local:a".into(), [Some(-12.), Some(-5.)], [Some(-8.), Some(0.)], false);
+    assert_eq!(state.held, [Some(-8.), Some(0.)]);
+    assert_eq!(state.sample("local:a".into(), [None; 2], [None; 2], false), [None; 2]);
+    assert_eq!(state.held, [Some(-8.), Some(0.)]);
     state.reset();
-    assert_eq!(state.held, [None, None]);
-    state.sample("local:a".into(), &[-2.0, 0.0]);
-    assert_eq!(state.sample("local:b".into(), &[-18.0]), [Some(-18.0), None]);
-    assert_eq!(state.held, [Some(-18.0), None]);
+    assert_eq!(state.held, [None; 2]);
+    // A repeated current reading cannot refill a reset peak.
+    state.sample("local:a".into(), [Some(-2.), Some(0.)], [None; 2], false);
+    assert_eq!(state.held, [None; 2]);
+    state.sample("local:a".into(), [Some(-2.), Some(0.)], [Some(-2.), Some(0.)], false);
+    assert_eq!(state.sample("local:b".into(), [Some(-18.), None], [Some(-18.), None], false), [Some(-18.), None]);
+    assert_eq!(state.held, [Some(-18.), None]);
+    // The route can leave and return between visible ticks.
+    state.sample("local:b".into(), [None; 2], [None; 2], true);
+    assert_eq!(state.held, [None; 2]);
 }
 
 /// FREEQUENCY's display is a peak meter in dBFS, not a volume-slider approximation.
@@ -5317,7 +5323,11 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
     let weak_held = [held_values[0].downgrade(), held_values[1].downgrade()];
     let weak_clips = [clips[0].downgrade(), clips[1].downgrade()];
     let clear_hold = readout.clone();
+    // Weak handle: Reset must not keep analysis alive when the timer stops.
+    let live_window = Rc::new(RefCell::new(std::sync::Weak::<rufin_core::EqSubscription>::new()));
+    let reset_window = live_window.clone();
     clear.connect_clicked(move |_| {
+        if let Some(subscription) = reset_window.borrow().upgrade() { subscription.clear_pending_peaks(); }
         clear_hold.borrow_mut().reset();
         for (held, clip) in weak_held.iter().zip(&weak_clips) {
             if let (Some(held), Some(clip)) = (held.upgrade(), clip.upgrade()) {
@@ -5408,12 +5418,33 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         }
     });
     let (weak_left, weak_right, weak_label) = (left.downgrade(), right.downgrade(), label.downgrade());
+    // Preserve the last partial sampling interval before releasing the
+    // existing measurement request on pause, hide or reparent.
+    let flush_window = {
+        let live_window = live_window.clone();
+        let readout = readout.clone();
+        let held = [held_values[0].downgrade(), held_values[1].downgrade()];
+        let clips = [clips[0].downgrade(), clips[1].downgrade()];
+        Rc::new(move || {
+            let Some(subscription) = live_window.borrow().upgrade() else { return };
+            let Some((output, current, maximum, route_changed)) = subscription.drain_peak_window() else { return };
+            readout.borrow_mut().sample(output, current, maximum, route_changed);
+            let retained = readout.borrow().held;
+            for i in 0..2 {
+                if let (Some(held), Some(clip)) = (held[i].upgrade(), clips[i].upgrade()) {
+                    update_retained_peak(&held, &clip, retained[i]);
+                }
+            }
+        })
+    };
     let stop = {
         let task = Rc::clone(&task);
         let reset = Rc::clone(&reset);
+        let flush_window = flush_window.clone();
         Rc::new(move || {
             let previous = task.borrow_mut().take();
             if let Some(previous) = previous {
+                flush_window();
                 previous.remove();
                 reset();
             }
@@ -5441,8 +5472,9 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             return;
         }
         let subscription = owner.clone().subscribe_equalizer(String::new());
+        subscription.begin_peak_window();
         subscription.set_measurement(true, false);
-        let owner = owner.clone();
+        *live_window.borrow_mut() = std::sync::Arc::downgrade(&subscription);
         let active = Rc::clone(&active);
         let reset = Rc::clone(&reset);
         let weak_task = Rc::downgrade(&task);
@@ -5453,8 +5485,8 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
         let readout = readout.clone();
         let segmented = weak_segmented.clone();
         let segment_peaks = segment_peaks.clone();
+        let flush_window = flush_window.clone();
         let source = glib::timeout_add_local(Duration::from_millis(150), move || {
-            let _keep_measurement = &subscription;
             let Some(task) = weak_task.upgrade() else {
                 return glib::ControlFlow::Break;
             };
@@ -5462,6 +5494,7 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             // normal signal. Clear the stored source before ending ourselves.
             if !active() {
                 let _ = task.borrow_mut().take();
+                flush_window();
                 reset();
                 return glib::ControlFlow::Break;
             }
@@ -5470,8 +5503,12 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
                 let _ = task.borrow_mut().take();
                 return glib::ControlFlow::Break;
             };
-            let (output, peaks) = owner.current_meter_snapshot();
-            let current = readout.borrow_mut().sample(output, &peaks);
+            let Some((output, current, maximum, route_changed)) = subscription.drain_peak_window() else {
+                let _ = task.borrow_mut().take();
+                reset();
+                return glib::ControlFlow::Break;
+            };
+            let current = readout.borrow_mut().sample(output, current, maximum, route_changed);
             let retained = readout.borrow().held;
             if segment_peaks.replace(current) != current {
                 if let Some(area) = segmented.upgrade().filter(|area| area.is_mapped()) {
@@ -5482,22 +5519,18 @@ fn connect_freequency_peak_meter(shell: &Rc<Shell>) {
             }
             for (i, bar) in [&left, &right].into_iter().enumerate() {
                 let db = current[i];
-                bar.set_fraction(dock_meter_fraction(db));
+                if bar.is_mapped() { bar.set_fraction(dock_meter_fraction(db)); }
                 if let Some(value) = values[i].upgrade() {
                     set_label_text_if_changed(&value, &dbfs_label(db));
                 }
                 if let (Some(held), Some(clip)) = (held[i].upgrade(), clips[i].upgrade()) {
                     update_retained_peak(&held, &clip, retained[i]);
                 }
-                if db.is_some_and(|v| v >= 0.) {
-                    bar.add_css_class("clip");
-                } else {
-                    bar.remove_css_class("clip");
-                }
-                if db.is_some_and(|v| v >= -6. && v < 0.) {
-                    bar.add_css_class("hot");
-                } else {
-                    bar.remove_css_class("hot");
+                if bar.is_mapped() {
+                    if db.is_some_and(|v| v >= 0.) { bar.add_css_class("clip"); }
+                    else { bar.remove_css_class("clip"); }
+                    if db.is_some_and(|v| v >= -6. && v < 0.) { bar.add_css_class("hot"); }
+                    else { bar.remove_css_class("hot"); }
                 }
             }
             let peak = current.into_iter().flatten().reduce(f64::max);
