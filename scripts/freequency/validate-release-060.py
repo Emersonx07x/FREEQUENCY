@@ -2910,3 +2910,19 @@ for msg in ("Current peak", "Held peak", "Reset peaks", "CLIP",
             "Peak reached 0 dBFS; not a true-peak measurement"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: CP02-B2 complementary instruments, shared spectrum relocation, symmetric allocation, retained real channel peaks and non-scrolling detail budget; Windows layout and playback tests pending.")
+
+# CP02-B3A: a decorative, non-interactive frame, not duplicate transport controls.
+for token in (
+    'transport_cluster.set_can_target(false);',
+    'transport_cluster.set_focusable(false);',
+    'let grouped = dock && desktop;',
+    'player.play_button.set_size_request(play_width, play);',
+    'player.play_ring.set_size_request(play_width, play);',
+    'fn freequency_dock_transport_frame_keeps_neighbors_and_progress_clear()',
+    'set_margin_bottom(if floating && !overlay',
+):
+    assert token in bottom, token
+assert bottom.index('transport_buttons.put(&transport_cluster') < bottom.index('&dj_button,\n        BOTTOM_PLAYER_TRANSPORT_WIDTH')
+ring = (ROOT / "crates/ui/src/player/refill_ring.rs").read_text(encoding="utf-8")
+assert "if width > height" in ring and "cr.set_dash" in ring
+print("PASS: CP02-B3A shared desktop transport frame, rectangular accent and refill outline, unchanged row budget and library bottom attachment (source checks only).")

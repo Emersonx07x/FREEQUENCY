@@ -3912,6 +3912,39 @@ button.player-play-button:focus-visible {
   box-shadow: inset 0 0 0 2px var(--accent-fg-color);
 }
 
+/* Reference transport: one quiet backing and a wide accent Play/Pause.
+   Only the library desktop dock opts in; other presentations keep their shape. */
+.freequency-transport-cluster {
+  background: color-mix(in srgb, var(--window-bg-color) 92%, var(--window-fg-color));
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 24%, transparent);
+  border-radius: 12px;
+}
+
+button.player-transport-button.freequency-transport-member {
+  border-radius: 8px;
+}
+
+button.player-play-button.freequency-transport-member {
+  border-radius: 10px;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--accent-bg-color) 88%, var(--accent-fg-color)),
+    var(--accent-bg-color));
+  box-shadow: none;
+  transform: scale(1);
+}
+
+button.player-play-button.freequency-transport-member:hover {
+  background: color-mix(in srgb, var(--accent-bg-color) 87%, var(--accent-fg-color));
+}
+
+button.player-play-button.freequency-transport-member:active {
+  transform: scale(0.97);
+}
+
+button.player-play-button.freequency-transport-member:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent-fg-color);
+}
+
 .freequency-identity-actions .player-favorite-button {
   padding: 0;
   min-width: 20px;

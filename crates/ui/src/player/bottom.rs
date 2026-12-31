@@ -53,6 +53,9 @@ pub const BOTTOM_PLAYER_PROGRESS_MIN_WIDTH: i32 = 140;
 pub const BOTTOM_PLAYER_BUTTON_ROW_HEIGHT: i32 = 58;
 pub const BOTTOM_PLAYER_SIDE_BUTTON_SIZE: i32 = 36;
 pub const BOTTOM_PLAYER_PLAY_BUTTON_SIZE: i32 = 44;
+const DOCK_PLAY_BUTTON_WIDTH: i32 = 52;
+const DOCK_TRANSPORT_FRAME_HEIGHT: i32 = 52;
+const DOCK_TRANSPORT_FRAME_INSET: i32 = 3;
 // Keeps the refill ring, 4px outside the play button, inside the button row.
 pub const BOTTOM_PLAYER_BUTTON_OFFSET_Y: f64 = 3.0;
 pub const BOTTOM_PLAYER_BUTTON_GAP: i32 = 8;
@@ -304,6 +307,7 @@ pub struct PlayerControls {
     pub transport: gtk::Box,
     pub transport_slot: gtk::Box,
     pub transport_buttons: gtk::Fixed,
+    transport_cluster: gtk::Box,
     pub mix_button: gtk::Button,
     pub previous_button: gtk::Button,
     pub play_button: gtk::Button,
@@ -366,6 +370,7 @@ pub struct NowPlayingControls {
 pub struct TransportControls {
     pub root: gtk::Box,
     pub buttons: gtk::Fixed,
+    transport_cluster: gtk::Box,
     pub mix_button: gtk::Button,
     pub previous_button: gtk::Button,
     pub play_button: gtk::Button,
@@ -698,6 +703,7 @@ pub fn build_bottom_player(
     let TransportControls {
         root: transport,
         buttons: transport_buttons,
+        transport_cluster,
         mix_button,
         previous_button,
         play_button,
@@ -945,6 +951,7 @@ pub fn build_bottom_player(
         transport,
         transport_slot,
         transport_buttons,
+        transport_cluster,
         mix_button,
         previous_button,
         play_button,
@@ -1157,6 +1164,15 @@ pub fn build_transport_controls(builder: &gtk::Builder, resource: &str) -> Trans
     configure_transport_side_button(&repeat_button);
     configure_transport_side_button(&mix_button);
 
+    // Decorative backing only. The original buttons retain their actions, focus
+    // order and hit targets. Insert first so the frame is always behind them.
+    let transport_cluster = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    transport_cluster.add_css_class("freequency-transport-cluster");
+    transport_cluster.set_can_target(false);
+    transport_cluster.set_focusable(false);
+    transport_cluster.set_visible(false);
+    transport_buttons.put(&transport_cluster, 0.0, 0.0);
+
     put_transport_button(
         &transport_buttons,
         &dj_button,
@@ -1228,6 +1244,7 @@ pub fn build_transport_controls(builder: &gtk::Builder, resource: &str) -> Trans
     TransportControls {
         root: transport,
         buttons: transport_buttons,
+        transport_cluster,
         mix_button,
         previous_button,
         play_button,
@@ -1759,6 +1776,20 @@ pub fn transport_button_position(width: i32, center_y: f64, slot: f64, size: i32
     let center_x = f64::from(width) / 2.0 + offset;
     let radius = f64::from(size) / 2.0;
     (center_x - radius, center_y - radius)
+}
+
+/// Frame bounds share the existing transport geometry; shuffle/repeat stay outside.
+fn dock_transport_frame(width: i32, center_y: f64) -> (f64, f64, i32, i32) {
+    let side = BOTTOM_PLAYER_SIDE_BUTTON_SIZE;
+    let (left, _) = transport_button_position(width, center_y, -1.0, side);
+    let (right, _) = transport_button_position(width, center_y, 1.0, side);
+    let inset = f64::from(DOCK_TRANSPORT_FRAME_INSET);
+    (
+        left - inset,
+        center_y - f64::from(DOCK_TRANSPORT_FRAME_HEIGHT) / 2.0,
+        (right - left) as i32 + side + 2 * DOCK_TRANSPORT_FRAME_INSET,
+        DOCK_TRANSPORT_FRAME_HEIGHT,
+    )
 }
 
 use crate::player::{progress::seekbar_target_seconds, state::NowPlayingPresentation};
@@ -3047,7 +3078,7 @@ impl crate::player::PlayerUi {
         player.root.set_margin_end(if overlay { end + margin } else { 0 });
         player.edge.set_margin_start(if overlay { 0 } else { start + margin });
         player.edge.set_margin_end(if overlay { 0 } else { end + margin });
-        player.edge.set_margin_bottom(if floating {
+        player.edge.set_margin_bottom(if floating && !overlay {
             FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
         } else {
             0
@@ -3238,6 +3269,31 @@ impl crate::player::PlayerUi {
                 0.0,
                 play,
             );
+        }
+        // Keep the integrated transport in the reference layout without
+        // changing the width budget, seek row or the original button centers.
+        let grouped = dock && desktop;
+        if player.play_button.has_css_class("freequency-transport-member") != grouped {
+            player.transport_cluster.set_visible(grouped);
+            for button in [&player.previous_button, &player.next_button, &player.play_button] {
+                if grouped {
+                    button.add_css_class("freequency-transport-member");
+                } else {
+                    button.remove_css_class("freequency-transport-member");
+                }
+            }
+            let play_width = if grouped { DOCK_PLAY_BUTTON_WIDTH } else { play };
+            player.play_button.set_size_request(play_width, play);
+            player.play_ring.set_size_request(play_width, play);
+        }
+        if grouped {
+            let (x, y, frame_width, frame_height) = dock_transport_frame(transport_width, center_y);
+            player.transport_cluster.set_size_request(frame_width, frame_height);
+            player.transport_buttons.move_(&player.transport_cluster, x, y);
+            let x = (f64::from(transport_width) - f64::from(DOCK_PLAY_BUTTON_WIDTH)) / 2.0;
+            let y = center_y - f64::from(play) / 2.0;
+            player.transport_buttons.move_(&player.play_button, x, y);
+            player.transport_buttons.move_(&player.play_ring, x, y);
         }
         // The controls layout's row: its five and the extras that went up, centered and evenly
         // apart, in the seek bar's row's order. The extras that stayed down show there.
@@ -4394,6 +4450,27 @@ mod tests {
                         + super::BOTTOM_PLAYER_NOW_PLAYING_SPACING
             );
         }
+    }
+
+    #[test]
+    fn freequency_dock_transport_frame_keeps_neighbors_and_progress_clear() {
+        use super::*;
+        let width = BOTTOM_PLAYER_TRANSPORT_WIDTH;
+        let center = BOTTOM_PLAYER_BUTTON_CENTER_Y;
+        let (x, y, w, h) = dock_transport_frame(width, center);
+        let side = BOTTOM_PLAYER_SIDE_BUTTON_SIZE;
+        let (shuffle, _) = transport_button_position(width, center, -2.0, side);
+        let (repeat, _) = transport_button_position(width, center, 2.0, side);
+        let (previous, _) = transport_button_position(width, center, -1.0, side);
+        let (next, _) = transport_button_position(width, center, 1.0, side);
+        let play_left = f64::from(width - DOCK_PLAY_BUTTON_WIDTH) / 2.0;
+        assert!(shuffle + f64::from(side) < x);
+        assert!(x + f64::from(w) < repeat);
+        assert!(x < previous && next + f64::from(side) < x + f64::from(w));
+        assert!(previous + f64::from(side) < play_left);
+        assert!(play_left + f64::from(DOCK_PLAY_BUTTON_WIDTH) < next);
+        assert_eq!(x + f64::from(w) / 2.0, f64::from(width) / 2.0);
+        assert!(y >= 0.0 && y + f64::from(h) <= f64::from(BOTTOM_PLAYER_BUTTON_ROW_HEIGHT));
     }
 
     #[test]

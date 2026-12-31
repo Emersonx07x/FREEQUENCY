@@ -58,6 +58,29 @@ mod imp {
             let radius = x.min(y) + f64::from(OUTSET) - LINE / 2.0;
             cr.set_line_width(LINE);
             cr.set_line_cap(gtk::cairo::LineCap::Round);
+            if width > height {
+                // The wide dock button uses a rounded rectangular outline.
+                // Its animated dash follows the same head/tail phase, without
+                // allocating a second indicator or altering the tick lifetime.
+                let inset = f64::from(OUTSET) - LINE / 2.0;
+                let (left, top) = (-inset, -inset);
+                let (right, bottom) = (f64::from(width) + inset, f64::from(height) + inset);
+                let r = 13.0;
+                let perimeter = 2.0 * (right - left + bottom - top - 4.0 * r) + TAU * r;
+                cr.new_sub_path();
+                cr.arc(right - r, top + r, r, -PI / 2.0, 0.0);
+                cr.arc(right - r, bottom - r, r, 0.0, PI / 2.0);
+                cr.arc(left + r, bottom - r, r, PI / 2.0, PI);
+                cr.arc(left + r, top + r, r, PI, 3.0 * PI / 2.0);
+                cr.close_path();
+                cr.set_source_rgba(red, green, blue, alpha * 0.15);
+                let _ = cr.stroke_preserve();
+                let length = ((head - tail) / TAU * perimeter).clamp(0.1, perimeter - 0.1);
+                cr.set_dash(&[length, perimeter - length], -tail / TAU * perimeter);
+                cr.set_source_rgba(red, green, blue, alpha);
+                let _ = cr.stroke();
+                return;
+            }
             cr.set_source_rgba(red, green, blue, alpha * 0.15);
             cr.arc(x, y, radius, 0.0, TAU);
             let _ = cr.stroke();
