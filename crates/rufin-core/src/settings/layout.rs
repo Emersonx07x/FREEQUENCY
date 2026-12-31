@@ -42,6 +42,7 @@ pub enum RightSidebarMode {
     Hidden,
     #[default]
     Visible,
+    Compact,
 }
 impl RightSidebarMode {
     pub fn is_visible(self) -> bool {
@@ -1620,6 +1621,22 @@ mod freequency_connect_tests {
         let all = ConnectShortcuts { controller: true, casting: true, rooms: true };
         assert!(!all.has_grouped());
     }
+    #[test]
+    fn freequency_panel_memory_right_compact_round_trips_with_legacy_modes() {
+        let mut settings: LayoutSettings = serde_json::from_value(serde_json::json!({
+            "default_profile": { "left_sidebar": "Full", "right_sidebar": "Visible" },
+            "narrow_profile": { "left_sidebar": "Compact", "right_sidebar": "Hidden" },
+            "preferred_right_sidebar_width": 420
+        })).unwrap();
+        assert_eq!(settings.default_profile.right_sidebar, RightSidebarMode::Visible);
+        assert_eq!(settings.narrow_profile.right_sidebar, RightSidebarMode::Hidden);
+        settings.default_profile.right_sidebar = RightSidebarMode::Compact;
+        let restored: LayoutSettings =
+            serde_json::from_value(serde_json::to_value(settings.clone()).unwrap()).unwrap();
+        assert_eq!(restored, settings);
+        assert_eq!(restored.sidebar_widths(false).1, 420);
+    }
+
     #[test]
     fn freequency_panel_memory_instrument_modes_migrate_and_toggle_independently() {
         use DockInstrumentMode::{Closed, Compact, Expanded};

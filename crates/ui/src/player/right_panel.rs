@@ -1174,7 +1174,15 @@ impl Shell {
     }
 
     pub(crate) fn set_right_sidebar_visible(self: &Rc<Self>, visible: bool) {
-        if !visible {
+        self.set_right_sidebar_mode(if visible {
+            RightSidebarMode::Visible
+        } else {
+            RightSidebarMode::Hidden
+        });
+    }
+
+    pub(crate) fn set_right_sidebar_mode(self: &Rc<Self>, mode: RightSidebarMode) {
+        if mode != RightSidebarMode::Visible {
             self.player_ui.save_sidebar_panel_sizes();
         }
         let active_profile =
@@ -1185,18 +1193,10 @@ impl Shell {
                     ActiveLayoutProfile::Default => &mut settings.layout.default_profile,
                     ActiveLayoutProfile::Narrow => &mut settings.layout.narrow_profile,
                 };
-                if visible {
-                    if profile.right_sidebar.is_visible() {
-                        return false;
-                    }
-                    profile.right_sidebar = RightSidebarMode::Visible;
-                } else {
-                    if !profile.right_sidebar.is_visible() {
-                        return false;
-                    }
-                    profile.right_sidebar = RightSidebarMode::Hidden;
+                if profile.right_sidebar == mode {
+                    return false;
                 }
-                settings.layout.sanitize();
+                profile.right_sidebar = mode;
                 true
             });
         self.update_layout();

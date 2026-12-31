@@ -53,8 +53,9 @@
                           <object class="AdwToggleGroup" id="default_right">
                             <property name="valign">center</property>
                             <property name="can-shrink">true</property>
-                            <child><object class="AdwToggle"><property name="name">visible</property><property name="label" translatable="yes">Visible</property></object></child>
-                            <child><object class="AdwToggle"><property name="name">hidden</property><property name="label" translatable="yes">Hidden</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">visible</property><property name="label" translatable="yes">Sidebar expanded</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">compact</property><property name="label" translatable="yes">Sidebar collapsed</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">hidden</property><property name="label" translatable="yes">Sidebar hidden</property></object></child>
                           </object>
                         </child>
                       </object>
@@ -133,8 +134,9 @@
                           <object class="AdwToggleGroup" id="narrow_right">
                             <property name="valign">center</property>
                             <property name="can-shrink">true</property>
-                            <child><object class="AdwToggle"><property name="name">visible</property><property name="label" translatable="yes">Visible</property></object></child>
-                            <child><object class="AdwToggle"><property name="name">hidden</property><property name="label" translatable="yes">Hidden</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">visible</property><property name="label" translatable="yes">Sidebar expanded</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">compact</property><property name="label" translatable="yes">Sidebar collapsed</property></object></child>
+                            <child><object class="AdwToggle"><property name="name">hidden</property><property name="label" translatable="yes">Sidebar hidden</property></object></child>
                           </object>
                         </child>
                       </object>

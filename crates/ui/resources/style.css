@@ -5592,6 +5592,11 @@ button.freequency-panel-toggle.freequency-panel-over-art:focus-visible {
   }
 }
 
+/* The right compact rail shares the sidebar theme and the same control geometry. */
+.freequency-right-rail {
+  background: var(--shell-right-sidebar-bg-color);
+}
+
 /* Tree rows are inline, not a fifth dock or a floating panel. */
 .freequency-playlist-tree {
   margin: 2px 8px;

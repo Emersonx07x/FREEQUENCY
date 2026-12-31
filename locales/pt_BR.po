@@ -9335,3 +9335,12 @@ msgstr "Aplicando saída de áudio…"
 
 msgid "Transitions, playback speed and pitch"
 msgstr "Transições, velocidade e tom da reprodução"
+
+msgid "Sidebar expanded"
+msgstr "Expandida"
+
+msgid "Sidebar collapsed"
+msgstr "Recolhida"
+
+msgid "Sidebar hidden"
+msgstr "Oculta"

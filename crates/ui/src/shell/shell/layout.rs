@@ -319,10 +319,10 @@ fn fitted_left_sidebar_drag_width(
 ) -> Option<(i32, bool)> {
     let resolved = resolve_layout(settings, window_width);
     let width = panes_width(window_width);
-    let right_reservation = if resolved.right_sidebar.is_visible() {
-        MIN_RIGHT_SIDEBAR_WIDTH + RIGHT_PANE_SEPARATOR_WIDTH
-    } else {
-        0
+    let right_reservation = match resolved.right_sidebar {
+        RightSidebarMode::Visible => MIN_RIGHT_SIDEBAR_WIDTH + RIGHT_PANE_SEPARATOR_WIDTH,
+        RightSidebarMode::Compact => COMPACT_RAIL_WIDTH + RIGHT_PANE_SEPARATOR_WIDTH,
+        RightSidebarMode::Hidden => 0,
     };
     let maximum_with_right =
         width - LEFT_PANE_SEPARATOR_WIDTH - MIN_USEFUL_MAIN_WIDTH - right_reservation;
@@ -414,7 +414,11 @@ fn resolve_layout_for_profile(
                 - left_separator_width
                 - MIN_USEFUL_MAIN_WIDTH
                 - RIGHT_PANE_SEPARATOR_WIDTH;
-            fitted_right_sidebar_width(available, preferred_right_width)
+            if right_sidebar == RightSidebarMode::Compact {
+                (available >= COMPACT_RAIL_WIDTH).then_some(COMPACT_RAIL_WIDTH)
+            } else {
+                fitted_right_sidebar_width(available, preferred_right_width)
+            }
         };
         if let Some(width) = fit_right(left_sidebar, left_sidebar_width) {
             right_sidebar_width = width;
@@ -590,6 +594,10 @@ impl Shell {
         self.player_ui.right_panel.right_panel_slot.get_visible()
     }
 
+    pub(crate) fn right_sidebar_mode(&self) -> RightSidebarMode {
+        self.chrome.panel_controls.right_mode()
+    }
+
     pub(crate) fn fullscreen_player_visible(&self) -> bool {
         self.player_ui.views.fullscreen_player.visible.get()
     }
@@ -621,10 +629,19 @@ impl Shell {
     ) -> (i32, i32, bool) {
         let state = &self.layout_state;
         let right = resolved.right_sidebar.is_visible();
+        if (self.right_sidebar_mode() == RightSidebarMode::Compact)
+            != (resolved.right_sidebar == RightSidebarMode::Compact)
+        {
+            if let Some(frames) = state.transition.take().and_then(|mut transition| transition.frames.take()) {
+                frames.remove();
+            }
+        }
         let steady = |mode: ResolvedLeftSidebarMode| mode != ResolvedLeftSidebarMode::Hidden;
         let toggled = state.shown.get().filter(|shown| {
             (shown.left != resolved.left_sidebar || shown.right != right)
                 && shown.window_width == window_width
+                && (self.right_sidebar_mode() == RightSidebarMode::Compact)
+                    == (resolved.right_sidebar == RightSidebarMode::Compact)
                 && steady(shown.left)
                 && steady(resolved.left_sidebar)
                 && state.left_drag_preview.get().is_none()
@@ -723,7 +740,15 @@ impl Shell {
 
         let app_active = true;
         let hidden_sidebar = resolved.left_sidebar == ResolvedLeftSidebarMode::Hidden;
-        let right_visible = app_active && right_shown;
+        let right_mode = if !app_active || !right_shown {
+            RightSidebarMode::Hidden
+        } else if resolved.right_sidebar == RightSidebarMode::Hidden {
+            // Preserve the outgoing presentation during the existing width transition.
+            self.right_sidebar_mode()
+        } else {
+            resolved.right_sidebar
+        };
+        let right_visible = right_mode == RightSidebarMode::Visible;
         let overlay_sidebar_width = if hidden_sidebar {
             self.settings
                 .current
@@ -875,7 +900,7 @@ impl Shell {
         self.chrome.panel_controls.sync(
             self.left_sidebar_mode(),
             view.split_view.shows_sidebar(),
-            right_visible,
+            right_mode,
         );
         set_widget_visible(
             &self.player_ui.right_panel.right_resize_handle,
@@ -1495,6 +1520,26 @@ mod tests {
     use rufin_core::settings::{LayoutSettings, LeftSidebarMode, RightSidebarMode};
 
     use super::*;
+
+    #[test]
+    fn freequency_panel_edge_right_compact_reserves_real_rail_width_without_losing_preferences() {
+        let mut settings = LayoutSettings::default();
+        settings.narrow_enabled = false;
+        settings.default_profile.right_sidebar = RightSidebarMode::Compact;
+        let widths = settings.sidebar_widths(false);
+        let expanded_left = resolve_layout(&settings, 1920);
+        assert_eq!(expanded_left.right_sidebar, RightSidebarMode::Compact);
+        assert_eq!(expanded_left.right_sidebar_width, COMPACT_RAIL_WIDTH);
+        settings.default_profile.left_sidebar = LeftSidebarMode::Compact;
+        let both = resolve_layout(&settings, 1920);
+        assert_eq!(both.left_sidebar_width, COMPACT_RAIL_WIDTH);
+        assert_eq!(both.right_sidebar_width, COMPACT_RAIL_WIDTH);
+        assert_eq!(resolve_layout(&settings, 450).right_sidebar, RightSidebarMode::Hidden);
+        assert_eq!(settings.default_profile.right_sidebar, RightSidebarMode::Compact);
+        assert_eq!(settings.sidebar_widths(false), widths);
+        settings.default_profile.right_sidebar = RightSidebarMode::Visible;
+        assert_eq!(resolve_layout(&settings, 1920).right_sidebar_width, widths.1);
+    }
 
     #[test]
     fn freequency_panel_edge_left_toggle_alternates_visible_modes() {

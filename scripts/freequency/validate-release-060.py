@@ -738,7 +738,7 @@ for token in (
     "shell.toggle_active_left_sidebar_size()",
     "split.set_show_sidebar(!split.shows_sidebar())",
     "shell.set_right_sidebar_visible(true)",
-    "shell.set_right_sidebar_visible(false)",
+    "shell.set_right_sidebar_mode(RightSidebarMode::Compact)",
     "right_sidebar_fits_when_shown",
     "freequency_panel_edge_reopen_fits_without_changing_profiles",
 ):
@@ -3110,3 +3110,22 @@ assert "actions::adjust_volume" not in video_fullscreen
 assert "volume.connect_change_value" in video_fullscreen
 assert "seek.add_controller(wheel)" in video_fullscreen
 print("PASS: CP03-A independent sidebar selection, shared context controls and fullscreen volume scroll restriction (source checks only).")
+
+# CP03-B: actual compact presentation and sidebar-edge anchored context menus.
+layout_settings = read("crates/rufin-core/src/settings/layout.rs")
+assert "pub enum RightSidebarMode" in layout_settings
+assert "Compact," in layout_settings.split("pub enum RightSidebarMode", 1)[1].split("}", 1)[0]
+for token in ("right_rail.set_size_request(super::layout::COMPACT_RAIL_WIDTH, -1)",
+              "right_frame.append(&right_rail)", "right_mode == RightSidebarMode::Compact",
+              "win.show-lyrics-panel", "win.show-visualizer-panel", "win.toggle-queue",
+              "anchor_sidebar_menu(menu.popover()", "gtk::PositionType::Right",
+              "gtk::PositionType::Left", "boundary.compute_bounds(&button)",
+              "freequency_panel_edge_menu_anchors_follow_inward_edges"):
+    assert token in panel_controls, token
+assert "available >= COMPACT_RAIL_WIDTH" in layout
+assert "right_visible = right_mode == RightSidebarMode::Visible" in layout
+assert "freequency_panel_edge_right_compact_reserves_real_rail_width_without_losing_preferences" in layout
+assert "profile.right_sidebar = mode" in right_panel
+for msg in ("Sidebar expanded", "Sidebar collapsed", "Sidebar hidden"):
+    assert pt[(None, msg)][1]
+print("PASS: CP03-B real width-reserving right rail, shared existing actions, independent saved modes and mirrored adaptive menu anchors (source checks only).")

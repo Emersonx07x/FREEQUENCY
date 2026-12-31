@@ -8846,3 +8846,12 @@ msgstr ""
 #: crates/ui/src/preferences/preferences/general.rs
 msgid "Transitions, playback speed and pitch"
 msgstr ""
+
+msgid "Sidebar expanded"
+msgstr ""
+
+msgid "Sidebar collapsed"
+msgstr ""
+
+msgid "Sidebar hidden"
+msgstr ""

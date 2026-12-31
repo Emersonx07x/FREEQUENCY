@@ -506,17 +506,17 @@ fn bind_right(
     mode: RightSidebarMode,
     field: fn(&mut LayoutSettings) -> &mut RightSidebarMode,
 ) {
-    toggles.set_active_name(Some(if mode.is_visible() {
-        "visible"
-    } else {
-        "hidden"
+    toggles.set_active_name(Some(match mode {
+        RightSidebarMode::Visible => "visible",
+        RightSidebarMode::Compact => "compact",
+        RightSidebarMode::Hidden => "hidden",
     }));
     let shell = Rc::clone(shell);
     toggles.connect_active_name_notify(move |toggles| {
-        let mode = if toggles.active_name().as_deref() == Some("hidden") {
-            RightSidebarMode::Hidden
-        } else {
-            RightSidebarMode::Visible
+        let mode = match toggles.active_name().as_deref() {
+            Some("hidden") => RightSidebarMode::Hidden,
+            Some("compact") => RightSidebarMode::Compact,
+            _ => RightSidebarMode::Visible,
         };
         update_layout(&shell, |layout| *field(layout) = mode);
     });

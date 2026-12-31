@@ -1,6 +1,6 @@
 //! Sidebar-owned controls in library mode. The edge tabs are overlays, not layout columns:
 //! hiding a sidebar makes all of its width available to the page.
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use adw::prelude::*;
 use localization::tr;
@@ -19,6 +19,9 @@ pub(super) struct PanelControls {
     left_tab: gtk::Button,
     right_tab: gtk::Button,
     right_frame: gtk::Box,
+    right_rail: gtk::Box,
+    right_rail_header: gtk::Button,
+    right_mode: Cell<RightSidebarMode>,
 }
 
 impl PanelControls {
@@ -31,7 +34,7 @@ impl PanelControls {
         let right_header = header_button(gtk::Align::End, "freequency-panel-collapse-right-symbolic");
         right_header.add_css_class("freequency-panel-over-art");
         set_label(&left_header, &tr("Collapse left sidebar"));
-        set_label(&right_header, &tr("Hide right sidebar"));
+        set_label(&right_header, &tr("Collapse sidebar"));
 
         let left_tab = edge_tab(gtk::Align::Start, "freequency-panel-expand-left-symbolic");
         let right_tab = edge_tab(gtk::Align::End, "freequency-panel-expand-right-symbolic");
@@ -49,6 +52,28 @@ impl PanelControls {
         let right_frame = gtk::Box::new(gtk::Orientation::Vertical, 4);
         right_frame.set_overflow(gtk::Overflow::Hidden);
         right_frame.append(right_slot);
+        // Compact is a real, width-reserving rail, not the hidden recovery tab.
+        // Its controls invoke existing actions; it owns no media, queue or DSP state.
+        let right_rail = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        right_rail.set_size_request(super::layout::COMPACT_RAIL_WIDTH, -1);
+        right_rail.set_vexpand(true);
+        right_rail.set_visible(false);
+        right_rail.add_css_class("freequency-right-rail");
+        let right_rail_header = header_button(gtk::Align::Center, "freequency-panel-expand-right-symbolic");
+        right_rail_header.set_margin_top(1);
+        set_label(&right_rail_header, &tr("Expand sidebar"));
+        right_rail.append(&right_rail_header);
+        for (icon, label, action) in [
+            ("rufin-rich-text-symbolic", tr("Lyrics"), "win.show-lyrics-panel"),
+            ("rufin-waves-and-screen-symbolic", tr("Visualizer"), "win.show-visualizer-panel"),
+            ("rufin-queue-symbolic", tr("Queue"), "win.toggle-queue"),
+        ] {
+            let button = header_button(gtk::Align::Center, icon);
+            set_label(&button, &label);
+            button.set_action_name(Some(action));
+            right_rail.append(&button);
+        }
+        right_frame.append(&right_rail);
         right_split.set_end_child(Some(&right_frame));
 
         Self {
@@ -57,7 +82,14 @@ impl PanelControls {
             left_tab,
             right_tab,
             right_frame,
+            right_rail,
+            right_rail_header,
+            right_mode: Cell::new(RightSidebarMode::Visible),
         }
+    }
+
+    pub(super) fn right_mode(&self) -> RightSidebarMode {
+        self.right_mode.get()
     }
 
     pub(super) fn right_header(&self) -> &gtk::Button {
@@ -71,7 +103,8 @@ impl PanelControls {
         let tooltip = super::shortcuts::shortcut_tooltip(
             input, rufin_core::settings::shortcuts::ShortcutAction::ToggleRightSidebar,
         );
-        self.right_header.set_tooltip_text(Some(&tooltip));
+        self.right_header.set_tooltip_text(Some(&format!("{} · {}", tr("Collapse sidebar"), tooltip)));
+        self.right_rail_header.set_tooltip_text(Some(&format!("{} · {}", tr("Expand sidebar"), tooltip)));
         self.right_tab.set_tooltip_text(Some(&tooltip));
     }
 
@@ -123,7 +156,13 @@ impl PanelControls {
         let weak = Rc::downgrade(shell);
         self.right_header.connect_clicked(move |_| {
             if let Some(shell) = weak.upgrade() {
-                shell.set_right_sidebar_visible(false);
+                shell.set_right_sidebar_mode(RightSidebarMode::Compact);
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        self.right_rail_header.connect_clicked(move |_| {
+            if let Some(shell) = weak.upgrade() {
+                show_right_sidebar(&shell);
             }
         });
         let weak = Rc::downgrade(shell);
@@ -138,16 +177,23 @@ impl PanelControls {
         });
         // The same entry points work on both the header and its recovery tab.
         // No new panel state or side effects on the opposite sidebar.
-        for button in [&self.left_header, &self.left_tab] {
+        for (button, boundary) in [
+            (&self.left_header, self.left_header.parent().unwrap_or_else(|| self.left_header.clone().upcast())),
+            (&self.left_tab, self.left_tab.clone().upcast()),
+        ] {
+            let edge = boundary.downgrade();
             let weak = Rc::downgrade(shell);
             install_control_context_menu(button, Rc::new(move |target, _| {
                 let Some(shell) = weak.upgrade() else { return };
                 let current = shell.left_sidebar_mode();
                 let menu = ContextMenuSurface::new(target, "left-sidebar-mode", None);
+                if let Some(edge) = edge.upgrade() {
+                    anchor_sidebar_menu(menu.popover(), target, &edge, gtk::PositionType::Right);
+                }
                 for (mode, resolved, label) in [
-                    (LeftSidebarMode::Full, ResolvedLeftSidebarMode::Full, tr("Expanded")),
-                    (LeftSidebarMode::Compact, ResolvedLeftSidebarMode::Compact, tr("Compact")),
-                    (LeftSidebarMode::Hidden, ResolvedLeftSidebarMode::Hidden, tr("Hidden")),
+                    (LeftSidebarMode::Full, ResolvedLeftSidebarMode::Full, tr("Sidebar expanded")),
+                    (LeftSidebarMode::Compact, ResolvedLeftSidebarMode::Compact, tr("Sidebar collapsed")),
+                    (LeftSidebarMode::Hidden, ResolvedLeftSidebarMode::Hidden, tr("Sidebar hidden")),
                 ] {
                     let weak = Rc::downgrade(&shell);
                     menu.append_fixed_choice(&label, current == resolved, move || {
@@ -162,22 +208,32 @@ impl PanelControls {
                 menu.popup();
             }));
         }
-        // The current right sidebar has two presentations; don't expose a
-        // fictitious compact mode before a real compact surface exists.
-        for button in [&self.right_header, &self.right_tab] {
+        for (button, boundary) in [
+            (&self.right_header, self.right_frame.clone().upcast::<gtk::Widget>()),
+            (&self.right_rail_header, self.right_frame.clone().upcast()),
+            (&self.right_tab, self.right_tab.clone().upcast()),
+        ] {
+            let edge = boundary.downgrade();
             let weak = Rc::downgrade(shell);
             install_control_context_menu(button, Rc::new(move |target, _| {
                 let Some(shell) = weak.upgrade() else { return };
-                let current = shell.right_sidebar_visible();
+                let current = shell.right_sidebar_mode();
                 let menu = ContextMenuSurface::new(target, "right-sidebar-mode", None);
-                for (visible, label) in [(true, tr("Expanded")), (false, tr("Hidden"))] {
+                if let Some(edge) = edge.upgrade() {
+                    anchor_sidebar_menu(menu.popover(), target, &edge, gtk::PositionType::Left);
+                }
+                for (mode, label) in [
+                    (RightSidebarMode::Visible, tr("Sidebar expanded")),
+                    (RightSidebarMode::Compact, tr("Sidebar collapsed")),
+                    (RightSidebarMode::Hidden, tr("Sidebar hidden")),
+                ] {
                     let weak = Rc::downgrade(&shell);
-                    menu.append_fixed_choice(&label, current == visible, move || {
+                    menu.append_fixed_choice(&label, current == mode, move || {
                         if let Some(shell) = weak.upgrade() {
-                            if visible {
+                            if mode == RightSidebarMode::Visible {
                                 show_right_sidebar(&shell);
                             } else {
-                                shell.set_right_sidebar_visible(false);
+                                shell.set_right_sidebar_mode(mode);
                             }
                         }
                     });
@@ -203,9 +259,12 @@ impl PanelControls {
         &self,
         left_mode: ResolvedLeftSidebarMode,
         left_shown: bool,
-        right_shown: bool,
+        right_mode: RightSidebarMode,
     ) {
         self.sync_left(left_mode, left_shown);
+        self.right_mode.set(right_mode);
+        let right_shown = right_mode.is_visible();
+        set_visible(&self.right_rail, right_mode == RightSidebarMode::Compact);
         set_visible(&self.right_frame, right_shown);
         set_visible(&self.right_tab, !right_shown);
     }
@@ -230,6 +289,61 @@ impl PanelControls {
         }
         set_visible(&self.left_tab, !shown);
     }
+}
+
+/// The menu points to the *inner edge* of the real sidebar (or recovery tab),
+/// even when the original header is inset from that edge. GTK retains its
+/// native screen-edge fallback. Recompute only while this transient menu maps.
+fn anchor_sidebar_menu(
+    popover: &gtk::PopoverMenu,
+    button: &gtk::Widget,
+    boundary: &gtk::Widget,
+    side: gtk::PositionType,
+) {
+    let weak_button = button.downgrade();
+    let weak_boundary = boundary.downgrade();
+    let previous = Cell::new(None);
+    let update = Rc::new(move |popover: &gtk::PopoverMenu| {
+        let (Some(button), Some(boundary)) = (weak_button.upgrade(), weak_boundary.upgrade()) else { return };
+        let Some(root) = button.root() else { return };
+        let Some(edge) = boundary.compute_bounds(&button) else { return };
+        let Some(at) = button.compute_bounds(&root) else { return };
+        let (x, y, gap) = sidebar_anchor_point(
+            side == gtk::PositionType::Right,
+            edge.x(),
+            edge.width(),
+            button.height(),
+        );
+        let width = popover.measure(gtk::Orientation::Horizontal, -1).1;
+        let height = popover.measure(gtk::Orientation::Vertical, width).1;
+        // Top-align with the button where possible, clamp to window vertically.
+        let top = at.y().round() as i32;
+        let offset_y = sidebar_menu_y_offset(top, y, height, root.height());
+        let geometry = (x, y, gap, offset_y, root.width(), root.height());
+        if previous.replace(Some(geometry)) != Some(geometry) {
+            popover.set_position(side);
+            popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(x, y, 1, 1)));
+            popover.set_offset(gap, offset_y);
+        }
+    });
+    let shown = Rc::clone(&update);
+    popover.connect_show(move |popover| shown(popover));
+    let _ = popover.add_tick_callback(move |popover, _| {
+        if !popover.is_visible() {
+            return gtk::glib::ControlFlow::Break;
+        }
+        update(popover);
+        gtk::glib::ControlFlow::Continue
+    });
+}
+
+fn sidebar_anchor_point(on_right: bool, x: f32, width: f32, button_height: i32) -> (i32, i32, i32) {
+    let edge = if on_right { x + width } else { x };
+    (edge.round() as i32, button_height / 2, if on_right { 8 } else { -8 })
+}
+
+fn sidebar_menu_y_offset(top: i32, anchor_y: i32, height: i32, root_height: i32) -> i32 {
+    top.clamp(0, (root_height - height).max(0)) - top - anchor_y + height / 2
 }
 
 fn show_right_sidebar(shell: &Rc<Shell>) {
@@ -305,6 +419,19 @@ fn set_label(button: &gtk::Button, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_panel_edge_menu_anchors_follow_inward_edges() {
+        // Full and compact, with the header inset at different positions.
+        assert_eq!(sidebar_anchor_point(true, -8.0, 230.0, 32), (222, 16, 8));
+        assert_eq!(sidebar_anchor_point(true, -20.0, 72.0, 32), (52, 16, 8));
+        assert_eq!(sidebar_anchor_point(false, -260.0, 300.0, 32), (-260, 16, -8));
+        assert_eq!(sidebar_anchor_point(false, -20.0, 72.0, 32), (-20, 16, -8));
+        assert_eq!(sidebar_anchor_point(true, 0.0, 32.0, 32), (32, 16, 8));
+        assert_eq!(sidebar_anchor_point(false, 0.0, 32.0, 32), (0, 16, -8));
+        assert_eq!(sidebar_menu_y_offset(50, 16, 100, 900), 34);
+        assert_eq!(sidebar_menu_y_offset(850, 16, 100, 900), -16);
+    }
 
     #[test]
     fn freequency_panel_edge_reopen_fits_without_changing_profiles() {
