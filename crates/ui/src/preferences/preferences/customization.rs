@@ -183,25 +183,25 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
         shell,
         &default_left,
         layout.default_profile.left_sidebar,
-        |layout| &mut layout.default_profile.left_sidebar,
+        |layout| &mut layout.default_profile,
     );
     bind_right(
         shell,
         &default_right,
         layout.default_profile.right_sidebar,
-        |layout| &mut layout.default_profile.right_sidebar,
+        |layout| &mut layout.default_profile,
     );
     bind_left(
         shell,
         &narrow_left,
         layout.narrow_profile.left_sidebar,
-        |layout| &mut layout.narrow_profile.left_sidebar,
+        |layout| &mut layout.narrow_profile,
     );
     bind_right(
         shell,
         &narrow_right,
         layout.narrow_profile.right_sidebar,
-        |layout| &mut layout.narrow_profile.right_sidebar,
+        |layout| &mut layout.narrow_profile,
     );
     threshold.set_adjustment(&gtk::Adjustment::new(
         f64::from(layout.narrow_threshold),
@@ -482,7 +482,7 @@ fn bind_left(
     shell: &Rc<Shell>,
     toggles: &adw::ToggleGroup,
     mode: LeftSidebarMode,
-    field: fn(&mut LayoutSettings) -> &mut LeftSidebarMode,
+    field: fn(&mut LayoutSettings) -> &mut rufin_core::settings::LayoutProfile,
 ) {
     toggles.set_active_name(Some(match mode {
         LeftSidebarMode::Full => "full",
@@ -496,7 +496,7 @@ fn bind_left(
             Some("hidden") => LeftSidebarMode::Hidden,
             _ => LeftSidebarMode::Full,
         };
-        update_layout(&shell, |layout| *field(layout) = mode);
+        update_layout(&shell, |layout| { field(layout).set_left_sidebar_mode(mode); });
     });
 }
 
@@ -504,7 +504,7 @@ fn bind_right(
     shell: &Rc<Shell>,
     toggles: &adw::ToggleGroup,
     mode: RightSidebarMode,
-    field: fn(&mut LayoutSettings) -> &mut RightSidebarMode,
+    field: fn(&mut LayoutSettings) -> &mut rufin_core::settings::LayoutProfile,
 ) {
     toggles.set_active_name(Some(match mode {
         RightSidebarMode::Visible => "visible",
@@ -518,7 +518,7 @@ fn bind_right(
             Some("compact") => RightSidebarMode::Compact,
             _ => RightSidebarMode::Visible,
         };
-        update_layout(&shell, |layout| *field(layout) = mode);
+        update_layout(&shell, |layout| { field(layout).set_right_sidebar_mode(mode); });
     });
 }
 

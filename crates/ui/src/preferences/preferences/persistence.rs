@@ -110,7 +110,17 @@ impl Shell {
 
 impl Shell {
     pub(crate) fn toggle_active_left_sidebar_size(self: &Rc<Self>) {
-        let next_mode = left_sidebar_toggle_target(self.left_sidebar_mode());
+        let current = self.left_sidebar_mode();
+        let next_mode = if current == crate::shell::shell::layout::ResolvedLeftSidebarMode::Hidden {
+            let settings = self.settings.current.borrow();
+            let profile = match resolve_layout(&settings.layout, self.layout_width()).profile {
+                ActiveLayoutProfile::Default => &settings.layout.default_profile,
+                ActiveLayoutProfile::Narrow => &settings.layout.narrow_profile,
+            };
+            profile.left_recovery_mode()
+        } else {
+            left_sidebar_toggle_target(current)
+        };
         self.set_active_left_sidebar_mode(next_mode);
     }
 
@@ -145,14 +155,9 @@ impl Shell {
                     ActiveLayoutProfile::Default => &mut settings.layout.default_profile,
                     ActiveLayoutProfile::Narrow => &mut settings.layout.narrow_profile,
                 };
-                let mut changed = false;
-                if profile.left_sidebar != mode {
-                    profile.left_sidebar = mode;
-                    changed = true;
-                }
-                if hide_right && profile.right_sidebar != RightSidebarMode::Hidden {
-                    profile.right_sidebar = RightSidebarMode::Hidden;
-                    changed = true;
+                let mut changed = profile.set_left_sidebar_mode(mode);
+                if hide_right {
+                    changed |= profile.set_right_sidebar_mode(RightSidebarMode::Hidden);
                 }
                 if mode == LeftSidebarMode::Full {
                     changed |= settings.layout.set_left_sidebar_width(active_profile.is_narrow(), width);
@@ -160,6 +165,19 @@ impl Shell {
                 changed
             });
         self.update_layout();
+    }
+
+    pub(crate) fn restore_sidebar_width(self: &Rc<Self>, left: bool) {
+        let profile = resolve_layout(&self.settings.current.borrow().layout, self.layout_width()).profile;
+        self.settings.update_app_settings("sidebar width reset", |settings| {
+            if left {
+                settings.layout.set_left_sidebar_width(profile.is_narrow(), rufin_core::settings::DEFAULT_LEFT_SIDEBAR_WIDTH)
+            } else {
+                settings.layout.set_right_sidebar_width(profile.is_narrow(), rufin_core::settings::DEFAULT_RIGHT_SIDEBAR_WIDTH)
+            }
+        });
+        self.update_layout();
+        self.chrome.window.queue_resize();
     }
 
     pub(crate) fn save_preferred_right_sidebar_width(&self, width: i32) {

@@ -55,13 +55,62 @@ pub struct LayoutProfile {
     pub left_sidebar: LeftSidebarMode,
     #[serde(default)]
     pub right_sidebar: RightSidebarMode,
+    /// Last requested visible shape, independent of temporary fit constraints.
+    #[serde(default)]
+    last_visible_left: LeftSidebarMode,
+    #[serde(default)]
+    last_visible_right: RightSidebarMode,
 }
 impl LayoutProfile {
     pub fn new(left_sidebar: LeftSidebarMode, right_sidebar: RightSidebarMode) -> Self {
         Self {
             left_sidebar,
             right_sidebar,
+            last_visible_left: if left_sidebar == LeftSidebarMode::Hidden { LeftSidebarMode::Full } else { left_sidebar },
+            last_visible_right: if right_sidebar == RightSidebarMode::Hidden { RightSidebarMode::Visible } else { right_sidebar },
         }
+    }
+
+    pub fn left_recovery_mode(&self) -> LeftSidebarMode {
+        match (self.left_sidebar, self.last_visible_left) {
+            (LeftSidebarMode::Hidden, LeftSidebarMode::Compact) => LeftSidebarMode::Compact,
+            (LeftSidebarMode::Hidden, _) => LeftSidebarMode::Full,
+            (visible, _) => visible,
+        }
+    }
+
+    pub fn right_recovery_mode(&self) -> RightSidebarMode {
+        match (self.right_sidebar, self.last_visible_right) {
+            (RightSidebarMode::Hidden, RightSidebarMode::Compact) => RightSidebarMode::Compact,
+            (RightSidebarMode::Hidden, _) => RightSidebarMode::Visible,
+            (visible, _) => visible,
+        }
+    }
+
+    pub fn set_left_sidebar_mode(&mut self, mode: LeftSidebarMode) -> bool {
+        if self.left_sidebar == mode {
+            return false;
+        }
+        self.last_visible_left = if mode == LeftSidebarMode::Hidden {
+            self.left_recovery_mode()
+        } else {
+            mode
+        };
+        self.left_sidebar = mode;
+        true
+    }
+
+    pub fn set_right_sidebar_mode(&mut self, mode: RightSidebarMode) -> bool {
+        if self.right_sidebar == mode {
+            return false;
+        }
+        self.last_visible_right = if mode == RightSidebarMode::Hidden {
+            self.right_recovery_mode()
+        } else {
+            mode
+        };
+        self.right_sidebar = mode;
+        true
     }
 }
 impl Default for LayoutProfile {
@@ -1635,6 +1684,47 @@ mod freequency_connect_tests {
             serde_json::from_value(serde_json::to_value(settings.clone()).unwrap()).unwrap();
         assert_eq!(restored, settings);
         assert_eq!(restored.sidebar_widths(false).1, 420);
+    }
+
+    #[test]
+    fn freequency_panel_memory_sidebar_last_visible_shapes_survive_hide_and_reload() {
+        let mut settings: LayoutSettings = serde_json::from_value(serde_json::json!({
+            "default_profile": {"left_sidebar": "Compact", "right_sidebar": "Visible"},
+            "narrow_profile": {"left_sidebar": "Full", "right_sidebar": "Compact"}
+        })).unwrap();
+        settings.default_profile.set_left_sidebar_mode(LeftSidebarMode::Hidden);
+        settings.default_profile.set_right_sidebar_mode(RightSidebarMode::Hidden);
+        settings.narrow_profile.set_left_sidebar_mode(LeftSidebarMode::Hidden);
+        settings.narrow_profile.set_right_sidebar_mode(RightSidebarMode::Hidden);
+        let restored: LayoutSettings = serde_json::from_value(serde_json::to_value(settings).unwrap()).unwrap();
+        assert_eq!(restored.default_profile.left_recovery_mode(), LeftSidebarMode::Compact);
+        assert_eq!(restored.default_profile.right_recovery_mode(), RightSidebarMode::Visible);
+        assert_eq!(restored.narrow_profile.left_recovery_mode(), LeftSidebarMode::Full);
+        assert_eq!(restored.narrow_profile.right_recovery_mode(), RightSidebarMode::Compact);
+        let legacy: LayoutProfile = serde_json::from_value(serde_json::json!({
+            "left_sidebar": "Hidden", "right_sidebar": "Hidden"
+        })).unwrap();
+        assert_eq!(legacy.left_recovery_mode(), LeftSidebarMode::Full);
+        assert_eq!(legacy.right_recovery_mode(), RightSidebarMode::Visible);
+    }
+
+    #[test]
+    fn freequency_panel_memory_sidebar_width_reset_is_local() {
+        let mut settings = LayoutSettings::default();
+        settings.set_left_sidebar_width(false, 340);
+        settings.set_right_sidebar_width(false, 450);
+        settings.set_left_sidebar_width(true, 290);
+        settings.set_right_sidebar_width(true, 400);
+        let default_profile = settings.default_profile.clone();
+        let narrow_profile = settings.narrow_profile.clone();
+        assert!(settings.set_left_sidebar_width(false, DEFAULT_LEFT_SIDEBAR_WIDTH));
+        assert_eq!(settings.sidebar_widths(false), (DEFAULT_LEFT_SIDEBAR_WIDTH, 450));
+        assert_eq!(settings.sidebar_widths(true), (290, 400));
+        assert!(settings.set_right_sidebar_width(true, DEFAULT_RIGHT_SIDEBAR_WIDTH));
+        assert_eq!(settings.sidebar_widths(false), (DEFAULT_LEFT_SIDEBAR_WIDTH, 450));
+        assert_eq!(settings.sidebar_widths(true), (290, DEFAULT_RIGHT_SIDEBAR_WIDTH));
+        assert_eq!(settings.default_profile, default_profile);
+        assert_eq!(settings.narrow_profile, narrow_profile);
     }
 
     #[test]

@@ -9344,3 +9344,6 @@ msgstr "Recolhida"
 
 msgid "Sidebar hidden"
 msgstr "Oculta"
+
+msgid "Restore default sidebar width"
+msgstr "Restaurar largura padrão da barra lateral"

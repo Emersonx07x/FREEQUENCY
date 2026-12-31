@@ -1169,8 +1169,29 @@ pub fn apply_sidebar_media_visibility(shell: Rc<crate::player::PlayerUi>) {
 
 impl Shell {
     pub(crate) fn toggle_right_panel(self: &Rc<Self>) {
-        let visible = self.right_sidebar_visible();
-        self.set_right_sidebar_visible(!visible);
+        if self.right_sidebar_mode().is_visible() {
+            self.set_right_sidebar_mode(RightSidebarMode::Hidden);
+        } else {
+            self.restore_right_sidebar_mode();
+        }
+    }
+
+    pub(crate) fn restore_right_sidebar_mode(self: &Rc<Self>) {
+        let width = self.layout_width();
+        let mut requested = self.settings.current.borrow().layout.clone();
+        let profile = match resolve_layout(&requested, width).profile {
+            ActiveLayoutProfile::Default => &mut requested.default_profile,
+            ActiveLayoutProfile::Narrow => &mut requested.narrow_profile,
+        };
+        let mode = profile.right_recovery_mode();
+        profile.set_right_sidebar_mode(mode);
+        let fits = resolve_layout(&requested, width).right_sidebar.is_visible();
+        self.set_right_sidebar_mode(mode);
+        if !fits {
+            self.control_feedback.show_feedback_toast(tr(
+                "Make the window wider to show the right sidebar",
+            ));
+        }
     }
 
     pub(crate) fn set_right_sidebar_visible(self: &Rc<Self>, visible: bool) {
@@ -1193,11 +1214,7 @@ impl Shell {
                     ActiveLayoutProfile::Default => &mut settings.layout.default_profile,
                     ActiveLayoutProfile::Narrow => &mut settings.layout.narrow_profile,
                 };
-                if profile.right_sidebar == mode {
-                    return false;
-                }
-                profile.right_sidebar = mode;
-                true
+                profile.set_right_sidebar_mode(mode)
             });
         self.update_layout();
         self.chrome.window.queue_resize();

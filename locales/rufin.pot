@@ -8855,3 +8855,6 @@ msgstr ""
 
 msgid "Sidebar hidden"
 msgstr ""
+
+msgid "Restore default sidebar width"
+msgstr ""

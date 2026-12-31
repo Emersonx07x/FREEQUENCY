@@ -143,14 +143,22 @@ impl PanelControls {
                     return;
                 };
                 let split = &shell.navigation_view.split_view;
-                // Preserve the old responsive overlay reveal, including its close operation.
-                if shell.left_sidebar_mode() == ResolvedLeftSidebarMode::Hidden
-                    && (split.shows_sidebar() || shell.layout_width() < 900)
-                {
-                    split.set_show_sidebar(!split.shows_sidebar());
-                } else {
-                    shell.toggle_active_left_sidebar_size();
+                // If the saved visible shape cannot fit, retain the existing
+                // temporary overlay escape hatch without changing its memory.
+                if shell.left_sidebar_mode() == ResolvedLeftSidebarMode::Hidden {
+                    if split.shows_sidebar() {
+                        split.set_show_sidebar(false);
+                        return;
+                    }
+                    if !left_sidebar_recovery_fits(
+                        &shell.settings.current.borrow().layout,
+                        shell.layout_width(),
+                    ) {
+                        split.set_show_sidebar(true);
+                        return;
+                    }
                 }
+                shell.toggle_active_left_sidebar_size();
             });
         }
         let weak = Rc::downgrade(shell);
@@ -173,7 +181,7 @@ impl PanelControls {
             if shell.right_sidebar_visible() {
                 return;
             }
-            show_right_sidebar(&shell);
+            shell.restore_right_sidebar_mode();
         });
         // The same entry points work on both the header and its recovery tab.
         // No new panel state or side effects on the opposite sidebar.
@@ -205,6 +213,12 @@ impl PanelControls {
                         }
                     });
                 }
+                let weak = Rc::downgrade(&shell);
+                menu.append_fixed_action(&tr("Restore default sidebar width"), "rufin-edit-undo-symbolic", move || {
+                    if let Some(shell) = weak.upgrade() {
+                        shell.restore_sidebar_width(true);
+                    }
+                });
                 menu.popup();
             }));
         }
@@ -238,6 +252,12 @@ impl PanelControls {
                         }
                     });
                 }
+                let weak = Rc::downgrade(&shell);
+                menu.append_fixed_action(&tr("Restore default sidebar width"), "rufin-edit-undo-symbolic", move || {
+                    if let Some(shell) = weak.upgrade() {
+                        shell.restore_sidebar_width(false);
+                    }
+                });
                 menu.popup();
             }));
         }
@@ -360,6 +380,19 @@ fn show_right_sidebar(shell: &Rc<Shell>) {
     }
 }
 
+/// Check the saved recovery shape; the fit resolver operates on a clone
+/// and must not overwrite either profile just because the window is narrow.
+fn left_sidebar_recovery_fits(settings: &LayoutSettings, width: i32) -> bool {
+    let mut requested = settings.clone();
+    let profile = match resolve_layout(&requested, width).profile {
+        ActiveLayoutProfile::Default => &mut requested.default_profile,
+        ActiveLayoutProfile::Narrow => &mut requested.narrow_profile,
+    };
+    let mode = profile.left_recovery_mode();
+    profile.set_left_sidebar_mode(mode);
+    resolve_layout(&requested, width).left_sidebar != ResolvedLeftSidebarMode::Hidden
+}
+
 /// Check the requested presentation without changing either saved profile.
 fn right_sidebar_fits_when_shown(settings: &LayoutSettings, width: i32) -> bool {
     let mut requested = settings.clone();
@@ -431,6 +464,17 @@ mod tests {
         assert_eq!(sidebar_anchor_point(false, 0.0, 32.0, 32), (0, 16, -8));
         assert_eq!(sidebar_menu_y_offset(50, 16, 100, 900), 34);
         assert_eq!(sidebar_menu_y_offset(850, 16, 100, 900), -16);
+    }
+
+    #[test]
+    fn freequency_panel_edge_recovery_fit_preserves_hidden_preferences() {
+        let mut settings = LayoutSettings::default();
+        settings.default_profile.set_left_sidebar_mode(LeftSidebarMode::Hidden);
+        settings.narrow_profile.set_left_sidebar_mode(LeftSidebarMode::Hidden);
+        let before = settings.clone();
+        assert!(left_sidebar_recovery_fits(&settings, 1920));
+        assert!(!left_sidebar_recovery_fits(&settings, 450));
+        assert_eq!(settings, before);
     }
 
     #[test]

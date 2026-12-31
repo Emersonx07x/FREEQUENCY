@@ -736,7 +736,8 @@ for token in (
     "set_visible(&self.left_tab, !shown)",
     "set_visible(&self.right_tab, !right_shown)",
     "shell.toggle_active_left_sidebar_size()",
-    "split.set_show_sidebar(!split.shows_sidebar())",
+    "split.set_show_sidebar(false)",
+    "split.set_show_sidebar(true)",
     "shell.set_right_sidebar_visible(true)",
     "shell.set_right_sidebar_mode(RightSidebarMode::Compact)",
     "right_sidebar_fits_when_shown",
@@ -3095,9 +3096,9 @@ print("PASS: CP02-C4 centered percentage, fixed width and dismissal; moving lyri
 
 # CP03-A / final CP02 scroll audit: explicit controls preserve independent profiles.
 left_request = layout.split("pub(crate) fn request_left_sidebar_mode(", 1)[1].split("pub(crate) fn resolve_layout(", 1)[0]
-assert "profile.left_sidebar = mode;" in left_request
-assert "right_sidebar =" not in left_request
-assert "left_sidebar_toggle_target(self.left_sidebar_mode())" in read("crates/ui/src/preferences/preferences/persistence.rs")
+assert "profile.set_left_sidebar_mode(mode)" in left_request
+assert "right_sidebar =" not in left_request and "set_right_sidebar_mode" not in left_request
+assert "left_sidebar_toggle_target(current)" in read("crates/ui/src/preferences/preferences/persistence.rs")
 for token in ("left-sidebar-mode", "right-sidebar-mode", "install_control_context_menu",
               "menu.append_fixed_choice", "shell.set_active_left_sidebar_mode(mode)",
               "freequency-panel-expand-left-symbolic", "show_right_sidebar(&shell)"):
@@ -3125,7 +3126,7 @@ for token in ("right_rail.set_size_request(super::layout::COMPACT_RAIL_WIDTH, -1
 assert "available >= COMPACT_RAIL_WIDTH" in layout
 assert "right_visible = right_mode == RightSidebarMode::Visible" in layout
 assert "freequency_panel_edge_right_compact_reserves_real_rail_width_without_losing_preferences" in layout
-assert "profile.right_sidebar = mode" in right_panel
+assert "profile.set_right_sidebar_mode(mode)" in right_panel
 for msg in ("Sidebar expanded", "Sidebar collapsed", "Sidebar hidden"):
     assert pt[(None, msg)][1]
 print("PASS: CP03-B real width-reserving right rail, shared existing actions, independent saved modes and mirrored adaptive menu anchors (source checks only).")
@@ -3177,3 +3178,16 @@ for method in ("navigate", "go_back", "go_forward"):
     assert "close_search_popup()" in route.split("pub(crate) fn " + method + "(self: &Rc<Self>", 1)[1].split("\n    pub(crate) fn ", 1)[0]
 assert "run_filter ui route_stack_tests" in test_runner
 print("PASS: CP03-D playback-owned settled palette, missing/preview handling, Windows reorder cursor fallback, and shared search dismissal on navigation (source checks only).")
+
+
+# CP03-E1 — recovery and width memory, before continuous edge geometry.
+assert "last_visible_left: LeftSidebarMode" in layout_settings
+assert "last_visible_right: RightSidebarMode" in layout_settings
+assert "freequency_panel_memory_sidebar_last_visible_shapes_survive_hide_and_reload" in layout_settings
+assert "freequency_panel_memory_sidebar_width_reset_is_local" in layout_settings
+assert "left_sidebar_recovery_fits" in panel_controls
+assert "shell.restore_right_sidebar_mode();" in panel_controls
+assert "shell.restore_sidebar_width(true)" in panel_controls
+assert "shell.restore_sidebar_width(false)" in panel_controls
+assert pt[(None, "Restore default sidebar width")][1]
+print("PASS: CP03-E1 per-profile requested visible-shape memory, local width reset and responsive recovery fallback (source checks only).")

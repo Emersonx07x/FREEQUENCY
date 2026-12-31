@@ -274,7 +274,7 @@ pub(crate) struct ResolvedLayout {
     pub(crate) profile: ActiveLayoutProfile,
     pub(crate) left_sidebar: ResolvedLeftSidebarMode,
     pub(super) left_sidebar_width: i32,
-    pub(super) right_sidebar: RightSidebarMode,
+    pub(crate) right_sidebar: RightSidebarMode,
     pub(super) right_sidebar_width: i32,
     pub(super) main_width: i32,
 }
@@ -367,11 +367,7 @@ pub(crate) fn request_left_sidebar_mode(
         ActiveLayoutProfile::Default => &mut settings.default_profile,
         ActiveLayoutProfile::Narrow => &mut settings.narrow_profile,
     };
-    if profile.left_sidebar == mode {
-        return false;
-    }
-    profile.left_sidebar = mode;
-    true
+    profile.set_left_sidebar_mode(mode)
 }
 
 pub(crate) fn resolve_layout(settings: &LayoutSettings, window_width: i32) -> ResolvedLayout {
