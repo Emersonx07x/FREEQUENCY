@@ -8581,11 +8581,14 @@ msgstr "Comportamento da janela"
 msgid "Standard"
 msgstr "Padrão"
 
+msgid "Taskbar only"
+msgstr "Somente barra"
+
 msgid "Tray only when minimized"
-msgstr "Somente bandeja ao minimizar"
+msgstr "Bandeja ao minimizar"
 
 msgid "Tray only"
-msgstr "Exclusivamente bandeja"
+msgstr "Somente bandeja"
 
 msgid "Restore window"
 msgstr "Restaurar janela"

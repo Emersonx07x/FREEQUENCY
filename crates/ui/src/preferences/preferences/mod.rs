@@ -1430,7 +1430,34 @@ fn general_page(shell: &Rc<Shell>) -> gtk::Widget {
         window_group.remove(&tray_row);
         window_group.remove(&tray_icon_row);
         window_group.remove(&keep_running_row);
-        window_group.remove(&minimize_to_tray_row);
+        use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
+        let labels = [tr("Taskbar only"), tr("Tray only when minimized"), tr("Tray only")];
+        let labels = labels.iter().map(String::as_str).collect::<Vec<_>>();
+        minimize_to_tray_row.set_model(Some(&gtk::StringList::new(&labels)));
+        minimize_to_tray_row.set_visible(true);
+        minimize_to_tray_row.set_selected(settings.window_behavior().index());
+        let updating = Rc::new(std::cell::Cell::new(false));
+        let weak = minimize_to_tray_row.downgrade();
+        let refreshing = Rc::clone(&updating);
+        shell.settings.refresh_while_mapped(&minimize_to_tray_row, move |settings| {
+            if let Some(row) = weak.upgrade() {
+                refreshing.set(true);
+                row.set_selected(settings.window_behavior().index());
+                refreshing.set(false);
+            }
+        });
+        let behavior_shell = Rc::downgrade(shell);
+        minimize_to_tray_row.connect_selected_notify(move |row| {
+            if updating.get() { return; }
+            let Some(shell) = behavior_shell.upgrade() else { return };
+            let Some(mode) = Mode::ALL.get(row.selected() as usize).copied() else { return };
+            shell.settings.update_app_settings("window behavior", |settings| {
+                settings.set_window_behavior(mode)
+            });
+            updating.set(true);
+            row.set_selected(shell.settings.current.borrow().window_behavior().index());
+            updating.set(false);
+        });
         window_group.remove(&start_minimized_row);
     }
     #[cfg(not(target_os = "windows"))]

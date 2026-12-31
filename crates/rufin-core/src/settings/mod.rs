@@ -1987,13 +1987,16 @@ mod tests {
         let opened = SettingsFile::open(path.clone()).unwrap();
         assert!(!opened.load().ui.freequency_start_maximized);
         let saved = file::read(&path).unwrap().unwrap();
-        for key in legacy_keys {
+        for key in ["keep_running_after_close", "start_minimized"] {
             assert_eq!(saved[key], false, "{key}");
+        }
+        for key in ["tray_enabled", "freequency_minimize_to_tray", "freequency_tray_only", "symbolic_tray_icon"] {
+            assert_eq!(saved[key], true, "{key}");
         }
         assert_eq!(saved["freequency_start_maximized"], false);
         drop(opened);
         let reopened = SettingsFile::open(path.clone()).unwrap();
-        assert!(!reopened.load().ui.tray_enabled);
+        assert!(reopened.load().ui.tray_enabled);
         assert!(!reopened.load().ui.freequency_start_maximized);
         assert_eq!(file::read(&path).unwrap().unwrap(), saved);
     }

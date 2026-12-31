@@ -835,10 +835,9 @@ mod windows {
             }
         }
 
-        pub fn set_taskbar_hidden(&self, hidden: bool) {
-            if let Some(bar) = self.thumb_bar.borrow().as_ref() {
-                bar.set_taskbar_hidden(hidden);
-            }
+        pub fn set_taskbar_hidden(&self, hidden: bool) -> bool {
+            self.thumb_bar.borrow().as_ref()
+                .map_or(!hidden, |bar| bar.set_taskbar_hidden(hidden))
         }
 
         pub fn observe(

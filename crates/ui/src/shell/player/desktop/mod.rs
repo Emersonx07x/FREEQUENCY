@@ -451,24 +451,24 @@ impl Shell {
     }
 
     pub(crate) fn reconcile_tray_enabled(self: &Rc<Self>, enabled: bool) {
-        if cfg!(target_os = "windows") {
-            self.shutdown_tray();
-            #[cfg(target_os = "windows")]
-            self.refresh_tray_window_policy();
-            return;
-        }
-        if enabled {
-            self.ensure_tray();
-        } else {
-            // Do not strand a window hidden by a tray preference if that
-            // preference is changed while the main window is not visible.
-            if !self.chrome.window.is_visible() && !self.quitting.get() {
-                self.present_from_tray();
-            }
-            self.shutdown_tray();
-        }
         #[cfg(target_os = "windows")]
-        self.refresh_tray_window_policy();
+        {
+            let _ = enabled;
+            self.refresh_tray_window_policy();
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            if enabled {
+                self.ensure_tray();
+            } else {
+                // Do not strand a window hidden by a tray preference if that
+                // preference is changed while the main window is not visible.
+                if !self.chrome.window.is_visible() && !self.quitting.get() {
+                    self.present_from_tray();
+                }
+                self.shutdown_tray();
+            }
+        }
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -585,8 +585,7 @@ impl Shell {
     }
 
     fn ensure_tray(self: &Rc<Self>) -> bool {
-        // The Windows taskbar is the only supported desktop surface.
-        if cfg!(target_os = "windows") {
+        if self.quitting.get() {
             return false;
         }
         if self.desktop.tray.borrow().is_some() {
@@ -613,7 +612,7 @@ impl Shell {
         #[cfg(target_os = "windows")]
         {
             self.refresh_tray_playback();
-            self.refresh_tray_window_policy();
+            self.refresh_tray_audio_outputs();
         }
         true
     }
@@ -659,19 +658,51 @@ impl Shell {
     }
 
     #[cfg(target_os = "windows")]
-    pub(crate) fn refresh_tray_window_policy(&self) {
-        self.desktop.media_controls.set_taskbar_hidden(false);
-        if !self.tray_window_open() { self.desktop.recognition.close_anchored(self); }
+    pub(crate) fn refresh_tray_window_policy(self: &Rc<Self>) {
+        // Defer native shell changes until after GTK state notification (and tray
+        // event dispatch). Re-read the actual state, not an obsolete minimize event.
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_once(move || {
+            let Some(shell) = weak.upgrade() else { return };
+            shell.reconcile_windows_access();
+        });
+    }
+
+    #[cfg(target_os = "windows")]
+    fn reconcile_windows_access(self: &Rc<Self>) {
+        use gtk::gdk::{Toplevel, ToplevelState};
+        if self.quitting.get() { return; }
+        let minimized = self.chrome.window.surface()
+            .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+            .is_some_and(|surface| surface.state().contains(ToplevelState::MINIMIZED));
+        let mode = self.settings.current.borrow().window_behavior();
+        let wants_tray = windows_tray_requested(mode, minimized);
+        if wants_tray && self.ensure_tray() {
+            if let Some(tray) = self.desktop.tray.borrow().as_ref() {
+                tray.update_window(self.tray_window_open());
+            }
+            // Only suppress the taskbar AFTER a working alternative is installed.
+            self.desktop.media_controls.set_taskbar_hidden(true);
+        } else if self.desktop.media_controls.set_taskbar_hidden(false) {
+            // Restore taskbar access BEFORE removing the transient tray icon.
+            // If the shell refuses AddTab, keep the tray as an escape hatch.
+            if self.desktop.tray.borrow().is_some() {
+                self.shutdown_tray();
+            }
+        }
+        if !self.tray_window_open() {
+            self.desktop.recognition.close_anchored(self);
+        }
     }
 
     #[cfg(target_os = "windows")]
     fn toggle_tray_window(&self) {
-        if self.quitting.get() {
-            return;
-        }
+        if self.quitting.get() { return; }
         if self.tray_window_open() && self.desktop.tray.borrow().is_some() {
             self.close_tray_panel();
-            hide_to_tray(self);
+            // Do not hide/unmap a fullscreen GTK window. Preserve its actual
+            // native allocation and let the normal minimize/restore path run.
+            self.chrome.window.minimize();
         } else {
             self.present_from_tray();
         }
@@ -958,7 +989,7 @@ pub(crate) fn install_desktop_lifecycle(shell: &Rc<Shell>) {
 /// window is realized.
 #[cfg(target_os = "windows")]
 fn attach_taskbar(shell: &Rc<Shell>) {
-    fn attach(shell: &Shell) {
+    fn attach(shell: &Rc<Shell>) {
         let Some(surface) = shell.chrome.window.surface() else {
             return;
         };
@@ -982,7 +1013,21 @@ fn attach_taskbar(shell: &Rc<Shell>) {
     });
 }
 
-/// Native minimize remains in the taskbar; cancel outstanding media drags.
+/// Windows access policy is independent of fullscreen and playback state.
+#[cfg(any(target_os = "windows", test))]
+fn windows_tray_requested(
+    mode: rufin_core::settings::app::FreequencyWindowBehavior,
+    minimized: bool,
+) -> bool {
+    use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
+    match mode {
+        Mode::Standard => false,
+        Mode::MinimizeToTray => minimized,
+        Mode::TrayOnly => true,
+    }
+}
+
+/// Native minimize never unmaps the GTK window; cancel outstanding media drags.
 #[cfg(any(target_os = "windows", test))]
 fn entered_minimized_state(was_minimized: &Cell<bool>, minimized: bool) -> bool {
     !was_minimized.replace(minimized) && minimized
@@ -1003,6 +1048,9 @@ fn attach_taskbar_window_state(shell: &Rc<Shell>) {
         toplevel.connect_state_notify(move |toplevel| {
             let minimized = toplevel.state().contains(ToplevelState::MINIMIZED);
             let Some(shell) = weak.upgrade() else { return };
+            if shell.chrome.window.surface()
+                .and_then(|surface| surface.dynamic_cast::<Toplevel>().ok())
+                .as_ref() != Some(toplevel) { return; }
             shell.refresh_tray_window_policy();
             if entered_minimized_state(&was_minimized, minimized) {
                 crate::widgets::media_drag::cancel_native_media_drag_for_window(&shell.chrome.window);
@@ -1153,6 +1201,19 @@ mod tests {
         assert_eq!(pending_quit_action(deadline, true, false, false), Action::ReportSlow);
         assert_eq!(pending_quit_action(deadline * 2, true, false, true), Action::Wait);
         assert_eq!(pending_quit_action(deadline, false, false, false), Action::LegacyDeadline);
+    }
+
+    #[test]
+    fn freequency_minimize_to_tray_access_policy_is_independent_of_window_geometry() {
+        use rufin_core::settings::app::FreequencyWindowBehavior as Mode;
+        for (mode, normal, minimized) in [
+            (Mode::Standard, false, false),
+            (Mode::MinimizeToTray, false, true),
+            (Mode::TrayOnly, true, true),
+        ] {
+            assert_eq!(super::windows_tray_requested(mode, false), normal);
+            assert_eq!(super::windows_tray_requested(mode, true), minimized);
+        }
     }
 
     #[test]

@@ -234,21 +234,30 @@ impl ThumbBar {
     }
 
     /// Only suppress the shell tab, not the HWND, keyboard access or Alt-Tab.
-    pub(crate) fn set_taskbar_hidden(&self, hidden: bool) {
-        let previous = self.0.hide_taskbar.replace(hidden);
+    pub(crate) fn set_taskbar_hidden(&self, hidden: bool) -> bool {
+        let previous = self.0.hide_taskbar.get();
         // SAFETY: the attached native window is alive while subclassed.
         if !unsafe { IsWindowVisible(self.0.window) }.as_bool() {
-            return;
+            // Retry after the window maps; do not report an unperformed restore.
+            return previous == hidden;
         }
+        // Explorer may deliver TaskbarButtonCreated during AddTab: the
+        // subclass must already see the requested state. Roll back on failure.
+        self.0.hide_taskbar.set(hidden);
         let result = if hidden {
             self.0.remove_tab()
         } else if previous {
             self.0.restore_tab()
         } else {
-            return;
+            return true;
         };
-        if let Err(error) = result {
-            warn!(%error, hidden, "could not change taskbar tab visibility");
+        match result {
+            Ok(()) => true,
+            Err(error) => {
+                self.0.hide_taskbar.set(previous);
+                warn!(%error, hidden, "could not change taskbar tab visibility");
+                false
+            }
         }
     }
 

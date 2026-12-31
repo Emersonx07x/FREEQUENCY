@@ -8090,6 +8090,9 @@ msgstr ""
 msgid "Standard"
 msgstr ""
 
+msgid "Taskbar only"
+msgstr ""
+
 msgid "Tray only when minimized"
 msgstr ""
 
