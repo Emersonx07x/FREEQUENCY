@@ -8800,3 +8800,9 @@ msgstr ""
 
 msgid "Save or discard equalizer drafts before removing output assignment"
 msgstr ""
+
+msgid "Show above playback bar"
+msgstr ""
+
+msgid "Pin queue to right sidebar"
+msgstr ""

@@ -37,7 +37,7 @@ impl PanelControls {
 struct FloatingQueue {
     popover: gtk::Popover,
     host: gtk::Box,
-    pin: gtk::ToggleButton,
+    closing: Cell<bool>,
 }
 
 /// The right panel: the window's split, slot and resize handle, and the queue, lyrics and
@@ -90,6 +90,12 @@ pub struct RightPanelWidgets {
     visible_panels: RefCell<Vec<SidebarPanel>>,
     combined: Cell<bool>,
     floating_queue: RefCell<Option<FloatingQueue>>,
+    // None until the first usable library layout: do not open a surprise
+    // popover at startup when the saved right sidebar is unavailable.
+    queue_open: Cell<Option<bool>>,
+    queue_pin: gtk::Button,
+    queue_sync_pending: Cell<bool>,
+    pub(super) queue_scroll_top: Cell<Option<usize>>,
 }
 
 pub(crate) fn build_right_panel(
@@ -204,6 +210,11 @@ pub(crate) fn build_right_panel(
     lyrics_overflow.append(&controls[0].1.root);
     let queue = Rc::new(crate::player::queue_panel::QueuePanel::new(true));
     queue.connect();
+    let queue_pin = gtk::Button::builder()
+        .icon_name("rufin-view-pin-symbolic")
+        .has_frame(false)
+        .build();
+    queue.tabs_header.append(&queue_pin);
     queue_region.set_child(Some(&queue.root));
     let history = crate::player::queue_history::QueueHistoryPage::new(&builder, resource);
     let room_chat = crate::player::room_chat::RoomChat::new(
@@ -258,6 +269,10 @@ pub(crate) fn build_right_panel(
         visible_panels: RefCell::new(Vec::new()),
         combined: Cell::new(true),
         floating_queue: RefCell::new(None),
+        queue_open: Cell::new(None),
+        queue_pin,
+        queue_sync_pending: Cell::new(false),
+        queue_scroll_top: Cell::new(None),
     }
 }
 
@@ -266,9 +281,16 @@ fn collapse_header_panel(order: &[SidebarPanel]) -> Option<SidebarPanel> {
     order.first().copied()
 }
 
-/// A temporary floating host suppresses only the sidebar presentation.
-fn sidebar_queue_visible(pinned: bool, floating: bool) -> bool {
-    pinned && !floating
+/// Keep destination preference separate from session visibility.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum QueuePresentation { Closed, Sidebar, Floating }
+fn queue_presentation(open: bool, pinned: bool, sidebar_available: bool) -> QueuePresentation {
+    if !open { QueuePresentation::Closed }
+    else if pinned && sidebar_available { QueuePresentation::Sidebar }
+    else { QueuePresentation::Floating }
+}
+fn sidebar_queue_visible(pinned: bool, floating: bool, opened: bool) -> bool {
+    pinned && !floating && opened
 }
 
 fn floating_queue_size(window_width: i32, room_above: i32) -> (i32, i32) {
@@ -608,7 +630,9 @@ impl crate::player::PlayerUi {
         let panel = &self.right_panel;
         let visible = panel.visible_panels.borrow();
         // A temporary floating presentation must not overwrite the saved split sizes.
-        if panel.floating_queue.borrow().is_some() || !panel.root.is_mapped() || visible.len() < 2 {
+        if panel.floating_queue.borrow().is_some() || !panel.root.is_mapped() || visible.len() < 2
+            || (shell.settings.current.borrow().right_panel.queue_visible && panel.queue_open.get() == Some(false))
+        {
             return;
         }
         let lyrics = visible
@@ -661,27 +685,90 @@ impl crate::player::PlayerUi {
         }
     }
 
-    /// Borrow the library queue for a popover anchored to the playback bar.
-    /// The original fullscreen queue, playback state, and preference are not changed.
+    /// Only the button changes visibility; the header pin changes destination.
     pub(super) fn toggle_library_queue(self: &Rc<Self>, anchor: &gtk::Button) {
-        if let Some(popover) = self.right_panel.floating_queue.borrow()
-            .as_ref().map(|floating| floating.popover.clone())
-        {
-            popover.popdown();
-            return;
+        let Some(shell) = self.shell() else { return };
+        if !anchor.is_mapped() || self.fullscreen_player_visible() { return; }
+        let pinned = shell.settings.current.borrow().right_panel.queue_visible;
+        let open = self.right_panel.queue_open.get().unwrap_or(pinned && self.right_sidebar_visible());
+        self.save_sidebar_panel_sizes();
+        self.capture_library_queue_scroll();
+        self.right_panel.queue_open.set(Some(!open));
+        self.sync_library_queue();
+    }
+
+    /// Defer topology changes out of GTK allocation/map/unmap emissions.
+    pub(crate) fn schedule_library_queue_sync(self: &Rc<Self>) {
+        if self.right_panel.queue_sync_pending.replace(true) { return; }
+        let weak = Rc::downgrade(self);
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(player) = weak.upgrade() {
+                player.right_panel.queue_sync_pending.set(false);
+                player.sync_library_queue();
+            }
+        });
+    }
+
+    fn sync_library_queue(self: &Rc<Self>) {
+        let Some(shell) = self.shell() else { return };
+        let panel = &self.right_panel;
+        let anchor = &self.views.player_controls.library_queue_button;
+        let pinned = shell.settings.current.borrow().right_panel.queue_visible;
+        let sidebar = self.right_sidebar_visible();
+        let available = !self.fullscreen_player_visible() && super::widget_can_render(anchor);
+        if panel.queue_open.get().is_none() && available {
+            panel.queue_open.set(Some(pinned && sidebar));
         }
-        let Some(shell) = self.shell() else {
-            return;
+        let open = panel.queue_open.get().unwrap_or(pinned);
+        let desired = queue_presentation(open, pinned, sidebar);
+        let pin_label = tr(if pinned { "Show above playback bar" } else { "Show in right sidebar" });
+        panel.queue_pin.set_tooltip_text(Some(&pin_label));
+        panel.queue_pin.update_property(&[gtk::accessible::Property::Label(&pin_label)]);
+        if pinned { panel.queue_pin.set_state_flags(gtk::StateFlags::CHECKED, false); }
+        else { panel.queue_pin.unset_state_flags(gtk::StateFlags::CHECKED); }
+        panel.queue_pin.update_state(&[gtk::accessible::State::Pressed(if pinned {
+            gtk::AccessibleTristate::True
+        } else { gtk::AccessibleTristate::False })]);
+
+        let has_floating = panel.floating_queue.borrow().is_some();
+        if has_floating && (desired != QueuePresentation::Floating || !available) {
+            // Explicit transfer or topology suspension isn't a user dismissal.
+            // Restore in idle, even if a popover never mapped.
+            self.close_library_queue_for_sync();
+        } else if !has_floating && desired == QueuePresentation::Floating && available {
+            self.open_floating_queue(anchor);
+        } else {
+            self.arrange_sidebar_panels();
+        }
+        self.update_right_panel_button();
+    }
+
+    fn close_library_queue_for_sync(self: &Rc<Self>) {
+        let popover = {
+            let floating = self.right_panel.floating_queue.borrow();
+            let Some(floating) = floating.as_ref() else { return };
+            if floating.closing.replace(true) { return; }
+            floating.popover.clone()
         };
-        if !anchor.is_mapped() || self.fullscreen_player_visible() {
-            return;
-        }
+        self.capture_library_queue_scroll();
+        popover.popdown();
+        let weak = Rc::downgrade(self);
+        gtk::glib::idle_add_local_once(move || {
+            if let Some(player) = weak.upgrade() { player.restore_library_queue(&popover); }
+        });
+    }
+
+    /// Borrow the one existing library queue widget; no queue or DSP commands.
+    fn open_floating_queue(self: &Rc<Self>, anchor: &gtk::Button) {
+        let Some(shell) = self.shell() else { return };
         let Some(bounds) = anchor.compute_bounds(&shell.chrome.window) else {
+            self.right_panel.queue_open.set(Some(false));
+            self.arrange_sidebar_panels();
             return;
         };
         let (width, height) = floating_queue_size(shell.chrome.window.width(), bounds.y() as i32);
+        self.capture_library_queue_scroll();
         self.save_sidebar_panel_sizes();
-        let pinned = shell.settings.current.borrow().right_panel.queue_visible;
         let panel = &self.right_panel;
         let host = gtk::Box::new(gtk::Orientation::Vertical, 0);
         let quad = self.quad_dock_active();
@@ -696,107 +783,97 @@ impl crate::player::PlayerUi {
             host.set_size_request(width, height);
             popover.set_child(Some(&host));
         }
-        let pin_label = tr("Show in right sidebar");
-        let pin = gtk::ToggleButton::builder()
-            .icon_name("rufin-view-pin-symbolic")
-            .has_frame(false)
-            .tooltip_text(&pin_label)
-            .active(pinned)
-            .build();
-        pin.update_property(&[gtk::accessible::Property::Label(&pin_label)]);
         panel.floating_queue.replace(Some(FloatingQueue {
             popover: popover.clone(),
             host: host.clone(),
-            pin: pin.clone(),
+            closing: Cell::new(false),
         }));
-        // Rebuild first, so the collapse action leaves the queue header before the
-        // queue itself moves. Preserve the stored order and pin state.
+        // Move the collapse action back to the sidebar before moving its queue.
         self.arrange_sidebar_panels();
         panel.modules[SidebarPanel::Queue.index()].set_child(gtk::Widget::NONE);
-        panel.queue.tabs_header.append(&pin);
         host.append(&panel.queue.root);
         popover.set_parent(anchor);
         let weak = Rc::downgrade(self);
-        pin.connect_toggled(move |pin| {
-            let Some(player) = weak.upgrade() else { return };
-            player.set_sidebar_queue_visible(pin.is_active());
-            if pin.is_active() {
-                if let Some(shell) = player.shell() {
-                    shell.set_right_sidebar_visible(true);
-                }
-                if let Some(popover) = player.right_panel.floating_queue.borrow()
-                    .as_ref().map(|floating| floating.popover.clone())
-                {
-                    popover.popdown();
-                }
-            }
-        });
-        // Closing by Escape, an outside click, or unmapping the anchor all restore
-        // the exact same widget. Defer reparenting out of GTK's unmap/closed emission.
-        let weak = Rc::downgrade(self);
         let restore = move |popover: &gtk::Popover| {
-            let weak = weak.clone();
+            if popover.has_css_class("freequency-dock-dialog-suspended") { return; }
+            let Some(player) = weak.upgrade() else { return };
+            let first = {
+                let floating = player.right_panel.floating_queue.borrow();
+                floating.as_ref().is_some_and(|floating| {
+                    floating.popover == *popover && !floating.closing.replace(true)
+                })
+            };
+            if !first { return; }
+            player.capture_library_queue_scroll();
+            // A user dismissal closes the queue, retaining the preferred
+            // destination. An unrenderable anchor merely suspends it.
+            let anchor = &player.views.player_controls.library_queue_button;
+            if !player.fullscreen_player_visible() && super::widget_can_render(anchor) {
+                player.right_panel.queue_open.set(Some(false));
+            }
+            let weak = Rc::downgrade(&player);
             let popover = popover.clone();
             gtk::glib::idle_add_local_once(move || {
-                if let Some(player) = weak.upgrade() {
-                    player.restore_library_queue(&popover);
-                }
+                if let Some(player) = weak.upgrade() { player.restore_library_queue(&popover); }
             });
         };
         popover.connect_closed(restore.clone());
         popover.connect_unmap(restore);
-        self.update_right_panel_button();
-        if quad {
-            self.register_dock_aux(&popover, false);
-        }
+        let weak = Rc::downgrade(self);
+        popover.connect_map(move |_| {
+            if let Some(player) = weak.upgrade() { player.update_right_panel_button(); }
+        });
+        if quad { self.register_dock_aux(&popover, false); }
         popover.popup();
-        if quad {
-            self.sync_dock_instrument_anchors();
-        }
-        // If GTK cannot map the popup (for example the window was hidden during
-        // the open), do not strand the queue in a detached host.
+        if quad { self.sync_dock_instrument_anchors(); }
+        self.update_right_panel_button();
         let weak = Rc::downgrade(self);
         gtk::glib::idle_add_local_once(move || {
-            if !popover.is_mapped()
-                && let Some(player) = weak.upgrade()
-            {
-                player.restore_library_queue(&popover);
+            if let Some(player) = weak.upgrade() {
+                if !popover.is_mapped() && !popover.has_css_class("freequency-dock-dialog-suspended")
+                    && player.right_panel.floating_queue.borrow().as_ref().is_some_and(|f| f.popover == popover && !f.closing.get())
+                {
+                    // Failed to map in a usable layout: don't retry endlessly.
+                    if super::widget_can_render(&player.views.player_controls.library_queue_button) {
+                        player.right_panel.queue_open.set(Some(false));
+                    }
+                    player.restore_library_queue(&popover);
+                }
             }
         });
     }
 
-    fn restore_library_queue(&self, popover: &gtk::Popover) {
+    fn restore_library_queue(self: &Rc<Self>, popover: &gtk::Popover) {
         let panel = &self.right_panel;
-        // The two close signals may both fire; ignore callbacks from an old popover.
+        // Ignore delayed signals belonging to an earlier presentation.
         if !panel.floating_queue.borrow().as_ref()
             .is_some_and(|floating| floating.popover == *popover)
-        {
-            return;
-        }
-        let Some(floating) = panel.floating_queue.take() else {
-            return;
-        };
-        panel.queue.tabs_header.remove(&floating.pin);
+        { return; }
+        let Some(floating) = panel.floating_queue.take() else { return };
         floating.host.remove(&panel.queue.root);
         panel.modules[SidebarPanel::Queue.index()].set_child(Some(&panel.queue.root));
-        if popover.parent().is_some() {
-            popover.unparent();
-        }
+        if popover.parent().is_some() { popover.unparent(); }
         self.arrange_sidebar_panels();
         self.update_right_panel_button();
+        self.schedule_library_queue_sync();
     }
 
     /// Fullscreen and library queue buttons reflect their own presentations.
     pub fn update_right_panel_button(&self) {
         let controls = &self.views.player_controls;
         let library_button = &controls.library_queue_button;
-        let floating = self.right_panel.floating_queue.borrow().is_some();
-        if floating {
+        let floating = self.right_panel.floating_queue.borrow().as_ref()
+            .is_some_and(|floating| !floating.closing.get() && floating.popover.is_mapped());
+        let sidebar = self.right_sidebar_visible()
+            && self.right_panel.visible_panels.borrow().contains(&SidebarPanel::Queue)
+            && self.right_panel.floating_queue.borrow().is_none();
+        let open = floating || sidebar;
+        if open {
             library_button.set_state_flags(gtk::StateFlags::CHECKED, false);
         } else {
             library_button.unset_state_flags(gtk::StateFlags::CHECKED);
         }
-        library_button.update_state(&[gtk::accessible::State::Pressed(if floating {
+        library_button.update_state(&[gtk::accessible::State::Pressed(if open {
             gtk::AccessibleTristate::True
         } else {
             gtk::AccessibleTristate::False
@@ -834,17 +911,20 @@ impl crate::player::PlayerUi {
         self.sync_visualizer_state();
     }
 
-    pub fn set_sidebar_queue_visible(&self, visible: bool) {
-        let Some(shell) = self.shell() else {
-            return;
-        };
+    pub fn set_sidebar_queue_visible(self: &Rc<Self>, visible: bool) {
+        let Some(shell) = self.shell() else { return };
         self.save_sidebar_panel_sizes();
-        shell
-            .settings
-            .set_app_setting("sidebar queue visibility", visible, |settings| {
-                &mut settings.right_panel.queue_visible
-            });
-        self.arrange_sidebar_panels();
+        self.capture_library_queue_scroll();
+        let previous = shell.settings.current.borrow().right_panel.queue_visible;
+        let open = self.right_panel.queue_open.get().unwrap_or(previous && self.right_sidebar_visible());
+        // Pinning explicitly opens the sidebar; unpinning keeps an open queue
+        // visible above the playback bar but never opens a closed queue.
+        self.right_panel.queue_open.set(Some(open || visible));
+        shell.settings.set_app_setting("sidebar queue destination", visible, |settings| {
+            &mut settings.right_panel.queue_visible
+        });
+        if visible && !self.right_sidebar_visible() { shell.set_right_sidebar_visible(true); }
+        self.sync_library_queue();
     }
 
     fn move_sidebar_panel(self: &Rc<Self>, panel: SidebarPanel, direction: isize) {
@@ -861,17 +941,20 @@ impl crate::player::PlayerUi {
         };
         let had_focus = controls.up.has_focus() || controls.down.has_focus();
         self.save_sidebar_panel_sizes();
-        let changed = shell
-            .settings
-            .update_app_settings("sidebar panel order", |settings| {
-                settings.right_panel.move_panel(
-                    panel,
-                    direction,
-                    settings.lyrics_panel_visible,
-                    settings.visualizer_panel_visible,
-                )
-            })
-            .is_some();
+        let visible = self.right_panel.visible_panels.borrow().clone();
+        let Some(index) = visible.iter().position(|candidate| *candidate == panel) else { return };
+        let Some(neighbor) = index.checked_add_signed(direction).and_then(|i| visible.get(i)) else { return };
+        let changed = shell.settings.update_app_settings("sidebar panel order", |settings| {
+            // Reorder the visible pair without treating a temporarily hidden
+            // pinned queue as a neighbor or modifying the preferred destination.
+            let order = &mut settings.right_panel.order;
+            let (Some(from), Some(to)) = (
+                order.iter().position(|candidate| *candidate == panel),
+                order.iter().position(|candidate| candidate == neighbor),
+            ) else { return false };
+            order.swap(from, to);
+            true
+        }).is_some();
         if !changed {
             return;
         }
@@ -902,6 +985,7 @@ impl crate::player::PlayerUi {
         settings.queue_visible = sidebar_queue_visible(
             settings.queue_visible,
             self.right_panel.floating_queue.borrow().is_some(),
+            self.right_panel.queue_open.get().unwrap_or(settings.queue_visible),
         );
         self.right_panel.rebuild(
             &settings,
@@ -984,6 +1068,23 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
 
 pub fn connect_sidebar_controls(shell: &Rc<crate::player::PlayerUi>) {
     connect_artist_photo_menu(shell);
+    let weak = Rc::downgrade(shell);
+    shell.right_panel.queue_pin.connect_clicked(move |_| {
+        let Some(player) = weak.upgrade() else { return };
+        let Some(shell) = player.shell() else { return };
+        let pinned = shell.settings.current.borrow().right_panel.queue_visible;
+        player.set_sidebar_queue_visible(!pinned);
+    });
+    let anchor = &shell.views.player_controls.library_queue_button;
+    let weak = Rc::downgrade(shell);
+    anchor.connect_map(move |_| {
+        if let Some(player) = weak.upgrade() { player.schedule_library_queue_sync(); }
+    });
+    let weak = Rc::downgrade(shell);
+    anchor.connect_unmap(move |_| {
+        if let Some(player) = weak.upgrade() { player.schedule_library_queue_sync(); }
+    });
+    shell.schedule_library_queue_sync();
     let events = gtk::EventControllerLegacy::new();
     events.set_propagation_phase(gtk::PropagationPhase::Capture);
     let weak = Rc::downgrade(shell);
@@ -1119,10 +1220,19 @@ mod header_tests {
 
     #[test]
     fn freequency_panel_edge_floating_queue_does_not_change_pinning() {
+        use QueuePresentation::{Closed, Floating, Sidebar};
         for pinned in [false, true] {
-            assert_eq!(sidebar_queue_visible(pinned, false), pinned);
-            assert!(!sidebar_queue_visible(pinned, true));
+            for available in [false, true] {
+                assert_eq!(queue_presentation(false, pinned, available), Closed);
+                let open = if pinned && available { Sidebar } else { Floating };
+                assert_eq!(queue_presentation(true, pinned, available), open);
+            }
+            assert_eq!(sidebar_queue_visible(pinned, false, true), pinned);
+            assert!(!sidebar_queue_visible(pinned, true, true));
+            assert!(!sidebar_queue_visible(pinned, false, false));
         }
+        assert_eq!(queue_presentation(true, true, false), Floating);
+        assert_eq!(queue_presentation(true, true, true), Sidebar);
         assert_eq!(floating_queue_size(1920, 900), (400, 480));
         assert_eq!(floating_queue_size(320, 240), (296, 216));
         assert_eq!(floating_queue_size(0, 0), (1, 1));

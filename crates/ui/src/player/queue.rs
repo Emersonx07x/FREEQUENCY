@@ -1249,6 +1249,20 @@ fn queue_text_column(
 }
 
 impl crate::player::PlayerUi {
+    pub(crate) fn capture_library_queue_scroll(&self) {
+        let Some(queue) = self.selected_queue() else { return };
+        let Some(scroller) = queue_panel_scroller(&self.right_panel.queue.list) else { return };
+        // A close/unmap signal may arrive after the list unmaps. Its last
+        // adjustment still describes the previous viewport; do not overwrite
+        // an explicit earlier capture with a hidden or collapsed allocation.
+        if !scroller.is_mapped() && (self.right_panel.queue_scroll_top.get().is_some()
+            || scroller.vadjustment().page_size() <= 0.0) { return; }
+        let top = queue_view_top(&scroller, &queue.rows.borrow());
+        if let Some(top) = top {
+            self.right_panel.queue_scroll_top.set(Some(top));
+        }
+    }
+
     /// Builds the queue panel's columns again from the queue's list settings.
     pub(crate) fn refresh_queue_columns(self: &Rc<Self>) {
         let Some(table) = queue_panel_scroller(&self.right_panel.queue.list)
@@ -1680,10 +1694,16 @@ fn render_panel(
                 let maximum = (adjustment.upper() - adjustment.page_size()).max(adjustment.lower());
                 adjustment.set_value(value.clamp(adjustment.lower(), maximum));
             }
-            if let Some(shell) = weak_shell.upgrade()
-                && shell.reveal_queue_current(&scroller, fullscreen, opening.get())
-            {
-                opening.set(false);
+            if let Some(shell) = weak_shell.upgrade() {
+                if shell.reveal_queue_current(&scroller, fullscreen, opening.get()) {
+                    opening.set(false);
+                    if !fullscreen { shell.right_panel.queue_scroll_top.set(None); }
+                } else if !fullscreen && scroller.is_mapped() && scroller.vadjustment().page_size() > 0.0
+                    && let Some(top) = shell.right_panel.queue_scroll_top.take()
+                    && let Some(queue) = shell.selected_queue()
+                {
+                    hold_queue_view_top(&scroller, &queue.rows.borrow(), top);
+                }
             }
         });
         panel.append(&owner);

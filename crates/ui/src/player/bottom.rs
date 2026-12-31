@@ -3741,6 +3741,7 @@ impl crate::player::PlayerUi {
         }
         let weak = Rc::downgrade(self);
         let forget = move |popover: &gtk::Popover| {
+            if popover.has_css_class("freequency-dock-dialog-suspended") { return; }
             if let Some(player) = weak.upgrade() {
                 player.forget_dock_aux(popover, right);
             }

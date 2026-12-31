@@ -841,6 +841,9 @@ impl Shell {
             app_active && !hidden_sidebar,
         );
         let right_visibility_changed = previous_right_visible != right_visible;
+        if previous_right_visible && !right_visible {
+            self.player_ui.capture_library_queue_scroll();
+        }
         set_widget_visible(&self.player_ui.right_panel.right_panel_slot, right_visible);
         set_widget_visible(&self.player_ui.right_panel.root, right_visible);
         self.chrome.panel_controls.sync(
@@ -861,6 +864,7 @@ impl Shell {
         set_widget_visible(&self.player_ui.views.player_controls.root, app_active);
 
         if right_visibility_changed {
+            self.player_ui.schedule_library_queue_sync();
             self.player_ui.update_right_panel_button();
             self.player_ui.sync_visualizer_state();
             let lyrics_shell = Rc::clone(self);

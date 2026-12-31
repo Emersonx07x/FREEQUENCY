@@ -9290,3 +9290,9 @@ msgstr "Rascunho do equalizador não encontrado"
 
 msgid "Save or discard equalizer drafts before removing output assignment"
 msgstr "Salve ou descarte os rascunhos do equalizador antes de remover a atribuição da saída"
+
+msgid "Show above playback bar"
+msgstr "Mostrar acima da barra de reprodução"
+
+msgid "Pin queue to right sidebar"
+msgstr "Fixar fila na barra lateral direita"

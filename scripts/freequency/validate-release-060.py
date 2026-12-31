@@ -1473,13 +1473,13 @@ for token in (
 ):
     assert token in bottom, token
 for token in (
-    "pinned && !floating",
+    "pinned && !floating && opened",
     "settings.queue_visible = sidebar_queue_visible(",
     "panel.modules[SidebarPanel::Queue.index()].set_child(gtk::Widget::NONE)",
     "host.append(&panel.queue.root)",
     "floating.host.remove(&panel.queue.root)",
     "panel.modules[SidebarPanel::Queue.index()].set_child(Some(&panel.queue.root))",
-    "player.set_sidebar_queue_visible(pin.is_active())",
+    "player.set_sidebar_queue_visible(!pinned)",
     "shell.set_right_sidebar_visible(true)",
     "popover.connect_closed(restore.clone())",
     "popover.connect_unmap(restore)",
@@ -1492,7 +1492,15 @@ for token in (
 assert right_panel.count("QueuePanel::new(true)") == 1
 assert "queue_visible: true" in read("crates/rufin-core/src/settings/right_panel.rs")
 assert pt[(None, "Show in right sidebar")][1]
-print("PASS: library queue button, borrowed sidebar panel, temporary pin suppression, explicit pin action, close/unmap recovery and existing fullscreen/default preference (source checks only).")
+for token in ("enum QueuePresentation", "queue_open: Cell<Option<bool>>",
+              "queue_presentation(open, pinned, sidebar)", "queue_pin.connect_clicked",
+              "self.close_library_queue_for_sync()", "self.schedule_library_queue_sync();",
+              "let open = floating || sidebar;", "player.right_panel.queue_open.set(Some(false));"):
+    assert token in right_panel, token
+assert "self.player_ui.schedule_library_queue_sync();" in read("crates/ui/src/shell/shell/layout.rs")
+assert "fn capture_library_queue_scroll(" in read("crates/ui/src/player/queue.rs")
+assert pt[(None, "Show above playback bar")][1]
+print("PASS: library queue visibility and preferred destination independent, single borrowed queue, explicit reversible pin, sidebar fallback, scroll recovery, close/unmap and existing fullscreen/default preference (source checks only).")
 
 # Pending options belong to the existing generation/cancellation lifecycle;
 # the displayed View remains authoritative for selection and playback.
