@@ -62,6 +62,7 @@ pub struct RightPanelWidgets {
     lyrics_more: gtk::MenuButton,
     lyrics_overflow: gtk::Box,
     collapse_button: gtk::Button,
+    sidebar_settings: gtk::MenuButton,
     artist_tile: crate::widgets::artwork::ArtworkTile,
     lyrics_layer: gtk::Overlay,
     artist_background: gtk::Picture,
@@ -224,7 +225,17 @@ pub(crate) fn build_right_panel(
         chat_entry,
         chat_send,
     );
+    // One settings action follows the first visible module, just like collapse.
+    let sidebar_settings = gtk::MenuButton::builder()
+        .icon_name("rufin-preferences-system-symbolic")
+        .tooltip_text(tr("Settings"))
+        .has_frame(false)
+        .halign(gtk::Align::End)
+        .css_classes(["freequency-header-icon"])
+        .build();
+    sidebar_settings.update_property(&[gtk::accessible::Property::Label(&tr("Settings"))]);
     // Fallback for a visible right sidebar with no enabled modules yet.
+    root.append(&sidebar_settings);
     root.append(collapse_button);
     right_panel_slot.set_child(Some(&root));
     RightPanelWidgets {
@@ -244,6 +255,7 @@ pub(crate) fn build_right_panel(
         lyrics_more,
         lyrics_overflow,
         collapse_button: collapse_button.clone(),
+        sidebar_settings,
         artist_tile,
         lyrics_layer,
         artist_background,
@@ -318,13 +330,18 @@ impl RightPanelWidgets {
             Some(SidebarPanel::Visualizer) => &self.visualizer_controls,
             None => &self.root,
         };
-        if self.collapse_button.parent().as_ref() == Some(host.upcast_ref()) {
+        if self.collapse_button.parent().as_ref() == Some(host.upcast_ref())
+            && self.sidebar_settings.parent().as_ref() == Some(host.upcast_ref())
+        {
             return;
         }
-        if let Some(previous) = self.collapse_button.parent().and_downcast::<gtk::Box>() {
-            previous.remove(&self.collapse_button);
+        self.sidebar_settings.popdown();
+        for button in [self.sidebar_settings.upcast_ref::<gtk::Widget>(), self.collapse_button.upcast_ref()] {
+            if let Some(previous) = button.parent().and_downcast::<gtk::Box>() {
+                previous.remove(button);
+            }
+            host.append(button);
         }
-        host.append(&self.collapse_button);
     }
 
     fn rebuild(
@@ -1069,6 +1086,7 @@ fn connect_artist_photo_menu(player: &Rc<crate::player::PlayerUi>) {
 
 pub fn connect_sidebar_controls(shell: &Rc<crate::player::PlayerUi>) {
     connect_artist_photo_menu(shell);
+    super::playback_settings::configure_right_sidebar_settings(&shell.right_panel.sidebar_settings, shell);
     let weak = Rc::downgrade(shell);
     shell.right_panel.queue_pin.connect_clicked(move |_| {
         let Some(player) = weak.upgrade() else { return };

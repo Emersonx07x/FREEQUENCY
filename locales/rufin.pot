@@ -8842,3 +8842,7 @@ msgstr ""
 
 msgid "Applying audio output…"
 msgstr ""
+
+#: crates/ui/src/preferences/preferences/general.rs
+msgid "Transitions, playback speed and pitch"
+msgstr ""

@@ -9332,3 +9332,6 @@ msgstr "Não há outras faixas para limpar"
 
 msgid "Applying audio output…"
 msgstr "Aplicando saída de áudio…"
+
+msgid "Transitions, playback speed and pitch"
+msgstr "Transições, velocidade e tom da reprodução"

@@ -38,7 +38,6 @@ pub fn configure_playback_settings_popover(
                 &shell,
                 &on_equalizer,
                 panels,
-                false,
             )));
         }
     });
@@ -73,40 +72,15 @@ pub(super) fn install_speed_context(button: &gtk::Button, window: &Rc<crate::she
     }));
 }
 
-/// Keep the complete existing quick-settings surface reachable while its
-/// individual groups move into their destination panels.
-pub(super) fn install_quick_settings_context(button: &gtk::MenuButton, window: &Rc<crate::shell::shell::Shell>) {
-    let weak = Rc::downgrade(window);
-    let active = Rc::new(glib::WeakRef::<gtk::Popover>::new());
-    crate::widgets::interactions::install_control_context_menu(button, Rc::new(move |target, _| {
-        let Some(window) = weak.upgrade() else { return };
-        if let Some(existing) = active.upgrade() {
-            existing.popdown();
-            return;
-        }
-        let popup = playback_settings_popover(&window, &Rc::new(Cell::new(false)), true, true);
-        popup.set_parent(target);
-        popup.set_position(gtk::PositionType::Top);
-        popup.connect_closed(|popup| { if popup.parent().is_some() { popup.unparent(); } });
-        active.set(Some(&popup));
-        popup.popup();
-    }));
-}
-
 fn playback_settings_popover(
     window: &Rc<crate::shell::shell::Shell>,
     on_equalizer: &Rc<Cell<bool>>,
     panels: bool,
-    tabbed: bool,
 ) -> gtk::Popover {
     let shell = &window.player_ui;
     let settings = window.settings.current.borrow().clone();
     let playback = settings.playback;
     let local_output = window.products.playback.playback_output().is_local();
-    // Keep the existing settings groups available through the fallback
-    // settings button; the timer has its own permanent editor.
-    let extras = panels && tabbed;
-
     let resource = "player/playback_settings.ui";
     let builder = crate::ui_resource::builder(resource);
     crate::objects!(builder, resource, {
@@ -125,7 +99,6 @@ fn playback_settings_popover(
         bit_perfect_settings: gtk::Label,
         pages: gtk::Stack,
         settings_page: gtk::ScrolledWindow,
-        settings_content: gtk::Box,
         equalizer: adw::ActionRow,
         equalizer_state: gtk::Label,
         equalizer_page: gtk::Box,
@@ -137,24 +110,6 @@ fn playback_settings_popover(
     // The popover stays inside the window, above its button: each page scrolls in the height
     // between the button and the window's top, whatever room the compositor has outside it.
     let settings_scroller = settings_page.clone();
-    if extras {
-        popover.set_has_arrow(false);
-    }
-    let interface_group = if extras {
-        let audio_group = adw::PreferencesGroup::new();
-        // Move the original rows, retaining their device and EQ callbacks.
-        settings_group.remove(&audio_output);
-        settings_group.remove(&bit_perfect);
-        settings_group.remove(&equalizer);
-        audio_group.add(&audio_output);
-        audio_group.add(&bit_perfect);
-        audio_group.add(&equalizer);
-        let interface_group = adw::PreferencesGroup::new();
-        install_quick_settings_tabs(&settings_content, &settings_group, &audio_group, &interface_group);
-        interface_group
-    } else {
-        settings_group.clone()
-    };
     let header_height = equalizer_page.spacing();
     let stack = pages.clone();
     let fit = Rc::new(move |popover: &gtk::Popover| {
@@ -166,9 +121,7 @@ fn playback_settings_popover(
         };
         let natural = |widget: &gtk::Widget| widget.measure(gtk::Orientation::Vertical, -1).1;
         let frame = natural(popover.upcast_ref()) - natural(stack.upcast_ref());
-        let (anchored, anchor) = popover.pointing_to();
-        let top = bounds.y() as i32 + if extras && anchored { anchor.y() } else { 0 };
-        let room = (top - frame - if extras { 40 } else { 0 }).max(1);
+        let room = (bounds.y() as i32 - frame).max(1);
         let limit = |scroller: &gtk::ScrolledWindow, height: i32| {
             if scroller.max_content_height() != height {
                 scroller.set_max_content_height(height);
@@ -181,13 +134,6 @@ fn playback_settings_popover(
     });
     let on_show = fit.clone();
     popover.connect_show(move |popover| on_show(popover));
-    if extras {
-        // The dock's coalesced allocation pass owns both anchor and viewport
-        // updates; never create a second resize timer for this menu.
-        popover.connect_notify_local(Some("pointing-to"), move |popover, _| {
-            if popover.is_visible() { fit(popover); }
-        });
-    }
     let owner = window.products.playback.clone();
     let show_state = move |label: &gtk::Label| {
         let view = owner.equalizer_view(String::new());
@@ -212,9 +158,7 @@ fn playback_settings_popover(
             equalizer_host.append(&crate::player::equalizer::EqualizerSurface::new(&window).root);
         }
         stack.set_visible_child(&page);
-        if !extras {
-            remembered.set(true);
-        }
+        remembered.set(true);
     };
     if on_equalizer.get() {
         open_equalizer();
@@ -275,25 +219,10 @@ fn playback_settings_popover(
         row.set_sensitive(local_output);
         settings_group.add(&row);
     }
-    let (playback_rate, cancel_rate_draft) =
-        playback_rate_row_with_draft(shell, playback.playback_rate, PLAYBACK_SETTINGS_SCALE_WIDTH);
+    let playback_rate = playback_rate_row(shell, playback.playback_rate, PLAYBACK_SETTINGS_SCALE_WIDTH);
     settings_group.add(&playback_rate);
     let preserve_pitch = preserve_pitch_row(shell, playback.preserve_pitch);
     settings_group.add(&preserve_pitch);
-    if extras {
-        let reset = gtk::Button::with_label(&tr("Reset to defaults"));
-        reset.set_halign(gtk::Align::End);
-        reset.add_css_class("flat");
-        settings_group.set_title(&tr("Playback"));
-        settings_group.set_header_suffix(Some(&reset));
-        let player = Rc::downgrade(shell);
-        crate::widgets::settings::connect_confirmed_reset(&reset, None, move || {
-            if let Some(player) = player.upgrade() {
-                cancel_rate_draft();
-                player.update_playback_settings(reset_quick_playback);
-            }
-        });
-    }
     // Casting or a bit-perfect output leaves speed and pitch off and says why; the equalizer
     // applies to a receiver too.
     let processing = [
@@ -327,6 +256,21 @@ fn playback_settings_popover(
     if !panels {
         return popover;
     }
+    bind_interface_rows(window, &settings_group, [queue, lyrics, visualizer, combine, video], false);
+    popover
+}
+
+/// Sidebar and the narrow/fullscreen fallback share the same setting actions.
+fn bind_interface_rows(
+    window: &Rc<crate::shell::shell::Shell>,
+    interface_group: &adw::PreferencesGroup,
+    [queue, lyrics, visualizer, combine, video]: [adw::SwitchRow; 5],
+    include_artist_motion: bool,
+) {
+    let shell = &window.player_ui;
+    let settings = window.settings.current.borrow().clone();
+    let playback = settings.playback.clone();
+    let local_output = window.products.playback.playback_output().is_local();
     let following_interface = Rc::new(Cell::new(false));
     queue.set_active(settings.right_panel.queue_visible);
     let queue_shell = Rc::downgrade(shell);
@@ -339,24 +283,27 @@ fn playback_settings_popover(
     interface_group.add(&queue);
 
     lyrics.set_active(settings.lyrics_panel_visible);
-    let lyrics_shell = Rc::clone(shell);
+    let lyrics_shell = Rc::downgrade(shell);
     let following = Rc::clone(&following_interface);
     lyrics.connect_active_notify(move |row| {
         if following.get() { return; }
-        lyrics_shell.show_media_panels(
-            row.is_active(),
-            lyrics_shell.right_panel.visualizer_visible.get(),
-        );
+        if let Some(lyrics_shell) = lyrics_shell.upgrade() {
+            lyrics_shell.show_media_panels(
+                row.is_active(),
+                lyrics_shell.right_panel.visualizer_visible.get(),
+            );
+        }
     });
     interface_group.add(&lyrics);
     visualizer.set_active(settings.visualizer_panel_visible);
     visualizer.set_sensitive(local_output);
-    let visualizer_shell = Rc::clone(shell);
+    let visualizer_shell = Rc::downgrade(shell);
     let following = Rc::clone(&following_interface);
     visualizer.connect_active_notify(move |row| {
         if following.get() { return; }
-        visualizer_shell
-            .show_media_panels(visualizer_shell.lyrics.panel_visible.get(), row.is_active());
+        if let Some(visualizer_shell) = visualizer_shell.upgrade() {
+            visualizer_shell.show_media_panels(visualizer_shell.lyrics.panel_visible.get(), row.is_active());
+        }
     });
     interface_group.add(&visualizer);
     combine.set_active(settings.right_panel.combined);
@@ -392,13 +339,13 @@ fn playback_settings_popover(
         player.sync_picture();
     });
     interface_group.add(&video);
-    if extras {
+    if include_artist_motion {
         let artist_motion = crate::preferences::preferences::artist_motion_row(window);
         interface_group.add(&artist_motion);
         let reset = gtk::Button::with_label(&tr("Reset to defaults"));
         reset.set_halign(gtk::Align::End);
         reset.add_css_class("flat");
-        interface_group.set_title(&tr("Interface"));
+        interface_group.set_title(&tr("Right sidebar"));
         interface_group.set_header_suffix(Some(&reset));
         let weak = Rc::downgrade(shell);
         crate::widgets::settings::connect_confirmed_reset(&reset, None, move || {
@@ -409,7 +356,11 @@ fn playback_settings_popover(
     }
     let rows = [&queue, &lyrics, &visualizer, &combine, &video]
         .map(|row| row.downgrade());
-    window.settings.refresh_while_mapped(&popover, move |settings| {
+    let weak_window = Rc::downgrade(window);
+    window.settings.refresh_while_mapped(interface_group, move |settings| {
+        if let (Some(window), Some(visualizer)) = (weak_window.upgrade(), rows[2].upgrade()) {
+            visualizer.set_sensitive(window.products.playback.playback_output().is_local());
+        }
         let values = [
             settings.right_panel.queue_visible,
             settings.lyrics_panel_visible,
@@ -428,32 +379,57 @@ fn playback_settings_popover(
         }
         following_interface.set(false);
     });
-    popover
 }
 
-/// One settings surface, three views of its existing rows. Non-dock popovers
-/// keep the original flat layout; no second device selector or EQ engine.
-fn install_quick_settings_tabs(
-    content: &gtk::Box,
-    playback: &adw::PreferencesGroup,
-    audio: &adw::PreferencesGroup,
-    interface: &adw::PreferencesGroup,
+/// An independent settings surface for the right sidebar, never a second
+/// player or an alternate owner of the queue and media preferences.
+pub(super) fn configure_right_sidebar_settings(
+    button: &gtk::MenuButton,
+    player: &Rc<PlayerUi>,
 ) {
-    content.remove(playback);
-    let tabs = gtk::Stack::builder().vhomogeneous(false).build();
-    tabs.add_titled(playback, Some("playback"), &tr("Playback"));
-    tabs.add_titled(audio, Some("audio"), &tr("Audio"));
-    tabs.add_titled(interface, Some("interface"), &tr("Interface"));
-    let switcher = gtk::StackSwitcher::new();
-    switcher.set_stack(Some(&tabs));
-    switcher.set_halign(gtk::Align::Center);
-    content.append(&switcher);
-    content.append(&tabs);
+    let weak = Rc::downgrade(player);
+    button.set_create_popup_func(move |button| {
+        let Some(player) = weak.upgrade() else { return };
+        let Some(window) = player.shell() else { return };
+        let resource = "player/playback_settings.ui";
+        let builder = crate::ui_resource::builder(resource);
+        crate::objects!(builder, resource, {
+            queue: adw::SwitchRow,
+            lyrics: adw::SwitchRow,
+            visualizer: adw::SwitchRow,
+            combine: adw::SwitchRow,
+            video: adw::SwitchRow,
+        });
+        let group = adw::PreferencesGroup::new();
+        bind_interface_rows(&window, &group, [queue, lyrics, visualizer, combine, video], true);
+        let scroller = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .propagate_natural_height(true)
+            .max_content_height((window.chrome.window.height() - 96).max(1))
+            .child(&group)
+            .build();
+        let popover = gtk::Popover::builder().position(gtk::PositionType::Bottom)
+            .child(&scroller).build();
+        // The button follows the first visible module. Fit from its actual
+        // anchor, not from the height of the module that formerly hosted it.
+        let weak = button.downgrade();
+        popover.connect_show(move |popover| {
+            let Some(button) = weak.upgrade() else { return };
+            let Some(root) = button.root() else { return };
+            let Some(bounds) = button.compute_bounds(&root) else { return };
+            let above = bounds.y() as i32;
+            let below = root.height() - (bounds.y() + bounds.height()) as i32;
+            popover.set_position(if below >= above { gtk::PositionType::Bottom } else { gtk::PositionType::Top });
+            scroller.set_max_content_height((above.max(below) - 24).max(1));
+        });
+        button.set_popover(Some(&popover));
+    });
 }
 
 /// Only the five visible playback preferences, never the selected output,
 /// bit-perfect setup, normalization, volume, presets or video settings.
-fn reset_quick_playback(settings: &mut playback::PlaybackSettings) {
+pub(crate) fn reset_quick_playback(settings: &mut playback::PlaybackSettings) {
     let defaults = playback::PlaybackSettings::default();
     settings.transition_mode = defaults.transition_mode;
     settings.crossfade_seconds = defaults.crossfade_seconds;
@@ -462,7 +438,7 @@ fn reset_quick_playback(settings: &mut playback::PlaybackSettings) {
     settings.preserve_pitch = defaults.preserve_pitch;
 }
 
-/// Restore only the preferences exposed by the Interface tab, through the
+/// Restore only the preferences now exposed by the right sidebar gear, through the
 /// existing panel actions. Leave widths, panel order, photos and playlists alone.
 fn reset_quick_interface(player: &Rc<PlayerUi>) {
     let Some(window) = player.shell() else { return };
@@ -744,7 +720,7 @@ pub fn playback_rate_row(
     playback_rate_row_with_draft(shell, initial_rate, scale_width).0
 }
 
-fn playback_rate_row_with_draft(
+pub(crate) fn playback_rate_row_with_draft(
     shell: &Rc<PlayerUi>,
     initial_rate: f64,
     scale_width: i32,

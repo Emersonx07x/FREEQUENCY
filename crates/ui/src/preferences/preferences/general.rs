@@ -6,7 +6,7 @@ pub const STREAM_QUALITY_TITLE: &str = localization::msgid("Stream quality");
 use crate::player::equalizer::EqualizerSurface;
 use crate::player::outputs::audio_output_dropdown;
 use crate::player::playback_settings::{
-    playback_rate_row, preserve_pitch_row, transition_rows, volume_scale_from_index,
+    playback_rate_row_with_draft, preserve_pitch_row, reset_quick_playback, transition_rows, volume_scale_from_index,
     volume_scale_index,
 };
 use crate::widgets::forms::{controlled_selection_row, selection_row};
@@ -79,11 +79,29 @@ pub fn playback_page(shell: &Rc<Shell>) -> gtk::Box {
         transition_group.add(&row);
     }
 
-    let speed_row = playback_rate_row(&shell.player_ui, settings.playback_rate, 220);
+    let (speed_row, cancel_rate_draft) = playback_rate_row_with_draft(&shell.player_ui, settings.playback_rate, 220);
     speed_group.add(&speed_row);
 
     let pitch_row = preserve_pitch_row(&shell.player_ui, settings.preserve_pitch);
     speed_group.add(&pitch_row);
+
+    let reset = gtk::Button::with_label(&tr("Reset to defaults"));
+    reset.set_valign(gtk::Align::Center);
+    reset.add_css_class("flat");
+    let reset_row = adw::ActionRow::builder()
+        .title(tr("Quick settings"))
+        .subtitle(tr("Transitions, playback speed and pitch"))
+        .build();
+    reset_row.add_suffix(&reset);
+    reset_row.set_activatable_widget(Some(&reset));
+    speed_group.add(&reset_row);
+    let player = Rc::downgrade(&shell.player_ui);
+    crate::widgets::settings::connect_confirmed_reset(&reset, None, move || {
+        if let Some(player) = player.upgrade() {
+            cancel_rate_draft();
+            player.update_playback_settings(reset_quick_playback);
+        }
+    });
 
     show_video_row.set_active(settings.show_video);
     video_in_sidebar_row.set_active(settings.video_in_sidebar);

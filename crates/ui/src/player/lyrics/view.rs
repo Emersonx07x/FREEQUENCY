@@ -830,7 +830,7 @@ impl LyricsPane {
         let overflow = overflow.downgrade();
         let more = more.downgrade();
         owner.set_size_callback(move |width, _| {
-            let narrow = width < 320;
+            let narrow = width < 352;
             if tight.replace(narrow) == narrow {
                 return;
             }

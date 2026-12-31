@@ -1432,8 +1432,8 @@ for token in (
     "Some(SidebarPanel::Queue) => &self.queue.tabs_header",
     "Some(SidebarPanel::Visualizer) => &self.visualizer_controls",
     "None => &self.root",
-    "previous.remove(&self.collapse_button)",
-    "host.append(&self.collapse_button)",
+    "previous.remove(button)",
+    "host.append(button)",
     "collapse_header_panel(order)",
     "root.append(collapse_button)",
     "lyrics_overflow.append(&controls[0].1.root)",
@@ -1447,7 +1447,7 @@ for token in (
     "self.root.remove_overlay(&self.top_controls)",
     "self.top_controls.remove(&self.top_spacer)",
     "self.settings_controls.prepend(more)",
-    "let narrow = width < 320",
+    "let narrow = width < 352",
     "overflow.prepend(&edit)",
     "tools.insert_child_after(&edit, Some(&search))",
     "if tight.get() != narrow",
@@ -1776,7 +1776,7 @@ print("PASS: physical audio output remains a dedicated playback control; remote 
 
 # CP02-C5 supersedes the CP22 Extras editor borrowing.
 extras = read("crates/ui/src/player/playback_settings.rs")
-for token in ("install_speed_context(", "install_quick_settings_context(",
+for token in ("install_speed_context(", "configure_right_sidebar_settings(",
               'menu.append_fixed_widget("speed-controls", &group)', "playback_rate_row(",
               "preserve_pitch_row(", "settings_group.add(&playback_rate)"):
     assert token in extras, token
@@ -2106,18 +2106,23 @@ assert "motion_clock_recovers_from_continuously_expired_frames" in motion_animat
 assert "run_filter ui motion_clock_recovers_from_continuously_expired_frames" in test_runner
 print("PASS: CP32-A bounded recovery from continuously expired Artist Motion frames and no duplicate texture presentation; native hover test pending.")
 
-# CP32-B: real tabbed quick settings reuse the same controls and retain
-# non-dock layouts, explicit reset and committed-state signal guards.
+# CP32-B superseded by CP02-C6: scoped destinations retain exact resets and guards.
 quick = read("crates/ui/src/player/playback_settings.rs")
-for name, title in (("playback", "Playback"), ("audio", "Audio"), ("interface", "Interface")):
-    assert f'tabs.add_titled({name}, Some("{name}"), &tr("{title}"))' in quick
-for row in ("audio_output", "bit_perfect", "equalizer"):
-    assert f"settings_group.remove(&{row});" in quick
-    assert f"audio_group.add(&{row});" in quick
+general = read("crates/ui/src/preferences/preferences/general.rs")
+assert "install_quick_settings_context" not in quick and "install_quick_settings_tabs" not in quick
+assert "window.settings.refresh_while_mapped(interface_group" in quick
+assert "configure_right_sidebar_settings(&shell.right_panel.sidebar_settings, shell)" in right_panel
+assert "bind_interface_rows(window, &settings_group" in quick
+assert "bind_interface_rows(&window, &group" in quick
+assert "bind_bit_perfect_row(shell, &content, &bit_perfect, &switch)" in quad_outputs
+assert "present_bit_perfect_settings(&shell)" in quad_outputs
+assert "player.volume_popover_box.upcast_ref()" in bottom
+assert "bottom_player_settings_in_volume(layout)" in bottom
+assert "freequency_dock_settings_fallback_is_limited_to_rows_without_actions" in bottom
 for row in ("queue", "lyrics", "visualizer", "combine", "video", "artist_motion"):
     assert f"interface_group.add(&{row});" in quick
 assert "preferences::preferences::artist_motion_row(window)" in quick
-assert "cancel_rate_draft();" in quick and "player.update_playback_settings(reset_quick_playback);" in quick
+assert "cancel_rate_draft();" in general and "player.update_playback_settings(reset_quick_playback);" in general
 reset = quick.split("fn reset_quick_playback(", 1)[1].split("fn reset_quick_interface(", 1)[0]
 for field in ("transition_mode", "crossfade_seconds", "skip_silence_between_tracks", "playback_rate", "preserve_pitch"):
     assert f"settings.{field} = defaults.{field};" in reset
@@ -2130,7 +2135,7 @@ assert "apply_rate_draft(settings, base, rate);" in quick
 assert "run_filter ui freequency_quick_settings_" in test_runner
 assert pt[(None, "Interface")][1] == ["Interface"]
 assert pt[(None, "Quick settings")][1] == ["Configurações rápidas"]
-print("PASS: CP32-B three quick settings tabs, shared controls, scoped confirmed reset and guarded committed-state refresh; native checks pending.")
+print("PASS: CP02-C6 scoped playback, right sidebar and output settings; shared confirmed resets and guarded committed-state refresh; native checks pending.")
 
 # CP32-C: persist preferences, never an armed timer; one existing timer service.
 timer_core = read("crates/rufin-core/src/playback/sleep_timer.rs")

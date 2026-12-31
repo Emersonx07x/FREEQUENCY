@@ -1599,6 +1599,11 @@ pub fn bottom_player_action_count(actions: BottomPlayerActions) -> i32 {
     }
 }
 
+/// Layouts without the action row retain access through their volume popup.
+fn bottom_player_settings_in_volume(layout: BottomPlayerLayout) -> bool {
+    matches!(layout, BottomPlayerLayout::Compact | BottomPlayerLayout::Strip)
+}
+
 pub fn bottom_player_action_min_width(actions: BottomPlayerActions) -> i32 {
     let visible_action_count = bottom_player_action_count(actions);
     BOTTOM_PLAYER_VOLUME_GROUP_MIN_WIDTH
@@ -4010,6 +4015,10 @@ impl crate::player::PlayerUi {
                 transport_buttons
             } else if controls {
                 player.progress_row.upcast_ref()
+            } else if (button == sleep || button == settings)
+                && bottom_player_settings_in_volume(layout)
+            {
+                player.volume_popover_box.upcast_ref()
             } else if button == dj
                 || button == mix
                 || button == volume && layout == BottomPlayerLayout::Strip
@@ -4024,8 +4033,13 @@ impl crate::player::PlayerUi {
             if button.parent().as_ref() == Some(host) {
                 continue;
             }
+            if button == sleep { player.sleep_timer.button().popdown(); }
+            if button == settings { player.settings_button.popdown(); }
             remove_from_parent(button);
-            let size = if identity && button == favorite {
+            let size = if host == player.volume_popover_box.upcast_ref::<gtk::Widget>() {
+                player.volume_popover_box.append(button);
+                -1
+            } else if identity && button == favorite {
                 player.identity_actions.append(button);
                 BOTTOM_PLAYER_TITLE_MENU_BUTTON_SIZE + 2
             } else if host == transport_buttons {
@@ -4319,6 +4333,15 @@ impl crate::player::PlayerUi {
 #[cfg(test)]
 mod tests {
     use playback::{PlaybackOutput, RemoteOutput, RemoteOutputProtocol};
+
+    #[test]
+    fn freequency_dock_settings_fallback_is_limited_to_rows_without_actions() {
+        use super::BottomPlayerLayout::*;
+        assert!(super::bottom_player_settings_in_volume(Compact));
+        assert!(super::bottom_player_settings_in_volume(Strip));
+        assert!(!super::bottom_player_settings_in_volume(Desktop));
+        assert!(!super::bottom_player_settings_in_volume(Controls));
+    }
 
     #[test]
     fn freequency_dock_seek_presentation_preserves_time_width_and_positions() {
@@ -5872,9 +5895,6 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
     }
     crate::player::playback_settings::install_speed_context(
         &shell.player_ui.views.player_controls.play_button, shell,
-    );
-    crate::player::playback_settings::install_quick_settings_context(
-        &shell.player_ui.views.player_controls.volume_button, shell,
     );
     crate::player::playback_settings::configure_playback_settings_popover(
         &shell.player_ui.views.player_controls.settings_button,

@@ -455,6 +455,19 @@ impl LocalOutputPicker {
         title.set_hexpand(true);
         title.add_css_class("heading");
         header.append(&title);
+        let settings = gtk::Button::builder().icon_name("rufin-preferences-system-symbolic").build();
+        settings.add_css_class("flat");
+        settings.set_tooltip_text(Some(&tr("Bit-perfect settings")));
+        settings.update_property(&[gtk::accessible::Property::Label(&tr("Bit-perfect settings"))]);
+        let weak_shell = Rc::downgrade(shell);
+        let weak_popover = popover.downgrade();
+        settings.connect_clicked(move |_| {
+            if let Some(popover) = weak_popover.upgrade() { popover.popdown(); }
+            if let Some(shell) = weak_shell.upgrade() {
+                crate::preferences::preferences::present_bit_perfect_settings(&shell);
+            }
+        });
+        header.append(&settings);
         let close = gtk::Button::builder().icon_name("rufin-window-close-symbolic").build();
         close.add_css_class("flat");
         close.set_tooltip_text(Some(&tr("Close")));
@@ -466,6 +479,32 @@ impl LocalOutputPicker {
         header.append(&close);
         content.append(&header);
         content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+
+        // The selected device's bit-perfect state follows the same owner as
+        // the general playback settings. No additional output selector.
+        let processing = adw::PreferencesGroup::new();
+        let bit_perfect = adw::ActionRow::builder()
+            .title(tr("Bit-perfect playback"))
+            .use_markup(false)
+            .visible(false)
+            .build();
+        let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
+        switch.update_property(&[gtk::accessible::Property::Label(&tr("Bit-perfect playback"))]);
+        // Keep the existing warning about exclusive access available before toggling.
+        switch.set_tooltip_text(Some(&rufin_core::settings::presentation::bit_perfect_tip()));
+        bit_perfect.add_suffix(&switch);
+        bit_perfect.set_activatable_widget(Some(&switch));
+        processing.add(&bit_perfect);
+        content.append(&processing);
+        bind_bit_perfect_row(shell, &content, &bit_perfect, &switch);
+        let weak = Rc::downgrade(&shell.player_ui);
+        bit_perfect.connect_visible_notify(move |_| {
+            if let Some(player) = weak.upgrade() { player.sync_dock_instrument_anchors(); }
+        });
+        let weak = Rc::downgrade(&shell.player_ui);
+        bit_perfect.connect_notify_local(Some("subtitle"), move |_, _| {
+            if let Some(player) = weak.upgrade() { player.sync_dock_instrument_anchors(); }
+        });
 
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::None);
@@ -598,7 +637,10 @@ pub(super) fn fit_local_output_popover(popover: &gtk::Popover, total: i32) {
         (content, None)
     };
     let budget = (total - frame).max(1);
-    let header = content.first_child().map_or(0, |widget| widget.measure(gtk::Orientation::Vertical, -1).1);
+    let header = std::iter::successors(content.first_child(), gtk::Widget::next_sibling)
+        .filter(|widget| widget.is_visible() && !widget.is::<gtk::ScrolledWindow>())
+        .map(|widget| widget.measure(gtk::Orientation::Vertical, -1).1 + content.spacing())
+        .sum();
     if let Some(list) = content.last_child().and_downcast::<gtk::ScrolledWindow>() {
         let cap = local_output_list_cap(budget, header);
         if list.max_content_height() != cap { list.set_max_content_height(cap); }
@@ -621,6 +663,9 @@ pub(super) fn fit_legacy_local_output(player: &crate::player::PlayerUi) {
         if width > 0 {
             let width = (width - 32).clamp(1, 300);
             if content.width_request() != width { content.set_width_request(width); }
+            if let Some(inner) = content.downcast_ref::<gtk::ScrolledWindow>().and_then(|scroll| scroll.child()) {
+                if inner.width_request() != width { inner.set_width_request(width); }
+            }
         }
     }
     let rect = gtk::gdk::Rectangle::new(anchor.width() / 2, -super::dock_layout::GAP, 1, 1);
@@ -662,13 +707,20 @@ pub(crate) fn present_local_output_popover(anchor: &gtk::Button, shell: &Rc<Shel
     popover.set_parent(anchor);
     let (picker, content) = LocalOutputPicker::new(shell, &popover);
     player.controls.local_output_picker.replace(Some(picker));
+    let host = if quad {
+        crate::player::PlayerUi::dock_aux_host(&content)
+    } else {
+        gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vscrollbar_policy(gtk::PolicyType::Automatic)
+            .child(&content)
+            .build()
+    };
+    host.set_propagate_natural_height(true);
+    popover.set_child(Some(&host));
     if quad {
-        let host = crate::player::PlayerUi::dock_aux_host(&content);
-        host.set_propagate_natural_height(true);
-        popover.set_child(Some(&host));
         player.register_dock_aux(&popover, true);
     } else {
-        popover.set_child(Some(&content));
         fit_legacy_local_output(player);
     }
 
