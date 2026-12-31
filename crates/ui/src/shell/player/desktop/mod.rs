@@ -200,6 +200,7 @@ impl Shell {
             return;
         }
         info!(reason, "stopping Rufin");
+        self.player_ui.dismiss_player_value_previews();
         // Stop accepting new commands before the last queue/settings save.
         #[cfg(target_os = "windows")]
         drop(self.local_commands.replace(None));

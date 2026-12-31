@@ -241,6 +241,7 @@ impl DockDensity {
 pub struct PlayerControls {
     pub root: AllocationOwner,
     pub width: Cell<i32>,
+    pub(crate) height: Cell<i32>,
     /// Logical start/end reservations computed from the current shell panes.
     pub(crate) library_insets: Cell<(i32, i32)>,
     /// Width of the core after both sidebar and floating dock reservations.
@@ -342,6 +343,7 @@ pub struct PlayerControls {
     pub volume_button_icon: gtk::Image,
     pub volume_popover_box: gtk::Box,
     pub volume: gtk::Scale,
+    volume_preview: gtk::Popover,
     pub sleep_timer: Rc<crate::player::sleep_timer::SleepTimerControl>,
     pub settings_button: gtk::MenuButton,
     pub quick_equalizer_button: gtk::MenuButton,
@@ -411,6 +413,7 @@ pub struct PlayerActionControls {
     pub volume_button_icon: gtk::Image,
     pub volume_popover_box: gtk::Box,
     pub volume: gtk::Scale,
+    volume_preview: gtk::Popover,
     pub sleep_timer: Rc<crate::player::sleep_timer::SleepTimerControl>,
     pub settings_button: gtk::MenuButton,
     pub quick_equalizer_button: gtk::MenuButton,
@@ -752,6 +755,7 @@ pub fn build_bottom_player(
         volume_button_icon,
         volume_popover_box,
         volume,
+        volume_preview,
         sleep_timer,
         settings_button,
         quick_equalizer_button,
@@ -894,6 +898,7 @@ pub fn build_bottom_player(
     PlayerControls {
         root: allocation_root,
         width: Cell::new(0),
+        height: Cell::new(0),
         library_insets: Cell::new((0, 0)),
         dock_width: Cell::new(0),
         dock_density: Cell::new(None),
@@ -985,6 +990,7 @@ pub fn build_bottom_player(
         volume_button_icon,
         volume_popover_box,
         volume,
+        volume_preview,
         sleep_timer,
         settings_button,
         quick_equalizer_button,
@@ -1293,7 +1299,11 @@ fn connect_seek_hover(player: &Rc<crate::player::PlayerUi>) {
         hover.time.clone(),
         move |widget, x, y| {
             let player = weak_player.upgrade()?;
-            if player.views.player_controls.live_stream.get() { return None; }
+            if player.views.player_controls.live_stream.get()
+                || !super::widget_can_render(widget)
+            {
+                return None;
+            }
             let stack = widget.downcast_ref::<gtk::Stack>()?;
             let scale = weak_scale.upgrade()?;
             let child = stack.visible_child().filter(|child| child.is_sensitive())?;
@@ -1507,18 +1517,24 @@ pub fn build_player_action_controls(
             weak_volume.upgrade(),
             weak_slot.upgrade(),
             preview.upgrade(),
-        ) && volume.is_sensitive()
-        {
-            if slot.contains(x, y)
-                && let Some(point) =
-                    slot.compute_point(&volume, &gtk::graphene::Point::new(x as f32, y as f32))
+        ) {
+            if !volume.is_sensitive() || !super::widget_can_render(&volume)
+                || !slot.contains(x, y)
             {
-                volume.set_fill_level(scale_value_at(
-                    &volume,
-                    f64::from(point.x()),
-                    f64::from(point.y()),
-                ));
+                preview.popdown();
+                return;
             }
+            let Some(point) =
+                slot.compute_point(&volume, &gtk::graphene::Point::new(x as f32, y as f32))
+            else {
+                preview.popdown();
+                return;
+            };
+            volume.set_fill_level(scale_value_at(
+                &volume,
+                f64::from(point.x()),
+                f64::from(point.y()),
+            ));
             point_volume_preview(&volume, &preview);
             if !preview.is_visible() {
                 preview.popup();
@@ -1545,7 +1561,8 @@ pub fn build_player_action_controls(
             if let Some(preview) = preview.upgrade() { preview.popdown(); }
         }
     });
-    volume.connect_destroy(move |_| volume_preview.unparent());
+    let preview = volume_preview.clone();
+    volume.connect_destroy(move |_| preview.unparent());
     PlayerActionControls {
         root,
         buttons,
@@ -1561,6 +1578,7 @@ pub fn build_player_action_controls(
         volume_button_icon,
         volume_popover_box,
         volume,
+        volume_preview,
         sleep_timer,
         settings_button,
         quick_equalizer_button,
@@ -2234,6 +2252,15 @@ impl crate::player::PlayerUi {
             self.navigate(Route::Radio);
         } else if let Some(album) = &current.row.track.links.album_media_uri {
             self.navigate(Route::AlbumDetail(album.clone()));
+        }
+    }
+
+    /// Dismiss transient hover bubbles without changing the pending seek or volume.
+    pub(crate) fn dismiss_player_value_previews(&self) {
+        self.dismiss_seek_hover();
+        let preview = &self.views.player_controls.volume_preview;
+        if preview.is_visible() {
+            preview.popdown();
         }
     }
 
@@ -2960,6 +2987,7 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
                 let weak = weak.clone();
                 surface.connect_scale_notify(move |_| {
                     if let Some(shell) = weak.upgrade() {
+                        shell.dismiss_player_value_previews();
                         shell.update_bottom_player();
                     }
                 });
@@ -2978,7 +3006,7 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
                 toplevel.connect_notify_local(Some("state"), move |_, _| {
                     if let Some(player) = weak.upgrade() {
                         if !super::widget_can_render(&player.views.player_controls.progress_stack) {
-                            player.dismiss_seek_hover();
+                            player.dismiss_player_value_previews();
                         }
                         player.sync_visualizer_state();
                         player.sync_dock_instrument_anchors();
@@ -3006,10 +3034,19 @@ pub fn connect_bottom_player_scale(shell: &Rc<crate::player::PlayerUi>) {
         let weak = Rc::downgrade(shell);
         window.connect_unmap(move |_| {
             if let Some(player) = weak.upgrade() {
+                player.dismiss_player_value_previews();
                 player.sync_visualizer_state();
                 if let Some(shell) = player.shell() {
                     shell.artwork.refresh_animation_visibility();
                 }
+            }
+        });
+        let weak = Rc::downgrade(shell);
+        gtk::prelude::GtkWindowExt::connect_is_active_notify(&window, move |window| {
+            if !gtk::prelude::GtkWindowExt::is_active(window)
+                && let Some(player) = weak.upgrade()
+            {
+                player.dismiss_player_value_previews();
             }
         });
         for area in [
@@ -4144,7 +4181,7 @@ impl crate::player::PlayerUi {
         if player.progress_row.parent().as_ref() == Some(host) {
             return;
         }
-        self.dismiss_seek_hover();
+        self.dismiss_player_value_previews();
         if player.progress_row.parent().as_ref() == Some(player.edge.upcast_ref()) {
             player.edge.remove_overlay(&player.progress_row);
         } else {

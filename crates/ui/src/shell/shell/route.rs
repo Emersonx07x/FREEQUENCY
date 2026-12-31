@@ -667,6 +667,11 @@ impl Shell {
             return;
         }
 
+        // The bar persists across routes; its hover surfaces must not.
+        if !mounted_current {
+            self.player_ui.dismiss_player_value_previews();
+        }
+
         // The launch shows its page's shapes from the start; any other page keeps what was
         // shown until its read takes long.
         if self.startup.route_revealed.get() {

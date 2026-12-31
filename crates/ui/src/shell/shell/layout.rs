@@ -1000,6 +1000,10 @@ impl Shell {
         let controls = &self.player_ui.views.player_controls;
         let width_changed = controls.width.replace(width) != width;
         let insets_changed = controls.library_insets.replace(library_insets) != library_insets;
+        let height_changed = controls.height.replace(height) != height;
+        if width_changed || insets_changed || height_changed {
+            self.player_ui.dismiss_player_value_previews();
+        }
         if mini != crate::player::MiniPlayer::Off
             && self.player_ui.mini.get() == crate::player::MiniPlayer::Off
         {
@@ -1515,6 +1519,33 @@ mod tests {
         // Hidden left sidebar must not reserve its overlay's preferred width.
         assert_eq!(library_player_insets(width, 0, 1904), (8, 8));
         assert_eq!(library_player_insets(1, 0, 450), (0, 0));
+    }
+
+    #[test]
+    fn freequency_dock_viewport_excludes_all_nine_sidebar_mode_combinations() {
+        let mut settings = LayoutSettings::default();
+        settings.narrow_enabled = false;
+        for width in [1280, 1920, 3440] {
+            for left in [LeftSidebarMode::Full, LeftSidebarMode::Compact, LeftSidebarMode::Hidden] {
+                for right in [RightSidebarMode::Visible, RightSidebarMode::Compact, RightSidebarMode::Hidden] {
+                    settings.default_profile.left_sidebar = left;
+                    settings.default_profile.right_sidebar = right;
+                    let resolved = resolve_layout(&settings, width);
+                    let (start, end) = library_player_insets(
+                        width, resolved.left_sidebar_width, resolved.main_width,
+                    );
+                    let right_separator = if resolved.right_sidebar_width > 0 {
+                        RIGHT_PANE_SEPARATOR_WIDTH
+                    } else {
+                        0
+                    };
+                    assert_eq!(end, SHELL_GUTTER_WIDTH + resolved.right_sidebar_width + right_separator);
+                    assert_eq!(width - start - end, resolved.main_width);
+                    assert_eq!(settings.default_profile.left_sidebar, left);
+                    assert_eq!(settings.default_profile.right_sidebar, right);
+                }
+            }
+        }
     }
 
     use rufin_core::settings::{LayoutSettings, LeftSidebarMode, RightSidebarMode};

@@ -3129,3 +3129,19 @@ assert "profile.right_sidebar = mode" in right_panel
 for msg in ("Sidebar expanded", "Sidebar collapsed", "Sidebar hidden"):
     assert pt[(None, msg)][1]
 print("PASS: CP03-B real width-reserving right rail, shared existing actions, independent saved modes and mirrored adaptive menu anchors (source checks only).")
+
+# CP03-C: route/window/geometry events dismiss only transient value previews.
+dismiss = bottom.split("pub(crate) fn dismiss_player_value_previews(", 1)[1].split("pub(crate) fn dismiss_seek_hover(", 1)[0]
+assert "self.dismiss_seek_hover();" in dismiss
+assert "volume_preview" in dismiss and "preview.popdown()" in dismiss
+assert "set_seek_preview_seconds" not in dismiss and "set_value(" not in dismiss
+assert "!slot.contains(x, y)" in volume_builder
+assert "!super::widget_can_render(&volume)" in volume_builder
+assert "!super::widget_can_render(widget)" in hover
+assert "width_changed || insets_changed || height_changed" in layout
+assert "self.player_ui.dismiss_player_value_previews();" in layout
+assert "self.player_ui.dismiss_player_value_previews();" in read("crates/ui/src/shell/shell/route.rs")
+assert "self.player_ui.dismiss_player_value_previews();" in desktop
+assert "connect_is_active_notify(&window" in bottom
+assert "freequency_dock_viewport_excludes_all_nine_sidebar_mode_combinations" in layout
+print("PASS: CP03-C transient seek/lyrics/volume preview dismissal and central-pane geometry coverage (source checks only).")
