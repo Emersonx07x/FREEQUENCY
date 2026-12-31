@@ -151,11 +151,13 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
                 FullscreenReturn::Normal(size) => {
                     // Restore logical size only, not absolute desktop coordinates.
                     // GTK/Windows chooses the current monitor and work area.
-                    if cfg!(target_os = "windows")
-                        && !window.is_maximized()
-                        && let Some((width, height)) = size
-                    {
-                        window.set_default_size(width, height);
+                    if cfg!(target_os = "windows") {
+                        if window.is_maximized() {
+                            window.unmaximize();
+                        }
+                        if let Some((width, height)) = size {
+                            window.set_default_size(width, height);
+                        }
                     }
                 }
             }
@@ -164,6 +166,7 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
         });
     });
     let fullscreen_window = shell.chrome.window.downgrade();
+    let toggle_restore = Rc::clone(&restore_maximized);
     fullscreen.connect_activate(move |_, _| {
         let Some(window) = fullscreen_window.upgrade() else {
             return;
@@ -171,13 +174,75 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
         if window.is_fullscreen() {
             window.unfullscreen();
         } else {
-            restore_maximized.borrow_mut().entering(FullscreenReturn::capture(
+            toggle_restore.borrow_mut().entering(FullscreenReturn::capture(
                 window.is_maximized(), window.width(), window.height(),
             ));
             window.fullscreen();
         }
     });
     shell.chrome.window.add_action(&fullscreen);
+
+    #[cfg(target_os = "windows")]
+    {
+        // One window owner: explicit mode selections and F11 share the same
+        // fullscreen restoration state. No player/session reconstruction.
+        let mode = gio::SimpleAction::new("set-window-mode", Some(glib::VariantTy::STRING));
+        let window = shell.chrome.window.downgrade();
+        mode.connect_activate(move |_, parameter| {
+            let Some(window) = window.upgrade() else { return };
+            let Some(mode) = parameter.and_then(|value| value.get::<String>()) else { return };
+            use super::window_state::WindowDisplayMode as Mode;
+            let Some(mode) = Mode::ALL.into_iter().find(|candidate| candidate.id() == mode) else { return };
+            match mode {
+                Mode::Fullscreen => {
+                    if !window.is_fullscreen() {
+                        let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+                    }
+                }
+                Mode::Normal | Mode::Maximized => {
+                    let maximized = mode == Mode::Maximized;
+                    if window.is_fullscreen() {
+                        restore_maximized.borrow_mut().request_exit_to(maximized);
+                        window.unfullscreen();
+                    } else {
+                        restore_maximized.borrow_mut().cancel();
+                        if maximized { window.maximize(); } else { window.unmaximize(); }
+                    }
+                }
+            }
+        });
+        shell.chrome.window.add_action(&mode);
+
+        let window = shell.chrome.window.downgrade();
+        add_window_action(shell, "window-primary-mode", move || {
+            let Some(window) = window.upgrade() else { return };
+            use super::window_state::WindowDisplayMode as Mode;
+            let current = Mode::current(window.is_fullscreen(), window.is_maximized());
+            if current == Mode::Fullscreen {
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+            } else {
+                let target = if current == Mode::Maximized { Mode::Normal } else { Mode::Maximized };
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.set-window-mode", Some(&target.id().to_variant()));
+            }
+        });
+
+        // Bubble only: an active menu, dialog or editor gets Escape first.
+        let escape = gtk::EventControllerKey::new();
+        escape.set_propagation_phase(gtk::PropagationPhase::Bubble);
+        let window = shell.chrome.window.downgrade();
+        escape.connect_key_pressed(move |_, key, _, _| {
+            if key == gtk::gdk::Key::Escape
+                && let Some(window) = window.upgrade()
+                && window.is_fullscreen()
+            {
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        shell.chrome.window.add_controller(escape);
+    }
+
 
     add_window_action(shell, "play-pause", {
         let shell = Rc::clone(shell);

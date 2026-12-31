@@ -710,6 +710,10 @@ headerbar.shared-topbar menubutton.topbar-button.source-unreachable image {
   color: var(--error-color);
 }
 
+headerbar.shared-topbar button.freequency-window-close:hover {
+  color: var(--error-color);
+}
+
 headerbar.shared-topbar button.close image {
   margin: 4px;
 }

@@ -9206,3 +9206,27 @@ msgstr "Lendo subpastas"
 
 msgid "No subfolders"
 msgstr "Sem subpastas"
+
+msgid "Minimize window"
+msgstr "Minimizar janela"
+
+msgid "Maximize window"
+msgstr "Maximizar janela"
+
+msgid "Window modes: right click or Shift+F10"
+msgstr "Modos de janela: clique direito ou Shift+F10"
+
+msgid "Normal window"
+msgstr "Janela normal"
+
+msgid "Maximized window"
+msgstr "Maximizada"
+
+msgid "Fullscreen (borderless)"
+msgstr "Tela cheia (sem bordas)"
+
+msgid "Expanded"
+msgstr "Expandido"
+
+msgid "View modes: right click or Shift+F10"
+msgstr "Modos de exibição: clique direito ou Shift+F10"

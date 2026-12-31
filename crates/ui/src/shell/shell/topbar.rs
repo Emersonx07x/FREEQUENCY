@@ -21,6 +21,10 @@ pub(crate) struct Topbar {
     search_shortcut: adw::ShortcutLabel,
     pub menu: gtk::MenuButton,
     fullscreen_toggle: gtk::Button,
+    #[cfg(target_os = "windows")]
+    minimize_window: gtk::Button,
+    #[cfg(target_os = "windows")]
+    close_window: gtk::Button,
     navigation: gtk::Box,
     /// Holds the fullscreen player's own buttons, ahead of the library's.
     player_host: gtk::Box,
@@ -133,6 +137,8 @@ impl Topbar {
             search_shortcut: adw::ShortcutLabel,
             menu: gtk::MenuButton,
             fullscreen_toggle: gtk::Button,
+            minimize_window: gtk::Button,
+            close_window: gtk::Button,
             navigation: gtk::Box,
             player_host: gtk::Box,
             back: gtk::Button,
@@ -147,6 +153,17 @@ impl Topbar {
             casting_host: gtk::Box,
             mini_title: adw::WindowTitle,
         });
+        // Only Windows replaces the native title buttons; other platforms keep
+        // the original fullscreen shortcut and system controls.
+        #[cfg(target_os = "windows")]
+        {
+            header.set_show_title_buttons(false);
+            minimize_window.set_visible(true);
+            close_window.set_visible(true);
+            fullscreen_toggle.set_action_name(None);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = (minimize_window, close_window);
         // The field asks for its usual width and gives way as the header narrows.
         search_host.set_child(None::<&gtk::Widget>);
         search_host.set_child(Some(&crate::widgets::layout::preferred_width_owner(
@@ -219,6 +236,10 @@ impl Topbar {
             search_shortcut,
             menu,
             fullscreen_toggle,
+            #[cfg(target_os = "windows")]
+            minimize_window,
+            #[cfg(target_os = "windows")]
+            close_window,
             navigation,
             player_host,
             back,
@@ -478,6 +499,82 @@ impl Topbar {
         self.search_shortcut.set_visible(!accelerator.is_empty());
     }
 
+    /// Bind before the slow startup path can map the window; minimize and
+    /// close must remain usable even while the library opens.
+    #[cfg(target_os = "windows")]
+    pub fn bind_window_controls(&self, window: &gtk::ApplicationWindow) {
+        let weak = window.downgrade();
+        self.minimize_window.connect_clicked(move |_| {
+            if let Some(window) = weak.upgrade() { window.minimize(); }
+        });
+        let weak = window.downgrade();
+        self.close_window.connect_clicked(move |_| {
+            // Keep the existing close-request / Clean Shutdown owner.
+            if let Some(window) = weak.upgrade() { window.close(); }
+        });
+        let weak = window.downgrade();
+        self.fullscreen_toggle.connect_clicked(move |_| {
+            let Some(window) = weak.upgrade() else { return };
+            if window.lookup_action("window-primary-mode").is_some() {
+                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.window-primary-mode", None);
+            } else if window.is_maximized() {
+                window.unmaximize();
+            } else {
+                window.maximize();
+            }
+        });
+        let update = |window: &gtk::ApplicationWindow, button: &gtk::Button| {
+            let (icon, action) = if window.is_fullscreen() {
+                ("rufin-view-restore-symbolic", localization::msgid("Exit Fullscreen"))
+            } else if window.is_maximized() {
+                ("window-restore-symbolic", localization::msgid("Restore window"))
+            } else {
+                ("window-maximize-symbolic", localization::msgid("Maximize window"))
+            };
+            button.set_icon_name(icon);
+            let label = localization::tr(action);
+            let hint = localization::tr("Window modes: right click or Shift+F10");
+            button.set_tooltip_text(Some(&format!("{label}\n{hint}")));
+            button.update_property(&[gtk::accessible::Property::Label(&label), gtk::accessible::Property::Description(&hint)]);
+        };
+        update(window, &self.fullscreen_toggle);
+        for property in ["fullscreened", "maximized"] {
+            let button = self.fullscreen_toggle.downgrade();
+            window.connect_notify_local(Some(property), move |window, _| {
+                if let Some(button) = button.upgrade() { update(window, &button); }
+            });
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    fn bind_window_context_menu(&self, shell: &Rc<Shell>) {
+        use crate::widgets::interactions::{ContextMenuSurface, install_control_context_menu};
+        let weak = Rc::downgrade(shell);
+        install_control_context_menu(&self.fullscreen_toggle, Rc::new(move |target, _| {
+            let Some(shell) = weak.upgrade() else { return };
+            let window = &shell.chrome.window;
+            use super::window_state::WindowDisplayMode as Mode;
+            let current = Mode::current(window.is_fullscreen(), window.is_maximized());
+            let menu = ContextMenuSurface::new(target, "window-modes", None);
+            for mode in Mode::ALL {
+                let label = match mode {
+                    Mode::Normal => localization::tr("Normal window"),
+                    Mode::Maximized => localization::tr("Maximized window"),
+                    Mode::Fullscreen => localization::tr("Fullscreen (borderless)"),
+                };
+                let id = mode.id();
+                let selected = mode == current;
+                let window = window.downgrade();
+                menu.append_fixed_choice(&label, selected, move || {
+                    if let Some(window) = window.upgrade() {
+                        let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.set-window-mode", Some(&id.to_variant()));
+                    }
+                });
+            }
+            menu.popup();
+        }));
+    }
+
     pub fn bind(&self, shell: &Rc<Shell>) {
         self.command_center
             .replace(Some(super::command_center::CommandCenter::new(
@@ -487,23 +584,28 @@ impl Topbar {
                 &self.search_label,
             )));
         super::navigation::install_primary_menu(&self.menu, shell);
-        let update_fullscreen = |window: &gtk::ApplicationWindow, button: &gtk::Button| {
-            let (icon, text) = if window.is_fullscreen() {
-                ("rufin-view-restore-symbolic", "Exit Fullscreen")
-            } else {
-                ("rufin-view-fullscreen-symbolic", "Enter Fullscreen")
+        #[cfg(target_os = "windows")]
+        self.bind_window_context_menu(shell);
+        #[cfg(not(target_os = "windows"))]
+        {
+            let update_fullscreen = |window: &gtk::ApplicationWindow, button: &gtk::Button| {
+                let (icon, text) = if window.is_fullscreen() {
+                    ("rufin-view-restore-symbolic", "Exit Fullscreen")
+                } else {
+                    ("rufin-view-fullscreen-symbolic", "Enter Fullscreen")
+                };
+                button.set_icon_name(icon);
+                crate::widgets::localization::bind_widget_tooltip(button, text);
+                crate::widgets::localization::bind_widget_accessible_label(button, text);
             };
-            button.set_icon_name(icon);
-            crate::widgets::localization::bind_widget_tooltip(button, text);
-            crate::widgets::localization::bind_widget_accessible_label(button, text);
-        };
-        update_fullscreen(&shell.chrome.window, &self.fullscreen_toggle);
-        let button = self.fullscreen_toggle.downgrade();
-        shell.chrome.window.connect_notify_local(Some("fullscreened"), move |window, _| {
-            if let Some(button) = button.upgrade() {
-                update_fullscreen(window, &button);
-            }
-        });
+            update_fullscreen(&shell.chrome.window, &self.fullscreen_toggle);
+            let button = self.fullscreen_toggle.downgrade();
+            shell.chrome.window.connect_notify_local(Some("fullscreened"), move |window, _| {
+                if let Some(button) = button.upgrade() {
+                    update_fullscreen(window, &button);
+                }
+            });
+        }
         crate::preferences::preferences::controller::bind_popover(&shell, &self.controller);
         let offer = crate::preferences::preferences::rooms::bind_popover(shell, &self.rooms);
         self.room_offer.replace(Some(Box::new(offer)));

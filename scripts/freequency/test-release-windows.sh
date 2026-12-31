@@ -73,6 +73,7 @@ run_filter rufin-core freequency_window_behavior_
 run_filter ui freequency_tray_window_click_
 run_filter ui freequency_window_restore_
 run_filter ui freequency_window_fullscreen_
+run_filter ui freequency_control_context_menu_
 run_filter desktop-integration native_tray_menu_maps_every_command
 run_filter desktop-integration freequency_tray_playback_
 run_filter desktop-integration freequency_tray_panel_

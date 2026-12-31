@@ -2820,3 +2820,47 @@ assert ".freequency-desktop-dock button.freequency-dock-toggle {" in css
 assert ".freequency-local-output-button.active-toggle" in css
 assert "local-output-selected" not in read("crates/ui/src/player/outputs.rs")
 print("PASS: CP02-A independent local instrument memory, explicit compact reopening, constant requested dock height and open-output highlighting; Windows interaction pending.")
+
+# CP01-C2: unified window access and first standalone contextual controls.
+import xml.etree.ElementTree as ET
+topbar_xml = ET.fromstring(read("crates/ui/resources/shell/topbar.ui"))
+window_buttons = ["minimize_window", "fullscreen_toggle", "close_window"]
+groups = [
+    [child.find("object").get("id") for child in box.findall("child") if child.find("object") is not None]
+    for box in topbar_xml.iter("object") if box.get("class") == "GtkBox"
+]
+assert window_buttons in groups
+topbar_code = read("crates/ui/src/shell/shell/topbar.rs")
+assert "header.set_show_title_buttons(false);" in topbar_code
+assert "fullscreen_toggle.set_action_name(None);" in topbar_code
+assert "window.close();" in topbar_code and "window.minimize();" in topbar_code
+assert "Mode::ALL" in topbar_code and "menu.append_fixed_choice" in topbar_code
+assert '("fullscreen", "borderless")' not in window_state
+assert 'pub(super) const ALL: [Self; 3]' in window_state
+assert "freequency_window_fullscreen_three_nonredundant_display_modes" in window_state
+assert 'Some(glib::VariantTy::STRING)' in window_actions
+assert 'Mode::current(window.is_fullscreen(), window.is_maximized())' in window_actions
+assert 'window.unfullscreen();' in window_actions
+assert 'restore_maximized.borrow_mut().request_exit_to(maximized)' in window_actions
+assert 'escape.set_propagation_phase(gtk::PropagationPhase::Bubble);' in window_actions
+assert 'gtk::gdk::Key::Escape' in window_actions
+assert 'topbar.bind_window_controls(&window);' in read("crates/ui/src/shell/shell/build.rs")
+assert 'install_control_context_menu(&self.fullscreen_toggle' in topbar_code
+controls_context = read("crates/ui/src/widgets/interactions.rs")
+assert "install_context_menu_openers(target, Rc::clone(&open));" in controls_context
+assert "control_context_menu_key(key, state)" in controls_context
+assert "run_filter ui freequency_control_context_menu_" in read("scripts/freequency/test-release-windows.sh")
+instrument_context = bottom.split("// Shared secondary interaction:", 1)[1].split("for (equalizer, button) in [", 2)[1]
+assert "player.update_dock_mode(equalizer, |_| mode);" in instrument_context
+assert "DockInstrumentMode::Expanded" in instrument_context and "DockInstrumentMode::Closed" in instrument_context
+assert "set_eq" not in instrument_context and "apply_user_volume" not in instrument_context
+for msg, translated in {
+    "Normal window": "Janela normal",
+    "Maximized window": "Maximizada",
+    "Fullscreen (borderless)": "Tela cheia (sem bordas)",
+    "Minimize window": "Minimizar janela",
+    "Maximize window": "Maximizar janela",
+    "Expanded": "Expandido",
+}.items():
+    assert pt[(None, msg)][1] == [translated]
+print("PASS: Windows three-control topbar, native three-mode selection, shared contextual keyboard access and independent instrument view selection; native/visual validation pending.")

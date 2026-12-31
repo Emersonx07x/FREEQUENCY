@@ -8716,3 +8716,27 @@ msgstr ""
 
 msgid "No subfolders"
 msgstr ""
+
+msgid "Minimize window"
+msgstr ""
+
+msgid "Maximize window"
+msgstr ""
+
+msgid "Window modes: right click or Shift+F10"
+msgstr ""
+
+msgid "Normal window"
+msgstr ""
+
+msgid "Maximized window"
+msgstr ""
+
+msgid "Fullscreen (borderless)"
+msgstr ""
+
+msgid "Expanded"
+msgstr ""
+
+msgid "View modes: right click or Shift+F10"
+msgstr ""

@@ -3366,7 +3366,12 @@ impl crate::player::PlayerUi {
             (&controls.dock_eq_button, ShortcutAction::ToggleDockEqualizer),
             (&controls.dock_monitor_button, ShortcutAction::ToggleDockMonitor),
         ] {
-            button.set_tooltip_text(Some(&shortcut_tooltip(input, action)));
+            let mut tooltip = shortcut_tooltip(input, action);
+            if matches!(action, ShortcutAction::ToggleDockEqualizer | ShortcutAction::ToggleDockMonitor) {
+                tooltip.push_str("\n");
+                tooltip.push_str(&tr("View modes: right click or Shift+F10"));
+            }
+            button.set_tooltip_text(Some(&tooltip));
         }
     }
 
@@ -5171,6 +5176,38 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
                 player.toggle_dock_panel(equalizer);
             }
         });
+    }
+    // Shared secondary interaction: direct view selection changes only the
+    // existing local presentation memory, never an EQ preset or DSP power.
+    for (equalizer, button) in [
+        (false, &controls.dock_monitor_button),
+        (true, &controls.dock_eq_button),
+    ] {
+        let weak = Rc::downgrade(&shell.player_ui);
+        crate::widgets::interactions::install_control_context_menu(button, Rc::new(move |target, _| {
+            use crate::widgets::interactions::ContextMenuSurface;
+            let Some(player) = weak.upgrade() else { return };
+            if !player.quad_dock_active() { return; }
+            let Some(shell) = player.shell() else { return };
+            let memory = shell.settings.current.borrow().layout.dock_instruments;
+            let current = if equalizer { memory.equalizer } else { memory.monitor };
+            let menu = ContextMenuSurface::new(target, "dock-instrument-mode", None);
+            for (mode, label) in [
+                (DockInstrumentMode::Closed, tr("Close")),
+                (DockInstrumentMode::Compact, tr("Compact")),
+                (DockInstrumentMode::Expanded, tr("Expanded")),
+            ] {
+                let weak = Rc::downgrade(&player);
+                menu.append_fixed_choice(&label, current == mode, move || {
+                    if let Some(player) = weak.upgrade()
+                        && player.quad_dock_active()
+                    {
+                        player.update_dock_mode(equalizer, |_| mode);
+                    }
+                });
+            }
+            menu.popup();
+        }));
     }
     for (equalizer, button) in [
         (false, &controls.dock_monitor_expand),

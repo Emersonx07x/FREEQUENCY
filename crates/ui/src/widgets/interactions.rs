@@ -1132,6 +1132,35 @@ pub fn install_context_menu_openers(target: &impl IsA<gtk::Widget>, open: Contex
     target.add_controller(press);
 }
 
+fn control_context_menu_key(key: gtk::gdk::Key, state: gtk::gdk::ModifierType) -> bool {
+    let forbidden = gtk::gdk::ModifierType::CONTROL_MASK
+        | gtk::gdk::ModifierType::ALT_MASK
+        | gtk::gdk::ModifierType::SUPER_MASK;
+    !state.intersects(forbidden)
+        && (key == gtk::gdk::Key::Menu
+            || (key == gtk::gdk::Key::F10 && state.contains(gtk::gdk::ModifierType::SHIFT_MASK)))
+}
+
+/// Secondary actions of a standalone control, not a whole draggable row or
+/// scale. Reuse the shared pointer menu opener and give focused controls a
+/// keyboard equivalent without changing existing row-menu behavior.
+pub fn install_control_context_menu(target: &impl IsA<gtk::Widget>, open: ContextMenuOpen) {
+    install_context_menu_openers(target, Rc::clone(&open));
+    let target = target.as_ref();
+    let weak = target.downgrade();
+    let keys = gtk::EventControllerKey::new();
+    keys.connect_key_pressed(move |_, key, _, state| {
+        if control_context_menu_key(key, state)
+            && let Some(target) = weak.upgrade()
+        {
+            open(&target, None);
+            return glib::Propagation::Stop;
+        }
+        glib::Propagation::Proceed
+    });
+    target.add_controller(keys);
+}
+
 pub fn add_widget_click(target: &gtk::Widget, callback: impl Fn() + 'static) {
     let click = gtk::GestureClick::new();
     click.set_button(1);
@@ -1147,6 +1176,18 @@ pub fn add_widget_click(target: &gtk::Widget, callback: impl Fn() + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_control_context_menu_keyboard_respects_other_shortcuts() {
+        use gtk::gdk::{Key, ModifierType as Mod};
+        assert!(control_context_menu_key(Key::Menu, Mod::empty()));
+        assert!(control_context_menu_key(Key::F10, Mod::SHIFT_MASK));
+        assert!(!control_context_menu_key(Key::F10, Mod::empty()));
+        assert!(!control_context_menu_key(Key::F10, Mod::SHIFT_MASK | Mod::CONTROL_MASK));
+        assert!(!control_context_menu_key(Key::Menu, Mod::ALT_MASK));
+        assert!(!control_context_menu_key(Key::Escape, Mod::empty()));
+        assert!(!control_context_menu_key(Key::Return, Mod::SHIFT_MASK));
+    }
 
     #[test]
     fn native_menu_actions_store_their_icon() {

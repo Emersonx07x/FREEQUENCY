@@ -109,6 +109,9 @@ pub async fn build(
         &topbar.header,
     );
 
+    #[cfg(target_os = "windows")]
+    topbar.bind_window_controls(&window);
+
     // Request the initial state before either startup presentation path maps the window.
     // Maximized is not fullscreen; the taskbar and normal window controls remain available.
     if settings.freequency_start_maximized {
