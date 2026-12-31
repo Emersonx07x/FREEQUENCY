@@ -1734,7 +1734,7 @@ for token in (
     'widget.has_css_class("freequency-panel-resize-handle")',
     'widget.has_css_class("freequency-panel-toggle")',
     "gesture.set_state(gtk::EventSequenceState::Denied)",
-    "fn prepare_dock_extras(",
+    "fn align_dock_timer(",
 ):
     assert token in bottom, token
 assert "self.register_dock_aux(&popover, false)" in right_panel
@@ -1749,7 +1749,7 @@ for token in (
     "popover.set_autohide(!quad)",
 ):
     assert token in quad_outputs, token
-assert "player.prepare_dock_extras();" in read("crates/ui/src/player/playback_settings.rs")
+assert "player.align_dock_timer(popup);" in bottom
 assert "run_filter ui freequency_dock_" in test_runner
 print("PASS: shared two-column budget, borrowed queue and output hosts, scoped nonmodal dismissal, sidebar layout exemptions and settings coexistence hooks; native GTK/Rust pending.")
 
@@ -1774,29 +1774,28 @@ assert "local_output_button.connect_clicked" in meter_bar
 assert "present_local_output_popover(button, &app)" in meter_bar
 print("PASS: physical audio output remains a dedicated playback control; remote casting and integrations remain in Connect.")
 
-# Checkpoint 22: a single timer editor is borrowed by the desktop Extras page.
+# CP02-C5 supersedes the CP22 Extras editor borrowing.
 extras = read("crates/ui/src/player/playback_settings.rs")
-for token in ("panels && shell.dock_extras_active()", "install_dock_extras(",
-              "player.prepare_dock_extras();", "player.align_dock_extras(popover);",
-              "control.lend_editor(&host)", "control.restore_from_extras(&host)",
-              "popover.connect_closed", "popover.connect_unmap",
-              'row(&tr("Sleep timer")', 'row(&tr("Quick settings")'):
+for token in ("install_speed_context(", "install_quick_settings_context(",
+              'menu.append_fixed_widget("speed-controls", &group)', "playback_rate_row(",
+              "preserve_pitch_row(", "settings_group.add(&playback_rate)"):
     assert token in extras, token
-for token in ("player.sleep_timer.set_active_indicator_only(extras)",
-              'set_icon_name("rufin-more-symbolic")', "fn align_dock_extras",
-              "bounds.x() + bounds.width() / 2.0", "self.visible_dock_extras()"):
+for token in ("player.settings_button.set_visible(!(dock && desktop))",
+              "fn align_dock_timer", "self.visible_dock_timer()",
+              "player.align_dock_timer(popup);"):
     assert token in meter_bar, token
-for token in ("self.popover.set_child(None::<&gtk::Widget>)", "host.append(&self.editor)",
-              "fn restore_from_extras", "self.dismiss_editor()",
-              "timer_indicator_visible", "freequency_sleep_timer_indicator_"):
+for token in ("self.popover.popdown()", "popover.set_child(Some(&scroller))",
+              "scroller.set_max_content_height(height)", "self.label.set_visible(wide)",
+              'self.button.add_css_class("sleep-timer-active")'):
     assert token in timer, token
+for obsolete in ("lend_editor", "restore_from_extras", "active_indicator_only"):
+    assert obsolete not in timer and obsolete not in extras
+assert "install_dock_extras" not in extras
 assert meter_bar.count("SleepTimerControl::new(") == 1
 assert "SleepTimerControl::new(" not in extras
-assert "timer_scroller" in extras and "set_max_content_height" in extras
 assert ET.fromstring(read("crates/ui/resources/player/playback_settings.ui")).find(
     ".//object[@id='settings_content']") is not None
-print("PASS: dock Extras landing page, allocation-based center anchor, shared timer editor and active-only moon; native GTK verification pending.")
-
+print("PASS: CP02-C5 independent moon, one bounded timer editor, speed context and preserved quick settings access; native GTK verification pending.")
 
 # BUG-050-002: avoid cold preview work during ordinary cell binding and
 # repeated input reads, without deduplicating committed data refreshes.
@@ -3081,9 +3080,9 @@ assert "freequency-player-value-preview" in css
 assert 'preview.measure(gtk::Orientation::Horizontal, -1)' in hover
 assert 'dock != preview.has_css_class("freequency-player-value-preview")' in hover
 assert "if !preview.is_visible() { preview.popup(); }" in scale
-assert "self.align_dock_popup_at(popover, None, 0);" in bottom
+assert "self.align_dock_popup_at(popover, Some(right), 0);" in bottom
 assert 'popover.notify("pointing-to");' in bottom
-assert 'popover.connect_notify_local(Some("pointing-to")' in extras
-assert "scroller.max_content_height() != height" in extras
+assert 'popover.connect_notify_local(Some("pointing-to")' in timer
+assert "scroller.max_content_height() != height" in timer
 assert "fn freequency_dock_volume_preview_is_centered_and_percent_is_bounded()" in bottom
-print("PASS: CP02-C4 centered percentage, fixed width and dismissal; moving lyric/seek bubble, shared dock anchor and live Extras viewport fitting (source checks only).")
+print("PASS: CP02-C4 centered percentage, fixed width and dismissal; moving lyric/seek bubble, shared dock anchor and live timer viewport fitting (source checks only).")

@@ -38,25 +38,74 @@ pub fn configure_playback_settings_popover(
                 &shell,
                 &on_equalizer,
                 panels,
+                false,
             )));
         }
     });
+}
+
+/// Transport secondary action. No change to primary play/pause or DSP.
+pub(super) fn install_speed_context(button: &gtk::Button, window: &Rc<crate::shell::shell::Shell>) {
+    let weak = Rc::downgrade(window);
+    crate::widgets::interactions::install_control_context_menu(button, Rc::new(move |target, _| {
+        let Some(window) = weak.upgrade() else { return };
+        let playback = window.settings.current.borrow().playback.clone();
+        let group = adw::PreferencesGroup::new();
+        let rate = playback_rate_row(&window.player_ui, playback.playback_rate, PLAYBACK_SETTINGS_SCALE_WIDTH);
+        let pitch = preserve_pitch_row(&window.player_ui, playback.preserve_pitch);
+        group.add(&rate);
+        group.add(&pitch);
+        let menu = crate::widgets::interactions::ContextMenuSurface::new(target, "playback-speed", None);
+        let local_output = window.products.playback.playback_output().is_local();
+        let (group_ref, rate_ref, pitch_ref) = (group.downgrade(), rate.downgrade(), pitch.downgrade());
+        window.settings.refresh_while_mapped(menu.popover(), move |settings| {
+            let off = if local_output {
+                rufin_core::settings::playback_rows(settings.playback.clone()).processing_off
+            } else {
+                Some(tr("Audio processing is unavailable while casting"))
+            };
+            if let Some(group) = group_ref.upgrade() { group.set_description(off.as_deref()); }
+            if let Some(rate) = rate_ref.upgrade() { rate.set_sensitive(off.is_none()); }
+            if let Some(pitch) = pitch_ref.upgrade() { pitch.set_sensitive(off.is_none()); }
+        });
+        menu.append_fixed_widget("speed-controls", &group);
+        menu.popup();
+    }));
+}
+
+/// Keep the complete existing quick-settings surface reachable while its
+/// individual groups move into their destination panels.
+pub(super) fn install_quick_settings_context(button: &gtk::MenuButton, window: &Rc<crate::shell::shell::Shell>) {
+    let weak = Rc::downgrade(window);
+    let active = Rc::new(glib::WeakRef::<gtk::Popover>::new());
+    crate::widgets::interactions::install_control_context_menu(button, Rc::new(move |target, _| {
+        let Some(window) = weak.upgrade() else { return };
+        if let Some(existing) = active.upgrade() {
+            existing.popdown();
+            return;
+        }
+        let popup = playback_settings_popover(&window, &Rc::new(Cell::new(false)), true, true);
+        popup.set_parent(target);
+        popup.set_position(gtk::PositionType::Top);
+        popup.connect_closed(|popup| { if popup.parent().is_some() { popup.unparent(); } });
+        active.set(Some(&popup));
+        popup.popup();
+    }));
 }
 
 fn playback_settings_popover(
     window: &Rc<crate::shell::shell::Shell>,
     on_equalizer: &Rc<Cell<bool>>,
     panels: bool,
+    tabbed: bool,
 ) -> gtk::Popover {
     let shell = &window.player_ui;
     let settings = window.settings.current.borrow().clone();
     let playback = settings.playback;
     let local_output = window.products.playback.playback_output().is_local();
-    let extras = panels && shell.dock_extras_active();
-    if extras {
-        // The desktop menu starts at Extras on every opening.
-        on_equalizer.set(false);
-    }
+    // Keep the existing settings groups available through the fallback
+    // settings button; the timer has its own permanent editor.
+    let extras = panels && tabbed;
 
     let resource = "player/playback_settings.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -106,18 +155,6 @@ fn playback_settings_popover(
     } else {
         settings_group.clone()
     };
-    let timer_scroller = extras.then(|| install_dock_extras(
-        shell, &popover, &pages, &settings_page, &settings_content,
-    ));
-    if panels {
-        let weak = Rc::downgrade(shell);
-        popover.connect_show(move |popover| {
-            if let Some(player) = weak.upgrade() {
-                player.prepare_dock_extras();
-                player.align_dock_extras(popover);
-            }
-        });
-    }
     let header_height = equalizer_page.spacing();
     let stack = pages.clone();
     let fit = Rc::new(move |popover: &gtk::Popover| {
@@ -138,10 +175,6 @@ fn playback_settings_popover(
             }
         };
         limit(&settings_scroller, room);
-        if let Some(timer) = timer_scroller.as_ref() {
-            // Leave room for the back button and the page margin.
-            limit(timer, (room - 48).max(1));
-        }
         limit(&equalizer_scroller,
             (room - natural(equalizer_header.upcast_ref()) - header_height).max(1),
         );
@@ -462,94 +495,7 @@ fn reset_quick_interface(player: &Rc<PlayerUi>) {
     }
 }
 
-/// Add a real Extras landing page to the existing settings surface, and
-/// borrow the single timer editor only while its subpage is in use.
-fn install_dock_extras(
-    player: &Rc<PlayerUi>,
-    popover: &gtk::Popover,
-    pages: &gtk::Stack,
-    settings_page: &gtk::ScrolledWindow,
-    settings_content: &gtk::Box,
-) -> gtk::ScrolledWindow {
-    let home = gtk::ListBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .css_classes(["boxed-list"])
-        .build();
-    let row = |title: &str, icon: &str| {
-        let row = adw::ActionRow::builder().title(title).activatable(true).build();
-        row.add_prefix(&gtk::Image::from_icon_name(icon));
-        row.add_suffix(&gtk::Image::from_icon_name("rufin-go-next-symbolic"));
-        home.append(&row);
-        row
-    };
-    let timer_row = row(&tr("Sleep timer"), "rufin-sleep-timer-symbolic");
-    let settings_row = row(&tr("Quick settings"), "rufin-mixer-sliders-symbolic");
-    pages.add_child(&home);
 
-    let back_button = || {
-        let button = gtk::Button::with_label(&tr("Back"));
-        button.add_css_class("flat");
-        button.set_halign(gtk::Align::Start);
-        button
-    };
-    let settings_back = back_button();
-    settings_content.prepend(&settings_back);
-
-    let timer_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
-    timer_page.add_css_class("playback-settings-page");
-    let timer_back = back_button();
-    timer_page.append(&timer_back);
-    let timer_host = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    let timer_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .vscrollbar_policy(gtk::PolicyType::Automatic)
-        .propagate_natural_height(true)
-        .child(&timer_host)
-        .build();
-    timer_page.append(&timer_scroll);
-    pages.add_child(&timer_page);
-
-    let timer = &player.views.player_controls.sleep_timer;
-    let (stack, page, host, control) = (
-        pages.downgrade(), timer_page.downgrade(), timer_host.downgrade(), Rc::downgrade(timer),
-    );
-    timer_row.connect_activated(move |_| {
-        if let (Some(stack), Some(page), Some(host), Some(control)) =
-            (stack.upgrade(), page.upgrade(), host.upgrade(), control.upgrade())
-        {
-            control.lend_editor(&host);
-            stack.set_visible_child(&page);
-        }
-    });
-    let (stack, page) = (pages.downgrade(), settings_page.downgrade());
-    settings_row.connect_activated(move |_| {
-        if let (Some(stack), Some(page)) = (stack.upgrade(), page.upgrade()) {
-            stack.set_visible_child(&page);
-        }
-    });
-
-    let (stack, landing, host, control) = (
-        pages.downgrade(), home.downgrade(), timer_host.downgrade(), Rc::downgrade(timer),
-    );
-    let restore = move || {
-        if let (Some(host), Some(control)) = (host.upgrade(), control.upgrade()) {
-            control.restore_from_extras(&host);
-        }
-        if let (Some(stack), Some(landing)) = (stack.upgrade(), landing.upgrade()) {
-            stack.set_visible_child(&landing);
-        }
-    };
-    let back = restore.clone();
-    timer_back.connect_clicked(move |_| back());
-    let back = restore.clone();
-    settings_back.connect_clicked(move |_| back());
-    let closed = restore.clone();
-    popover.connect_closed(move |_| closed());
-    // Also restore when the old layout disappears or the popup is replaced.
-    popover.connect_unmap(move |_| restore());
-    pages.set_visible_child(&home);
-    timer_scroll
-}
 
 const TRANSITION_MODES: [PlaybackTransitionMode; 3] = [
     PlaybackTransitionMode::Off,
