@@ -9269,3 +9269,24 @@ msgstr "A saída do equalizador mudou"
 
 msgid "Equalizer changed; reopen Save preset"
 msgstr "O equalizador mudou; abra Salvar predefinição novamente"
+
+msgid "Equalizer drafts"
+msgstr "Rascunhos do EQ"
+
+msgid "No saved drafts"
+msgstr "Nenhum rascunho salvo"
+
+msgid "Discard draft?"
+msgstr "Descartar rascunho?"
+
+msgid "Remove only this archived equalizer draft."
+msgstr "Remove apenas este rascunho arquivado do equalizador."
+
+msgid "Equalizer draft limit reached"
+msgstr "Limite de rascunhos do equalizador atingido"
+
+msgid "Equalizer draft not found"
+msgstr "Rascunho do equalizador não encontrado"
+
+msgid "Save or discard equalizer drafts before removing output assignment"
+msgstr "Salve ou descarte os rascunhos do equalizador antes de remover a atribuição da saída"

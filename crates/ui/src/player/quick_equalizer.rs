@@ -319,7 +319,7 @@ fn popover(
         Some(quick_header)
     } else { None };
     let home = if dock.is_some() { "settings" } else { "quick" };
-    let shortcut_scroll = if let Some((editor, _)) = dock {
+    let (shortcut_scroll, draft_scroll) = if let Some((editor, _)) = dock {
         let settings = gtk::Box::new(gtk::Orientation::Vertical, 6);
         settings.set_width_request(300);
         for (label, manage) in [("Advanced", false), ("Manage presets", true)] {
@@ -336,11 +336,20 @@ fn popover(
             if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("shortcuts"); }
         });
         settings.append(&shortcuts);
+        let drafts = gtk::Button::with_label(&tr("Equalizer drafts"));
+        drafts.add_css_class("flat");
+        let weak_stack = stack.downgrade();
+        drafts.connect_clicked(move |_| {
+            if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("drafts"); }
+        });
+        settings.append(&drafts);
         stack.add_named(&settings, Some("settings"));
+        let (draft_page, draft_scroll) = editor.draft_preferences_page(&stack);
+        stack.add_named(&draft_page, Some("drafts"));
         let (page, scroll) = editor.shortcut_preferences_page(&stack);
         stack.add_named(&page, Some("shortcuts"));
-        Some(scroll)
-    } else { None };
+        (Some(scroll), Some(draft_scroll))
+    } else { (None, None) };
 
     let advanced_page = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
@@ -408,7 +417,7 @@ fn popover(
         }
         let header_height = weak_header.upgrade().map_or(0, |h| h.measure(height, -1).1 + 6);
         advanced.set_max_content_height((room - header_height).max(1));
-        if let Some(scroll) = shortcut_scroll.as_ref() {
+        for scroll in [shortcut_scroll.as_ref(), draft_scroll.as_ref()].into_iter().flatten() {
             scroll.set_max_content_height((room - 76).max(1));
         }
     });
@@ -973,6 +982,97 @@ impl QuickEditor {
 
     // The submenu replaces the gear menu in its stack, rather than opening
     // a separately positioned dialog. Reuse the desktop editor and settings.
+    fn draft_preferences_page(self: &Rc<Self>, stack: &gtk::Stack) -> (gtk::Box, gtk::ScrolledWindow) {
+        let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let back = gtk::Button::from_icon_name("rufin-go-previous-symbolic");
+        back.add_css_class("flat");
+        back.set_tooltip_text(Some(&tr("Back")));
+        back.update_property(&[gtk::accessible::Property::Label(&tr("Back"))]);
+        let weak_stack = stack.downgrade();
+        back.connect_clicked(move |_| {
+            if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("settings"); }
+        });
+        header.append(&back);
+        let title = gtk::Label::new(Some(&tr("Equalizer drafts")));
+        title.add_css_class("heading");
+        title.set_hexpand(true);
+        header.append(&title);
+        page.append(&header);
+        let list = gtk::ListBox::new();
+        list.add_css_class("boxed-list");
+        list.set_selection_mode(gtk::SelectionMode::None);
+        let scroll = scroller(300);
+        scroll.set_child(Some(&list));
+        page.append(&scroll);
+        let weak = Rc::downgrade(self);
+        let weak_stack = stack.downgrade();
+        list.connect_map(move |list| {
+            let (Some(editor), Some(stack)) = (weak.upgrade(), weak_stack.upgrade()) else { return };
+            while let Some(child) = list.first_child() { list.remove(&child); }
+            let Some(output) = editor.edit_output(false) else { return };
+            let drafts = editor.owner.equalizer_drafts(output.clone());
+            if drafts.is_empty() {
+                list.append(&gtk::Label::new(Some(&tr("No saved drafts"))));
+                return;
+            }
+            for (index, item) in drafts.into_iter().enumerate().rev() {
+                let name = format!("{} · {}", index + 1, preset_label(&item));
+                let row = adw::ActionRow::builder().title(&name).use_markup(false).build();
+                let restore = gtk::Button::with_label(&tr("Restore"));
+                restore.add_css_class("flat");
+                let weak = Rc::downgrade(&editor);
+                let captured_output = output.clone();
+                let id = item.id.clone();
+                let weak_stack = stack.downgrade();
+                restore.connect_clicked(move |_| {
+                    let Some(editor) = weak.upgrade() else { return };
+                    if editor.edit_output(false).as_deref() != Some(captured_output.as_str()) { return; }
+                    editor.commit_pending();
+                    let owner = editor.owner.clone();
+                    let output = captured_output.clone();
+                    let id = id.clone();
+                    if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("settings"); }
+                    editor.run_preset_operation(async move { owner.manage_equalizer_draft(output, id, true).await });
+                });
+                row.add_suffix(&restore);
+                let discard = gtk::Button::with_label(&tr("Discard"));
+                discard.add_css_class("flat");
+                let weak = Rc::downgrade(&editor);
+                let captured_output = output.clone();
+                let id = item.id;
+                let weak_stack = stack.downgrade();
+                discard.connect_clicked(move |button| {
+                    let Some(editor) = weak.upgrade() else { return };
+                    if editor.edit_output(false).as_deref() != Some(captured_output.as_str()) { return; }
+                    let dialog = adw::AlertDialog::builder().heading(tr("Discard draft?"))
+                        .body(tr("Remove only this archived equalizer draft.")).build();
+                    dialog.add_response("cancel", &tr("Cancel"));
+                    dialog.add_response("discard", &tr("Discard"));
+                    dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+                    dialog.set_default_response(Some("cancel"));
+                    dialog.set_close_response("cancel");
+                    crate::widgets::popup::hide_popover_while_open(&dialog, button);
+                    let weak = Rc::downgrade(&editor);
+                    let output = captured_output.clone();
+                    let id = id.clone();
+                    let weak_stack = weak_stack.clone();
+                    dialog.choose(Some(button), None::<&gtk::gio::Cancellable>, move |response| {
+                        let Some(editor) = weak.upgrade() else { return };
+                        if response != "discard" || editor.edit_output(false).as_deref() != Some(output.as_str()) { return; }
+                        editor.commit_pending();
+                        let owner = editor.owner.clone();
+                        if let Some(stack) = weak_stack.upgrade() { stack.set_visible_child_name("settings"); }
+                        editor.run_preset_operation(async move { owner.manage_equalizer_draft(output, id, false).await });
+                    });
+                });
+                row.add_suffix(&discard);
+                list.append(&row);
+            }
+        });
+        (page, scroll)
+    }
+
     fn shortcut_preferences_page(self: &Rc<Self>, stack: &gtk::Stack) -> (gtk::Box, gtk::ScrolledWindow) {
         let page = gtk::Box::new(gtk::Orientation::Vertical, 6);
         let header = gtk::Box::new(gtk::Orientation::Horizontal, 6);

@@ -8779,3 +8779,24 @@ msgstr ""
 
 msgid "Equalizer changed; reopen Save preset"
 msgstr ""
+
+msgid "Equalizer drafts"
+msgstr ""
+
+msgid "No saved drafts"
+msgstr ""
+
+msgid "Discard draft?"
+msgstr ""
+
+msgid "Remove only this archived equalizer draft."
+msgstr ""
+
+msgid "Equalizer draft limit reached"
+msgstr ""
+
+msgid "Equalizer draft not found"
+msgstr ""
+
+msgid "Save or discard equalizer drafts before removing output assignment"
+msgstr ""

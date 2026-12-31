@@ -192,17 +192,28 @@ pub struct EqDraft {
     /// Preset the draft was edited from, including read-only built-ins.
     pub save_target: Option<String>,
 }
+const EQ_DRAFT_LIMIT: usize = 32;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct ArchivedEqDraft {
+    id: String,
+    draft: EqDraft,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OutputEq {
     pub enabled: bool,
     pub selection: Option<String>,
     pub draft: EqDraft,
+    #[serde(skip_serializing_if = "draft_archive_empty")]
+    archived_drafts: Arc<Vec<ArchivedEqDraft>>,
     pub crossfeed: bool,
     pub balance: f64,
     pub mono: bool,
     pub cast_format: EqCastFormat,
 }
+fn draft_archive_empty(archive: &Arc<Vec<ArchivedEqDraft>>) -> bool { archive.is_empty() }
+
 impl Default for OutputEq {
     fn default() -> Self {
         Self {
@@ -212,6 +223,7 @@ impl Default for OutputEq {
                 profile: template(BandLayout::Classic10),
                 save_target: None,
             },
+            archived_drafts: Arc::new(Vec::new()),
             crossfeed: false,
             balance: 0.,
             mono: false,
@@ -288,14 +300,16 @@ const EQ_HISTORY_DOMAINS: usize = 16;
 struct EqHistorySnapshot {
     selection: Option<String>,
     draft: EqDraft,
+    archived_drafts: Arc<Vec<ArchivedEqDraft>>,
 }
 impl EqHistorySnapshot {
     fn capture(entry: &OutputEq) -> Self {
-        Self { selection: entry.selection.clone(), draft: entry.draft.clone() }
+        Self { selection: entry.selection.clone(), draft: entry.draft.clone(), archived_drafts: entry.archived_drafts.clone() }
     }
     fn restore(self, entry: &mut OutputEq) {
         entry.selection = self.selection;
         entry.draft = self.draft;
+        entry.archived_drafts = self.archived_drafts;
         // Bypass, balance, crossfeed, mono and encoding are independent.
     }
 }
@@ -698,18 +712,58 @@ impl EqualizerPreferences {
             mono: entry.mono,
         }
     }
-    fn begin_edit(&mut self, output: &str) {
-        let entry = self.output(output);
-        if let Some(id) = entry.selection.clone() {
-            let profile = self.profile(entry);
-            let save_target = Some(id);
-            let entry = self.output_mut(output);
-            entry.selection = None;
-            entry.draft = EqDraft {
-                profile,
-                save_target,
-            };
+    // A selection and its saved curve are immutable until an explicit save.
+    // Archive an unsaved draft only when another curve would replace it.
+    fn draft_is_unsaved(&self, draft: &EqDraft) -> bool {
+        let baseline = draft.save_target.as_deref().and_then(|id| self.preset(id))
+            .map(|p| p.profile);
+        match baseline {
+            Some(profile) => draft.profile != profile,
+            None => draft.save_target.is_some() || draft.profile != template(BandLayout::Classic10),
         }
+    }
+    fn archive_draft(&self, entry: &mut OutputEq) -> Result<(), PlaybackError> {
+        if !self.draft_is_unsaved(&entry.draft)
+            || entry.archived_drafts.iter().any(|item| item.draft == entry.draft)
+        {
+            return Ok(());
+        }
+        if entry.archived_drafts.len() >= EQ_DRAFT_LIMIT {
+            return Err(error(localization::tr("Equalizer draft limit reached")));
+        }
+        Arc::make_mut(&mut entry.archived_drafts).push(ArchivedEqDraft {
+            id: identity(),
+            draft: entry.draft.clone(),
+        });
+        Ok(())
+    }
+    fn start_draft(&self, entry: &mut OutputEq) -> Result<(), PlaybackError> {
+        if entry.selection.is_some() {
+            let next = EqDraft { profile: self.profile(entry), save_target: entry.selection.clone() };
+            if entry.draft != next {
+                self.archive_draft(entry)?;
+                entry.draft = next;
+            }
+            entry.selection = None;
+        }
+        Ok(())
+    }
+    fn begin_edit(&mut self, output: &str) -> Result<(), PlaybackError> {
+        let mut entry = self.output(output).clone();
+        self.start_draft(&mut entry)?;
+        *self.output_mut(output) = entry;
+        Ok(())
+    }
+    fn restore_draft(&self, entry: &mut OutputEq, id: &str) -> Result<(), PlaybackError> {
+        let index = entry.archived_drafts.iter().position(|item| item.id == id)
+            .ok_or_else(|| error(localization::tr("Equalizer draft not found")))?;
+        let restored = Arc::make_mut(&mut entry.archived_drafts).remove(index).draft;
+        if entry.draft != restored {
+            self.archive_draft(entry)?;
+        }
+        entry.draft = restored;
+        entry.selection = None;
+        Ok(())
     }
     pub(crate) fn validate(&self) -> Result<(), String> {
         let mut ids = std::collections::HashSet::new();
@@ -725,6 +779,16 @@ impl EqualizerPreferences {
         }
         for entry in std::iter::once(&self.default_output).chain(self.outputs.values()) {
             entry.draft.profile.validate()?;
+            let mut draft_ids = BTreeSet::new();
+            if entry.archived_drafts.len() > EQ_DRAFT_LIMIT {
+                return Err("Invalid equalizer draft archive size".into());
+            }
+            for item in entry.archived_drafts.iter() {
+                item.draft.profile.validate()?;
+                if item.id.is_empty() || !draft_ids.insert(&item.id) {
+                    return Err("Invalid equalizer draft identity".into());
+                }
+            }
             if let Some(id) = &entry.selection
                 && self.preset(id).is_none()
             {
@@ -945,11 +1009,7 @@ impl PlaybackOwner {
                 | EqEdit::CastFormat { .. }
         );
         if is_profile && entry.selection.is_some() {
-            entry.draft = EqDraft {
-                profile: state.preferences.profile(&entry),
-                save_target: entry.selection.clone(),
-            };
-            entry.selection = None;
+            state.preferences.start_draft(&mut entry)?;
         }
         let facts = state.facts.get(&output);
         let rate = facts.and_then(|facts| facts.sample_rate).unwrap_or(48_000);
@@ -1155,6 +1215,51 @@ impl PlaybackOwner {
         await_write(done).await
     }
 
+    /// Archived curves of the active profile domain, not a second preset catalog.
+    pub fn equalizer_drafts(&self, output: String) -> Vec<EqPresetSummary> {
+        let state = self.equalizer.lock();
+        let output = state.resolve(&output);
+        state.preferences.output(&output).archived_drafts.iter().map(|item| {
+            let preset = item.draft.save_target.as_deref().and_then(|id| state.preferences.preset(id));
+            EqPresetSummary {
+                id: item.id.clone(),
+                name: preset.map_or_else(|| "Custom".into(), |p| p.name),
+                builtin: item.draft.save_target.as_deref().is_none_or(|id| builtin(id).is_some()),
+            }
+        }).collect()
+    }
+
+    /// Restore or explicitly discard an archived draft. History includes both
+    /// the active curve and archive; bypass and other effects stay untouched.
+    pub async fn manage_equalizer_draft(
+        &self, output: String, id: String, restore: bool,
+    ) -> Result<(), PlaybackError> {
+        let done = {
+            let mut state = self.equalizer.lock();
+            let output = state.resolve(&output);
+            if output != state.current_output || output.starts_with("remote:") || !output_available(&output) {
+                return Err(error(localization::tr("Equalizer output changed")));
+            }
+            let mut entry = state.preferences.output(&output).clone();
+            let before = EqHistorySnapshot::capture(&entry);
+            if restore {
+                state.preferences.restore_draft(&mut entry, &id)?;
+            } else {
+                let index = entry.archived_drafts.iter().position(|item| item.id == id)
+                    .ok_or_else(|| error(localization::tr("Equalizer draft not found")))?;
+                Arc::make_mut(&mut entry.archived_drafts).remove(index);
+            }
+            let after = EqHistorySnapshot::capture(&entry);
+            state.finish_history_edit(&output);
+            state.history_mut(&output).record(before, &after, None);
+            *state.preferences.output_mut(&output) = entry;
+            if restore { state.submit(&output, false); }
+            state.publish(&self.settings);
+            self.queue_equalizer_write(&mut state)?
+        };
+        await_write(done).await
+    }
+
     pub async fn save_equalizer_preset(
         &self,
         output: String,
@@ -1166,7 +1271,14 @@ impl PlaybackOwner {
             let output = state.resolve(&output);
             let active = state.current_output.clone();
             let previous_processing = state.preferences.config(&active);
-            state.preferences.begin_edit(&output);
+            // Reject a stale save target before mutating the archive.
+            let source = state.preferences.output(&output);
+            if let Some(id) = source.selection.as_ref().or(source.draft.save_target.as_ref())
+                && state.preferences.preset(id).is_none()
+            {
+                return Err(error("Preset does not exist"));
+            }
+            state.preferences.begin_edit(&output)?;
             let draft = state.preferences.output(&output).draft.clone();
             let id = match draft.save_target.filter(|id| builtin(id).is_none()) {
                 Some(id) => {
@@ -1267,20 +1379,31 @@ impl PlaybackOwner {
                 .find(|p| p.id == id)
                 .cloned()
                 .ok_or_else(|| error("Choose a custom preset"))?;
-            let prefs = &mut state.preferences;
+            // Work on a transaction: a full archive must not leave other outputs
+            // partly modified when a preset is deleted.
+            let mut prefs = state.preferences.clone();
             for entry in
                 std::iter::once(&mut prefs.default_output).chain(prefs.outputs.values_mut())
             {
                 if entry.selection.as_deref() == Some(&id) {
+                    let next = EqDraft { profile: preset.profile.clone(), save_target: None };
+                    if entry.draft != next {
+                        state.preferences.archive_draft(entry)?;
+                        entry.draft = next;
+                    }
                     entry.selection = None;
-                    entry.draft.profile = preset.profile.clone();
-                    entry.draft.save_target = None;
                 }
                 if entry.draft.save_target.as_deref() == Some(&id) {
                     entry.draft.save_target = None;
                 }
+                if entry.archived_drafts.iter().any(|item| item.draft.save_target.as_deref() == Some(&id)) {
+                    for item in Arc::make_mut(&mut entry.archived_drafts) {
+                        if item.draft.save_target.as_deref() == Some(&id) { item.draft.save_target = None; }
+                    }
+                }
             }
             prefs.presets.retain(|p| p.id != id);
+            state.preferences = prefs;
             state.history.clear();
             state.publish(&self.settings);
             self.queue_equalizer_write(&mut state)?
@@ -1303,6 +1426,11 @@ impl PlaybackOwner {
                     .entry(output.clone())
                     .or_insert(entry);
             } else {
+                if let Some(entry) = state.preferences.outputs.get(&output)
+                    && (!entry.archived_drafts.is_empty() || state.preferences.draft_is_unsaved(&entry.draft))
+                {
+                    return Err(error(localization::tr("Save or discard equalizer drafts before removing output assignment")));
+                }
                 state.preferences.outputs.remove(&output);
             }
             state.history.remove(&output);
@@ -1986,6 +2114,69 @@ mod tests {
         assert_eq!(state.history_key("local:a"), state.history_key("local:b"));
         state.preferences.outputs.insert("local:a".into(), OutputEq::default());
         assert_ne!(state.history_key("local:a"), state.history_key("local:b"));
+    }
+
+    #[test]
+    fn freequency_equalizer_history_archived_drafts_round_trip_and_restore() {
+        let mut prefs = EqualizerPreferences::default();
+        let first = &mut prefs.default_output;
+        first.selection = None;
+        first.draft.profile.bands[0].gain_db = 3.;
+        let original = first.draft.clone();
+        first.selection = Some("flat".into());
+        prefs.begin_edit("local:a").unwrap();
+        assert_eq!(prefs.default_output.archived_drafts.len(), 1);
+        assert_eq!(prefs.default_output.archived_drafts[0].draft, original);
+        prefs.default_output.draft.profile.bands[1].gain_db = 2.;
+        let second = prefs.default_output.draft.clone();
+        prefs.default_output.selection = Some("rock".into());
+        prefs.begin_edit("local:b").unwrap();
+        assert_eq!(prefs.default_output.archived_drafts.len(), 2);
+        assert_eq!(prefs.default_output.archived_drafts[1].draft, second);
+        let json = serde_json::to_string(&prefs).unwrap();
+        let prefs: EqualizerPreferences = serde_json::from_str(&json).unwrap();
+        prefs.validate().unwrap();
+        let mut entry = prefs.default_output.clone();
+        let before = EqHistorySnapshot::capture(&entry);
+        let id = entry.archived_drafts[0].id.clone();
+        prefs.restore_draft(&mut entry, &id).unwrap();
+        assert_eq!(entry.draft, original);
+        assert!(entry.selection.is_none());
+        assert_eq!(entry.archived_drafts.len(), 1);
+        entry.enabled = true;
+        before.restore(&mut entry);
+        assert!(entry.enabled);
+        assert_eq!(entry.archived_drafts.len(), 2);
+        assert_eq!(entry.draft, prefs.default_output.draft);
+    }
+
+    #[test]
+    fn freequency_equalizer_history_archive_capacity_and_legacy() {
+        let mut prefs: EqualizerPreferences = serde_json::from_str("{}").unwrap();
+        assert!(prefs.default_output.archived_drafts.is_empty());
+        let mut entry = prefs.default_output.clone();
+        entry.draft.profile.bands[0].gain_db = 2.;
+        for i in 0..EQ_DRAFT_LIMIT {
+            let mut draft = entry.draft.clone();
+            draft.profile.bands[1].gain_db = i as f64 / 10.;
+            Arc::make_mut(&mut entry.archived_drafts).push(ArchivedEqDraft {
+                id: format!("draft-{i}"), draft,
+            });
+        }
+        entry.draft.profile.bands[0].gain_db = 4.;
+        let before = entry.clone();
+        assert!(prefs.start_draft(&mut entry).is_err());
+        assert_eq!(entry, before);
+        prefs.restore_draft(&mut entry, "draft-0").unwrap();
+        assert_eq!(entry.archived_drafts.len(), EQ_DRAFT_LIMIT);
+        assert_eq!(entry.archived_drafts.last().unwrap().draft, before.draft);
+        prefs.outputs.insert("local:own".into(), entry);
+        assert!(prefs.output("local:other").archived_drafts.is_empty());
+        prefs.validate().unwrap();
+        let own = prefs.outputs.get_mut("local:own").unwrap();
+        let duplicate = own.archived_drafts[0].id.clone();
+        Arc::make_mut(&mut own.archived_drafts)[1].id = duplicate;
+        assert!(prefs.validate().is_err());
     }
 
     fn import(text: &str) -> Result<EqProfile, String> {
