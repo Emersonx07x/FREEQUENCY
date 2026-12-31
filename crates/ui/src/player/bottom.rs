@@ -5799,7 +5799,7 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
             }
         });
 
-    crate::player::quick_equalizer::configure(
+    let _ = crate::player::quick_equalizer::configure(
         &shell.player_ui.views.player_controls.quick_equalizer_button,
         shell,
     );

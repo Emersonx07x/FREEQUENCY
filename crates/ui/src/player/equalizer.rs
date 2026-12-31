@@ -151,6 +151,7 @@ glib::wrapper! {
 #[derive(Clone)]
 pub struct EqualizerSurface {
     pub root: gtk::Box,
+    editor: std::rc::Weak<Editor>,
 }
 
 struct BandWidgets {
@@ -514,8 +515,16 @@ impl EqualizerSurface {
             }
         });
         // The mounted root owns this projection; every callback holds it weakly.
+        let projection = Rc::downgrade(&editor);
         let _ = root.add_weak_ref_notify_local(move || drop(editor));
-        Self { root }
+        Self { root, editor: projection }
+    }
+
+    pub(super) fn present_presets(&self) {
+        if let Some(editor) = self.editor.upgrade() {
+            editor.refresh_presets();
+            editor.presets_dialog();
+        }
     }
 }
 

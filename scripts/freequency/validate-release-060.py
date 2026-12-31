@@ -1127,7 +1127,7 @@ assert "meter.set_visible(expanded || inline);" in meter
 assert "meter.set_visible(false);" in meter
 assert "if inline { 36 } else { 0 }" in meter
 assert "if let Some(sync) = player.dock_meter_sync.borrow().as_ref()" in dock
-assert "QuickEditor::build(shell, expand, None, &more)" in eq
+assert "QuickEditor::build(shell, expand, None, &more, Some(manage))" in eq
 assert "configure(&more, shell);" in eq
 assert "let compact = scroller.is_none();" in eq
 assert "scale.set_size_request(-1, if compact { 48 } else { 105 });" in eq
@@ -2875,7 +2875,7 @@ for token in ("const DOCK_PRESET_ORDER", "fn shortcut_indices(", "fn shortcut_se
               '"preset-bypassed", chosen && !view.enabled',
               "owner.select_equalizer_preset(output, preset).await",
               "self.fader_row.set_visible(classic);",
-              "self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);"):
+              "self.restore_preset.set_visible(self.dock || can_restore);"):
     assert token in eq, token
 assert "shortcut_indices(7, Some(6), 102)" in eq
 assert "run_filter ui freequency_dock_" in test_runner
@@ -2904,7 +2904,7 @@ for token in (
 ):
     assert token in bottom, token
 assert "content.append(&detail_title);" in eq and "root.append(&host);" in eq
-assert "let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more);" in eq
+assert "let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(manage));" in eq
 assert "fn freequency_dock_dual_level_budget_keeps_compact_in_short_windows()" in quad_layout
 for msg in ("Current peak", "Held peak", "Reset peaks", "CLIP",
             "Peak reached 0 dBFS; not a true-peak measurement"):
@@ -2944,3 +2944,27 @@ for token in ("const DOCK_METER_SEGMENTS: usize = 30;", "fn dock_meter_segment_f
 for msg in ("Customize preset shortcuts", "Preset shortcuts"):
     assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
 print("PASS: CP02-B3B local ordered preset shortcuts, adaptive selected projection, shared real dBFS segmented meter and legacy fallback (source checks only).")
+
+# CP02-B3C: history is owned by the existing playback engine and cannot change bypass.
+history_core = read("crates/rufin-core/src/playback/equalizer.rs")
+full_eq = read("crates/ui/src/player/equalizer.rs")
+for token in ("struct EqHistorySnapshot", "const EQ_HISTORY_LIMIT: usize = 32;",
+              "history: BTreeMap<String, EqHistory>", "fn history_key(",
+              "state.history_mut(&output).record(before, &after, history_band);",
+              "next.restore(state.preferences.output_mut(&output));",
+              "fn freequency_equalizer_history_groups_band_edits_and_preserves_bypass()",
+              "fn freequency_equalizer_history_follows_existing_profile_domains()",
+              "state.history.clear();"):
+    assert token in history_core, token
+restore = history_core.split("fn restore(self, entry: &mut OutputEq)", 1)[1].split("}",1)[0]
+assert "entry.selection =" in restore and "entry.draft =" in restore and "entry.enabled =" not in restore
+assert "run_filter rufin-core freequency_equalizer_history_" in read("scripts/freequency/test-release-windows.sh")
+for token in ("fn request_save_preset(", "owner.save_equalizer_preset(output, Some(name))",
+              "owner.step_equalizer_history(output, redo)", "editor.present_presets();",
+              "self.owner.equalizer_history_status(view.output.clone())",
+              "current.profile != view.profile"):
+    assert token in eq, token
+assert "editor.presets_dialog();" in full_eq and "pub(super) fn present_presets(" in full_eq
+for msg in ("Equalizer output changed", "Equalizer changed; reopen Save preset"):
+    assert pt[(None, msg)][1] and all(pt[(None, msg)][1])
+print("PASS: CP02-B3C shared session history and save/manage actions, bounded profile domains, stale dialog guard, independent bypass and Windows regression filter (source checks only).")

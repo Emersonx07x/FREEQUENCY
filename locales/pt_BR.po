@@ -9263,3 +9263,9 @@ msgstr "Personalizar atalhos de predefinições"
 
 msgid "Preset shortcuts"
 msgstr "Atalhos de predefinições"
+
+msgid "Equalizer output changed"
+msgstr "A saída do equalizador mudou"
+
+msgid "Equalizer changed; reopen Save preset"
+msgstr "O equalizador mudou; abra Salvar predefinição novamente"

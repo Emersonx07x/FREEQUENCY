@@ -8773,3 +8773,9 @@ msgstr ""
 
 msgid "Preset shortcuts"
 msgstr ""
+
+msgid "Equalizer output changed"
+msgstr ""
+
+msgid "Equalizer changed; reopen Save preset"
+msgstr ""

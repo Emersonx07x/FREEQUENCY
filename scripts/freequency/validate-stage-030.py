@@ -138,7 +138,7 @@ print("PASS: stage 2C local hardware selector, width budget, preserved casting a
 # Stage 2D: one engine and per-output profile; no duplicate audio state or layout conversion.
 quick = read("crates/ui/src/player/quick_equalizer.rs")
 for hook in (
-    'EqualizerSurface::new(&shell).root',
+    'let editor = EqualizerSurface::new(&shell);',
     'owner.clone().subscribe_equalizer(String::new())',
     'owner.preview_equalizer(output.clone(), edit)',
     'owner.commit_equalizer(output).await',

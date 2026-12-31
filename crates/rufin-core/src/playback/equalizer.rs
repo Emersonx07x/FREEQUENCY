@@ -279,8 +279,59 @@ struct Observer {
     meter: bool,
     spectrum: bool,
 }
+// Session history belongs to the same preference domain as the engine:
+// unassigned devices share the default profile, assigned devices are isolated.
+const EQ_HISTORY_LIMIT: usize = 32;
+const EQ_HISTORY_DOMAINS: usize = 16;
+
+#[derive(Clone, Debug, PartialEq)]
+struct EqHistorySnapshot {
+    selection: Option<String>,
+    draft: EqDraft,
+}
+impl EqHistorySnapshot {
+    fn capture(entry: &OutputEq) -> Self {
+        Self { selection: entry.selection.clone(), draft: entry.draft.clone() }
+    }
+    fn restore(self, entry: &mut OutputEq) {
+        entry.selection = self.selection;
+        entry.draft = self.draft;
+        // Bypass, balance, crossfeed, mono and encoding are independent.
+    }
+}
+
+#[derive(Default)]
+struct EqHistory {
+    undo: Vec<EqHistorySnapshot>,
+    redo: Vec<EqHistorySnapshot>,
+    pending_band: Option<u32>,
+}
+impl EqHistory {
+    fn push(stack: &mut Vec<EqHistorySnapshot>, value: EqHistorySnapshot) {
+        if stack.len() >= EQ_HISTORY_LIMIT { stack.remove(0); }
+        stack.push(value);
+    }
+    fn record(&mut self, before: EqHistorySnapshot, after: &EqHistorySnapshot, band: Option<u32>) {
+        if &before == after { return; }
+        if band.is_none() || self.pending_band != band {
+            Self::push(&mut self.undo, before);
+        }
+        self.pending_band = band;
+        self.redo.clear();
+    }
+    fn step(&mut self, current: EqHistorySnapshot, redo: bool) -> Option<EqHistorySnapshot> {
+        self.pending_band = None;
+        let (source, destination) = if redo { (&mut self.redo, &mut self.undo) }
+            else { (&mut self.undo, &mut self.redo) };
+        let next = source.pop()?;
+        Self::push(destination, current);
+        Some(next)
+    }
+}
+
 pub(super) struct EqualizerState {
     pub preferences: EqualizerPreferences,
+    history: BTreeMap<String, EqHistory>,
     current_output: String,
     local_device: Option<String>,
     observed_route: Option<String>,
@@ -300,6 +351,7 @@ impl EqualizerState {
     pub fn new(preferences: EqualizerPreferences, local: Option<&str>) -> Self {
         Self {
             preferences,
+            history: BTreeMap::new(),
             current_output: local_id(local),
             local_device: local.map(str::to_string),
             observed_route: None,
@@ -327,6 +379,23 @@ impl EqualizerState {
         } else {
             output.into()
         }
+    }
+    fn history_key(&self, output: &str) -> String {
+        if self.preferences.outputs.contains_key(output) { output.to_owned() }
+        else { String::new() }
+    }
+    fn history_mut(&mut self, output: &str) -> &mut EqHistory {
+        let key = self.history_key(output);
+        if !self.history.contains_key(&key) && self.history.len() >= EQ_HISTORY_DOMAINS {
+            if let Some(evicted) = self.history.keys().find(|id| !id.is_empty()).cloned() {
+                self.history.remove(&evicted);
+            }
+        }
+        self.history.entry(key).or_default()
+    }
+    fn finish_history_edit(&mut self, output: &str) {
+        let key = self.history_key(output);
+        if let Some(history) = self.history.get_mut(&key) { history.pending_band = None; }
     }
     fn request(&self, output: &str) -> ProcessingRequest {
         let settings = self.preferences.output(output);
@@ -791,6 +860,8 @@ impl PlaybackOwner {
             return;
         }
         let output = output_id(&selection, state.device());
+        let previous = state.current_output.clone();
+        state.finish_history_edit(&previous);
         state.current_output = output.clone();
         state.submit(&output, false);
         state.publish(&self.settings);
@@ -857,6 +928,8 @@ impl PlaybackOwner {
             return Err(error("Equalizer is controlled by the receiver"));
         }
         let mut entry = state.preferences.output(&output).clone();
+        let before = EqHistorySnapshot::capture(&entry);
+        let history_band = match &edit { EqEdit::BandGain { index, .. } => Some(*index), _ => None };
         if let EqEdit::Layout { value } = &edit
             && state.preferences.profile(&entry).layout == *value
         {
@@ -995,6 +1068,18 @@ impl PlaybackOwner {
         }
         .validate()
         .map_err(error)?;
+        if is_profile && !output.starts_with("remote:") {
+            let after = EqHistorySnapshot::capture(&entry);
+            state.history_mut(&output).record(before, &after, history_band);
+        } else {
+            state.finish_history_edit(&output);
+            if is_profile {
+                // A remote editor may share the default profile. Do not
+                // replay local history against a remotely changed curve.
+                let key = state.history_key(&output);
+                state.history.remove(&key);
+            }
+        }
         *state.preferences.output_mut(&output) = entry;
         if !state.current_output.starts_with("remote:") || discrete {
             state.submit(&output, false);
@@ -1005,7 +1090,8 @@ impl PlaybackOwner {
     pub async fn commit_equalizer(&self, output: String) -> Result<(), PlaybackError> {
         let receiver = {
             let mut state = self.equalizer.lock();
-            let _ = state.resolve(&output);
+            let output = state.resolve(&output);
+            state.finish_history_edit(&output);
             self.queue_equalizer_write(&mut state)?
         };
         receiver
@@ -1026,13 +1112,49 @@ impl PlaybackOwner {
             {
                 return Err(error("Preset does not exist"));
             }
+            let before = EqHistorySnapshot::capture(state.preferences.output(&output));
             state.preferences.output_mut(&output).selection = preset;
+            let after = EqHistorySnapshot::capture(state.preferences.output(&output));
+            state.finish_history_edit(&output);
+            if !output.starts_with("remote:") {
+                state.history_mut(&output).record(before, &after, None);
+            } else {
+                let key = state.history_key(&output);
+                state.history.remove(&key);
+            }
             state.submit(&output, false);
             state.publish(&self.settings);
             self.queue_equalizer_write(&mut state)?
         };
         await_write(done).await
     }
+    /// Session-only history of curve/selection changes, not the DSP power state.
+    pub fn equalizer_history_status(&self, output: String) -> (bool, bool) {
+        let state = self.equalizer.lock();
+        let output = state.resolve(&output);
+        state.history.get(&state.history_key(&output))
+            .map_or((false, false), |history| (!history.undo.is_empty(), !history.redo.is_empty()))
+    }
+
+    pub async fn step_equalizer_history(
+        &self, output: String, redo: bool,
+    ) -> Result<(), PlaybackError> {
+        let done = {
+            let mut state = self.equalizer.lock();
+            let output = state.resolve(&output);
+            if output != state.current_output || output.starts_with("remote:") || !output_available(&output) {
+                return Err(error(localization::tr("Equalizer output changed")));
+            }
+            let current = EqHistorySnapshot::capture(state.preferences.output(&output));
+            let Some(next) = state.history_mut(&output).step(current, redo) else { return Ok(()) };
+            next.restore(state.preferences.output_mut(&output));
+            state.submit(&output, false);
+            state.publish(&self.settings);
+            self.queue_equalizer_write(&mut state)?
+        };
+        await_write(done).await
+    }
+
     pub async fn save_equalizer_preset(
         &self,
         output: String,
@@ -1073,6 +1195,7 @@ impl PlaybackOwner {
             };
             state.preferences.output_mut(&output).draft.save_target = Some(id.clone());
             state.preferences.output_mut(&output).selection = Some(id.clone());
+            state.history.clear();
             if previous_processing != state.preferences.config(&active) {
                 state.submit(&active, false);
             }
@@ -1105,6 +1228,8 @@ impl PlaybackOwner {
                 profile,
             });
             state.preferences.output_mut(&output).selection = Some(id.clone());
+            state.history.clear();
+            state.submit(&output, false);
             state.publish(&self.settings);
             let done = self.queue_equalizer_write(&mut state)?;
             (id, done)
@@ -1156,6 +1281,7 @@ impl PlaybackOwner {
                 }
             }
             prefs.presets.retain(|p| p.id != id);
+            state.history.clear();
             state.publish(&self.settings);
             self.queue_equalizer_write(&mut state)?
         };
@@ -1179,6 +1305,8 @@ impl PlaybackOwner {
             } else {
                 state.preferences.outputs.remove(&output);
             }
+            state.history.remove(&output);
+            state.finish_history_edit(&output);
             state.submit(&output, false);
             state.publish(&self.settings);
             self.queue_equalizer_write(&mut state)?
@@ -1288,6 +1416,7 @@ impl PlaybackOwner {
                 entry.or_insert(default).enabled = true;
             }
             state.preferences.output_mut(&output).selection = Some(id.clone());
+            state.history.clear();
             state.submit(&output, false);
             state.publish(&self.settings);
             let done = self.queue_equalizer_write(&mut state)?;
@@ -1318,6 +1447,7 @@ impl PlaybackOwner {
         let done = {
             let mut state = self.equalizer.lock();
             state.preferences = preferences;
+            state.history.clear();
             let output = state.current_output.clone();
             state.submit(&output, false);
             state.publish(&self.settings);
@@ -1345,6 +1475,10 @@ impl PlaybackOwner {
         state.local_device = local.map(str::to_string);
         let id = output_id(&selection, state.device());
         let changed = state.current_output != id || (selection.is_local() && changed_device);
+        if changed {
+            let previous = state.current_output.clone();
+            state.finish_history_edit(&previous);
+        }
         state.current_output = id.clone();
         if changed {
             state.submit(&id, false);
@@ -1813,6 +1947,46 @@ fn export_apo(profile: &EqProfile, rate: u32) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_equalizer_history_groups_band_edits_and_preserves_bypass() {
+        let mut entry = OutputEq::default();
+        let original = EqHistorySnapshot::capture(&entry);
+        let mut history = EqHistory::default();
+        entry.selection = None;
+        entry.draft.save_target = Some("flat".into());
+        entry.draft.profile.bands[0].gain_db = 2.0;
+        let intermediate = EqHistorySnapshot::capture(&entry);
+        history.record(original.clone(), &intermediate, Some(0));
+        entry.draft.profile.bands[0].gain_db = 3.0;
+        let final_edit = EqHistorySnapshot::capture(&entry);
+        history.record(intermediate, &final_edit, Some(0));
+        assert_eq!(history.undo.len(), 1);
+        history.step(final_edit.clone(), false).unwrap().restore(&mut entry);
+        assert_eq!(EqHistorySnapshot::capture(&entry), original);
+        entry.enabled = true;
+        history.step(original.clone(), true).unwrap().restore(&mut entry);
+        assert!(entry.enabled);
+        assert_eq!(EqHistorySnapshot::capture(&entry), final_edit);
+        history.step(final_edit, false).unwrap().restore(&mut entry);
+        entry.selection = Some("rock".into());
+        history.record(original, &EqHistorySnapshot::capture(&entry), None);
+        assert!(history.redo.is_empty());
+        for _ in 0..100 {
+            let before = EqHistorySnapshot::capture(&entry);
+            entry.selection = if entry.selection.is_some() { None } else { Some("rock".into()) };
+            history.record(before, &EqHistorySnapshot::capture(&entry), None);
+        }
+        assert_eq!(history.undo.len(), EQ_HISTORY_LIMIT);
+    }
+
+    #[test]
+    fn freequency_equalizer_history_follows_existing_profile_domains() {
+        let mut state = EqualizerState::new(EqualizerPreferences::default(), None);
+        assert_eq!(state.history_key("local:a"), state.history_key("local:b"));
+        state.preferences.outputs.insert("local:a".into(), OutputEq::default());
+        assert_ne!(state.history_key("local:a"), state.history_key("local:b"));
+    }
 
     fn import(text: &str) -> Result<EqProfile, String> {
         parse_preset(text, EqPresetFormat::Apo).map(|(_, profile)| profile)

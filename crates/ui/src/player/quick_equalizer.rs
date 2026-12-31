@@ -131,13 +131,23 @@ fn frequency_label(frequency: f64) -> String {
     }
 }
 
-pub fn configure(button: &gtk::MenuButton, shell: &Rc<Shell>) {
+pub fn configure(button: &gtk::MenuButton, shell: &Rc<Shell>) -> Rc<dyn Fn()> {
     let weak = Rc::downgrade(shell);
+    let manager = Rc::new(RefCell::new(None::<Rc<dyn Fn()>>));
+    let callback = manager.clone();
     button.set_create_popup_func(move |button| {
         if let Some(shell) = weak.upgrade() {
-            button.set_popover(Some(&popover(&shell)));
+            let (popover, manage) = popover(&shell);
+            *callback.borrow_mut() = Some(manage);
+            button.set_popover(Some(&popover));
         }
     });
+    let weak_button = button.downgrade();
+    Rc::new(move || {
+        let Some(button) = weak_button.upgrade() else { return };
+        button.popup();
+        if let Some(manage) = manager.borrow().as_ref() { manage(); }
+    })
 }
 
 fn close_button(popover: &gtk::Popover) -> gtk::Button {
@@ -167,7 +177,7 @@ fn scroller(width: i32) -> gtk::ScrolledWindow {
         .build()
 }
 
-fn popover(shell: &Rc<Shell>) -> gtk::Popover {
+fn popover(shell: &Rc<Shell>) -> (gtk::Popover, Rc<dyn Fn()>) {
     let popover = gtk::Popover::builder()
         .autohide(true)
         .position(gtk::PositionType::Top)
@@ -184,21 +194,32 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
     let weak_shell = Rc::downgrade(shell);
     let weak_stack = stack.downgrade();
     let weak_advanced = advanced.downgrade();
-    let open_advanced = move || {
+    let surface = Rc::new(RefCell::new(None::<EqualizerSurface>));
+    let open_advanced = Rc::new(move |manage: bool| {
         let (Some(shell), Some(stack), Some(advanced)) = (
             weak_shell.upgrade(), weak_stack.upgrade(), weak_advanced.upgrade(),
         ) else { return };
-        if advanced.child().is_none() {
-            advanced.set_child(Some(&EqualizerSurface::new(&shell).root));
+        if surface.borrow().is_none() {
+            let editor = EqualizerSurface::new(&shell);
+            advanced.set_child(Some(&editor.root));
+            *surface.borrow_mut() = Some(editor);
         }
         stack.set_visible_child_name("advanced");
-    };
+        if manage {
+            if let Some(editor) = surface.borrow().clone() {
+                glib::idle_add_local_once(move || {
+                    if editor.root.is_mapped() { editor.present_presets(); }
+                });
+            }
+        }
+    });
     // Keep the power button and close button out of the scrolled gesture
     // area. This also keeps them accessible on shorter windows.
     let advanced_button = gtk::Button::with_label(&tr("Advanced"));
-    advanced_button.connect_clicked(move |_| open_advanced());
+    let show_advanced = open_advanced.clone();
+    advanced_button.connect_clicked(move |_| show_advanced(false));
     let (quick_page, quick_header, _, _) = QuickEditor::build(
-        shell, close_button(&popover), Some(&quick), &advanced_button,
+        shell, close_button(&popover), Some(&quick), &advanced_button, None,
     );
     stack.add_named(&quick_page, Some("quick"));
 
@@ -248,7 +269,7 @@ fn popover(shell: &Rc<Shell>) -> gtk::Popover {
     });
     // Keep the selected page across dismissals, like Playback Settings. In particular,
     // an advanced preset dialog may hide and reopen this popover.
-    popover
+    (popover, Rc::new(move || open_advanced(true)))
 }
 
 /// A compact view of the same editor: the dock constructs it only on first
@@ -263,8 +284,8 @@ pub(super) fn dock_editor(
         .css_classes(["flat", "circular"])
         .build();
     more.update_property(&[gtk::accessible::Property::Label(&tr("Advanced"))]);
-    configure(&more, shell);
-    let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more);
+    let manage = configure(&more, shell);
+    let (root, _, refresh, detail) = QuickEditor::build(shell, expand, None, &more, Some(manage));
     (root, refresh, detail)
 }
 
@@ -290,6 +311,9 @@ struct QuickEditor {
     preset_modified: gtk::Label,
     shortcuts: Option<PresetShortcuts>,
     restore_preset: gtk::Button,
+    save_preset: gtk::Button,
+    undo: gtk::Button,
+    redo: gtk::Button,
     fader_row: gtk::Box,
     faders: Vec<Fader>,
     reset: gtk::Button,
@@ -321,6 +345,7 @@ impl QuickEditor {
         close: gtk::Button,
         scroller: Option<&gtk::ScrolledWindow>,
         advanced: &impl IsA<gtk::Widget>,
+        manage_action: Option<Rc<dyn Fn()>>,
     ) -> (gtk::Box, gtk::Box, Rc<dyn Fn()>, gtk::Box) {
         let compact = scroller.is_none();
         let root = gtk::Box::new(gtk::Orientation::Vertical, if compact { 2 } else { 8 });
@@ -433,15 +458,33 @@ impl QuickEditor {
         content.append(&error);
 
         let footer = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        let reset = gtk::Button::with_label(&tr("Reset bands"));
+        let reset = if compact { gtk::Button::from_icon_name("rufin-list-remove-symbolic") }
+            else { gtk::Button::with_label(&tr("Reset bands")) };
+        reset.set_tooltip_text(Some(&tr("Reset bands")));
+        reset.update_property(&[gtk::accessible::Property::Label(&tr("Reset bands"))]);
         reset.set_halign(gtk::Align::Start);
         footer.append(&reset);
-        let restore_preset = gtk::Button::from_icon_name("rufin-edit-undo-symbolic");
+        let restore_preset = gtk::Button::from_icon_name("rufin-view-refresh-symbolic");
         let restore_label = tr("Restore original preset");
         restore_preset.set_tooltip_text(Some(&restore_label));
         restore_preset.update_property(&[gtk::accessible::Property::Label(&restore_label)]);
         restore_preset.set_visible(false);
         footer.append(&restore_preset);
+        let action_button = |icon: &str, label: &str| {
+            let button = gtk::Button::from_icon_name(icon);
+            let text = tr(label);
+            button.add_css_class("flat");
+            button.set_tooltip_text(Some(&text));
+            button.update_property(&[gtk::accessible::Property::Label(&text)]);
+            button.set_visible(compact);
+            footer.append(&button);
+            button
+        };
+        let save_preset = action_button("rufin-document-save-symbolic", "Save preset");
+        let manage = action_button("rufin-view-list-symbolic", "Manage presets");
+        if let Some(action) = manage_action { manage.connect_clicked(move |_| action()); }
+        let undo = action_button("rufin-edit-undo-symbolic", "Undo");
+        let redo = action_button("rufin-edit-redo-symbolic", "Redo");
         advanced.set_hexpand(true);
         advanced.set_halign(gtk::Align::End);
         footer.append(advanced);
@@ -459,7 +502,7 @@ impl QuickEditor {
             syncing: Cell::new(false),
             preset_busy: Cell::new(false),
             enabled, presets, names, items: RefCell::new(Vec::new()), preset_modified,
-            shortcuts, restore_preset,
+            shortcuts, restore_preset, save_preset, undo, redo,
             fader_row, faders, reset, gain, status, error,
             listener: RefCell::new(None),
             pending: RefCell::new(None),
@@ -605,6 +648,20 @@ impl QuickEditor {
                 editor.select_preset(output, id);
             }
         });
+        let weak = Rc::downgrade(self);
+        self.save_preset.connect_clicked(move |button| {
+            if let Some(editor) = weak.upgrade() { editor.request_save_preset(button); }
+        });
+        for (button, redo) in [(&self.undo, false), (&self.redo, true)] {
+            let weak = Rc::downgrade(self);
+            button.connect_clicked(move |_| {
+                let Some(editor) = weak.upgrade() else { return };
+                let Some(output) = editor.edit_output(false) else { return };
+                editor.commit_pending();
+                let owner = editor.owner.clone();
+                editor.run_preset_operation(async move { owner.step_equalizer_history(output, redo).await });
+            });
+        }
         for (index, fader) in self.faders.iter().enumerate() {
             let weak = Rc::downgrade(self);
             fader.scale.connect_value_changed(move |scale| {
@@ -637,14 +694,43 @@ impl QuickEditor {
         });
     }
 
-    fn select_preset(self: &Rc<Self>, output: String, preset: Option<String>) {
+    fn request_save_preset(self: &Rc<Self>, anchor: &gtk::Button) {
+        let Some(output) = self.edit_output(false) else { return };
         self.commit_pending();
+        let view = self.view.borrow().clone();
+        if view.save_target.is_some() {
+            let owner = self.owner.clone();
+            self.run_preset_operation(async move { owner.save_equalizer_preset(output, None).await.map(|_| ()) });
+        } else {
+            let weak = Rc::downgrade(self);
+            crate::player::preset_name::present(anchor, crate::player::preset_name::NameAction::Save,
+                &view.name, move |name| {
+                    let Some(editor) = weak.upgrade() else { return };
+                    if editor.edit_output(false).as_deref() != Some(output.as_str()) {
+                        editor.feedback.show_feedback_toast(tr("Equalizer output changed"));
+                        return;
+                    }
+                    // Reject a stale naming dialog if another editor changed the draft.
+                    let current = editor.owner.equalizer_view(String::new());
+                    if current.profile != view.profile || current.save_target != view.save_target
+                        || current.preset_id != view.preset_id {
+                        editor.refresh(current);
+                        editor.feedback.show_feedback_toast(tr("Equalizer changed; reopen Save preset"));
+                        return;
+                    }
+                    let owner = editor.owner.clone();
+                    let output = output.clone();
+                    editor.run_preset_operation(async move { owner.save_equalizer_preset(output, Some(name)).await.map(|_| ()) });
+                });
+        }
+    }
+
+    fn run_preset_operation<E: std::fmt::Display + Send + 'static>(
+        self: &Rc<Self>, future: impl Future<Output = Result<(), E>> + Send + 'static,
+    ) {
         self.preset_busy.set(true);
         self.refresh(self.owner.equalizer_view(String::new()));
-        let owner = self.owner.clone();
-        // Selection does not change Enabled. The core keeps the draft separately
-        // from a saved selection, including while the processing is bypassed.
-        let task = self.runtime.spawn(async move { owner.select_equalizer_preset(output, preset).await });
+        let task = self.runtime.spawn(future);
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let result = task.await;
@@ -657,6 +743,14 @@ impl QuickEditor {
                 Err(error) => editor.feedback.show_feedback_toast(error.to_string()),
             }
         });
+    }
+
+    fn select_preset(self: &Rc<Self>, output: String, preset: Option<String>) {
+        self.commit_pending();
+        let owner = self.owner.clone();
+        // Selection does not change Enabled. The core keeps the draft separately
+        // from a saved selection, including while the processing is bypassed.
+        self.run_preset_operation(async move { owner.select_equalizer_preset(output, preset).await });
     }
 
     fn open_presets(self: &Rc<Self>, target: &gtk::Widget) {
@@ -953,8 +1047,13 @@ impl QuickEditor {
             self.presets.set_selected(selected);
             self.preset_modified.set_visible(view.preset_id.is_some() && view.modified);
         }
-        self.restore_preset.set_visible(view.preset_id.is_some() && view.modified);
-        self.restore_preset.set_sensitive(editable);
+        let can_restore = view.preset_id.is_some() && view.modified;
+        self.restore_preset.set_visible(self.dock || can_restore);
+        self.restore_preset.set_sensitive(editable && can_restore);
+        self.save_preset.set_sensitive(editable && (view.modified || view.preset_id.is_none()));
+        let (undo, redo) = self.owner.equalizer_history_status(view.output.clone());
+        self.undo.set_sensitive(editable && undo);
+        self.redo.set_sensitive(editable && redo);
         self.refresh_shortcuts(&view);
         self.fader_row.set_visible(classic);
         if classic {
