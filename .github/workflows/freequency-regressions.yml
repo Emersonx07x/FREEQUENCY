@@ -1,4 +1,4 @@
-name: FREEQUENCY - Windows regression tests (0.6.0 dev)
+name: FREEQUENCY - Windows regression tests (0.6.1 dev)
 
 on:
   workflow_dispatch:
@@ -30,6 +30,10 @@ jobs:
           python scripts/freequency/validate-stage-030.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-release-060.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/test-playlist-hierarchy.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/freequency/test-folder-scope.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Set up MSYS2 UCRT64

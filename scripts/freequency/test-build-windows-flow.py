@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 SCRIPT = Path(__file__).with_name("build-windows.sh")
-NAME = "FREEQUENCY-0.6.0-setup.exe"
+NAME = "FREEQUENCY-0.6.1-setup.exe"
 
 
 class WindowsFlow(unittest.TestCase):
@@ -53,7 +53,7 @@ if [[ "$1" == --preset ]]; then
 else
   echo package >> "$FLOW_LOG"
   if [[ "${NO_OUTPUT:-}" != 1 ]]; then
-    printf 'fixture-new' > "$RUFIN_ARTIFACT_ROOT/FREEQUENCY-0.6.0-setup.exe"
+    printf 'fixture-new' > "$RUFIN_ARTIFACT_ROOT/FREEQUENCY-0.6.1-setup.exe"
   fi
 fi
 ''')

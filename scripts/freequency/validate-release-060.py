@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 EXE = f"FREEQUENCY-{VERSION}-setup.exe"
 
 def read(path):
@@ -46,7 +46,7 @@ assert "Build unsigned installer" not in regressions and "Upload installer" not 
 assert workflow.index("Build unsigned installer") < workflow.index("Verify installer and record checksum")
 assert workflow.index("Verify installer and record checksum") < workflow.index("Upload installer")
 assert workflow.index("Upload installer") < workflow.index("Save Rust build cache")
-assert "FREEQUENCY-0.6.0-dev-Windows-x64" in workflow
+assert f"FREEQUENCY-{VERSION}-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
 
@@ -3535,3 +3535,28 @@ for test in ("freequency_room_exit_preserves_host_transport_and_restores_local_c
     assert test in read("crates/rufin-core/src/playback/state_tests.rs")
 assert "host keeps playable local playback" in room_docs
 print("PASS: CP08-C host continuity, guest pause, safe room queue cleanup and local controls (native validation pending).")
+
+# CP09-A: ensure corrective tests are selected on the same-SHA native gate, and
+# prevent accidental reversion to the historical 0.6.0 installer identity.
+required_native_tests = (
+    ("lyrics", "freequency_bilingual_color_modes_preserve_legacy_and_saved_custom_colors", "crates/lyrics/src/lib.rs"),
+    ("rufin-core", "freequency_bilingual_colors_round_trip_as_choices", "crates/rufin-core/src/settings/file.rs"),
+    ("ui", "freequency_bilingual_color_css_respects_mode_and_custom_fallback", "crates/ui/src/preferences/appearance.rs"),
+    ("rufin-core", "freequency_untimed_radio_projection_keeps_companions_without_a_clock", "crates/rufin-core/src/lyrics/mod.rs"),
+    ("web", "restricted_controller_preserves_saved_lan_and_disabled_default", "crates/web/src/controller.rs"),
+    ("rufin-core", "freequency_room_exit_preserves_host_transport_and_restores_local_controls", "crates/rufin-core/src/playback/state_tests.rs"),
+    ("rufin-core", "freequency_room_exit_prunes_only_lacking_occurrences_and_keeps_guests_paused", "crates/rufin-core/src/playback/state_tests.rs"),
+    ("rufin-core", "freequency_room_exit_does_not_start_stopped_host_or_resume_missing_track", "crates/rufin-core/src/playback/state_tests.rs"),
+)
+native_filters = re.findall(r"^run_filter ([\w-]+) ([\w-]+)$", test_runner, re.M)
+for package, name, path in required_native_tests:
+    assert re.search(r"\bfn\s+" + re.escape(name) + r"\s*\(", read(path)), (package, name)
+    assert any(owner == package and selector in name for owner, selector in native_filters), (package, name)
+for check in ("python scripts/freequency/test-playlist-hierarchy.py", "node scripts/freequency/test-folder-scope.mjs"):
+    assert check in regressions and regressions.index(check) < regressions.index("Set up MSYS2 UCRT64")
+assert f"FREEQUENCY-{VERSION}-arm64-setup.exe" in read("scripts/freequency/build-windows.sh")
+assert f"FREEQUENCY-{VERSION}-setup.exe" in read("scripts/freequency/test-build-windows-flow.py")
+assert f"FREEQUENCY {VERSION}-dev" in read("LEIA-ME.txt")
+assert f"FREEQUENCY-{VERSION}-dev-Windows-x64" in read("README-FREEQUENCY-PTBR.md")
+assert "(0.6.1 dev)" in workflow and "(0.6.1 dev)" in regressions
+print("PASS: CP09-A 0.6.1 artifact identity, corrective native filter coverage and portable preflight gate (native validation pending).")

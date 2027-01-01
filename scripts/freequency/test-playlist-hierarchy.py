@@ -6,8 +6,8 @@ import sqlite3
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-source = (ROOT / "crates/library/src/playlist_folders.rs").read_text()
-steps = (ROOT / "crates/library/src/migration/steps.rs").read_text()
+source = (ROOT / "crates/library/src/playlist_folders.rs").read_text(encoding="utf-8")
+steps = (ROOT / "crates/library/src/migration/steps.rs").read_text(encoding="utf-8")
 cols = "folder_key,object_id,name,parent_object"
 db = sqlite3.connect(":memory:")
 db.executescript("""CREATE TABLE playlist_folders(

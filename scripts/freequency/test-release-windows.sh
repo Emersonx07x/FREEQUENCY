@@ -4,13 +4,13 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 export LUAU_CXXFLAGS="-DLUA_USE_LONGJMP=1"
-export RUFIN_VERSION=0.6.0
+export RUFIN_VERSION=0.6.1
 export CMAKE_GENERATOR=Ninja
 # Match the installer build-info inputs for this exact commit. Otherwise
 # build-info and dependent crates are invalidated when the installer starts.
 export RUFIN_PACKAGE="Windows installer"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
-export RUFIN_COMMIT="${commit}-freequency-v0.6.0"
+export RUFIN_COMMIT="${commit}-freequency-v0.6.1"
 # List tests once per package, then preserve each existing isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
 declare -a packages=()
@@ -147,6 +147,13 @@ run_filter rufin-core freequency_release_history_
 run_filter rufin-core freequency_export_
 run_filter rufin-core freequency_update_backend_
 run_filter rufin-core freequency_release_scheduler_
+# 0.6.1 integration gate: additions not covered by the inherited filters.
+run_filter lyrics freequency_bilingual_color_modes_preserve_legacy_and_saved_custom_colors
+run_filter rufin-core freequency_bilingual_colors_round_trip_as_choices
+run_filter ui freequency_bilingual_color_css_respects_mode_and_custom_fallback
+run_filter rufin-core freequency_untimed_radio_projection_keeps_companions_without_a_clock
+run_filter web restricted_controller_preserves_saved_lan_and_disabled_default
+run_filter rufin-core freequency_room_exit_
 
 for package in "${packages[@]}"; do
   started="$SECONDS"

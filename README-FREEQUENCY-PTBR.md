@@ -1,6 +1,6 @@
 # FREEQUENCY v0.3.0 — Windows • candidato a teste
 
-> **Registro histórico da 0.3.0.** Para a preparação local 0.6.0-dev, consulte [Music Experience](freequency/PREPARACAO-0.6.0.md) e a [checklist incremental Windows](freequency/TESTES-0.6.0-WINDOWS.md); a 0.5.0-dev permanece em estabilização independente. Não siga os passos antigos de compilação para o novo candidato.
+> **Registro histórico da 0.3.0.** Para a preparação local 0.6.1-dev, consulte [Stability & Refinement](freequency/PREPARACAO-0.6.1.md) e a [checklist incremental Windows histórica](freequency/TESTES-0.6.0-WINDOWS.md); a 0.6.0 permanece candidata não homologada. Não siga os passos antigos de compilação para o novo candidato.
 
 Uma derivação independente do player livre Rufin, pensada para bibliotecas musicais locais e telas amplas. Este pacote contém o **código-fonte alterado**, não um instalador pré-compilado.
 
@@ -94,7 +94,7 @@ Português brasileiro já faz parte dos catálogos de idioma do Rufin. O Windows
    bash scripts/freequency/build-windows.sh --install-deps --verify
    ```
 
-6. Após o gate e a compilação, encontre `dist/FREEQUENCY-0.6.0-setup.exe` e o respectivo arquivo `.sha256`. Para ARM64 o nome termina em `-arm64-setup.exe`. Um instalador anterior não é substituído se uma etapa falhar. Os testes manuais Windows continuam obrigatórios.
+6. Após o gate e a compilação, encontre `dist/FREEQUENCY-0.6.1-setup.exe` e o respectivo arquivo `.sha256`. Para ARM64 o nome termina em `-arm64-setup.exe`. Um instalador anterior não é substituído se uma etapa falhar. Os testes manuais Windows continuam obrigatórios.
 
 Para compilação simples sem gate (por exemplo, um ZIP de fontes sem histórico Git), execute `Compilar-Windows.cmd --compile-only` ou omita `--verify` no script. O resultado não está homologado.
 
@@ -104,7 +104,7 @@ O tempo da primeira compilação depende muito da máquina, da rede e da disponi
 1. Crie um repositório **privado** na sua conta do GitHub, se desejar.
 2. Envie o conteúdo da pasta extraída, incluindo arquivos ocultos e `.github/workflows/freequency-windows.yml`. Não envie sua biblioteca musical nem credenciais.
 3. Abra **Actions → FREEQUENCY - Windows x64 → Run workflow**. Dependendo da conta, será necessário habilitar GitHub Actions. A compilação usa o runner Windows do GitHub e pode consumir a cota do plano.
-4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-0.6.0-dev-Windows-x64** na página do run. Extraia o instalador e o arquivo de checksum SHA-256. O job de regressões é obrigatório e o instalador só é compilado se o gate do mesmo commit passar.
+4. Quando o job concluir com sucesso, baixe o artefato **FREEQUENCY-0.6.1-dev-Windows-x64** na página do run. Extraia o instalador e o arquivo de checksum SHA-256. O job de regressões é obrigatório, incluindo as verificações portáteis de hierarquia SQLite e escopo de pastas web, e o instalador só é compilado se o gate do mesmo commit passar.
 
 O fluxo é somente manual; as automações upstream foram arquivadas em `freequency/upstream-ci/` para referência e não executam. Não há assinatura de código nem publicação automática. Nenhum repositório foi criado ou publicado por esta entrega.
 

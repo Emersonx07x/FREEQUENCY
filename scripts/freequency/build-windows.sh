@@ -34,7 +34,8 @@ rustc --version
 pkg-config --atleast-version=4.20 gtk4 || { echo 'GTK >= 4.20 é necessário'; exit 3; }
 pkg-config --atleast-version=1.9 libadwaita-1 || { echo 'libadwaita >= 1.9 é necessário'; exit 3; }
 pkg-config --atleast-version=1.26 gstreamer-1.0 || { echo 'GStreamer >= 1.26 é necessário'; exit 3; }
-# Verified local packages follow the same checks as the Windows CI. Require a
+# Verified local packages follow the native Windows gate; CI also runs the portable
+# SQLite and JavaScript preflight checks. Require a
 # clean, committed source tree; plain builds from source archives remain usable.
 check_candidate() {
   local status
@@ -64,9 +65,9 @@ fi
 if [[ ! -d .git && ! -f .git ]]; then git init --quiet; fi
 mkdir -p dist
 if [[ "$MSYSTEM" == CLANGARM64 ]]; then
-  installer=dist/FREEQUENCY-0.6.0-arm64-setup.exe
+  installer=dist/FREEQUENCY-0.6.1-arm64-setup.exe
 else
-  installer=dist/FREEQUENCY-0.6.0-setup.exe
+  installer=dist/FREEQUENCY-0.6.1-setup.exe
 fi
 # Package into a unique empty directory, not the final destination. An old
 # installer cannot satisfy a subsequent build, even with a reused CMake cache.
@@ -74,7 +75,7 @@ stage="$(mktemp -d "$ROOT/dist/.build-XXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 export RUFIN_ARTIFACT_ROOT="$(cygpath -m "$stage")"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
-time cmake --preset release-package "-DRUFIN_COMMIT=${commit}-freequency-v0.6.0" "-DRUFIN_ARTIFACT_DIR:PATH=$RUFIN_ARTIFACT_ROOT"
+time cmake --preset release-package "-DRUFIN_COMMIT=${commit}-freequency-v0.6.1" "-DRUFIN_ARTIFACT_DIR:PATH=$RUFIN_ARTIFACT_ROOT"
 time cmake --build --preset release-package --target rufin-native-package
 name="${installer##*/}"
 [[ -s "$stage/$name" ]] || { echo "Instalador novo esperado ausente: $name" >&2; exit 4; }
