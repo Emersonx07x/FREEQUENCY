@@ -3484,3 +3484,27 @@ assert "freequency_scrobbling_status_policy_never_owes_offline_or_private_listen
 assert "owner.scrobbler.suspend_now_playing()" in scrobbling_owner
 assert "external_source_reporting_enabled(self.settings.load().ui.no_third_parties())" in read("crates/rufin-core/src/playback.rs")
 print("PASS: CP08-A real connectivity submenus, adaptive anchors, independent policy switches and delivery suppression (native validation pending).")
+
+# CP08-B: effective controller policy, confirmed state and shared panel finish.
+controller_service = read("crates/web/src/controller.rs")
+controller_ui = read("crates/ui/src/preferences/preferences/controller.rs")
+controller_browser = read("crates/web/src/browser.rs")
+for token in ("effective_controller_settings(&stored.ui.web_controller, stored.ui.no_third_parties())",
+              "effective.address = if effective.address.is_ipv4()", "restricted_controller_preserves_saved_lan_and_disabled_default",
+              "super::Authorization::load", "super::serve_with"):
+    assert token in controller_service, token
+assert "enabled: false" in read("crates/rufin-core/src/settings/web_controller.rs")
+for token in ("controller_ready(&shell, &state)", "current.token == token", "guard.set(true)",
+              "shell.settings.refresh_while_mapped(surface", "Local only while private or offline"):
+    assert token in controller_ui, token
+assert '"name": "FREEQUENCY"' in controller_browser
+assert "512x512/apps/local.freequency.player.png" in controller_browser
+assert "scalable/apps/local.freequency.player.svg" in controller_browser
+panel_style = read("crates/ui/resources/style.css")
+for selector in ("freequency-connect-popover", "freequency-connect-child", "freequency-local-output-popover",
+                 "playback-settings-popover", "sleep-timer-popover", "freequency-preset-overflow"):
+    assert f".{selector} > contents" in panel_style
+assert 'add_css_class("freequency-preset-overflow")' in read("crates/ui/src/player/quick_equalizer.rs")
+assert "<title>FREEQUENCY</title>" in read("web/templates/index.html")
+assert "Rufin Connect" in read("web/templates/index.html")
+print("PASS: CP08-B controller policy, confirmed links, existing authentication and shared adaptive menu finish (native validation pending).")

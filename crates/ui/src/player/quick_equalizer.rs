@@ -959,6 +959,7 @@ impl QuickEditor {
                 }
             });
         }
+        menu.popover().add_css_class("freequency-preset-overflow");
         menu.popover().set_position(gtk::PositionType::Top);
         menu.popup();
     }

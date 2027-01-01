@@ -9473,3 +9473,30 @@ msgstr "Conectar conta em Configurações"
 
 msgid "Reconnect account in Settings"
 msgstr "Reconectar conta em Configurações"
+
+msgid "Connect to FREEQUENCY"
+msgstr "Conectar ao FREEQUENCY"
+
+msgid "No browser has signed in to this FREEQUENCY yet. The first one needs no access token."
+msgstr "Nenhum navegador entrou neste FREEQUENCY ainda. O primeiro não precisa de token de acesso."
+
+msgid "Enter this code in FREEQUENCY on a device that is already signed in."
+msgstr "Informe este código no FREEQUENCY em um dispositivo que já esteja conectado."
+
+msgid "Open room when FREEQUENCY starts"
+msgstr "Abrir sala quando o FREEQUENCY iniciar"
+
+msgid "About FREEQUENCY"
+msgstr "Sobre o FREEQUENCY"
+
+msgid "Music folders on the FREEQUENCY machine"
+msgstr "Pastas de música na máquina do FREEQUENCY"
+
+msgid "Welcome to FREEQUENCY"
+msgstr "Bem-vindo à configuração do FREEQUENCY"
+
+msgid "FREEQUENCY asks these services about the music you play. All of this can be changed later in Preferences."
+msgstr "O FREEQUENCY consulta esses serviços sobre a música que você reproduz. Tudo isso pode ser alterado depois nas Configurações."
+
+msgid "Local only while private or offline"
+msgstr "Somente local durante o modo privado ou offline"

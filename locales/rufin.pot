@@ -8990,3 +8990,30 @@ msgstr ""
 
 msgid "Reconnect account in Settings"
 msgstr ""
+
+msgid "Connect to FREEQUENCY"
+msgstr ""
+
+msgid "No browser has signed in to this FREEQUENCY yet. The first one needs no access token."
+msgstr ""
+
+msgid "Enter this code in FREEQUENCY on a device that is already signed in."
+msgstr ""
+
+msgid "Open room when FREEQUENCY starts"
+msgstr ""
+
+msgid "About FREEQUENCY"
+msgstr ""
+
+msgid "Music folders on the FREEQUENCY machine"
+msgstr ""
+
+msgid "Welcome to FREEQUENCY"
+msgstr ""
+
+msgid "FREEQUENCY asks these services about the music you play. All of this can be changed later in Preferences."
+msgstr ""
+
+msgid "Local only while private or offline"
+msgstr ""

@@ -3902,20 +3902,25 @@ entry.lyrics-offset-value.flat:focus-within {
   background: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
 }
 
-.freequency-local-output-popover > contents {
+/* Shared adaptive menu finish; preserve each surface's spacing and geometry. */
+.freequency-local-output-popover > contents,
+.freequency-quick-eq-popover > contents,
+.freequency-connect-popover > contents,
+.freequency-connect-child > contents,
+.playback-settings-popover > contents,
+.sleep-timer-popover > contents,
+.freequency-preset-overflow > contents {
   border-radius: 12px;
-  padding: 8px;
-}
-
-/* Quick equalizer: short, theme-aware faders with a visible zero reference. */
-.freequency-quick-eq-popover > contents {
-  border-radius: 14px;
-  padding: 8px;
   border: 1px solid var(--shell-separator-color);
   background: linear-gradient(to bottom,
     color-mix(in srgb, var(--popover-bg-color) 94%, var(--window-fg-color)),
     var(--popover-bg-color));
 }
+.freequency-local-output-popover > contents,
+.freequency-quick-eq-popover > contents {
+  padding: 8px;
+}
+
 .freequency-quick-eq-button > button {
   border-radius: 8px;
   padding: 0;
@@ -5568,7 +5573,6 @@ popover.freequency-recognition-dock > contents {
 .freequency-connect-popover > contents,
 .freequency-connect-child > contents {
   padding: 6px;
-  border-radius: 12px;
 }
 .freequency-connect-popover row,
 .freequency-connect-child row {

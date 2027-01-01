@@ -1576,7 +1576,7 @@ pub(super) fn routes() -> Router<ProductHandles> {
                 asset(
                     "image/png",
                     include_bytes!(
-                        "../../../resources/icons/hicolor/512x512/apps/app.rufin.rufin.png"
+                        "../../../resources/icons/hicolor/512x512/apps/local.freequency.player.png"
                     )
                     .as_slice(),
                 )
@@ -1623,8 +1623,8 @@ async fn manifest() -> Response<Body> {
     asset(
         "application/manifest+json",
         json!({
-            "name": "Rufin",
-            "short_name": "Rufin",
+            "name": "FREEQUENCY",
+            "short_name": "FREEQUENCY",
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
@@ -1742,11 +1742,9 @@ async fn icon(
         ));
     }
     if name == "rufin.svg" || name == "favicon.svg" {
-        let svg =
-            include_str!("../../../resources/icons/hicolor/scalable/apps/app.rufin.rufin.svg")
-                .replacen("viewBox=\"0 0 128 128\"", "viewBox=\"0 0 112 112\"", 1)
-                .replacen(" transform=\"translate(4,4)\"", "", 1);
-        return Ok(asset("image/svg+xml", svg));
+        return Ok(asset("image/svg+xml",
+            include_bytes!("../../../resources/icons/hicolor/scalable/apps/local.freequency.player.svg").as_slice(),
+        ));
     }
     let file = name
         .strip_suffix(".svg")

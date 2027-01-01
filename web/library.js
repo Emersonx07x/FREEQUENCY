@@ -325,7 +325,7 @@ function showPage(data) {
     state.selectedLibrary = opened.folder ?? null;
   }
   $("title").textContent = data.name || data.title;
-  document.title = `${data.name || data.title} – Rufin`;
+  document.title = `${data.name || data.title} – FREEQUENCY`;
   showHistory();
   // Home and Radio list nothing to search or sort, as the server leaves them unlisted.
   $("library-toolbar").hidden = opened.route === "Home" || opened.route === "Radio";

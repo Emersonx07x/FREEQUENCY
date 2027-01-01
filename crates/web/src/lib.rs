@@ -32,6 +32,7 @@ mod visualizer;
 use access::{Authorization, BrowserSession};
 pub use controller::{
     Controller, ControllerSession, ControllerStatus, QuickConnectDevice, controller_addresses,
+    effective_controller_settings,
 };
 pub use local::{Local, Open, OpenRequest};
 

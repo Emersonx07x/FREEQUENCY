@@ -84,6 +84,22 @@ pub fn controller_addresses(
     Ok(addresses)
 }
 
+/// Retain the user's LAN preference, but only bind loopback in restricted modes.
+pub fn effective_controller_settings(
+    saved: &rufin_core::settings::ControllerSettings,
+    restricted: bool,
+) -> rufin_core::settings::ControllerSettings {
+    let mut effective = saved.clone();
+    if restricted && !effective.address.is_loopback() {
+        effective.address = if effective.address.is_ipv4() {
+            Ipv4Addr::LOCALHOST.into()
+        } else {
+            Ipv6Addr::LOCALHOST.into()
+        };
+    }
+    effective
+}
+
 /// Owned by the host, independently of the playback and library it exposes.
 #[cfg_attr(feature = "bindings", derive(uniffi::Object))]
 pub struct Controller {
@@ -103,12 +119,12 @@ impl Controller {
         // The controller starts again when its settings or its token change.
         let wanted = |stored: &rufin_core::settings::StoredSettings| {
             (
-                stored.ui.web_controller.clone(),
+                effective_controller_settings(&stored.ui.web_controller, stored.ui.no_third_parties()),
                 stored.web_controller_token_revision,
             )
         };
         let (status, receiver) = watch::channel(ControllerStatus {
-            settings: changes.borrow().ui.web_controller.clone(),
+            settings: wanted(&changes.borrow()).0,
             ..Default::default()
         });
         let access = Arc::new(parking_lot::Mutex::new(None::<Arc<super::Authorization>>));
@@ -327,5 +343,31 @@ impl ControllerSubscription {
             .await
             .map_err(|error| rufin_core::settings::SettingsError::from(error.to_string()))?;
         Ok(changes.borrow_and_update().clone())
+    }
+}
+
+#[cfg(test)]
+mod freequency_controller_tests {
+    use super::*;
+
+    #[test]
+    fn restricted_controller_preserves_saved_lan_and_disabled_default() {
+        for address in [Ipv4Addr::UNSPECIFIED.into(), Ipv6Addr::UNSPECIFIED.into()] {
+            let saved = rufin_core::settings::ControllerSettings {
+                enabled: true, address, port: 1717,
+            };
+            for (private, offline) in [(false, false), (true, false), (false, true), (true, true)] {
+                let effective = effective_controller_settings(&saved, private || offline);
+                assert_eq!(effective.address.is_loopback(), private || offline);
+                assert_eq!(effective.address.is_ipv4(), address.is_ipv4());
+                assert_eq!(effective.port, saved.port);
+                assert!(effective.enabled);
+            }
+            assert_eq!(saved.address, address);
+            assert_eq!(effective_controller_settings(&saved, false), saved);
+        }
+        let default = rufin_core::settings::ControllerSettings::default();
+        assert!(!effective_controller_settings(&default, true).enabled);
+        assert_eq!(effective_controller_settings(&default, true), default);
     }
 }

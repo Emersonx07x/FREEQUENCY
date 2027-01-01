@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 
 use adw::prelude::*;
 use localization::tr;
@@ -63,15 +63,33 @@ pub(super) fn bind(
     let config = shell.settings.persistence.load().web_controller.clone();
     web_allow_remote.set_active(!config.address.is_loopback());
     web_port.set_value(f64::from(config.port));
-    let access_token = bind_controls(shell, page.upcast_ref(), builder, resource);
-    let token = access_token.clone();
+    bind_controls(shell, page.upcast_ref(), builder, resource);
+    let weak = Rc::downgrade(shell);
     let copy_token =
         crate::widgets::clipboard::copy_action(web_copy_token.upcast_ref(), &web_copy_token_icon);
     web_copy_token.connect_clicked(move |_| {
-        copy_token(&token.borrow());
+        if let Some(shell) = weak.upgrade() {
+            let state = shell.web_controller.status().borrow().clone();
+            if controller_ready(&shell, &state) {
+                copy_token(&state.token);
+            }
+        }
     });
     let weak = Rc::downgrade(shell);
-    let token = access_token.clone();
+    let copy = web_copy_token.downgrade();
+    let refresh = Rc::new(move || {
+        if let (Some(shell), Some(copy)) = (weak.upgrade(), copy.upgrade()) {
+            copy.set_sensitive(controller_ready(&shell, &shell.web_controller.status().borrow()));
+        }
+    });
+    refresh();
+    let refresh_status = refresh.clone();
+    let updates = shell.web_controller.status();
+    crate::widgets::settings::follow_while_mapped(
+        page, move || updates.clone(), move |_| refresh_status(),
+    );
+    shell.settings.refresh_while_mapped(page, move |_| refresh());
+    let weak = Rc::downgrade(shell);
     let status = web_status.downgrade();
     web_regenerate.connect_clicked(move |button| {
         let Some(shell) = weak.upgrade() else {
@@ -79,7 +97,6 @@ pub(super) fn bind(
         };
         button.set_sensitive(false);
         let button = button.downgrade();
-        let token = token.clone();
         let status = status.clone();
         gtk::glib::spawn_future_local(async move {
             let builder = crate::ui_resource::builder(COMPONENTS);
@@ -100,9 +117,7 @@ pub(super) fn bind(
                 button.set_sensitive(true);
             }
             match result {
-                Ok(value) => {
-                    *token.borrow_mut() = value;
-                }
+                Ok(_) => {}
                 Err(error) => {
                     if let Some(status) = status.upgrade() {
                         status.set_subtitle(&error.to_string());
@@ -197,7 +212,7 @@ fn bind_controls(
     surface: &gtk::Widget,
     builder: &gtk::Builder,
     resource: &str,
-) -> Rc<RefCell<String>> {
+) {
     crate::objects!(builder, resource, {
         web_enabled: adw::SwitchRow,
         web_status: adw::ActionRow,
@@ -207,10 +222,12 @@ fn bind_controls(
     });
     web_enabled.set_active(shell.settings.persistence.load().web_controller.enabled);
     web_status.set_visible(web_enabled.is_active());
-    let access_token = Rc::new(RefCell::new(String::new()));
+    let updating = Rc::new(Cell::new(false));
+    let guard = updating.clone();
     let weak = Rc::downgrade(shell);
     let status = web_status.downgrade();
     web_enabled.connect_active_notify(move |row| {
+        if guard.get() { return; }
         if let (Some(shell), Some(status)) = (weak.upgrade(), status.upgrade()) {
             save(
                 &status,
@@ -219,7 +236,11 @@ fn bind_controls(
                     .persistence
                     .set_controller_enabled(row.is_active()),
             );
-            status.set_visible(shell.settings.persistence.load().web_controller.enabled);
+            let enabled = shell.settings.persistence.load().web_controller.enabled;
+            guard.set(true);
+            row.set_active(enabled);
+            guard.set(false);
+            status.set_visible(enabled);
         }
     });
     bind_address_action(
@@ -245,53 +266,55 @@ fn bind_controls(
         });
     });
 
-    let task = Rc::new(RefCell::new(None::<gtk::glib::JoinHandle<()>>));
-    let running = task.clone();
-    let updates = shell.web_controller.status();
-    let settings = shell.settings.persistence.clone();
+    let weak = Rc::downgrade(shell);
     let status = web_status.downgrade();
-    let token = access_token.clone();
+    let enabled = web_enabled.downgrade();
     let copy = web_copy_link.downgrade();
     let open = web_open.downgrade();
-    surface.connect_map(move |_| {
-        let (Some(status), Some(copy), Some(open)) =
-            (status.upgrade(), copy.upgrade(), open.upgrade())
-        else {
-            return;
-        };
-        let mut updates = updates.clone();
-        let settings = settings.clone();
-        let token = token.clone();
-        *running.borrow_mut() = Some(gtk::glib::spawn_future_local(async move {
-            loop {
-                let state = updates.borrow_and_update().clone();
-                status.set_visible(settings.load().web_controller.enabled);
-                if !state.token.is_empty() {
-                    *token.borrow_mut() = state.token.clone();
-                }
-                copy.set_sensitive(!state.token.is_empty());
-                open.set_sensitive(state.address.is_some());
-                status.set_subtitle(&if let Some(error) = state.error {
-                    error
-                } else if let Some(address) = state.address {
-                    format!("http://{address}/")
-                } else if settings.load().web_controller.enabled {
-                    tr("Starting...")
-                } else {
-                    tr("Disabled")
-                });
-                if updates.changed().await.is_err() {
-                    break;
-                }
+    let refresh = Rc::new(move || {
+        let (Some(shell), Some(status), Some(enabled), Some(copy), Some(open)) =
+            (weak.upgrade(), status.upgrade(), enabled.upgrade(), copy.upgrade(), open.upgrade())
+        else { return; };
+        let saved = shell.settings.persistence.load();
+        let state = shell.web_controller.status().borrow().clone();
+        let ready = controller_ready(&shell, &state);
+        updating.set(true);
+        enabled.set_active(saved.web_controller.enabled);
+        updating.set(false);
+        status.set_visible(saved.web_controller.enabled);
+        copy.set_sensitive(ready);
+        open.set_sensitive(ready);
+        status.set_subtitle(&if !saved.web_controller.enabled {
+            tr("Disabled")
+        } else if ready {
+            if saved.no_third_parties() && !saved.web_controller.address.is_loopback() {
+                format!("{} · http://{}/", tr("Local only while private or offline"), state.address.unwrap())
+            } else {
+                format!("http://{}/", state.address.unwrap())
             }
-        }));
+        } else if state.settings == web::effective_controller_settings(
+            &saved.web_controller, saved.no_third_parties(),
+        ) && state.error.is_some() {
+            state.error.unwrap_or_default()
+        } else {
+            tr("Starting...")
+        });
     });
-    surface.connect_unmap(move |_| {
-        if let Some(task) = task.borrow_mut().take() {
-            task.abort();
-        }
-    });
-    access_token
+    refresh();
+    let updates = shell.web_controller.status();
+    let refresh_status = refresh.clone();
+    crate::widgets::settings::follow_while_mapped(
+        surface, move || updates.clone(), move |_| refresh_status(),
+    );
+    shell.settings.refresh_while_mapped(surface, move |_| refresh());
+}
+
+fn controller_ready(shell: &Shell, state: &web::ControllerStatus) -> bool {
+    let saved = shell.settings.persistence.load();
+    saved.web_controller.enabled && state.address.is_some() && !state.token.is_empty()
+        && state.settings == web::effective_controller_settings(
+            &saved.web_controller, saved.no_third_parties(),
+        )
 }
 
 fn bind_address_action(
@@ -308,6 +331,7 @@ fn bind_address_action(
             return;
         };
         let state = shell.web_controller.status().borrow().clone();
+        if !controller_ready(&shell, &state) { return; }
         let addresses = match web::controller_addresses(&state) {
             Ok(addresses) => addresses,
             Err(error) => {
@@ -351,8 +375,19 @@ fn bind_address_action(
             let link = format!("http://{address}/#token={}", state.token);
             let action = action.clone();
             let weak_popover = popover.downgrade();
+            let weak_shell = Rc::downgrade(&shell);
+            let token = state.token.clone();
             row.connect_clicked(move |_| {
-                action(&link);
+                if let Some(shell) = weak_shell.upgrade() {
+                    let current = shell.web_controller.status().borrow().clone();
+                    if controller_ready(&shell, &current)
+                        && current.token == token
+                        && web::controller_addresses(&current)
+                            .is_ok_and(|addresses| addresses.contains(&address))
+                    {
+                        action(&link);
+                    }
+                }
                 if let Some(popover) = weak_popover.upgrade() {
                     popover.popdown();
                 }

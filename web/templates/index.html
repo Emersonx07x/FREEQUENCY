@@ -6,7 +6,7 @@
     <meta name="rufin-csrf" content="{{ page.csrf }}" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="dark light" />
-    <title>Rufin</title>
+    <title>FREEQUENCY</title>
     <link rel="stylesheet" href="/app.css" />
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -33,22 +33,22 @@
     <dialog id="login-dialog" aria-labelledby="login-title" {% if !page.connected %}open{% endif %}>
       <div class="login-heading">
         <img class="rufin-icon" src="/icons/rufin.svg" alt="" />
-        <h1 id="login-title">{{ localization::tr("Connect to Rufin") }}</h1>
+        <h1 id="login-title">{{ localization::tr("Connect to FREEQUENCY") }}</h1>
       </div>
       {% if page.first_visit %}
       <form class="first-visit" method="post" action="/session/first-visit">
-        <p>{{ localization::tr("No browser has signed in to this Rufin yet. The first one needs no access token.") }}</p>
+        <p>{{ localization::tr("No browser has signed in to this FREEQUENCY yet. The first one needs no access token.") }}</p>
         <button class="primary" type="submit">{{ localization::tr("Continue") }}</button>
       </form>
       {% endif %}
       <section class="quick-connect" aria-labelledby="quick-connect-code"{% if page.first_visit %} hidden{% endif %}>
         {% if let Some((code, seconds)) = page.quick_connect %}
         <p class="quick-connect-code" id="quick-connect-code">{{ code }}</p>
-        <p>{{ localization::tr("Enter this code in Rufin on a device that is already signed in.") }}</p>
+        <p>{{ localization::tr("Enter this code in FREEQUENCY on a device that is already signed in.") }}</p>
         <p class="quick-connect-expiry" id="quick-connect-expiry" data-seconds="{{ seconds }}"></p>
         {% else %}
         <p class="quick-connect-code" id="quick-connect-code"></p>
-        <p>{{ localization::tr("Enter this code in Rufin on a device that is already signed in.") }}</p>
+        <p>{{ localization::tr("Enter this code in FREEQUENCY on a device that is already signed in.") }}</p>
         <p class="quick-connect-expiry" id="quick-connect-expiry"></p>
         {% endif %}
         <noscript><a class="primary" href="/">{{ localization::tr("Continue") }}</a></noscript>
@@ -202,7 +202,7 @@
           <div class="pref-group">
             <label id="rooms-control-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Members can control playback") }}</span><small>{{ localization::tr("Off: they add up to 50 songs and vote to skip") }}</small></span><input id="rooms-control" type="checkbox" role="switch" /></label>
             <label id="rooms-keep-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Keep room link persistent") }}</span><small>{{ localization::tr("Creating a room opens it at this link again") }}</small></span><input id="rooms-keep" type="checkbox" role="switch" /></label>
-            <label id="rooms-starts-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Open room when Rufin starts") }}</span></span><input id="rooms-starts" type="checkbox" role="switch" /></label>
+            <label id="rooms-starts-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("Open room when FREEQUENCY starts") }}</span></span><input id="rooms-starts" type="checkbox" role="switch" /></label>
             <div id="rooms-controlled-row" class="pref-row" hidden><span class="pref-label"><span>{{ localization::tr("The host controls playback") }}</span><small>{{ localization::tr("Add up to 50 songs at once and vote to skip. More asks the host.") }}</small></span></div>
           </div>
           <p class="rooms-caption"><span id="rooms-room-reach"></span></p>
@@ -239,14 +239,14 @@
         <button class="menu-item" role="menuitem" type="button" id="menu-sidebar">{% call m::icon("rufin-sidebar-show-symbolic") %}{% endcall %}<span>{{ localization::tr("Collapse sidebar") }}</span></button>
         <hr />
         <button class="menu-item" role="menuitem" type="button" id="open-logs">{% call m::icon("rufin-rich-text-symbolic") %}{% endcall %}{{ localization::tr("Logs") }}</button>
-        <button class="menu-item" role="menuitem" type="button" id="open-about">{% call m::icon("rufin-help-about-symbolic") %}{% endcall %}{{ localization::tr("About Rufin") }}</button>
+        <button class="menu-item" role="menuitem" type="button" id="open-about">{% call m::icon("rufin-help-about-symbolic") %}{% endcall %}{{ localization::tr("About FREEQUENCY") }}</button>
         <form id="logout-form" data-enhanced-form method="post" action="/session/logout"><input type="hidden" name="csrf" value="{{ page.csrf }}" /></form>
         <button class="menu-item" role="menuitem" form="logout-form" id="disconnect">{% call m::icon("rufin-application-exit-symbolic") %}{% endcall %}{{ localization::tr("Disconnect") }}</button>
       </div>
       <dialog id="about-dialog" aria-labelledby="about-title">
         <form method="dialog" class="about">
           <img class="rufin-icon" src="/icons/rufin.svg" alt="" />
-          <h2 id="about-title">Rufin</h2>
+          <h2 id="about-title">FREEQUENCY</h2>
           <p class="version">{{ version }}</p>
           <section class="about-credits" aria-labelledby="about-icon">
             <h3 id="about-icon">{{ localization::tr("Rufin icon") }}</h3>
@@ -938,7 +938,7 @@
         <label id="source-playlist-save-row" hidden><input id="source-playlist-save" type="checkbox" />{{ localization::tr("Save playlist changes automatically") }}</label>
         <div id="local-fields">
           <ul id="source-device-folders" hidden></ul>
-          <label for="source-paths">{{ localization::tr("Music folders on the Rufin machine") }}</label
+          <label for="source-paths">{{ localization::tr("Music folders on the FREEQUENCY machine") }}</label
           ><textarea
             id="source-paths"
             rows="3"
@@ -1012,7 +1012,7 @@
       <div id="welcome-choices">
         <header class="welcome-header">
           <img class="welcome-icon" src="/icons/rufin.svg" alt="" />
-          <h2 id="welcome-title">{{ localization::tr("Welcome to Rufin") }}</h2>
+          <h2 id="welcome-title">{{ localization::tr("Welcome to FREEQUENCY") }}</h2>
           <p>{{ localization::tr("Choose where your music is. Add more places later in Preferences.") }}</p>
         </header>
         <div class="pref-group-header"><h4>{{ localization::tr("Found") }}</h4><span id="welcome-found-status" role="status"></span></div>
@@ -1024,7 +1024,7 @@
         <div id="welcome-pages">
           <section>
             <h4>{{ localization::tr("Online Lookups") }}</h4>
-            <p class="pref-note">{{ localization::tr("Rufin asks these services about the music you play. All of this can be changed later in Preferences.") }}</p>
+            <p class="pref-note">{{ localization::tr("FREEQUENCY asks these services about the music you play. All of this can be changed later in Preferences.") }}</p>
             <div class="pref-group">
               {% call m::switch("/external_metadata_enabled", localization::tr("External metadata lookup"), localization::tr("Artist pictures, covers and tags from MusicBrainz, Last.fm and Wikidata")) %}{% endcall %}
               {% call m::switch("/external_lyrics_enabled", localization::tr("External lyrics lookup"), localization::tr("Lyrics from LRCLIB when a track has none")) %}{% endcall %}
