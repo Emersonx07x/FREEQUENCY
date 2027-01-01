@@ -187,12 +187,24 @@ impl Pipeline {
     }
 
     pub(crate) fn load(self: &Arc<Self>, request: ArtworkRequest) -> ArtworkLoad {
+        self.load_display(request, JobPriority::Foreground)
+    }
+
+    pub(crate) fn load_buffered(self: &Arc<Self>, request: ArtworkRequest) -> ArtworkLoad {
+        self.load_display(request, JobPriority::Background)
+    }
+
+    fn load_display(
+        self: &Arc<Self>,
+        request: ArtworkRequest,
+        priority: JobPriority,
+    ) -> ArtworkLoad {
         let mut state = lock_state(&self.shared);
         let key = request_key(&state, &request);
         if let Some(image) = decoded_from_memory(&mut state, &request, &key) {
             return ArtworkLoad::Ready(image);
         }
-        self.submit(request, JobPriority::Foreground, true, state)
+        self.submit(request, priority, true, state)
             .map_or(ArtworkLoad::Missing, ArtworkLoad::Pending)
     }
 
@@ -557,14 +569,18 @@ fn run_worker(shared: Arc<Shared>, foreground_reserved: bool) {
     }
 }
 
+fn next_queued_key(state: &mut State, foreground_reserved: bool) -> Option<ArtworkKey> {
+    state.foreground.pop_front().or_else(|| {
+        (!foreground_reserved)
+            .then(|| state.background.pop_front())
+            .flatten()
+    })
+}
+
 fn next_work(shared: &Shared, foreground_reserved: bool, completed_work: &mut bool) -> Work {
     let mut state = lock_state(shared);
     loop {
-        let key = state.foreground.pop_front().or_else(|| {
-            (!foreground_reserved)
-                .then(|| state.background.pop_front())
-                .flatten()
-        });
+        let key = next_queued_key(&mut state, foreground_reserved);
         if let Some(key) = key {
             let eligible = state
                 .jobs
@@ -1279,4 +1295,44 @@ mod tests {
         assert_eq!(job.subscribers.len(), 2);
         assert_eq!(job.priority(), JobPriority::Foreground);
     }
+
+    #[test]
+    fn freequency_cover_priority_visible_work_precedes_buffered_and_promotes_shared_job() {
+        let mut state = State::default();
+        let request = |name| ArtworkRequest::new(
+            ArtworkBinding::opaque(
+                &sources::native_artwork_binding("source", &NativeImageRef::new(name, None))
+                    .unwrap(),
+            ),
+            144,
+        );
+        let subscriber = |priority| Subscriber {
+            priority,
+            decode: true,
+            completion: oneshot::channel().0,
+        };
+        let buffered = enqueue(&mut state, request("buffer"), RequestId(1),
+            subscriber(JobPriority::Background));
+        let other = enqueue(&mut state, request("other"), RequestId(2),
+            subscriber(JobPriority::Background));
+        let visible = enqueue(&mut state, request("visible"), RequestId(3),
+            subscriber(JobPriority::Foreground));
+        assert_eq!(state.jobs.len(), 3);
+        assert_eq!(next_queued_key(&mut state, true), Some(visible));
+        assert_eq!(next_queued_key(&mut state, true), None);
+
+        let promoted = enqueue(&mut state, request("buffer"), RequestId(4),
+            subscriber(JobPriority::Foreground));
+        assert_eq!(promoted, buffered);
+        assert_eq!(state.jobs.len(), 3);
+        assert!(!state.background.contains(&buffered));
+
+        // Cancellation of the visible subscription restores the remaining buffered priority.
+        state.jobs.get_mut(&buffered).unwrap().subscribers.remove(&RequestId(4));
+        reschedule_or_remove(&mut state, &buffered, false);
+        assert_eq!(next_queued_key(&mut state, true), None);
+        assert_eq!(next_queued_key(&mut state, false), Some(other));
+        assert_eq!(next_queued_key(&mut state, false), Some(buffered));
+    }
+
 }

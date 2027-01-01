@@ -421,6 +421,12 @@ impl Artwork {
         self.pipeline.load(request)
     }
 
+    /// Display pixels for a mapped cell buffered outside the viewport. Uses the
+    /// same job/cache identity, but yields queued work to visible requests.
+    pub fn load_buffered(&self, request: ArtworkRequest) -> ArtworkLoad {
+        self.pipeline.load_buffered(request)
+    }
+
     /// Keeps the picture as its source has it, looked up as `external` allows when the
     /// source has none. Returns whether there is one.
     pub async fn cache_source(

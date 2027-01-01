@@ -3253,3 +3253,15 @@ assert "freequency_library_window_cache_keeps_live_rows_and_three_recent_inactiv
 assert "freequency_library_window_prefetch_is_one_adjacent_bounded_window" in rows
 assert "run_filter ui freequency_library_window_" in test_runner
 print("PASS: CP04-A shared compatible thumbnail textures, bounded metadata LRU and one demand-prioritized adjacent metadata window (source checks only).")
+
+# CP04-B1 — visible mapped thumbnails before buffered mapped cells.
+artwork_pipeline = read("crates/artwork/src/pipeline.rs")
+assert "self.load_display(request, JobPriority::Background)" in artwork_pipeline
+assert "next_queued_key(&mut state, foreground_reserved)" in artwork_pipeline
+assert "service.load_buffered(request)" in artwork_ui
+assert "if !animate && outside_viewport(&tile.area)" in artwork_ui
+assert "freequency_cover_priority_visible_work_precedes_buffered_and_promotes_shared_job" in artwork_pipeline
+assert "freequency_cover_priority_only_demotes_fully_clipped_allocated_cells" in artwork_ui
+assert "run_filter artwork freequency_cover_priority_" in test_runner
+assert "run_filter ui freequency_cover_priority_" in test_runner
+print("PASS: CP04-B1 visible thumbnail queue priority, shared jobs and conservative buffered geometry (source checks only).")

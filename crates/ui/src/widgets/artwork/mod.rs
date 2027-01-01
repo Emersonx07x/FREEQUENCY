@@ -42,6 +42,34 @@ fn cover_fetch_size(render_size: u32) -> u32 {
     }
 }
 
+// Uncertain allocations remain foreground. Only a fully clipped, mapped cell
+// in a native scroller is eligible for the existing background worker queue.
+fn outside_viewport(widget: &impl IsA<gtk::Widget>) -> bool {
+    let widget = widget.as_ref();
+    let mut parent = widget.parent();
+    while let Some(ancestor) = parent {
+        if ancestor.is::<gtk::ScrolledWindow>() || ancestor.is::<gtk::Viewport>() {
+            let Some(bounds) = widget.compute_bounds(&ancestor) else {
+                return false;
+            };
+            if fully_outside(
+                (bounds.x(), bounds.y(), bounds.width(), bounds.height()),
+                (ancestor.width() as f32, ancestor.height() as f32),
+            ) {
+                return true;
+            }
+        }
+        parent = ancestor.parent();
+    }
+    false
+}
+
+fn fully_outside((x, y, w, h): (f32, f32, f32, f32), (vw, vh): (f32, f32)) -> bool {
+    [x, y, w, h, vw, vh].into_iter().all(f32::is_finite)
+        && w > 0.0 && h > 0.0 && vw > 0.0 && vh > 0.0
+        && (x + w <= 0.0 || y + h <= 0.0 || x >= vw || y >= vh)
+}
+
 pub struct ArtworkState {
     service: rufin_core::artwork::Artwork,
     settings: Rc<SettingsState>,
@@ -301,7 +329,13 @@ impl ArtworkState {
                     if !tile.generation_is_current(generation) || !tile.area.is_mapped() {
                         return;
                     }
-                    service.load(request)
+                    // Classify after GTK has allocated the pooled cells. Playback,
+                    // mirrors and cache-only loads retain the existing immediate path.
+                    if !animate && outside_viewport(&tile.area) {
+                        service.load_buffered(request)
+                    } else {
+                        service.load(request)
+                    }
                 };
                 let outcome = match load {
                     rufin_core::artwork::ArtworkLoad::Ready(image) => {
@@ -518,4 +552,21 @@ pub async fn texture_from_image(
         stride,
     )
     .upcast())
+}
+
+#[cfg(test)]
+mod viewport_priority_tests {
+    use super::fully_outside;
+
+    #[test]
+    fn freequency_cover_priority_only_demotes_fully_clipped_allocated_cells() {
+        let viewport = (800.0, 600.0);
+        assert!(fully_outside((0.0, 600.0, 96.0, 96.0), viewport));
+        assert!(fully_outside((-96.0, 20.0, 96.0, 96.0), viewport));
+        assert!(!fully_outside((0.0, 599.0, 96.0, 96.0), viewport));
+        assert!(!fully_outside((799.0, 20.0, 96.0, 96.0), viewport));
+        assert!(!fully_outside((0.0, 650.0, 0.0, 96.0), viewport));
+        assert!(!fully_outside((0.0, 650.0, 96.0, 96.0), (0.0, 0.0)));
+        assert!(!fully_outside((f32::NAN, 650.0, 96.0, 96.0), viewport));
+    }
 }
