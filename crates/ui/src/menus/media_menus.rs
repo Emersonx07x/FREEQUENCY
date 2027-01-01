@@ -38,6 +38,11 @@ pub fn add_drag_to_playlist(
     playlist_name: String,
     source: crate::widgets::media_drag::MediaDragSource,
 ) -> bool {
+    // A playlist's own entries must reorder in its rows, not append through a
+    // sidebar or page fallback target. A playlist dropped on itself is a no-op.
+    if source.is_same_playlist(playlist_key) {
+        return false;
+    }
     let catalog = Arc::clone(&shell.products.library);
     let owner = shell.products.source.clone();
     let task = shell

@@ -607,7 +607,7 @@ pub(crate) async fn smart_totals(
     Ok(definitions
         .iter()
         .map(|(key, definition)| {
-            let opened = catalog.opened_smart(*key, now, folder_key, definition);
+            let opened = catalog.opened_smart(*key, now, folder_key, definition, snapshot.stamps()[1]);
             (
                 *key,
                 context.smart_totals(

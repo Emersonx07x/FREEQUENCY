@@ -2674,13 +2674,15 @@ impl Views {
 }
 
 /// A smart playlist's members as of the time a page opened it. The page keeps that time and
-/// its order holds them, so plays and syncs while it stays open don't move its rows; they last
+/// its order holds them, so plays and syncs while it stays open don't move its rows.
+/// A committed favorite or rating invalidates the frozen membership; otherwise they last
 /// while an order holds them, and the next visit evaluates again.
 struct OpenedSmart {
     key: i64,
     now: i64,
     folder: Option<crate::FolderKey>,
     definition: SmartPlaylistDefinition,
+    state_stamp: u64,
     tracks: std::sync::Weak<Vec<i64>>,
 }
 
@@ -3275,14 +3277,14 @@ impl Catalog {
                             .await?;
                 }
                 Collection::Smart { key, now } => {
-                    let definition = self
-                        .snapshot()
-                        .smart_playlists
-                        .get(&key.raw())
-                        .map(|smart| smart.definition.clone());
-                    if let Some(definition) = definition {
+                    let definition = {
+                        let snapshot = self.snapshot();
+                        snapshot.smart_playlists.get(&key.raw())
+                            .map(|smart| (smart.definition.clone(), snapshot.stamps()[1]))
+                    };
+                    if let Some((definition, state_stamp)) = definition {
                         let folder = read.folder;
-                        let tracks = match self.opened_smart(key.raw(), *now, folder, &definition) {
+                        let tracks = match self.opened_smart(key.raw(), *now, folder, &definition, state_stamp) {
                             Some(tracks) => tracks,
                             None => {
                                 self.read_periods(
@@ -3292,8 +3294,12 @@ impl Catalog {
                                     *now,
                                 )
                                 .await?;
-                                let tracks =
-                                    evaluated(&self.snapshot(), &definition, &inputs, folder);
+                                // Capture the state stamp under the very same snapshot used
+                                // for evaluation; a later commit must not bless stale members.
+                                let (tracks, state_stamp) = {
+                                    let snapshot = self.snapshot();
+                                    (evaluated(&snapshot, &definition, &inputs, folder), snapshot.stamps()[1])
+                                };
                                 let mut views = self.views();
                                 views.opened.retain(|opened| {
                                     opened.tracks.strong_count() > 0
@@ -3305,6 +3311,7 @@ impl Catalog {
                                     now: *now,
                                     folder,
                                     definition,
+                                    state_stamp,
                                     tracks: Arc::downgrade(&tracks),
                                 });
                                 tracks
@@ -3357,12 +3364,14 @@ impl Catalog {
         now: i64,
         folder: Option<crate::FolderKey>,
         definition: &SmartPlaylistDefinition,
+        state_stamp: u64,
     ) -> Option<Arc<Vec<i64>>> {
         self.views()
             .opened
             .iter()
             .find(|opened| {
                 (opened.key, opened.now, opened.folder) == (key, now, folder)
+                    && opened.state_stamp == state_stamp
                     && opened.definition == *definition
             })
             .and_then(|opened| opened.tracks.upgrade())
@@ -3743,7 +3752,7 @@ impl Catalog {
                         && let Some(smart) = self.snapshot().smart_playlists.get(&key.raw())
                     {
                         inputs.smart =
-                            self.opened_smart(key.raw(), now, member.folder, &smart.definition);
+                            self.opened_smart(key.raw(), now, member.folder, &smart.definition, stamps[1]);
                         if inputs.smart.is_none() {
                             unfrozen.push((whole.len(), key, now, member.folder));
                         }

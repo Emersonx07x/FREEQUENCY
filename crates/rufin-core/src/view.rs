@@ -2145,7 +2145,8 @@ impl View {
                 ..
             }
             | Body::Folders { tracks: read, .. } => {
-                read.filters.favorites
+                matches!(read.collection, Collection::Smart { .. })
+                    || read.filters.favorites
                     || read.filters.rating.is_some()
                     || orders(read.effective_sort())
             }
@@ -2183,7 +2184,8 @@ impl View {
         seed: RouteSeedWindow,
         cancel: &ReadCancellation,
     ) -> LibraryResult<Opened> {
-        // A Smart Playlist page keeps the members it opened with.
+        // Keep the opening time for play windows and random order; committed ratings
+        // and favorites invalidate its membership in the catalog.
         let options = OpenOptions {
             smart_opened: options.smart_opened.or(self.options.smart_opened),
             ..options

@@ -212,6 +212,8 @@ impl Editor {
 
     /// Follows an edit: the rows that depend on the definition, and the count.
     fn changed(&self) {
+        // Invalidate an in-flight count immediately, not after the debounce.
+        self.count_request.set(self.count_request.get() + 1);
         let definition = self.definition();
         self.period_row.set_visible(definition.reads_plays());
         self.direction

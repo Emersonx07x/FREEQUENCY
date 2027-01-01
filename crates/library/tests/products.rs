@@ -4475,3 +4475,42 @@ async fn discography_overrides_change_only_presentation_and_filter() {
         [library::Item::Album(fixture.albums[1])]
     );
 }
+
+#[tokio::test]
+async fn freequency_smart_rating_membership_updates_with_open_order() {
+    let fixture = fixture().await;
+    let catalog = &fixture.catalog;
+    let cancel = ReadCancellation::new();
+    let first = library::FavoriteTarget::Track(fixture.track_uris[0].clone());
+    let second = library::FavoriteTarget::Track(fixture.track_uris[1].clone());
+    for uri in &fixture.track_uris {
+        catalog.set_rating(&library::FavoriteTarget::Track(uri.clone()), None, false).await.unwrap();
+    }
+    let definition = SmartPlaylistDefinition {
+        conditions: vec![SmartPlaylistCondition::Rule(SmartPlaylistRule {
+            field: SmartPlaylistRuleField::Rating,
+            operator: SmartPlaylistRuleOperator::Equals,
+            value: Some(SmartPlaylistRuleValue::Number(7)),
+        })],
+        ..Default::default()
+    };
+    let key = catalog.create_smart_playlist("Three and a half", &definition, None).await.unwrap();
+    let member = library::MemberRead::new(library::Collection::Smart { key, now: 1800000000 });
+    let read = library::Read::Members(member.clone());
+    let before = catalog.order(&read, &cancel).await.unwrap();
+    assert_eq!(before.len(), 0);
+    catalog.set_rating(&first, Some(7), false).await.unwrap();
+    let added = catalog.order(&read, &cancel).await.unwrap();
+    assert_eq!(added.len(), 1);
+    catalog.set_rating(&second, Some(7), false).await.unwrap();
+    let both = catalog.order(&read, &cancel).await.unwrap();
+    assert_eq!(both.len(), 2);
+    catalog.set_rating(&first, Some(8), false).await.unwrap();
+    let remaining = catalog.order(&read, &cancel).await.unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(catalog.selected_track_uris(&member.selection(), None, &cancel).await.unwrap(), vec![fixture.track_uris[1].clone()]);
+    catalog.set_rating(&second, None, false).await.unwrap();
+    assert_eq!(catalog.order(&read, &cancel).await.unwrap().len(), 0);
+    // Keeping old orders alive must not freeze membership in the open playlist.
+    assert_eq!((before.len(), added.len(), both.len(), remaining.len()), (0, 1, 2, 1));
+}

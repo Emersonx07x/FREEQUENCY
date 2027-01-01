@@ -5710,3 +5710,6 @@ label.freequency-radio-status.on-air {
   padding: 2px 5px;
   font-size: 8pt;
 }
+
+/* Dim unavailable sidebar destinations without changing native drag hit testing. */
+.sidebar-drop-unavailable { opacity: 0.45; }

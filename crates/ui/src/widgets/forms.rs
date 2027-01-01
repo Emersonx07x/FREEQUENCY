@@ -150,7 +150,8 @@ pub fn attach_suggestions<E>(
     E: IsA<gtk::Widget> + IsA<gtk::Editable>,
 {
     let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
+    list.set_selection_mode(gtk::SelectionMode::Single);
+    list.set_focusable(false);
     list.add_css_class("navigation-sidebar");
     let scroller = gtk::ScrolledWindow::builder()
         .child(&list)
@@ -182,11 +183,11 @@ pub fn attach_suggestions<E>(
     });
     let filling = Rc::new(Cell::new(false));
     let editable = entry.upcast_ref::<gtk::Editable>().downgrade();
-    list.connect_row_activated({
+    let pick: Rc<dyn Fn(&gtk::ListBoxRow)> = Rc::new({
         let (texts, request, filling) =
             (Rc::clone(&texts), Rc::clone(&request), Rc::clone(&filling));
         let popover = popover.downgrade();
-        move |_, choice| {
+        move |choice| {
             let (Some(editable), Some(popover)) = (editable.upgrade(), popover.upgrade()) else {
                 return;
             };
@@ -202,6 +203,58 @@ pub fn attach_suggestions<E>(
             picked();
         }
     });
+    list.connect_row_activated({
+        let pick = Rc::clone(&pick);
+        move |_, row| pick(row)
+    });
+    // Keep focus (and typing) in the editable. Both mouse and keyboard use the
+    // same commit path, including the changed signal and the picked callback.
+    let keys = gtk::EventControllerKey::new();
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+    keys.connect_key_pressed({
+        let (list, popover, texts, request) = (
+            list.clone(), popover.clone(), Rc::clone(&texts), Rc::clone(&request),
+        );
+        let scroller = scroller.clone();
+        move |_, key, _, _| {
+            use gtk::gdk::Key;
+            use gtk::glib::Propagation;
+            if !popover.is_visible() {
+                return Propagation::Proceed;
+            }
+            match key {
+                Key::Escape => {
+                    request.set(request.get() + 1);
+                    popover.popdown();
+                }
+                Key::Up | Key::KP_Up | Key::Down | Key::KP_Down => {
+                    let len = texts.borrow().len() as i32;
+                    if len == 0 {
+                        return Propagation::Proceed;
+                    }
+                    let down = matches!(key, Key::Down | Key::KP_Down);
+                    let selected = list.selected_row().map(|row| row.index());
+                    let next = suggestion_step(selected, len, down);
+                    if let Some(row) = list.row_at_index(next) {
+                        list.select_row(Some(&row));
+                        if let Some(bounds) = row.compute_bounds(&list) {
+                            let top = f64::from(bounds.y());
+                            scroller.vadjustment().clamp_page(top, top + f64::from(bounds.height()));
+                        }
+                    }
+                }
+                Key::Return | Key::KP_Enter => {
+                    let Some(row) = list.selected_row().or_else(|| list.row_at_index(0)) else {
+                        return Propagation::Proceed;
+                    };
+                    pick(&row);
+                }
+                _ => return Propagation::Proceed,
+            }
+            Propagation::Stop
+        }
+    });
+    entry.add_controller(keys);
     let focus = gtk::EventControllerFocus::new();
     // GTK emits leave while the controller still contains the focus, so leaving closes the list
     // and drops answers still on their way instead of asking show.
@@ -229,6 +282,10 @@ pub fn attach_suggestions<E>(
                 Rc::clone(&texts),
                 Rc::clone(&request),
             );
+            // Do not allow a previous query's rows to be chosen while its replacement loads.
+            list.remove_all();
+            texts.borrow_mut().clear();
+            popover.popdown();
             suggest(
                 &editable.text(),
                 Box::new(move |suggestions| {
@@ -255,7 +312,10 @@ pub fn attach_suggestions<E>(
                             detail.add_css_class("numeric");
                             row.append(&detail);
                         }
-                        list.append(&row);
+                        let choice = gtk::ListBoxRow::new();
+                        choice.set_focusable(false);
+                        choice.set_child(Some(&row));
+                        list.append(&choice);
                         shown.push(suggestion.text);
                     }
                     if shown.is_empty() {
@@ -279,4 +339,22 @@ pub fn attach_suggestions<E>(
         }
     });
     entry.add_controller(focus);
+}
+
+fn suggestion_step(selected: Option<i32>, len: i32, down: bool) -> i32 {
+    match selected {
+        Some(index) => (index + if down { 1 } else { -1 }).clamp(0, len - 1),
+        None if down => 0,
+        None => len - 1,
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn freequency_suggestion_keyboard_stays_in_bounds() {
+    assert_eq!(suggestion_step(None, 4, true), 0);
+    assert_eq!(suggestion_step(None, 4, false), 3);
+    assert_eq!(suggestion_step(Some(1), 4, true), 2);
+    assert_eq!(suggestion_step(Some(0), 4, false), 0);
+    assert_eq!(suggestion_step(Some(3), 4, true), 3);
 }

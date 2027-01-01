@@ -2027,6 +2027,14 @@ fn install_playlist_pin_drop(
         formats.contains_type(glib::BoxedAnyObject::static_type())
             && !formats.contains_type(glib::Variant::static_type())
     });
+    drop_target.set_preload(true);
+    drop_target.connect_notify_local(Some("value"), move |drop, _| {
+        let Some(value) = drop.value() else { return };
+        if media_drag_source(&value).is_none_or(|source| source.is_same_playlist(playlist_key)) {
+            drop.reject();
+        }
+    });
+    crate::widgets::media_drag::style_order_drop_target(&drop_target, false, |_| false);
     let shell = Rc::downgrade(shell);
     drop_target.connect_drop(move |_, value, _, _| {
         let Some(shell) = shell.upgrade() else {
@@ -2051,6 +2059,8 @@ fn install_playlist_pin_drop(
 pub(super) fn install_sidebar_drop_feedback(shell: &Rc<Shell>) {
     let motion = gtk::DropControllerMotion::new();
     let entered = Rc::downgrade(shell);
+    let generation = Rc::new(std::cell::Cell::new(0_u64));
+    let entered_generation = Rc::clone(&generation);
     motion.connect_enter(move |motion, _, _| {
         let (Some(shell), Some(drop)) = (entered.upgrade(), motion.drop()) else {
             return;
@@ -2069,9 +2079,27 @@ pub(super) fn install_sidebar_drop_feedback(shell: &Rc<Shell>) {
             return;
         };
         show_sidebar_drop_feedback(&shell, &source);
+        let current = entered_generation.get().wrapping_add(1);
+        entered_generation.set(current);
+        if let Some(drag) = drop.drag() {
+            let weak = Rc::downgrade(&shell);
+            let generation = Rc::clone(&entered_generation);
+            let clear = Rc::new(move || {
+                if generation.get() == current {
+                    generation.set(current.wrapping_add(1));
+                    if let Some(shell) = weak.upgrade() {
+                        clear_sidebar_drop_feedback(&shell);
+                    }
+                }
+            });
+            let finished = Rc::clone(&clear);
+            drag.connect_dnd_finished(move |_| finished());
+            drag.connect_cancel(move |_, _| clear());
+        }
     });
     let left = Rc::downgrade(shell);
     motion.connect_leave(move |_| {
+        generation.set(generation.get().wrapping_add(1));
         if let Some(shell) = left.upgrade() {
             clear_sidebar_drop_feedback(&shell);
         }
@@ -2125,7 +2153,13 @@ fn show_sidebar_drop_feedback(shell: &Rc<Shell>, source: &MediaDragSource) {
         &shell.navigation_view.compact_nav,
     ] {
         for (name, widget) in keyed_sidebar_pin_widgets(container) {
-            widget.set_sensitive(taking.get(&name).copied().unwrap_or(false));
+            // Visual feedback only. Changing sensitivity under an active native
+            // drag can invalidate its destination or leave a disabled pin behind.
+            if taking.get(&name).copied().unwrap_or(false) {
+                widget.remove_css_class("sidebar-drop-unavailable");
+            } else {
+                widget.add_css_class("sidebar-drop-unavailable");
+            }
         }
     }
 }
@@ -2145,7 +2179,7 @@ fn clear_sidebar_drop_feedback(shell: &Shell) {
             {
                 revealer.set_reveal_child(false);
             } else if widget.has_css_class(SIDEBAR_PIN_ROW_CLASS) {
-                widget.set_sensitive(true);
+                widget.remove_css_class("sidebar-drop-unavailable");
             }
         }
     }

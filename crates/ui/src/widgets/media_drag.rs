@@ -126,6 +126,10 @@ pub fn show_order_line(widget: &gtk::Widget, x: f64, y: f64) -> gtk::Widget {
     row
 }
 
+pub fn clear_widget_drop_feedback(widget: &gtk::Widget) {
+    clear_drop_feedback(&drop_item(widget).0);
+}
+
 pub fn clear_drop_feedback(row: &gtk::Widget) {
     for class in DROP_FEEDBACK {
         row.remove_css_class(class);
@@ -202,9 +206,23 @@ pub fn style_order_drop_target(
         }
     });
     drop.connect_motion(move |drop, x, y| motion(drop, x, y));
-    drop.connect_leave(move |_| {
+    let clear = Rc::new(move || {
         if let Some(row) = current.borrow_mut().take().and_then(|weak| weak.upgrade()) {
             clear_drop_feedback(&row);
+        }
+    });
+    drop.connect_leave({
+        let clear = Rc::clone(&clear);
+        move |_| clear()
+    });
+    // The controller can be detached or its row recycled before GTK emits leave.
+    // Observe its widget once attached, without retaining the widget.
+    drop.connect_notify_local(Some("widget"), move |drop, _| {
+        if let Some(widget) = drop.widget() {
+            let clear = Rc::clone(&clear);
+            widget.connect_unmap(move |_| clear());
+        } else {
+            clear();
         }
     });
 }
@@ -671,6 +689,15 @@ pub enum MediaDragSource {
 }
 
 impl MediaDragSource {
+    pub fn is_same_playlist(&self, playlist: library::PlaylistKey) -> bool {
+        use rufin_core::route::Route;
+        match self {
+            Self::PlaylistEntries(selection) => selection.playlist == playlist,
+            Self::Target { target: PlayTarget::Route(Route::PlaylistDetail(key)) } => *key == playlist,
+            _ => false,
+        }
+    }
+
     pub fn capture_target(target: PlayTarget) -> Self {
         Self::Target { target }
     }

@@ -955,12 +955,18 @@ fn install_playlist_entry_drag(
         }
     });
     drop_target.connect_drop(move |drop, value, x, y| {
+        if let Some(widget) = drop.widget() {
+            crate::widgets::media_drag::clear_widget_drop_feedback(&widget);
+        }
         let Some(MediaDragSource::PlaylistEntries(selection)) =
             crate::widgets::media_drag::media_drag_source(value)
         else {
             return false;
         };
-        if selection.playlist != playlist || !selection.writable {
+        if selection.playlist != playlist || !selection.writable || selection.count == 0 {
+            return false;
+        }
+        if owner().is_some_and(|owner| owner.is_editing() && owner.filtered()) {
             return false;
         }
         let Some(target) = current().and_then(|row| row.entry) else {

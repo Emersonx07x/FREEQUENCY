@@ -3307,3 +3307,21 @@ assert 'view.editor.model().draft.kind == sources::SourceEntityKind::Album' in b
 assert 'run_filter ui freequency_artwork_drop_' in test_runner
 assert pt[(None, "Choose a local image file.")][1][0]
 print("PASS: CP04-C scoped inbound cover drops, bounded shared picker/draft path, album navigation and scope guards; native GTK/Windows validation pending.")
+
+# CP04 consolidated playlist corrections.
+forms = read("crates/ui/src/widgets/forms.rs")
+assert "let pick: Rc<dyn Fn(&gtk::ListBoxRow)>" in forms and "pick(&row);" in forms
+assert "choice.set_focusable(false);" in forms and "Key::KP_Enter" in forms
+assert "self.count_request.set(self.count_request.get() + 1)" in read("crates/ui/src/editors/smart_playlist.rs")
+view = read("crates/rufin-core/src/view.rs")
+assert "matches!(read.collection, Collection::Smart { .. })" in view.split("pub fn states_reorder", 1)[1].split("pub async fn reread", 1)[0]
+catalog_views = read("crates/library/src/catalog/views.rs")
+assert "opened.state_stamp == state_stamp" in catalog_views
+assert "snapshot.stamps()[1]" in catalog_views
+assert "freequency_smart_rating_membership_updates_with_open_order" in read("crates/library/tests/products.rs")
+nav = read("crates/ui/src/shell/shell/navigation.rs")
+assert "sidebar-drop-unavailable" in nav and "drag.connect_dnd_finished(move |_| finished())" in nav
+assert "widget.set_sensitive(taking.get" not in nav
+assert "source.is_same_playlist(playlist_key)" in read("crates/ui/src/menus/media_menus.rs")
+assert "clear_widget_drop_feedback" in read("crates/ui/src/shell/shell/playlist_tree.rs")
+print("PASS: CP04 playlists: rating membership cache invalidation, suggestion keyboard and stale count, drag destination guards/cleanup (native validation pending).")

@@ -1150,6 +1150,7 @@ impl<'a> Builder<'a> {
             self.shape.now,
             self.shape.folder,
             &smart.definition,
+            self.snapshot.stamps()[1],
         );
         self.context.smart_totals(
             &smart.definition,

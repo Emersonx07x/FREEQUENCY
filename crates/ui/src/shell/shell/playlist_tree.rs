@@ -912,9 +912,30 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
     }
     if folder.is_some() || row.entry.writable {
         let drop = gtk::DropTarget::new(glib::BoxedAnyObject::static_type(), gtk::gdk::DragAction::COPY);
+        drop.set_preload(true);
+        drop.connect_notify_local(Some("value"), move |drop, _| {
+            let Some(value) = drop.value() else { return };
+            let accepts = media_drag_source(&value).is_some_and(|source| {
+                let collection = crate::menus::playlist_folders::folder_takes_drag(&source);
+                if folder.is_some() {
+                    collection
+                } else if let Item::Playlist(key) = item {
+                    !collection && !source.is_same_playlist(key)
+                } else {
+                    false
+                }
+            });
+            if !accepts {
+                drop.reject();
+            }
+        });
+        crate::widgets::media_drag::style_order_drop_target(&drop, false, |_| false);
         let weak = Rc::downgrade(shell);
         let name = row.entry.name;
-        drop.connect_drop(move |_, value, _, _| {
+        drop.connect_drop(move |drop, value, _, _| {
+            if let Some(widget) = drop.widget() {
+                crate::widgets::media_drag::clear_widget_drop_feedback(&widget);
+            }
             let (Some(shell), Some(source)) = (weak.upgrade(), media_drag_source(value)) else { return false };
             if !PlaylistTree::enabled(&shell) { return false; }
             if let Some(key) = folder {
