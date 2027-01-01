@@ -30,6 +30,44 @@ pub struct PlaybackState {
     pub remote_output_options: RefCell<Vec<RemoteOutput>>,
 }
 
+impl PlaybackState {
+    /// Start with the last session still restoring, keeping all output state
+    /// at its defaults until the owner receives the initial device projection.
+    pub(crate) fn restoring_session() -> Self {
+        Self {
+            restoring: Cell::new(true),
+            ..Self::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod playback_state_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_local_output_startup_keeps_restoring_and_empty_picker() {
+        let state = PlaybackState::restoring_session();
+        assert!(state.restoring.get());
+        assert!(!state.updating_controls.get());
+        assert!(!state.seek_pointer_active.get());
+        assert!(!state.radio_step_pending.get());
+        assert!(state.volume_persist_source.borrow().is_none());
+        assert!(state.audio_outputs.borrow().is_empty());
+        assert!(!*state.audio_output_refresh_running.borrow());
+        assert!(state.output_check.borrow().is_none());
+        assert!(state.output_setup.borrow().is_none());
+        assert!(state.audio_output_refreshed_at.get().is_none());
+        assert!(state.local_output_picker.borrow().is_none());
+        assert!(state.remote_output_options.borrow().is_empty());
+
+        // The startup event clears the flag without creating an output picker.
+        state.restoring.set(false);
+        assert!(!state.restoring.get());
+        assert!(state.local_output_picker.borrow().is_none());
+    }
+}
+
 pub struct NowPlayingPresentation {
     pub current: bool,
     pub title: String,

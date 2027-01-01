@@ -196,19 +196,7 @@ pub async fn build(
         window_waits: Cell::new(None),
         restored: Cell::new(0),
     };
-    let playback_state = PlaybackState {
-        restoring: Cell::new(true),
-        updating_controls: Cell::new(false),
-        seek_pointer_active: Cell::new(false),
-        radio_step_pending: Cell::new(false),
-        volume_persist_source: RefCell::new(None),
-        audio_outputs: RefCell::new(Vec::new()),
-        audio_output_refresh_running: Default::default(),
-        output_check: Default::default(),
-        output_setup: Default::default(),
-        audio_output_refreshed_at: Cell::new(None),
-        remote_output_options: RefCell::new(Vec::new()),
-    };
+    let playback_state = PlaybackState::restoring_session();
     let lyrics_state = LyricsState {
         panel_visible: Cell::new(settings.lyrics_panel_visible),
     };

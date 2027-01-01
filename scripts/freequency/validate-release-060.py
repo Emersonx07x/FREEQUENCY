@@ -3068,6 +3068,13 @@ for token in (
 assert 'super::outputs::fit_local_output_popover(&aux, height)' in bottom
 assert 'super::outputs::fit_legacy_local_output(&player)' in bottom
 assert 'run_filter ui freequency_local_output_' in test_runner
+playback_state_source = read("crates/ui/src/player/state.rs")
+assert "pub(super) local_output_picker:" in playback_state_source
+assert "pub(crate) fn restoring_session() -> Self" in playback_state_source
+assert "restoring: Cell::new(true),\n            ..Self::default()" in playback_state_source
+assert "let playback_state = PlaybackState::restoring_session();" in build
+assert not re.search(r"\bPlaybackState\s*\{", build)
+assert "freequency_local_output_startup_keeps_restoring_and_empty_picker" in playback_state_source
 assert pt[(None, "Applying audio output…")][1]
 print("PASS: CP02-C3 live physical output picker, projection-confirmed highlight, stale device guard, bounded mapped discovery and adaptive list height (source checks only).")
 
