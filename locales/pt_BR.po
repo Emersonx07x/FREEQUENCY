@@ -9383,3 +9383,12 @@ msgstr "Arquivos de mídia do artista"
 
 msgid "Remove artist animation or video"
 msgstr "Remover animação ou vídeo do artista"
+
+msgid "Artist image behind lyrics"
+msgstr "Imagem do artista atrás das letras"
+
+msgid "Artist image above lyrics"
+msgstr "Imagem do artista acima das letras"
+
+msgid "Dim the image for readability when the separate portrait is off."
+msgstr "Escurecer a imagem para manter a legibilidade quando o retrato separado estiver desativado."

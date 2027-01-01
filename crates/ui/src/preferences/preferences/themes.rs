@@ -23,16 +23,11 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
     let neon = adw::SwitchRow::builder().title("Neon do logotipo").build();
     let animated = adw::SwitchRow::builder().title(localization::tr("Animated logo illumination"))
         .subtitle("Desative para manter a iluminação estática").build();
-    let photo_background = adw::SwitchRow::builder().title("Imagem do artista atrás das letras")
-        .subtitle("Foto escurecida para manter a legibilidade").build();
-    let photo_above = adw::SwitchRow::builder().title("Imagem do artista acima das letras").build();
     for (row, field) in [
         (&accent, (|s: &mut rufin_core::settings::Settings| &mut s.appearance.freequency_dynamic_accent)
             as fn(&mut rufin_core::settings::Settings) -> &mut bool),
         (&neon, |s| &mut s.appearance.freequency_neon),
         (&animated, |s| &mut s.appearance.freequency_neon_animated),
-        (&photo_background, |s| &mut s.appearance.freequency_artist_background),
-        (&photo_above, |s| &mut s.appearance.freequency_artist_above),
     ] {
         let weak = Rc::downgrade(shell);
         shell.settings.bind_switch(row, "FREEQUENCY appearance", field, move |_| {
@@ -43,6 +38,7 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
         });
         group.add(row);
     }
+    for row in artist_lyrics_rows(shell) { group.add(&row); }
     let intensity = adw::ComboRow::builder()
         .title(localization::tr("Accent intensity"))
         .subtitle(localization::tr("Controls artwork colour, highlights and logo illumination."))
@@ -111,6 +107,32 @@ fn artist_header_row(shell: &Rc<Shell>) -> adw::ComboRow {
         });
     });
     row
+}
+
+/// Both the general preferences and the right-sidebar gear bind these same
+/// persisted fields. A separate portrait takes precedence over the backdrop.
+pub(crate) fn artist_lyrics_rows(shell: &Rc<Shell>) -> [adw::SwitchRow; 2] {
+    let background = adw::SwitchRow::builder()
+        .title(localization::tr("Artist image behind lyrics"))
+        .subtitle(localization::tr("Dim the image for readability when the separate portrait is off."))
+        .build();
+    let above = adw::SwitchRow::builder()
+        .title(localization::tr("Artist image above lyrics"))
+        .build();
+    for (row, field) in [
+        (&background, (|s: &mut rufin_core::settings::Settings| &mut s.appearance.freequency_artist_background)
+            as fn(&mut rufin_core::settings::Settings) -> &mut bool),
+        (&above, |s| &mut s.appearance.freequency_artist_above),
+    ] {
+        let weak = Rc::downgrade(shell);
+        shell.settings.bind_switch(row, "FREEQUENCY artist lyrics presentation", field, move |_| {
+            if let Some(shell) = weak.upgrade() {
+                shell.player_ui.refresh_fullscreen_background();
+                shell.player_ui.refresh_freequency_artist_photo();
+            }
+        });
+    }
+    [background, above]
 }
 
 pub(crate) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {

@@ -951,13 +951,28 @@ impl FramingRows {
     }
 }
 
+fn framing_preview_value(mut framing: ArtistMediaFraming, reduced_motion: bool) -> ArtistMediaFraming {
+    if reduced_motion { framing.blur = 0; }
+    framing
+}
+
+fn framing_preview_area(name: Option<&str>) -> ArtistMediaArea {
+    match name {
+        Some("artist-page") => ArtistMediaArea::ArtistPage,
+        Some("lyrics") => ArtistMediaArea::Lyrics,
+        _ => ArtistMediaArea::Library,
+    }
+}
+
 fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) {
     use localization::tr;
     let identity = key(uri, album_artist);
-    let dialog = adw::Dialog::builder().title(tr("Artist framing")).content_width(530)
-        .content_height(580).build();
+    // A transient native window can be repositioned independently of the player.
+    let dialog = gtk::Window::builder().title(tr("Artist framing"))
+        .transient_for(&shell.chrome.window).modal(true).destroy_with_parent(true)
+        .default_width(530).default_height(660).build();
+    dialog.set_titlebar(Some(&gtk::HeaderBar::new()));
     let toolbar = adw::ToolbarView::new();
-    toolbar.add_top_bar(&adw::HeaderBar::new());
     let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
     content.set_margin_top(12);
     content.set_margin_bottom(12);
@@ -969,10 +984,18 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
     hint.add_css_class("dim-label");
     content.append(&hint);
     let mut rows = Vec::new();
-    // StackSwitcher shows only one area's controls, with no duplicated previews.
+    // StackSwitcher shows one area's controls. One static preview is reused,
+    // without starting another animation decoder or modifying the main surfaces.
     let stack = gtk::Stack::new();
     let switcher = gtk::StackSwitcher::builder().stack(&stack).halign(gtk::Align::Center).build();
-    content.append(&switcher);
+    let preview = crate::widgets::artwork::ArtworkTile::new(150);
+    preview.set_animated(false);
+    let preview_host = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    preview_host.set_margin_top(8);
+    preview_host.set_margin_bottom(8);
+    preview_host.append(&preview.widget());
+    preview_host.append(&switcher);
+    toolbar.add_top_bar(&preview_host);
     for (area, name, title) in [
         (ArtistMediaArea::Library, "library", "Library"),
         (ArtistMediaArea::ArtistPage, "artist-page", "Artist page"),
@@ -993,6 +1016,73 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
         rows.push(controls);
     }
     content.append(&stack);
+
+    // Each control only redraws the current draft; rebinding artwork is
+    // reserved for a change of area or completion of the single catalog lookup.
+    let weak = Rc::downgrade(shell);
+    for controls in &rows {
+        let refresh = {
+            let controls = Rc::downgrade(controls);
+            let stack = stack.downgrade();
+            let preview = preview.downgrade();
+            let weak = weak.clone();
+            Rc::new(move || {
+                let (Some(controls), Some(stack), Some(preview), Some(shell)) =
+                    (controls.upgrade(), stack.upgrade(), preview.upgrade(), weak.upgrade())
+                    else { return; };
+                if controls.area != framing_preview_area(stack.visible_child_name().as_deref()) { return; }
+                let reduced = shell.settings.current.borrow().application.decorative_motion_reduced();
+                preview.set_artist_framing(framing_preview_value(controls.value(), reduced));
+            })
+        };
+        let update = refresh.clone();
+        controls.fit.connect_selected_notify(move |_| update());
+        for spin in [&controls.zoom, &controls.horizontal, &controls.vertical, &controls.opacity, &controls.blur] {
+            let update = refresh.clone();
+            spin.connect_value_notify(move |_| update());
+        }
+    }
+    let original = Rc::new(RefCell::new(Vec::<u8>::new()));
+    let refresh_preview = {
+        let rows = rows.iter().map(Rc::downgrade).collect::<Vec<_>>();
+        let stack = stack.downgrade();
+        let preview = preview.downgrade();
+        let original = original.clone();
+        let weak = weak.clone();
+        let uri = uri.to_owned();
+        Rc::new(move || {
+            let (Some(stack), Some(preview), Some(shell)) =
+                (stack.upgrade(), preview.upgrade(), weak.upgrade()) else { return; };
+            let area = framing_preview_area(stack.visible_child_name().as_deref());
+            let Some(row) = rows.iter().filter_map(|row| row.upgrade()).find(|row| row.area == area)
+                else { return; };
+            let reduced = shell.settings.current.borrow().application.decorative_motion_reduced();
+            preview.set_artist_framing(framing_preview_value(row.value(), reduced));
+            let binding = binding_for(&shell, &uri, album_artist, &original.borrow(), area);
+            if binding.stable_identity().is_empty() {
+                shell.artwork.clear_artwork_tile(&preview);
+            } else {
+                shell.artwork.bind_artwork_tile(&preview, binding, 150);
+            }
+        })
+    };
+    let update = refresh_preview.clone();
+    stack.connect_visible_child_name_notify(move |_| update());
+    let catalog = shell.products.library.clone();
+    let lookup_uri = uri.to_owned();
+    let lookup = shell.products.runtime.spawn(async move {
+        catalog.artist(&lookup_uri, album_artist, false, &library::ReadCancellation::new()).await.ok().flatten()
+    });
+    let dialog_weak = dialog.downgrade();
+    let update = refresh_preview.clone();
+    gtk::glib::spawn_future_local(async move {
+        let artist = lookup.await.ok().flatten();
+        if !dialog_weak.upgrade().is_some_and(|dialog| dialog.is_visible()) { return; }
+        original.replace(artist.and_then(|artist| artist.row.artwork_binding).map(|bytes| bytes.to_vec()).unwrap_or_default());
+        update();
+    });
+    refresh_preview();
+
     let apply = gtk::Button::with_label(&tr("Apply"));
     apply.add_css_class("suggested-action");
     apply.set_halign(gtk::Align::End);
@@ -1001,6 +1091,12 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
     footer.set_margin_top(8);
     footer.set_margin_bottom(8);
     footer.set_margin_end(12);
+    let cancel = gtk::Button::with_label(&tr("Cancel"));
+    let close = dialog.downgrade();
+    cancel.connect_clicked(move |_| {
+        if let Some(dialog) = close.upgrade() { dialog.close(); }
+    });
+    footer.append(&cancel);
     footer.append(&apply);
     toolbar.add_bottom_bar(&footer);
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never)
@@ -1010,6 +1106,8 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
     let weak = Rc::downgrade(shell);
     let dialog_weak = dialog.downgrade();
     apply.connect_clicked(move |_| {
+        // The footer owns the preview for exactly the lifetime of this window.
+        let _preview = &preview;
         let Some(shell) = weak.upgrade() else { return };
         let edits = rows.iter().filter_map(|row| {
             let value = row.value();
@@ -1033,7 +1131,16 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
         }
         if let Some(dialog) = dialog_weak.upgrade() { dialog.close(); }
     });
-    dialog.present(Some(&shell.chrome.window));
+    let keys = gtk::EventControllerKey::new();
+    let close = dialog.downgrade();
+    keys.connect_key_pressed(move |_, key, _, _| {
+        if key == gtk::gdk::Key::Escape {
+            if let Some(dialog) = close.upgrade() { dialog.close(); }
+            gtk::glib::Propagation::Stop
+        } else { gtk::glib::Propagation::Proceed }
+    });
+    dialog.add_controller(keys);
+    dialog.present();
 }
 
 /// This action belongs only to the lyrics dock. Capture the exact track and
@@ -1202,6 +1309,20 @@ mod tests {
         hex.as_bytes().chunks_exact(2)
             .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn freequency_artist_media_framing_preview_is_area_local_and_non_destructive() {
+        use super::*;
+        let draft = ArtistMediaFraming { zoom: 160, blur: 8, horizontal: 30, ..Default::default() };
+        assert_eq!(framing_preview_value(draft, false), draft);
+        let projected = framing_preview_value(draft, true);
+        assert_eq!(projected.blur, 0);
+        assert_eq!(projected.zoom, 160);
+        assert_eq!(draft.blur, 8);
+        assert_eq!(framing_preview_area(Some("lyrics")), ArtistMediaArea::Lyrics);
+        assert_eq!(framing_preview_area(Some("artist-page")), ArtistMediaArea::ArtistPage);
+        assert_eq!(framing_preview_area(None), ArtistMediaArea::Library);
     }
 
     #[test]

@@ -136,6 +136,14 @@ impl ArtworkState {
         tile::refresh_registered_tiles(self);
     }
 
+    /// Follow the selected playback transport, without pausing ordinary album art.
+    pub(crate) fn set_artist_playing(&self, playing: bool) {
+        let sessions = self.animations.borrow_mut().set_artist_playing(playing);
+        for session in sessions {
+            session.set_artist_playing(playing);
+        }
+    }
+
     /// Recheck native-surface visibility on minimize/restore without reloading covers.
     pub(crate) fn refresh_animation_visibility(&self) {
         let sessions = self.animations.borrow().live_sessions();

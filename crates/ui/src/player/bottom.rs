@@ -1926,6 +1926,7 @@ impl crate::player::PlayerUi {
         let state = player
             .map(|player| player.transport.effective_state())
             .unwrap_or(TransportStatus::Stopped);
+        shell.artwork.set_artist_playing(state == TransportStatus::Playing);
         let duration_seconds = player
             .map(|player| {
                 (player.transport.duration_millis / 1_000).min(u64::from(u32::MAX)) as u32

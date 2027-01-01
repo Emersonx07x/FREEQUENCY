@@ -3352,3 +3352,27 @@ assert "freequency_artist_media_import_real_lossless_webp_and_rejects_corrupt_da
 assert "freequency_artist_media_lyrics_modes_never_duplicate_the_portrait" in right_panel
 assert "!above && background" in right_panel
 print("PASS: CP05-A shared bounded media classifier, confirmation, fixed framing footer and separate/integrated artwork policy (native validation pending).")
+
+# CP05-B: draft-only framing, selected transport gating and shared settings.
+animation = read("crates/ui/src/widgets/artwork/animation.rs")
+tile = read("crates/ui/src/widgets/artwork/tile.rs")
+artwork_ui = read("crates/ui/src/widgets/artwork/mod.rs")
+bottom = read("crates/ui/src/player/bottom.rs")
+themes = read("crates/ui/src/preferences/preferences/themes.rs")
+quick = read("crates/ui/src/player/playback_settings.rs")
+for token in ("framing_preview_value", "preview.set_animated(false)", "spin.connect_value_notify",
+              ".transient_for(&shell.chrome.window)", "footer.append(&cancel)",
+              "freequency_artist_media_framing_preview_is_area_local_and_non_destructive"):
+    assert token in artist_media, token
+for token in ("target_can_animate", "wait_for_animation_target", "wake.recv().await",
+              "freequency_artist_media_pause_is_scoped_to_artist_targets",
+              "target.active(self.artist_playing.get())"):
+    assert token in animation, token
+assert "set_artist_playing(state == TransportStatus::Playing)" in bottom
+assert "set_artist_playing(&self, playing: bool)" in artwork_ui
+assert "self.set_artist_motion(true)" in tile
+assert "self.tile.set_artist_motion(true)" in read("crates/ui/src/library/detail_showcase.rs")
+assert "artist_lyrics_rows(shell)" in themes
+assert "artist_lyrics_rows(window)" in quick
+assert "let separate = lyrics_visible && has_image && !video && above;" in right_panel
+print("PASS: CP05-B draft-only framing and native window, artist-scoped event-driven pause, shared sidebar settings and unlinked artwork fallback (native validation pending).")

@@ -8900,3 +8900,12 @@ msgstr ""
 
 msgid "Remove artist animation or video"
 msgstr ""
+
+msgid "Artist image behind lyrics"
+msgstr ""
+
+msgid "Artist image above lyrics"
+msgstr ""
+
+msgid "Dim the image for readability when the separate portrait is off."
+msgstr ""

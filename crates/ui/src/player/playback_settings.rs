@@ -342,6 +342,9 @@ fn bind_interface_rows(
     if include_artist_motion {
         let artist_motion = crate::preferences::preferences::artist_motion_row(window);
         interface_group.add(&artist_motion);
+        for row in crate::preferences::preferences::artist_lyrics_rows(window) {
+            interface_group.add(&row);
+        }
         let reset = gtk::Button::with_label(&tr("Reset to defaults"));
         reset.set_halign(gtk::Align::End);
         reset.add_css_class("flat");
@@ -460,6 +463,16 @@ fn reset_quick_interface(player: &Rc<PlayerUi>) {
             settings.video_in_sidebar = defaults.playback.video_in_sidebar;
         });
         player.sync_picture();
+    }
+    if window.settings.update_app_settings("FREEQUENCY artist lyrics presentation", |settings| {
+        let changed = settings.appearance.freequency_artist_above != defaults.appearance.freequency_artist_above
+            || settings.appearance.freequency_artist_background != defaults.appearance.freequency_artist_background;
+        settings.appearance.freequency_artist_above = defaults.appearance.freequency_artist_above;
+        settings.appearance.freequency_artist_background = defaults.appearance.freequency_artist_background;
+        changed
+    }).is_some() {
+        player.refresh_fullscreen_background();
+        player.refresh_freequency_artist_photo();
     }
     if window.settings.set_app_setting(
         "FREEQUENCY artist motion",

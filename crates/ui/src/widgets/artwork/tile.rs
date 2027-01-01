@@ -119,6 +119,7 @@ pub struct ArtworkTile {
     transition: Rc<RefCell<Option<CoverReveal>>>,
     animated: Rc<Cell<bool>>,
     artist_framed: Rc<Cell<bool>>,
+    artist_motion: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
     animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -151,6 +152,7 @@ pub struct ArtworkTileWeak {
     transition: Rc<RefCell<Option<CoverReveal>>>,
     animated: Rc<Cell<bool>>,
     artist_framed: Rc<Cell<bool>>,
+    artist_motion: Rc<Cell<bool>>,
     /// Set while an animation frame is shown, so texture listeners keep the still cover.
     presenting_frame: Rc<Cell<bool>>,
     animation_mirrors: Rc<RefCell<Vec<glib::WeakRef<gtk::Picture>>>>,
@@ -235,6 +237,7 @@ impl ArtworkTile {
             transition: Rc::new(RefCell::new(None)),
             animated: Rc::new(Cell::new(false)),
             artist_framed: Rc::new(Cell::new(false)),
+            artist_motion: Rc::new(Cell::new(false)),
             presenting_frame: Rc::new(Cell::new(false)),
             animation_mirrors: Rc::default(),
             video: Rc::default(),
@@ -448,6 +451,7 @@ impl ArtworkTile {
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
             artist_framed: Rc::clone(&self.artist_framed),
+            artist_motion: Rc::clone(&self.artist_motion),
             presenting_frame: Rc::clone(&self.presenting_frame),
             animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),
@@ -554,6 +558,7 @@ impl ArtworkTile {
     /// with the visible lyrics background, portrait and fullscreen picture.
     /// Install once, before binding artwork. Mirrors do not emit cover events.
     pub(crate) fn set_animation_mirrors(&self, pictures: &[&gtk::Picture]) {
+        self.set_artist_motion(true);
         self.animation_mirrors.replace(pictures.iter().map(|p| p.downgrade()).collect());
         for picture in pictures {
             let tile = self.downgrade();
@@ -564,6 +569,13 @@ impl ArtworkTile {
             picture.connect_unmap(move |_| {
                 if let Some(tile) = tile.upgrade() { tile.refresh_animation(); }
             });
+        }
+    }
+
+    /// Only artist presentations follow the transport pause policy.
+    pub(crate) fn set_artist_motion(&self, artist_motion: bool) {
+        if self.artist_motion.replace(artist_motion) != artist_motion {
+            self.refresh_animation();
         }
     }
 
@@ -712,6 +724,7 @@ impl ArtworkTile {
             picture: self.image.downgrade(),
             generation: Rc::clone(&self.generation),
             expected_generation: generation,
+            artist_motion: Rc::clone(&self.artist_motion),
             size: Rc::clone(&self.size),
             scale: Cell::new(scale),
             presenting_frame: Rc::clone(&self.presenting_frame),
@@ -1193,6 +1206,7 @@ impl ArtworkTileWeak {
             transition: Rc::clone(&self.transition),
             animated: Rc::clone(&self.animated),
             artist_framed: Rc::clone(&self.artist_framed),
+            artist_motion: Rc::clone(&self.artist_motion),
             presenting_frame: Rc::clone(&self.presenting_frame),
             animation_mirrors: Rc::clone(&self.animation_mirrors),
             video: Rc::clone(&self.video),

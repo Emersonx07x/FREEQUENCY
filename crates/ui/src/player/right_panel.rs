@@ -494,10 +494,12 @@ impl RightPanelWidgets {
 
 /// A separate portrait and the integrated background are mutually exclusive.
 fn artist_lyrics_visibility(
-    show_identity: bool, lyrics_visible: bool, has_image: bool, video: bool,
+    lyrics_visible: bool, has_image: bool, video: bool,
     above: bool, background: bool,
 ) -> (bool, bool) {
-    let separate = show_identity && lyrics_visible && has_image && !video && above;
+    // A radio stream or an unlinked track may have fallback artwork without
+    // a library artist identity. Presentation follows the image, not the name.
+    let separate = lyrics_visible && has_image && !video && above;
     let integrated = lyrics_visible && has_image && !video && !above && background;
     (separate, integrated)
 }
@@ -544,7 +546,7 @@ impl crate::player::PlayerUi {
             "Visualizer"
         }));
         let (show_preview, background_visible) = artist_lyrics_visibility(
-            show_identity, lyrics_visible, has_image, video,
+            lyrics_visible, has_image, video,
             settings.appearance.freequency_artist_above,
             settings.appearance.freequency_artist_background,
         );
@@ -1277,13 +1279,13 @@ mod header_tests {
     #[test]
     fn freequency_artist_media_lyrics_modes_never_duplicate_the_portrait() {
         use super::artist_lyrics_visibility as visible;
-        assert_eq!(visible(true, true, true, false, true, true), (true, false));
-        assert_eq!(visible(true, true, true, false, false, true), (false, true));
-        assert_eq!(visible(true, true, true, false, false, false), (false, false));
-        assert_eq!(visible(true, true, true, false, true, false), (true, false));
-        assert_eq!(visible(true, true, true, true, true, true), (false, false));
-        assert_eq!(visible(false, false, true, false, false, true), (false, false));
-        assert_eq!(visible(true, true, false, false, true, true), (false, false));
+        assert_eq!(visible(true, true, false, true, true), (true, false));
+        assert_eq!(visible(true, true, false, false, true), (false, true));
+        assert_eq!(visible(true, true, false, false, false), (false, false));
+        assert_eq!(visible(true, true, false, true, false), (true, false));
+        assert_eq!(visible(true, true, true, true, true), (false, false));
+        assert_eq!(visible(false, true, false, false, true), (false, false));
+        assert_eq!(visible(true, false, false, true, true), (false, false));
     }
 
     #[test]

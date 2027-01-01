@@ -62,11 +62,12 @@ impl MotionClock {
 pub(super) struct Animations {
     sessions: HashMap<rufin_core::artwork::ArtworkKey, Weak<Session>>,
     enabled: bool,
+    artist_playing: bool,
 }
 
 impl Default for Animations {
     fn default() -> Self {
-        Self { sessions: HashMap::new(), enabled: true }
+        Self { sessions: HashMap::new(), enabled: true, artist_playing: false }
     }
 }
 
@@ -75,6 +76,7 @@ pub(super) struct Target {
     pub picture: glib::WeakRef<gtk::Picture>,
     pub generation: Rc<Cell<u64>>,
     pub expected_generation: u64,
+    pub artist_motion: Rc<Cell<bool>>,
     pub size: Rc<Cell<i32>>,
     pub scale: Cell<f64>,
     pub presenting_frame: Rc<Cell<bool>>,
@@ -86,6 +88,8 @@ pub(super) struct Session {
     targets: RefCell<Vec<Rc<Target>>>,
     render_size: Cell<u32>,
     enabled: Cell<bool>,
+    artist_playing: Cell<bool>,
+    wake: RefCell<Option<async_channel::Sender<()>>>,
     poster: gdk::Texture,
     current: RefCell<gdk::Texture>,
     task: RefCell<Option<glib::JoinHandle<()>>>,
@@ -106,6 +110,12 @@ impl Animations {
         self.sessions.values().filter_map(Weak::upgrade).collect()
     }
 
+    pub fn set_artist_playing(&mut self, playing: bool) -> Vec<Rc<Session>> {
+        if self.artist_playing == playing { return Vec::new(); }
+        self.artist_playing = playing;
+        self.live_sessions()
+    }
+
     pub fn live_sessions(&self) -> Vec<Rc<Session>> {
         self.sessions.values().filter_map(Weak::upgrade).collect()
     }
@@ -122,6 +132,7 @@ impl Animations {
         self.sessions
             .retain(|_, session| session.strong_count() > 0);
         let enabled = self.enabled;
+        let artist_playing = self.artist_playing;
         let session = self
             .sessions
             .iter()
@@ -137,6 +148,8 @@ impl Animations {
                     targets: RefCell::new(Vec::new()),
                     render_size: Cell::new(0),
                     enabled: Cell::new(enabled),
+                    artist_playing: Cell::new(artist_playing),
+                    wake: RefCell::new(None),
                     poster: poster.clone(),
                     current: RefCell::new(poster),
                     task: RefCell::new(None),
@@ -176,7 +189,15 @@ impl Session {
     }
 }
 
+fn target_can_animate(artist_motion: bool, artist_playing: bool) -> bool {
+    !artist_motion || artist_playing
+}
+
 impl Target {
+    fn active(&self, artist_playing: bool) -> bool {
+        target_can_animate(self.artist_motion.get(), artist_playing) && self.mapped()
+    }
+
     fn mapped(&self) -> bool {
         self.generation.get() == self.expected_generation
             && (self.area.upgrade().is_some_and(|area| crate::player::widget_can_render(&area))
@@ -186,19 +207,33 @@ impl Target {
 }
 
 impl Session {
+    pub fn set_artist_playing(self: &Rc<Self>, playing: bool) {
+        if self.artist_playing.replace(playing) != playing {
+            self.refresh();
+        }
+    }
+
+    fn has_active_target(&self) -> bool {
+        self.targets.borrow().iter().any(|target| target.active(self.artist_playing.get()))
+    }
+
     pub fn set_enabled(self: &Rc<Self>, enabled: bool) {
         if self.enabled.replace(enabled) == enabled {
             return;
         }
         if !enabled {
             self.current.replace(self.poster.clone());
+            self.present(&self.poster, true);
         }
         self.refresh();
     }
 
     pub fn refresh(self: &Rc<Self>) {
         let current = self.current.borrow().clone();
-        self.present(&current);
+        self.present(&current, !self.enabled.get());
+        if let Some(wake) = self.wake.borrow().as_ref() {
+            let _ = wake.try_send(());
+        }
         let size = if self.enabled.get() {
             self.targets
                 .borrow()
@@ -217,6 +252,7 @@ impl Session {
             if let Some(task) = self.task.borrow_mut().take() {
                 task.abort();
             }
+            self.wake.borrow_mut().take();
             return;
         }
         if self
@@ -229,6 +265,8 @@ impl Session {
         }
         self.task.borrow_mut().take();
 
+        let (wake_tx, wake_rx) = async_channel::bounded::<()>(1);
+        self.wake.replace(Some(wake_tx));
         let (request_tx, request_rx) = async_channel::bounded::<u32>(1);
         let (frame_tx, frame_rx) = async_channel::bounded(1);
         let bytes = Arc::clone(&self.bytes);
@@ -266,14 +304,20 @@ impl Session {
         });
         let session = Rc::downgrade(self);
         self.task.replace(Some(glib::spawn_future_local(async move {
-            if request_tx.send(size).await.is_err() {
-                return;
-            }
             let mut motion_clock = MotionClock::default();
+            // When the only mapped consumers are paused artist surfaces,
+            // park the decoder without polling. A mixed session may continue
+            // for ordinary art. Preserve the existing one-frame lookahead.
+            let Some((size, _)) = wait_for_animation_target(&session, &wake_rx).await
+                else { return; };
+            if request_tx.send(size).await.is_err() { return; }
             loop {
                 let Ok(frame) = frame_rx.recv().await else {
                     break;
                 };
+                let Some((_, resumed)) = wait_for_animation_target(&session, &wake_rx).await
+                    else { break; };
+                if resumed { motion_clock = MotionClock::default(); }
                 let duration = if frame.duration.is_zero() {
                     Duration::from_millis(100)
                 } else {
@@ -284,7 +328,7 @@ impl Session {
                         break;
                     };
                     let artist_motion = session.targets.borrow().iter().any(|target|
-                        !target.animation_mirrors.borrow().is_empty() && target.mapped());
+                        target.artist_motion.get() && target.active(session.artist_playing.get()));
                     let (present, deadline) = if artist_motion {
                         motion_clock.advance(Instant::now(), duration)
                     } else {
@@ -304,13 +348,11 @@ impl Session {
                         )
                         .upcast();
                         session.current.replace(texture.clone());
-                        session.present(&texture);
+                        session.present(&texture, false);
                     }
                     (session.render_size.get(), deadline, artist_motion)
                 };
-                if request_tx.send(size).await.is_err() {
-                    break;
-                }
+                if request_tx.send(size).await.is_err() { break; }
                 let wait = if artist_motion {
                     deadline.saturating_duration_since(Instant::now())
                 } else {
@@ -323,12 +365,13 @@ impl Session {
         })));
     }
 
-    fn present(&self, texture: &gdk::Texture) {
+    fn present(&self, texture: &gdk::Texture, force_poster: bool) {
         let pictures: Vec<_> = self
             .targets
             .borrow()
             .iter()
-            .filter(|target| target.mapped())
+            .filter(|target| if force_poster { target.mapped() }
+                else { target.active(self.artist_playing.get()) })
             .flat_map(|target| {
                 let mut pictures: Vec<_> = target.animation_mirrors.borrow().iter()
                     .filter_map(|picture| picture.upgrade())
@@ -356,6 +399,24 @@ impl Session {
     }
 }
 
+/// Weak session ownership prevents a parked coroutine from keeping itself alive.
+/// A bounded wake signal coalesces transport and visibility changes.
+async fn wait_for_animation_target(
+    session: &Weak<Session>, wake: &async_channel::Receiver<()>,
+) -> Option<(u32, bool)> {
+    let mut waited = false;
+    loop {
+        {
+            let owner = session.upgrade()?;
+            let size = owner.render_size.get();
+            if size == 0 { return None; }
+            if owner.has_active_target() { return Some((size, waited)); }
+        }
+        wake.recv().await.ok()?;
+        waited = true;
+    }
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
         self.session
@@ -377,6 +438,14 @@ impl Drop for Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freequency_artist_media_pause_is_scoped_to_artist_targets() {
+        assert!(!target_can_animate(true, false));
+        assert!(target_can_animate(true, true));
+        assert!(target_can_animate(false, false));
+        assert!(target_can_animate(false, true));
+    }
 
     #[test]
     fn motion_cap_preserves_source_timeline() {

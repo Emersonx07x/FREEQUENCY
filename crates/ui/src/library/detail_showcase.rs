@@ -2009,6 +2009,7 @@ impl MediaCoverProjection {
     }
 
     pub(crate) fn set_artist_animated(&self, animated: bool) {
+        self.tile.set_artist_motion(true);
         self.tile.set_animated(animated);
     }
 
