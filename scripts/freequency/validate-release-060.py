@@ -3560,3 +3560,17 @@ assert f"FREEQUENCY {VERSION}-dev" in read("LEIA-ME.txt")
 assert f"FREEQUENCY-{VERSION}-dev-Windows-x64" in read("README-FREEQUENCY-PTBR.md")
 assert "(0.6.1 dev)" in workflow and "(0.6.1 dev)" in regressions
 print("PASS: CP09-A 0.6.1 artifact identity, corrective native filter coverage and portable preflight gate (native validation pending).")
+
+# CP09-B: retest groups must retain every original issue exactly once; the
+# discarded REG-060-20 must neither be reintroduced nor counted as a pass.
+preparation = read("freequency/PREPARACAO-0.6.1.md")
+protocol = preparation.split("## CP09-B — Integração e protocolo de homologação CP10", 1)[1]
+group_text = protocol.split("**Sequência agrupada de reteste**", 1)[1].split("**Baseline comparável:**", 1)[0]
+group_ids = []
+for row in group_text.splitlines():
+    columns = row.split("|")
+    if len(columns) >= 5 and re.fullmatch(r"\s*\d{2}(?:, \d{2})*\s*", columns[2]):
+        group_ids.extend(int(value) for value in columns[2].split(","))
+assert sorted(group_ids) == [i for i in range(1, 37) if i != 20], group_ids
+assert "backup pré-migração" in protocol and "esquema 79 para 80" in protocol
+print("PASS: CP09-B retest groups retain all 35 original issues, with schema rollback and real evidence policy; Windows acceptance pending.")

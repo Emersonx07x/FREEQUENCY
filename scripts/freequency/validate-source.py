@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from pathlib import Path
-import json, subprocess, xml.etree.ElementTree as ET
+import json, re, subprocess, tomllib, xml.etree.ElementTree as ET
+from collections import Counter
 root=Path(__file__).resolve().parents[2]
 def read(p): return (root/p).read_text(encoding='utf-8')
 theme=json.loads(read('resources/themes/freequency-premium.json'))
@@ -62,3 +63,54 @@ workflow=read('.github/workflows/freequency-windows.yml')
 assert 'workflow_dispatch:' in workflow and 'windows-latest' in workflow
 assert {p.name for p in (root/'.github/workflows').glob('*.yml')} == {'freequency-windows.yml', 'freequency-regressions.yml'}
 print('PASS: license, theme registrations, resolution, media meter, catalog artist, version identity, icon assets, installer isolation, manual workflow and structured files.')
+
+# CP09-B: portable integration preflight; not a substitute for Gtk/Cargo/Windows.
+# Check Builder objects, not dialog response IDs (which are local to each dialog).
+ui_root = root / "crates/ui/resources"
+ui_resources = {p.relative_to(ui_root).as_posix(): ET.parse(p).getroot()
+                for p in sorted(ui_root.rglob("*.ui"))}
+for resource, document in ui_resources.items():
+    object_ids = Counter(obj.get("id") for obj in document.iter("object") if obj.get("id"))
+    assert not any(count > 1 for count in object_ids.values()), (resource, object_ids)
+    # Mirror the compiled resource rule in ui/build.rs.
+    assert not (document.find("template") is not None and document.find("object") is not None), resource
+ui_refs = 0
+for path in sorted((root / "crates/ui/src").rglob("*.rs")):
+    source = path.read_text(encoding="utf-8")
+    for reference in re.findall(r'(?:let resource\s*=\s*|resource\s*=\s*|ui_resource::builder\(\s*)"([^"\n]+\.ui)"', source):
+        name = reference.removeprefix("/app/rufin/rufin/ui/")
+        assert name in ui_resources, (path.relative_to(root), name)
+        ui_refs += 1
+literal_includes = 0
+for path in sorted((root / "crates").rglob("*.rs")):
+    source = path.read_text(encoding="utf-8")
+    for reference in re.findall(r'include_(?:bytes|str)!\(\s*"([^"\n]+)"\s*\)', source):
+        assert (path.parent / reference).is_file(), (path.relative_to(root), reference)
+        literal_includes += 1
+
+workspace = tomllib.loads(read("Cargo.toml"))["workspace"]
+locked_local = {(item["name"], item["version"]) for item in tomllib.loads(read("Cargo.lock"))["package"]
+                if "source" not in item}
+manifest_paths = sorted((root / "crates").glob("*/Cargo.toml")) + [root / "xtask/Cargo.toml"]
+local_packages = set()
+for manifest_path in manifest_paths:
+    manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))["package"]
+    version = manifest["version"]
+    if isinstance(version, dict):
+        assert version.get("workspace") is True, manifest_path
+        version = workspace["package"]["version"]
+    assert (manifest["name"], version) in locked_local, manifest_path
+    local_packages.add(manifest["name"])
+for name, dependency in workspace["dependencies"].items():
+    if isinstance(dependency, dict) and "path" in dependency:
+        target = root / dependency["path"] / "Cargo.toml"
+        package = tomllib.loads(target.read_text(encoding="utf-8"))["package"]["name"]
+        assert package == dependency.get("package", name), (name, target)
+        assert package in local_packages, (name, target)
+runner = read("scripts/freequency/test-release-windows.sh")
+for package in re.findall(r"^run_filter ([\w-]+) [\w-]+$", runner, re.M):
+    assert package in local_packages, package
+assert "windows-update-candidate" not in tomllib.loads(read("crates/windows-updater/Cargo.toml"))["features"]["default"]
+print(f"PASS: CP09-B portable integration: {len(ui_resources)} UI resources, {ui_refs} literal UI references, "
+      f"{literal_includes} literal includes, {len(local_packages)} local locked packages and regression package names; "
+      "native resource loading and resolved target dependency graph pending.")

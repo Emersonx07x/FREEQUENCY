@@ -80,7 +80,7 @@ Português brasileiro já faz parte dos catálogos de idioma do Rufin. O Windows
 - Windows x64 (o script também admite CLANGARM64 em Windows ARM).
 - Conexão à internet para buscar dependências e espaço em disco para compilar Rust, GTK e GStreamer. Recomendamos dezenas de GB livres.
 - [MSYS2](https://www.msys2.org/) instalado normalmente em C:\msys64.
-- Rust 1.96+, CMake 3.25+, GTK 4.20+, libadwaita 1.9+, GStreamer 1.26+. A lista é a exigida pela revisão de origem.
+- Rust 1.96+, CMake 3.25+, GTK 4.20+, libadwaita 1.9+, GStreamer 1.26+. A lista é a exigida pela revisão de origem; a validação de integração da 0.6.1 usa Python 3.11+ (tomllib da biblioteca padrão).
 
 ### Método A — computador próprio, sem ambiente anterior
 1. Clone o repositório ou recupere o bundle Git do checkpoint em uma pasta curta, por exemplo C:\FREEQUENCY. Confira o commit e preserve os backups. Um ZIP apenas de fontes permite compilação simples, mas não identifica um commit para o gate.
