@@ -177,7 +177,7 @@ mod imp {
                 let (thickness, length, alpha) = if labelled {
                     (2.0, 16.0, 1.0)
                 } else {
-                    (1.0, 8.0, 0.5)
+                    (1.0, 8.0, 0.65)
                 };
                 snapshot.append_color(
                     &shade(alpha),
@@ -194,7 +194,7 @@ mod imp {
                         x - layout.pixel_size().0 as f32 / 2.0,
                         22.0,
                     ));
-                    snapshot.append_layout(&layout, &shade(0.7));
+                    snapshot.append_layout(&layout, &shade(0.9));
                     snapshot.restore();
                 }
             }

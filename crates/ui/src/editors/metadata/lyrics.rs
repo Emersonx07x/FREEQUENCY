@@ -7,6 +7,14 @@ use std::{
     rc::Rc,
 };
 
+// Reserve one line regardless of draft contents; the full message remains available.
+pub(super) fn stable_notice(label: &gtk::Label, message: &str) {
+    label.set_single_line_mode(true);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_text(if message.is_empty() { " " } else { message });
+    label.set_tooltip_text((!message.is_empty()).then_some(message));
+}
+
 pub(super) struct LyricsPane {
     content: adw::BreakpointBin,
     artist: gtk::Entry,

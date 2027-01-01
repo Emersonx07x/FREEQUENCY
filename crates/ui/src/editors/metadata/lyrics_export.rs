@@ -17,7 +17,7 @@ pub(super) fn mount_format_header(
 ) {
     let label = gtk::Label::new(None);
     label.set_xalign(0.0);
-    label.set_wrap(true);
+    super::lyrics::stable_notice(&label, "");
     label.add_css_class("dim-label");
     host.append(&label);
     let refresh = Rc::new({
@@ -39,7 +39,7 @@ pub(super) fn mount_format_header(
                     formats.push(format!("{name}: {}", format.to_ascii_uppercase()));
                 }
             }
-            label.set_text(&formats.join(" · "));
+            super::lyrics::stable_notice(&label, &formats.join(" · "));
         }
     });
     let on_map = refresh.clone();
@@ -64,9 +64,8 @@ impl ExportControl {
         button.set_tooltip_text(Some(&tr("Export the unsaved draft to a new file; existing files are not overwritten.")));
         page.append(&button);
         let status = gtk::Label::new(None);
-        status.set_wrap(true);
         status.set_xalign(0.0);
-        status.set_visible(false);
+        super::lyrics::stable_notice(&status, "");
         page.append(&status);
         Self { button, status, pending: Rc::new(Cell::new(false)), task: Rc::new(RefCell::new(None)) }
     }
@@ -76,7 +75,7 @@ impl ExportControl {
             task.abort();
         }
         self.pending.set(false);
-        self.status.set_visible(false);
+        super::lyrics::stable_notice(&self.status, "");
         self.button.set_sensitive(false);
     }
 
@@ -102,7 +101,7 @@ impl ExportControl {
         let status = self.status.downgrade();
         field.view.buffer().connect_changed(move |_| {
             if let Some(status) = status.upgrade() {
-                status.set_visible(false);
+                super::lyrics::stable_notice(&status, "");
             }
             update();
         });
@@ -142,7 +141,7 @@ impl ExportControl {
             let parent = button.root().and_downcast::<gtk::Window>();
             pending.set(true);
             refresh();
-            status.set_visible(false);
+            super::lyrics::stable_notice(&status, "");
             let weak = Rc::downgrade(&editor);
             let view = view.downgrade();
             let status = status.downgrade();
@@ -190,8 +189,7 @@ impl ExportControl {
                 if weak.upgrade().is_some_and(|editor| Arc::ptr_eq(&editor.model(), &model))
                     && let Some(status) = status.upgrade()
                 {
-                    status.set_text(&result.err().unwrap_or_else(|| tr("Lyrics exported")));
-                    status.set_visible(true);
+                    super::lyrics::stable_notice(&status, &result.err().unwrap_or_else(|| tr("Lyrics exported")));
                 }
             });
             task.replace(Some(handle));

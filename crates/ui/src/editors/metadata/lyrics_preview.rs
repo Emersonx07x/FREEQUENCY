@@ -83,10 +83,9 @@ pub(super) fn mount_preview(
     mode.update_property(&[gtk::accessible::Property::Label(&tr("Preview"))]);
     page.append(&mode);
     let status = gtk::Label::new(None);
-    status.set_wrap(true);
     status.set_xalign(0.0);
     status.add_css_class("dim-label");
-    status.set_visible(false);
+    super::lyrics::stable_notice(&status, "");
     page.append(&status);
     let output = gtk::TextBuffer::new(None::<&gtk::TextTagTable>);
     output.create_tag(Some("translation"), &[("scale", &0.85_f64)]);
@@ -158,8 +157,7 @@ pub(super) fn mount_preview(
             if output.char_count() == 0 && message.is_empty() {
                 message = if content.instrumental { tr("Instrumental") } else { tr("No lyrics") };
             }
-            status.set_text(&message);
-            status.set_visible(!message.is_empty());
+            super::lyrics::stable_notice(&status, &message);
         }
     });
     let on_page = refresh.clone();

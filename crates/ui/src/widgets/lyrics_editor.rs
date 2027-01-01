@@ -154,8 +154,9 @@ impl LyricsEditor {
 fn count_untimed(buffer: &gtk::TextBuffer, label: &gtk::Label) {
     let (start, end) = buffer.bounds();
     let untimed = rufin_core::lyrics::untimed_lyrics_lines(&buffer.text(&start, &end, false));
-    label.set_visible(untimed > 0);
-    label.set_text(&tr("{n} lines have no time yet").replace("{n}", &untimed.to_string()));
+    let message = (untimed > 0).then(|| tr("{n} lines have no time yet").replace("{n}", &untimed.to_string()));
+    label.set_text(message.as_deref().unwrap_or(" "));
+    label.set_tooltip_text(message.as_deref());
 }
 
 fn highlight_lrc_timestamps(buffer: &gtk::TextBuffer) {

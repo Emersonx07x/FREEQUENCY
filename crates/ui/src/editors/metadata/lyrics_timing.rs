@@ -168,7 +168,7 @@ impl TimingControls {
                 task.abort();
             }
             if let Some(status) = status.upgrade() {
-                status.set_visible(false);
+                super::lyrics::stable_notice(&status, "");
             }
         });
         refresh();
@@ -194,8 +194,7 @@ impl TimingControls {
             else { return };
             // Recheck at the click even if the last event enabled the button.
             let Some(position) = mark_position(&editor).filter(|_| view.is_editable() && view.is_sensitive()) else {
-                status.set_text(&tr("Play or pause the track being edited to mark its lyrics."));
-                status.set_visible(true);
+                super::lyrics::stable_notice(&status, &tr("Play or pause the track being edited to mark its lyrics."));
                 return;
             };
             let buffer = view.buffer();
@@ -215,8 +214,7 @@ impl TimingControls {
             }
             let line = buffer.text(&start, &end, false);
             let Some(replacement) = (!offset_tag).then(|| timed_line(&line, position)).flatten() else {
-                status.set_text(&tr("Select a plain or single-timestamp line without a raw offset tag."));
-                status.set_visible(true);
+                super::lyrics::stable_notice(&status, &tr("Select a plain or single-timestamp line without a raw offset tag."));
                 return;
             };
             if replacement != line.as_str() {
@@ -229,7 +227,7 @@ impl TimingControls {
             if start.forward_line() {
                 buffer.place_cursor(&start);
             }
-            status.set_visible(false);
+            super::lyrics::stable_notice(&status, "");
         });
     }
 }
@@ -248,11 +246,14 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
     let play_pause = gtk::Button::with_label(&tr("Play"));
     play_pause.set_sensitive(false);
     actions.append(&play_pause);
-    page.append(&actions);
+    let action_scroll = gtk::ScrolledWindow::new();
+    action_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never);
+    action_scroll.set_propagate_natural_height(true);
+    action_scroll.set_child(Some(&actions));
+    page.append(&action_scroll);
     let status = gtk::Label::new(None);
-    status.set_wrap(true);
     status.set_xalign(0.0);
-    status.set_visible(false);
+    super::lyrics::stable_notice(&status, "");
     page.append(&status);
     let buffer = editor.view.buffer();
     buffer.set_enable_undo(true);
@@ -271,10 +272,9 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
     scroller.set_child(Some(&view));
     page.append(&scroller);
     let warning = gtk::Label::new(None);
-    warning.set_wrap(true);
     warning.set_xalign(0.0);
     warning.add_css_class("dim-label");
-    warning.set_visible(false);
+    super::lyrics::stable_notice(&warning, "");
     page.append(&warning);
     editor.mount_timing_controls(&page);
     tabs.add_titled(&page, Some("timing"), &tr("Timing"));
@@ -340,8 +340,11 @@ pub(super) fn mount(tabs: &gtk::Stack, editor: &crate::widgets::lyrics_editor::L
             }
             let (start, end) = buffer.bounds();
             let warnings = timing_warnings(&buffer.text(&start, &end, false));
-            warning.set_visible(warnings != TimingWarnings::default());
-            warning.set_text(&tr_with(
+            if warnings == TimingWarnings::default() {
+                super::lyrics::stable_notice(&warning, "");
+                return;
+            }
+            super::lyrics::stable_notice(&warning, &tr_with(
                 "Duplicate timestamps: {duplicates} · Out of order: {order} · Invalid: {invalid}",
                 &[
                     ("duplicates", &warnings.duplicates.to_string()),

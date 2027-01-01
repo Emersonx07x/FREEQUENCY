@@ -3376,3 +3376,23 @@ assert "artist_lyrics_rows(shell)" in themes
 assert "artist_lyrics_rows(window)" in quick
 assert "let separate = lyrics_visible && has_image && !video && above;" in right_panel
 print("PASS: CP05-B draft-only framing and native window, artist-scoped event-driven pause, shared sidebar settings and unlinked artwork fallback (native validation pending).")
+
+# CP06-A: stable lyric draft layout and companion tint, no extra clock.
+lyrics_layout = read("crates/ui/resources/preferences/dialogs/metadata_lyrics.ui")
+lyrics_editor_ui = read("crates/ui/resources/lyrics_editor.ui")
+lyrics_editor_widget = read("crates/ui/src/widgets/lyrics_editor.rs")
+lyrics_export_ui = read("crates/ui/src/editors/metadata/lyrics_export.rs")
+lyrics_style = read("crates/ui/resources/style.css")
+lyrics_appearance = read("crates/ui/src/preferences/appearance.rs")
+assert 'max-width: 700sp' in lyrics_layout and 'id="lyrics_search_expander"' in lyrics_layout
+assert 'property="expanded">false' in lyrics_layout
+assert 'action_scroll.set_policy(gtk::PolicyType::Automatic, gtk::PolicyType::Never)' in timing
+assert 'label.set_single_line_mode(true)' in desktop_lyrics and 'label.set_tooltip_text' in desktop_lyrics
+for source in (timing, preview_ui, lyrics_export_ui):
+    assert 'super::lyrics::stable_notice' in source
+assert 'label.set_visible(untimed > 0)' not in lyrics_editor_widget
+assert 'name="single-line-mode">true' in lyrics_editor_ui
+assert '.lyrics-row-active .lyrics-line.lyrics-translation' in lyrics_style
+assert 'var(--freequency-translation-tint)' in lyrics_style
+assert 'u16::from(lyrics) * 65 / 100' in lyrics_appearance
+print("PASS: CP06-A responsive search/timing, stable draft notices and derived translation tint (native validation pending).")

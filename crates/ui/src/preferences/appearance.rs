@@ -158,8 +158,9 @@ impl ApplicationAppearance {
         let accent = palette.map_or_else(String::new, |([r,g,b],[fr,fg,fb])| format!(
             "--accent-bg-color: rgb({r}, {g}, {b}); --accent-color: rgb({r}, {g}, {b}); --accent-fg-color: rgb({fr}, {fg}, {fb});"
         ));
+        let translation = (u16::from(lyrics) * 65 / 100) as u8;
         let css = format!(
-            ".app-root {{ {accent} --freequency-surface-tint: {tint}%; --freequency-glow-tint: {glow}%; --freequency-lyrics-tint: {lyrics}%; }}"
+            ".app-root {{ {accent} --freequency-surface-tint: {tint}%; --freequency-glow-tint: {glow}%; --freequency-lyrics-tint: {lyrics}%; --freequency-translation-tint: {translation}%; }}"
         );
         self.dynamic_provider.load_from_string(&css);
     }
