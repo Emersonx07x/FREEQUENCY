@@ -218,6 +218,10 @@ fn build_lyrics_settings(
         theme_accent: gtk::Box,
         color_button: gtk::Button,
         highlight_color: adw::ActionRow,
+        lyrics_color_mode: adw::ComboRow,
+        translation_color: adw::ActionRow,
+        translation_color_button: gtk::Button,
+        translation_default: gtk::Box,
         font: adw::ComboRow,
         size: gtk::SpinButton,
         size_adjustment: gtk::Adjustment,
@@ -314,7 +318,7 @@ fn build_lyrics_settings(
             settings.preferred_translation_language = language.id.clone()
         });
     });
-    use rufin_core::lyrics::{LyricsAlignment, LyricsTranslations};
+    use rufin_core::lyrics::{LyricsAlignment, LyricsColorMode, LyricsTranslations};
     const TRANSLATIONS: [(LyricsTranslations, &str); 3] = [
         (LyricsTranslations::Off, msgid("Off")),
         (LyricsTranslations::Instead, msgid("In place of the lyrics")),
@@ -447,47 +451,81 @@ fn build_lyrics_settings(
             settings.karaoke_mode = row.is_active()
         });
     });
-    let color_shell = Rc::clone(shell);
-    let color_window = window.downgrade();
-    let color_appearance = Rc::clone(&appearance_changed);
-    let default_accent = theme_accent.clone();
-    let color_title = highlight_color.title();
-    color_button.connect_clicked(move |_| {
-        let Some(window_shell) = color_shell.shell() else {
+    const COLOR_MODES: [(LyricsColorMode, &str); 3] = [
+        (LyricsColorMode::Adaptive, msgid("Adaptive")),
+        (LyricsColorMode::Uniform, msgid("Uniform")),
+        (LyricsColorMode::Custom, msgid("Custom")),
+    ];
+    let mode_titles = COLOR_MODES.map(|(_, title)| tr(title));
+    lyrics_color_mode.set_model(Some(&gtk::StringList::new(
+        &mode_titles.each_ref().map(String::as_str),
+    )));
+    let mode = settings.effective_color_mode();
+    lyrics_color_mode.set_selected(COLOR_MODES.iter().position(|(choice, _)| *choice == mode).unwrap_or_default() as u32);
+    highlight_color.set_visible(mode == LyricsColorMode::Custom);
+    translation_color.set_visible(mode == LyricsColorMode::Custom);
+    let color_mode_shell = Rc::clone(shell);
+    let color_mode_syncing = Rc::clone(&syncing);
+    let color_mode_appearance = Rc::clone(&appearance_changed);
+    lyrics_color_mode.connect_selected_notify(move |row| {
+        if color_mode_syncing.get() {
+            return;
+        }
+        let Some((mode, _)) = COLOR_MODES.get(row.selected() as usize).copied() else {
             return;
         };
-        let initial = window_shell
-            .settings
-            .current
-            .borrow()
-            .lyrics
-            .preferences
-            .lyrics_highlight_color
-            .as_deref()
-            .and_then(|color| gtk::gdk::RGBA::parse(color).ok());
-        let Some(window) = color_window.upgrade() else {
-            return;
-        };
-        let shell = Rc::downgrade(&color_shell);
-        let appearance_changed = Rc::clone(&color_appearance);
-        let default_probe = default_accent.clone();
-        crate::player::color_chooser::present_color_chooser(
-            &window,
-            &color_title,
-            initial,
-            move || default_probe.color(),
-            // The default follows the accent.
-            move |color| {
-                if let Some(shell) = shell.upgrade()
-                    && shell.set_lyrics_setting("lyrics highlight color", true, |settings| {
-                        settings.lyrics_highlight_color = color.as_ref().map(rgba_hex)
-                    })
-                {
-                    appearance_changed();
-                }
-            },
-        );
+        if color_mode_shell.set_lyrics_setting("lyrics color mode", false, |settings| {
+            settings.lyrics_color_mode = Some(mode);
+        }) {
+            color_mode_appearance();
+        }
     });
+    for (button, row, default_probe, companion) in [
+        (&color_button, &highlight_color, &theme_accent, false),
+        (&translation_color_button, &translation_color, &translation_default, true),
+    ] {
+        let color_shell = Rc::clone(shell);
+        let color_window = window.downgrade();
+        let color_appearance = Rc::clone(&appearance_changed);
+        let default_probe = default_probe.clone();
+        let color_title = row.title();
+        button.connect_clicked(move |_| {
+            let Some(window_shell) = color_shell.shell() else { return; };
+            let initial = {
+                let current = window_shell.settings.current.borrow();
+                let prefs = &current.lyrics.preferences;
+                if prefs.effective_color_mode() != LyricsColorMode::Custom { return; }
+                let color = if companion { &prefs.lyrics_translation_color } else { &prefs.lyrics_highlight_color };
+                color.as_deref().and_then(|color| gtk::gdk::RGBA::parse(color).ok())
+            };
+            let Some(window) = color_window.upgrade() else { return; };
+            let shell = Rc::downgrade(&color_shell);
+            let appearance_changed = Rc::clone(&color_appearance);
+            let default_probe = default_probe.clone();
+            crate::player::color_chooser::present_color_chooser(
+                &window,
+                &color_title,
+                initial,
+                move || default_probe.color(),
+                move |color| {
+                    if let Some(shell) = shell.upgrade()
+                        && shell.set_lyrics_setting("lyrics custom highlight color", false, |settings| {
+                            if settings.effective_color_mode() != LyricsColorMode::Custom { return; }
+                            settings.lyrics_color_mode = Some(LyricsColorMode::Custom);
+                            let value = color.as_ref().map(rgba_hex);
+                            if companion {
+                                settings.lyrics_translation_color = value;
+                            } else {
+                                settings.lyrics_highlight_color = value;
+                            }
+                        })
+                    {
+                        appearance_changed();
+                    }
+                },
+            );
+        });
+    }
     let font_families = Rc::new(system_font_families(window));
     let mut font_titles = vec![tr("Default")];
     font_titles.extend(font_families.iter().cloned());
@@ -559,6 +597,9 @@ fn build_lyrics_settings(
             inactive_scale.downgrade(),
             line_spacing.downgrade(),
         ],
+        lyrics_color_mode.downgrade(),
+        highlight_color.downgrade(),
+        translation_color.downgrade(),
     );
     let persistence = window_shell.settings.persistence.clone();
     window_shell
@@ -586,6 +627,15 @@ fn build_lyrics_settings(
             };
             let preferences = &settings.lyrics.preferences;
             syncing.set(true);
+            let mode = preferences.effective_color_mode();
+            if let Some(row) = rows.9.upgrade() {
+                row.set_selected(COLOR_MODES.iter().position(|(choice, _)| *choice == mode).unwrap_or_default() as u32);
+            }
+            for row in [&rows.10, &rows.11] {
+                if let Some(row) = row.upgrade() {
+                    row.set_visible(mode == LyricsColorMode::Custom);
+                }
+            }
             translations.set_selected(
                 TRANSLATIONS
                     .iter()

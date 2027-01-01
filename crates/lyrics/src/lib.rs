@@ -154,6 +154,17 @@ pub enum LyricsAlignment {
     End,
 }
 
+/// Coloring of the original and translated lines in the desktop lyrics pane.
+#[cfg_attr(feature = "bindings", derive(uniffi::Enum))]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LyricsColorMode {
+    #[default]
+    Adaptive,
+    Uniform,
+    Custom,
+}
+
 pub fn default_external_lyrics_providers() -> Vec<String> {
     vec![LRCLIB.to_owned()]
 }
@@ -191,6 +202,11 @@ macro_rules! lyrics_preference_fields {
             fullscreen_lyrics_font_size: Option<u16> = None => set_fullscreen_lyrics_font_size;
             #[serde(default)]
             lyrics_highlight_color: Option<String> = None => set_lyrics_highlight_color;
+            // Absent mode preserves a legacy manually selected original color.
+            #[serde(default)]
+            lyrics_color_mode: Option<LyricsColorMode> = None => set_lyrics_color_mode;
+            #[serde(default)]
+            lyrics_translation_color: Option<String> = None => set_lyrics_translation_color;
             #[serde(default)]
             lyrics_alignment: LyricsAlignment = LyricsAlignment::Center => set_lyrics_alignment;
             #[serde(default = "default_inactive_lyrics_opacity")]
@@ -307,6 +323,29 @@ impl Settings {
 }
 
 impl UserPreferences {
+    pub fn effective_color_mode(&self) -> LyricsColorMode {
+        self.lyrics_color_mode.unwrap_or_else(|| {
+            if self.lyrics_highlight_color.as_deref().is_some_and(valid_lyrics_color) {
+                LyricsColorMode::Custom
+            } else {
+                LyricsColorMode::Adaptive
+            }
+        })
+    }
+
+    /// Explicit adaptive/uniform leave the saved custom value untouched.
+    pub fn effective_original_color(&self) -> Option<&str> {
+        (self.effective_color_mode() == LyricsColorMode::Custom)
+            .then(|| self.lyrics_highlight_color.as_deref().filter(|color| valid_lyrics_color(color)))
+            .flatten()
+    }
+
+    pub fn effective_translation_color(&self) -> Option<&str> {
+        (self.effective_color_mode() == LyricsColorMode::Custom)
+            .then(|| self.lyrics_translation_color.as_deref().filter(|color| valid_lyrics_color(color)))
+            .flatten()
+    }
+
     pub fn sanitize(&mut self) {
         let mut seen = Vec::new();
         self.external_lyrics_providers.retain(|provider| {
@@ -355,6 +394,9 @@ impl UserPreferences {
             .is_some_and(|color| !valid_lyrics_color(color))
         {
             self.lyrics_highlight_color = None;
+        }
+        if self.lyrics_translation_color.as_deref().is_some_and(|color| !valid_lyrics_color(color)) {
+            self.lyrics_translation_color = None;
         }
     }
 
@@ -1468,6 +1510,31 @@ mod tests {
             Some(128)
         );
         assert_eq!(settings.preferences.lyrics_highlight_color, None);
+    }
+
+    #[test]
+    fn freequency_bilingual_color_modes_preserve_legacy_and_saved_custom_colors() {
+        let mut prefs: UserPreferences = serde_json::from_str(r#"{"external_lyrics_enabled":true}"#).unwrap();
+        assert_eq!(prefs.effective_color_mode(), LyricsColorMode::Adaptive);
+        prefs.lyrics_highlight_color = Some("#aabbcc".into());
+        assert_eq!(prefs.effective_color_mode(), LyricsColorMode::Custom);
+        assert_eq!(prefs.effective_original_color(), Some("#aabbcc"));
+        prefs.lyrics_translation_color = Some("#112233".into());
+        for mode in [LyricsColorMode::Adaptive, LyricsColorMode::Uniform] {
+            prefs.lyrics_color_mode = Some(mode);
+            assert_eq!(prefs.effective_color_mode(), mode);
+            assert_eq!(prefs.effective_original_color(), None);
+            assert_eq!(prefs.effective_translation_color(), None);
+        }
+        prefs.lyrics_color_mode = Some(LyricsColorMode::Custom);
+        let encoded = serde_json::to_string(&prefs).unwrap();
+        let mut restored: UserPreferences = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(restored.effective_original_color(), Some("#aabbcc"));
+        assert_eq!(restored.effective_translation_color(), Some("#112233"));
+        restored.lyrics_translation_color = Some("red; } * {".into());
+        assert_eq!(restored.effective_translation_color(), None);
+        restored.sanitize();
+        assert_eq!(restored.lyrics_translation_color, None);
     }
 
     #[test]

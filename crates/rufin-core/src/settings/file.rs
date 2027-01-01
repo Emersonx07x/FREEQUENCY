@@ -262,6 +262,8 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("lyrics.font_family", "/lyrics_font_family"),
     ("lyrics.font_size", "/lyrics_font_size"),
     ("lyrics.highlight_color", "/lyrics_highlight_color"),
+    ("lyrics.color_mode", "/lyrics_color_mode"),
+    ("lyrics.translation_color", "/lyrics_translation_color"),
     (
         "lyrics.fullscreen_font_family",
         "/fullscreen_lyrics_font_family",
@@ -959,6 +961,22 @@ mod tests {
         assert!(state.get("freequency_minimize_to_tray").is_none());
         assert_eq!(persisted["freequency_minimize_to_tray"], true);
         assert_eq!(persisted["freequency_start_maximized"], false);
+    }
+
+    #[test]
+    fn freequency_bilingual_colors_round_trip_as_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let document = serde_json::json!({
+            "lyrics_color_mode": "uniform",
+            "lyrics_highlight_color": "#aabbcc",
+            "lyrics_translation_color": "#112233"
+        });
+        write(&path, &document).unwrap();
+        assert_eq!(read(&path).unwrap().unwrap(), document);
+        let toml = fs::read_to_string(&path).unwrap();
+        assert!(toml.contains("color_mode ="));
+        assert!(toml.contains("translation_color ="));
     }
 
     #[test]

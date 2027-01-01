@@ -374,12 +374,31 @@ fn appearance_override_css(settings: &Settings, themes: &[Theme]) -> String {
         css.push_str(&panes(theme));
     }
     let lyrics = &settings.lyrics;
-    if let Some(color) = lyrics.preferences.lyrics_highlight_color.as_deref() {
+    if let Some(color) = lyrics.preferences.effective_original_color() {
         css.push_str("  --lyrics-highlight-color: ");
         css.push_str(color);
         css.push_str(";\n");
     }
     css.push_str("}\n");
+    // Use rules evaluated on the actual pane so dynamic accent intensity stays in scope.
+    use rufin_core::lyrics::LyricsColorMode;
+    match lyrics.preferences.effective_color_mode() {
+        LyricsColorMode::Adaptive => {}
+        LyricsColorMode::Uniform => css.push_str(
+            ".lyrics-line.lyrics-translation { color: var(--window-fg-color); }
+             .lyrics-row-active .lyrics-line.lyrics-translation { color: color-mix(in srgb, var(--accent-color) var(--freequency-lyrics-tint), var(--window-fg-color)); }
+"
+        ),
+        LyricsColorMode::Custom => {
+            if let Some(color) = lyrics.preferences.effective_translation_color() {
+                css.push_str(&format!(
+                    ":root {{ --lyrics-translation-color: {color}; }}
+                     .lyrics-row-active .lyrics-line.lyrics-translation {{ color: color-mix(in srgb, var(--lyrics-translation-color) var(--freequency-lyrics-tint), var(--window-fg-color)); }}
+"
+                ));
+            }
+        }
+    }
     // System shows Light's panes or Dark's, as it shows their colors.
     if theme.is_none() {
         for (scheme, theme) in [("light", &themes[0]), ("dark", &themes[1])] {
@@ -490,6 +509,27 @@ mod tests {
         assert!(!css.contains("--lyrics-highlight-color"));
         assert!(!css.contains("--window-bg-color"));
         assert!(!css.contains("--accent-bg-color"));
+    }
+
+    #[test]
+    fn freequency_bilingual_color_css_respects_mode_and_custom_fallback() {
+        use rufin_core::lyrics::LyricsColorMode;
+        let mut settings = Settings::default();
+        settings.lyrics.preferences.lyrics_highlight_color = Some("#aabbcc".into());
+        settings.lyrics.preferences.lyrics_translation_color = Some("#112233".into());
+        let themes = rufin_core::themes::builtins();
+        let css = appearance_override_css(&settings, &themes);
+        assert!(css.contains("--lyrics-highlight-color: #aabbcc"));
+        assert!(css.contains("--lyrics-translation-color: #112233"));
+        settings.lyrics.preferences.lyrics_color_mode = Some(LyricsColorMode::Uniform);
+        let css = appearance_override_css(&settings, &themes);
+        assert!(css.contains(".lyrics-line.lyrics-translation { color: var(--window-fg-color); }"));
+        assert!(!css.contains("#aabbcc"));
+        assert!(!css.contains("#112233"));
+        settings.lyrics.preferences.lyrics_color_mode = Some(LyricsColorMode::Adaptive);
+        let css = appearance_override_css(&settings, &themes);
+        assert!(!css.contains("--lyrics-highlight-color"));
+        assert!(!css.contains("--lyrics-translation-color"));
     }
 
     #[test]

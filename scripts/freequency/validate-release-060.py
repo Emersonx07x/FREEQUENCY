@@ -3396,3 +3396,25 @@ assert '.lyrics-row-active .lyrics-line.lyrics-translation' in lyrics_style
 assert 'var(--freequency-translation-tint)' in lyrics_style
 assert 'u16::from(lyrics) * 65 / 100' in lyrics_appearance
 print("PASS: CP06-A responsive search/timing, stable draft notices and derived translation tint (native validation pending).")
+
+# CP06-B: persisted color choices, legacy fallback and shared desktop settings.
+lyrics_prefs = read("crates/lyrics/src/lib.rs")
+lyrics_settings_ui = read("crates/ui/resources/player/lyrics/settings.ui")
+lyrics_settings = read("crates/ui/src/player/lyrics/settings.rs")
+lyrics_sections = read("crates/rufin-core/src/settings/sections.rs")
+for token in ("LyricsColorMode", "effective_color_mode", "effective_original_color",
+              "effective_translation_color", "freequency_bilingual_color_modes_preserve_legacy_and_saved_custom_colors"):
+    assert token in lyrics_prefs, token
+for key in ("lyrics_color_mode", "lyrics_translation_color"):
+    assert f'"/{key}"' in settings
+    assert f"lyrics.preferences.{key}" in lyrics_sections
+assert 'id="lyrics_color_mode"' in lyrics_settings_ui and 'id="translation_color_button"' in lyrics_settings_ui
+for mode in ("Adaptive", "Uniform", "Custom"):
+    assert f"msgid(\"{mode}\")" in lyrics_settings
+assert "settings.lyrics_color_mode = Some(mode)" in lyrics_settings
+assert "mode == LyricsColorMode::Custom" in lyrics_settings
+assert "effective_original_color()" in lyrics_appearance and "effective_translation_color()" in lyrics_appearance
+assert "freequency_bilingual_color_css_respects_mode_and_custom_fallback" in lyrics_appearance
+assert "freequency_bilingual_colors_round_trip_as_choices" in settings
+assert ".lyrics-controls .lyrics-offset-button.flat:hover" in lyrics_style
+print("PASS: CP06-B persisted desktop lyric color modes, legacy fallback, reset and localized controls (native validation pending).")

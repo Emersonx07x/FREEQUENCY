@@ -83,9 +83,10 @@
       <object class="AdwPreferencesGroup" id="playback">
         <property name="title" translatable="yes">Karaoke Playback</property>
         <child><object class="AdwSwitchRow" id="karaoke"><property name="title" translatable="yes">Karaoke mode</property><property name="subtitle" translatable="yes">Uses available karaoke lyrics or fetches them from the internet</property></object></child>
+        <child><object class="AdwComboRow" id="lyrics_color_mode"><property name="title" translatable="yes">Bilingual color mode</property></object></child>
         <child>
           <object class="AdwActionRow" id="highlight_color">
-            <property name="title" translatable="yes">Karaoke highlight color</property>
+            <property name="title" translatable="yes">Original highlight color</property>
             <property name="subtitle" translatable="yes">Color for the active word during playback</property>
             <property name="activatable-widget">color_button</property>
             <child type="suffix">
@@ -108,6 +109,25 @@
                     <style><class name="lyrics-highlight-swatch"/></style>
                   </object>
                 </property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="AdwActionRow" id="translation_color">
+            <property name="title" translatable="yes">Translation highlight color</property>
+            <property name="activatable-widget">translation_color_button</property>
+            <child type="suffix">
+              <object class="GtkBox" id="translation_default">
+                <property name="opacity">0</property><property name="can-target">false</property>
+                <style><class name="lyrics-translation-default-probe"/></style>
+              </object>
+            </child>
+            <child type="suffix">
+              <object class="GtkButton" id="translation_color_button">
+                <property name="width-request">32</property><property name="height-request">32</property><property name="valign">center</property>
+                <style><class name="flat"/></style>
+                <property name="child"><object class="GtkBox"><style><class name="lyrics-highlight-swatch"/><class name="lyrics-translation-swatch"/></style></object></property>
               </object>
             </child>
           </object>

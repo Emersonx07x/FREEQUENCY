@@ -8909,3 +8909,15 @@ msgstr ""
 
 msgid "Dim the image for readability when the separate portrait is off."
 msgstr ""
+
+msgid "Bilingual color mode"
+msgstr ""
+
+msgid "Uniform"
+msgstr ""
+
+msgid "Original highlight color"
+msgstr ""
+
+msgid "Translation highlight color"
+msgstr ""

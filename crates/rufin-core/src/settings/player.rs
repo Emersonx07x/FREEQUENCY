@@ -462,7 +462,7 @@ macro_rules! native_preference_setters {
     };
 }
 
-pub use lyrics::{LyricsAlignment, LyricsTranslations};
+pub use lyrics::{LyricsAlignment, LyricsColorMode, LyricsTranslations};
 use visualizer::{
     VisualizerColors, VisualizerFrequencyScale, VisualizerStyle, VisualizerWeighting,
 };

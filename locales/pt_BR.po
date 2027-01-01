@@ -9392,3 +9392,15 @@ msgstr "Imagem do artista acima das letras"
 
 msgid "Dim the image for readability when the separate portrait is off."
 msgstr "Escurecer a imagem para manter a legibilidade quando o retrato separado estiver desativado."
+
+msgid "Bilingual color mode"
+msgstr "Modo de cores das letras bilíngues"
+
+msgid "Uniform"
+msgstr "Uniforme"
+
+msgid "Original highlight color"
+msgstr "Cor de destaque da letra original"
+
+msgid "Translation highlight color"
+msgstr "Cor de destaque da tradução"

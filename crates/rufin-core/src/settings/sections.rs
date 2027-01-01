@@ -87,6 +87,8 @@ impl Settings {
                 lyrics.preferences.show_romanization,
                 lyrics.preferences.karaoke_mode,
                 lyrics.preferences.lyrics_highlight_color,
+                lyrics.preferences.lyrics_color_mode,
+                lyrics.preferences.lyrics_translation_color,
                 lyrics.preferences.lyrics_font_family,
                 lyrics.preferences.lyrics_font_size,
                 lyrics.preferences.fullscreen_lyrics_font_family,

@@ -19,7 +19,7 @@ use crate::settings::{SettingsFile, StoredSettings};
 pub use ::lyrics::{
     DEFAULT_LYRICS_FONT_SIZE, INACTIVE_LYRICS_SCALES, JapaneseDictionaryStatus,
     JapaneseReadingSegment, KaraokeTiming, LYRICS_FONT_SIZES, LYRICS_LINE_SPACINGS,
-    LYRICS_USER_SCROLL_PAUSE_MS, LyricsAgent, LyricsAgentRole, LyricsAlignment, LyricsCueLine,
+    LYRICS_USER_SCROLL_PAUSE_MS, LyricsAgent, LyricsAgentRole, LyricsAlignment, LyricsColorMode, LyricsCueLine,
     LyricsDocument, LyricsLine, LyricsOrigin, LyricsQuery, LyricsReading, LyricsRole, LyricsSearchContent,
     LyricsSearchResult, LyricsTranslations, LyricsTextFormat, PreparedCueLine, PreparedLyrics, PreparedLyricsLine,
     Settings, UserPreferences, active_lyrics_line_index, companion_lines, intro_lyrics_line_index,
