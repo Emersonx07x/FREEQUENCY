@@ -215,6 +215,12 @@ pub struct PendingArtwork {
 }
 
 impl PendingArtwork {
+    /// Promote this pending display request without cancelling, re-fetching or
+    /// creating another subscriber. A late call after completion has no effect.
+    pub fn promotion(&self) -> Box<dyn FnOnce()> {
+        self.pipeline.promotion(&self.job, &self.resubmit)
+    }
+
     pub async fn finish(self) -> ArtworkOutcome {
         match self.finish_resolution().await {
             pipeline::Resolution::Ready {

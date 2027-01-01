@@ -3265,3 +3265,21 @@ assert "freequency_cover_priority_only_demotes_fully_clipped_allocated_cells" in
 assert "run_filter artwork freequency_cover_priority_" in test_runner
 assert "run_filter ui freequency_cover_priority_" in test_runner
 print("PASS: CP04-B1 visible thumbnail queue priority, shared jobs and conservative buffered geometry (source checks only).")
+
+# CP04-B2 — scroll-driven promotion and bounded mapped-neighbor prefetch.
+artwork_viewport = read("crates/ui/src/widgets/artwork/viewport.rs")
+assert "self.submit_shared(Arc::clone(again), state)" in artwork_pipeline
+assert "Arc::ptr_eq(other, flag)" in artwork_pipeline
+assert "reschedule_or_remove(state, key, true);" in artwork_pipeline
+assert "let promote = pending.promotion();" in artwork_ui
+assert "watch.wait_until_visible(&tile_weak, generation)" in artwork_ui
+assert "drop(permit);" in artwork_ui
+assert "const MAX_BUFFERED: usize = 4;" in artwork_viewport
+assert "if economical || !near_viewport(widget)" in artwork_viewport
+assert "async_channel::bounded(1)" in artwork_viewport
+assert "connect_value_changed" in artwork_viewport and "connect_changed" in artwork_viewport
+assert "glib::ControlFlow::Break" in artwork_viewport and "adjustment.disconnect(handler)" in artwork_viewport
+assert "freequency_cover_priority_promotes_live_subscription_without_new_job" in artwork_pipeline
+assert "freequency_cover_priority_prefetch_is_bounded_and_releases_slots" in artwork_viewport
+assert "freequency_cover_priority_prefetch_accepts_only_adjacent_geometry" in artwork_viewport
+print("PASS: CP04-B2 scroll-driven promotion, shared event watches and bounded mapped-neighbor prefetch (source checks only).")

@@ -17,6 +17,7 @@ mod cover_group;
 mod slot;
 mod texture_cache;
 mod tile;
+mod viewport;
 
 pub use cover_group::CoverGroupProjection;
 pub use slot::CoverSlot;
@@ -77,6 +78,7 @@ pub struct ArtworkState {
     playback_ready: Box<dyn Fn()>,
     textures: RefCell<TextureCache>,
     animations: RefCell<animation::Animations>,
+    viewport: viewport::ViewportBudget,
     last_source_generation: RefCell<String>,
 }
 
@@ -94,6 +96,7 @@ impl ArtworkState {
             playback_ready,
             textures: RefCell::new(Default::default()),
             animations: RefCell::new(Default::default()),
+            viewport: Default::default(),
             last_source_generation: RefCell::new(String::new()),
         });
         state.refresh_animation_policy();
@@ -320,6 +323,7 @@ impl ArtworkState {
             async move {
                 let fallback =
                     deferred_preview.then(|| (request.binding.clone(), request.external.clone()));
+                let mut buffered = None;
                 let load = if let Some(load) = load {
                     load
                 } else {
@@ -332,19 +336,64 @@ impl ArtworkState {
                     // Classify after GTK has allocated the pooled cells. Playback,
                     // mirrors and cache-only loads retain the existing immediate path.
                     if !animate && outside_viewport(&tile.area) {
-                        service.load_buffered(request)
+                        let Some(owner) = shell.upgrade() else { return };
+                        let economical = owner.settings.current.borrow().application
+                            .freequency_performance_profile
+                            == rufin_core::settings::app::FreequencyPerformanceProfile::Economical;
+                        let watch = owner.viewport.watch(&tile.area);
+                        let permit = watch.as_ref().and_then(|_| owner.viewport.reserve(&tile.area, economical));
+                        // Do not hold a shell or widget alive while a pooled cell waits.
+                        drop(owner);
+                        drop(tile);
+                        match (watch, permit) {
+                            (Some(watch), Some(permit)) => {
+                                buffered = Some((watch, permit));
+                                service.load_buffered(request)
+                            }
+                            (Some(watch), None) => {
+                                // Distant cells and excess neighbors wait for actual demand.
+                                if !watch.wait_until_visible(&tile_weak, generation).await {
+                                    return;
+                                }
+                                service.load(request)
+                            }
+                            // Unobservable geometry must never strand an image.
+                            (None, _) => service.load(request),
+                        }
                     } else {
                         service.load(request)
                     }
                 };
-                let outcome = match load {
-                    rufin_core::artwork::ArtworkLoad::Ready(image) => {
+                let outcome = match (load, buffered) {
+                    (rufin_core::artwork::ArtworkLoad::Ready(image), _) => {
                         rufin_core::artwork::ArtworkOutcome::Ready(image)
                     }
-                    rufin_core::artwork::ArtworkLoad::Missing => {
+                    (rufin_core::artwork::ArtworkLoad::Missing, _) => {
                         rufin_core::artwork::ArtworkOutcome::Missing
                     }
-                    rufin_core::artwork::ArtworkLoad::Pending(pending) => pending.finish().await,
+                    (rufin_core::artwork::ArtworkLoad::Pending(pending), Some((watch, permit))) => {
+                        let promote = pending.promotion();
+                        let outcome = pending.finish();
+                        tokio::pin!(outcome);
+                        let completed = tokio::select! {
+                            result = &mut outcome => Some(result),
+                            visible = watch.wait_until_visible(&tile_weak, generation) => {
+                                if !visible {
+                                    return;
+                                }
+                                None
+                            }
+                        };
+                        drop(watch);
+                        drop(permit);
+                        if let Some(result) = completed {
+                            result
+                        } else {
+                            promote();
+                            outcome.await
+                        }
+                    }
+                    (rufin_core::artwork::ArtworkLoad::Pending(pending), None) => pending.finish().await,
                 };
                 // If the full image was unavailable, preserve the old behavior of
                 // displaying a supplied hash as a fallback, but decode it off GTK.

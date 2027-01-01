@@ -2,6 +2,7 @@ use parking_lot::{Condvar, Mutex, MutexGuard};
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use sources::{ImageSize, SourceId};
@@ -50,7 +51,7 @@ struct JobRecord {
 }
 
 struct Subscriber {
-    priority: JobPriority,
+    priority: SharedPriority,
     decode: bool,
     completion: oneshot::Sender<Resolution>,
 }
@@ -66,7 +67,7 @@ struct Work {
 /// A load's request as it was made, to ask again with.
 pub(crate) struct Resubmit {
     request: ArtworkRequest,
-    priority: JobPriority,
+    priority: SharedPriority,
     decode: bool,
 }
 
@@ -74,6 +75,31 @@ pub(crate) struct Resubmit {
 enum JobPriority {
     Background,
     Foreground,
+}
+
+/// A subscriber's priority follows its logical request across cache invalidations.
+/// It can only be promoted, and is not a part of artwork identity.
+#[derive(Clone)]
+enum SharedPriority {
+    Foreground,
+    Background(Arc<AtomicBool>),
+}
+
+impl SharedPriority {
+    fn new(priority: JobPriority) -> Self {
+        match priority {
+            JobPriority::Foreground => Self::Foreground,
+            JobPriority::Background => Self::Background(Arc::new(AtomicBool::new(false))),
+        }
+    }
+
+    fn get(&self) -> JobPriority {
+        match self {
+            Self::Foreground => JobPriority::Foreground,
+            Self::Background(promoted) if promoted.load(Ordering::Relaxed) => JobPriority::Foreground,
+            Self::Background(_) => JobPriority::Background,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -213,26 +239,34 @@ impl Pipeline {
         request: ArtworkRequest,
         priority: JobPriority,
         decode: bool,
-        mut state: MutexGuard<'_, State>,
+        state: MutexGuard<'_, State>,
     ) -> Option<PendingArtwork> {
-        if request.binding.candidates.is_empty() {
-            return None;
-        }
         let resubmit = Arc::new(Resubmit {
-            request: request.clone(),
-            priority,
+            request,
+            priority: SharedPriority::new(priority),
             decode,
         });
+        self.submit_shared(resubmit, state)
+    }
+
+    fn submit_shared(
+        self: &Arc<Self>,
+        resubmit: Arc<Resubmit>,
+        mut state: MutexGuard<'_, State>,
+    ) -> Option<PendingArtwork> {
+        if resubmit.request.binding.candidates.is_empty() {
+            return None;
+        }
         let request_id = RequestId(state.next_request);
         state.next_request = state.next_request.wrapping_add(1).max(1);
         let (completion, receiver) = oneshot::channel();
         let job = enqueue(
             &mut state,
-            request,
+            resubmit.request.clone(),
             request_id,
             Subscriber {
-                priority,
-                decode,
+                priority: resubmit.priority.clone(),
+                decode: resubmit.decode,
                 completion,
             },
         );
@@ -248,9 +282,28 @@ impl Pipeline {
     }
 
     /// Asks again for what a load asked for, once the cache dropped it while it loaded.
-    pub(crate) fn resubmit(self: &Arc<Self>, again: &Resubmit) -> Option<PendingArtwork> {
+    pub(crate) fn resubmit(self: &Arc<Self>, again: &Arc<Resubmit>) -> Option<PendingArtwork> {
         let state = lock_state(&self.shared);
-        self.submit(again.request.clone(), again.priority, again.decode, state)
+        self.submit_shared(Arc::clone(again), state)
+    }
+
+    pub(crate) fn promotion(
+        self: &Arc<Self>,
+        key: &ArtworkKey,
+        request: &Resubmit,
+    ) -> Box<dyn FnOnce()> {
+        let pipeline = Arc::downgrade(self);
+        let key = key.clone();
+        let priority = request.priority.clone();
+        Box::new(move || {
+            let Some(pipeline) = pipeline.upgrade() else { return };
+            let mut state = lock_state(&pipeline.shared);
+            let changed = promote_subscriber(&mut state, &key, &priority);
+            drop(state);
+            if changed {
+                pipeline.shared.wake.notify_all();
+            }
+        })
     }
 
     pub(crate) async fn cache_image(
@@ -469,7 +522,7 @@ impl JobRecord {
     fn priority(&self) -> JobPriority {
         self.subscribers
             .values()
-            .map(|subscriber| subscriber.priority)
+            .map(|subscriber| subscriber.priority.get())
             .max()
             .unwrap_or(JobPriority::Background)
     }
@@ -483,7 +536,7 @@ fn enqueue(
 ) -> ArtworkKey {
     // The job identity stays stable across retries; each worker snapshots the current epochs.
     let key = job_key(&request, 0, 0);
-    let foreground = subscriber.priority == JobPriority::Foreground;
+    let foreground = subscriber.priority.get() == JobPriority::Foreground;
     let record = state.jobs.entry(key.clone()).or_insert_with(|| JobRecord {
         request: Arc::new(request),
         subscribers: HashMap::new(),
@@ -495,6 +548,25 @@ fn enqueue(
         queue(state, key.clone(), existing && foreground);
     }
     key
+}
+
+fn promote_subscriber(state: &mut State, key: &ArtworkKey, priority: &SharedPriority) -> bool {
+    // Even between invalidation and resubmission, remember the promotion.
+    let SharedPriority::Background(flag) = priority else {
+        return false;
+    };
+    if flag.swap(true, Ordering::Relaxed) {
+        return false;
+    }
+    let live = state.jobs.get(key).is_some_and(|record| {
+        record.subscribers.values().any(|subscriber| {
+            matches!(&subscriber.priority, SharedPriority::Background(other) if Arc::ptr_eq(other, flag))
+        })
+    });
+    if live {
+        reschedule_or_remove(state, key, true);
+    }
+    live
 }
 
 fn reschedule_or_remove(state: &mut State, key: &ArtworkKey, front: bool) {
@@ -1147,7 +1219,7 @@ mod tests {
             request.clone(),
             request_id,
             Subscriber {
-                priority: JobPriority::Foreground,
+                priority: SharedPriority::new(JobPriority::Foreground),
                 decode: true,
                 completion,
             },
@@ -1158,7 +1230,7 @@ mod tests {
             request,
             RequestId(2),
             Subscriber {
-                priority: JobPriority::Background,
+                priority: SharedPriority::new(JobPriority::Background),
                 decode: false,
                 completion,
             },
@@ -1272,7 +1344,7 @@ mod tests {
             request.clone(),
             RequestId(1),
             Subscriber {
-                priority: JobPriority::Foreground,
+                priority: SharedPriority::new(JobPriority::Foreground),
                 decode: true,
                 completion: oneshot::channel().0,
             },
@@ -1282,7 +1354,7 @@ mod tests {
             request,
             RequestId(2),
             Subscriber {
-                priority: JobPriority::Foreground,
+                priority: SharedPriority::new(JobPriority::Foreground),
                 decode: true,
                 completion: oneshot::channel().0,
             },
@@ -1307,7 +1379,7 @@ mod tests {
             144,
         );
         let subscriber = |priority| Subscriber {
-            priority,
+            priority: SharedPriority::new(priority),
             decode: true,
             completion: oneshot::channel().0,
         };
@@ -1335,4 +1407,55 @@ mod tests {
         assert_eq!(next_queued_key(&mut state, false), Some(buffered));
     }
 
+    #[test]
+    fn freequency_cover_priority_promotes_live_subscription_without_new_job() {
+        let mut state = State::default();
+        let request = ArtworkRequest::new(
+            ArtworkBinding::opaque(
+                &sources::native_artwork_binding("source", &NativeImageRef::new("album", None))
+                    .unwrap(),
+            ),
+            144,
+        );
+        let priority = SharedPriority::new(JobPriority::Background);
+        let key = enqueue(&mut state, request.clone(), RequestId(1), Subscriber {
+            priority: priority.clone(), decode: true, completion: oneshot::channel().0,
+        });
+        assert_eq!(state.background.len(), 1);
+        assert!(promote_subscriber(&mut state, &key, &priority));
+        assert!(!promote_subscriber(&mut state, &key, &priority));
+        assert_eq!(state.jobs.len(), 1);
+        assert_eq!(state.jobs[&key].subscribers.len(), 1);
+        assert_eq!(state.foreground.front(), Some(&key));
+        assert!(state.background.is_empty());
+
+        // If invalidated before the next scroll signal, the retry still remembers promotion.
+        remove_job(&mut state, &key);
+        let retry = SharedPriority::new(JobPriority::Background);
+        assert!(!promote_subscriber(&mut state, &key, &retry));
+        let retried = enqueue(&mut state, request, RequestId(2), Subscriber {
+            priority: retry, decode: true, completion: oneshot::channel().0,
+        });
+        assert_eq!(retried, key);
+        assert_eq!(next_queued_key(&mut state, true), Some(key.clone()));
+
+        // A callback for a cancelled older subscriber may not promote its replacement.
+        remove_job(&mut state, &key);
+        let stale = SharedPriority::new(JobPriority::Background);
+        let replacement = SharedPriority::new(JobPriority::Background);
+        let new_request = ArtworkRequest::new(
+            ArtworkBinding::opaque(
+                &sources::native_artwork_binding("source", &NativeImageRef::new("album", None))
+                    .unwrap(),
+            ),
+            144,
+        );
+        let new_key = enqueue(&mut state, new_request, RequestId(3), Subscriber {
+            priority: replacement, decode: true, completion: oneshot::channel().0,
+        });
+        assert_eq!(key, new_key);
+        assert!(!promote_subscriber(&mut state, &key, &stale));
+        assert_eq!(next_queued_key(&mut state, true), None);
+        assert_eq!(state.background.front(), Some(&key));
+    }
 }
