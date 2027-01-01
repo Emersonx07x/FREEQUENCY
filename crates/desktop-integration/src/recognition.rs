@@ -60,10 +60,12 @@ fn clean(value: &str, limit: usize) -> String {
     result
 }
 
-fn external_track(source: &str, title: &str, artist: &str, album: &str) -> Option<ExternalTrack> {
+/// Apply the same display/matching bounds to all metadata origins. A truncated
+/// field ends with an ellipsis so the catalog cannot treat it as exact.
+pub fn supplied_track(source: &str, title: &str, artist: &str, album: &str) -> Option<ExternalTrack> {
     let title = clean(title, 180);
     let source_label = clean(source, 100);
-    if source_label.is_empty() || title.is_empty() || own_session(source) {
+    if source_label.is_empty() || title.is_empty() {
         return None;
     }
     Some(ExternalTrack {
@@ -72,6 +74,32 @@ fn external_track(source: &str, title: &str, artist: &str, album: &str) -> Optio
         artist: clean(artist, 120),
         album: clean(album, 120),
     })
+}
+
+fn external_track(source: &str, title: &str, artist: &str, album: &str) -> Option<ExternalTrack> {
+    if own_session(source) { return None; }
+    supplied_track(source, title, artist, album)
+}
+
+/// Keep the source rows independently visible while respecting the resident
+/// catalog's eight-query limit. A failed OS lookup must not hide valid own
+/// metadata. Cancellation is never converted to a successful result.
+pub fn merge_own_session(
+    own: Option<ExternalTrack>,
+    external: Result<RecognitionBatch, RecognitionError>,
+) -> Result<RecognitionBatch, RecognitionError> {
+    let Some(own) = own else { return external; };
+    let mut batch = match external {
+        Ok(batch) => batch,
+        Err(RecognitionError::Cancelled) => return Err(RecognitionError::Cancelled),
+        Err(_) => RecognitionBatch { tracks: Vec::new(), incomplete: true },
+    };
+    batch.tracks.insert(0, own);
+    if batch.tracks.len() > 8 {
+        batch.tracks.truncate(8);
+        batch.incomplete = true;
+    }
+    Ok(batch)
 }
 
 #[cfg(target_os = "windows")]
@@ -251,6 +279,27 @@ mod tests {
         assert!(!own_session("Other.Freequency.Radio"));
         assert!(!own_session("Browser.App"));
         assert!(external_track("Browser.App", "Title", "", "").is_some());
+    }
+
+    #[test]
+    fn freequency_recognition_unifies_own_and_external_without_hiding_partial_failure() {
+        let own = supplied_track("FREEQUENCY", "A", "Artist", "Album").unwrap();
+        let external = supplied_track("Browser", "A", "Artist", "Album").unwrap();
+        let batch = merge_own_session(Some(own.clone()), Ok(RecognitionBatch {
+            tracks: vec![external.clone(); 8],
+            incomplete: false,
+        })).unwrap();
+        assert_eq!(batch.tracks.len(), 8);
+        assert_eq!(batch.tracks[0], own);
+        assert_eq!(batch.tracks[1], external);
+        assert!(batch.incomplete);
+        let partial = merge_own_session(Some(own.clone()), Err(RecognitionError::TimedOut)).unwrap();
+        assert_eq!(partial.tracks, vec![own.clone()]);
+        assert!(partial.incomplete);
+        assert_eq!(merge_own_session(Some(own), Err(RecognitionError::Cancelled)),
+            Err(RecognitionError::Cancelled));
+        assert_eq!(merge_own_session(None, Err(RecognitionError::Unavailable)),
+            Err(RecognitionError::Unavailable));
     }
 
     #[test]

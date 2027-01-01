@@ -8921,3 +8921,18 @@ msgstr ""
 
 msgid "Translation highlight color"
 msgstr ""
+
+msgid "Reads music metadata from FREEQUENCY and active Windows apps. No audio is recorded or uploaded."
+msgstr ""
+
+msgid "No active music metadata found"
+msgstr ""
+
+msgid "Music metadata results (partial)"
+msgstr ""
+
+msgid "Music metadata results"
+msgstr ""
+
+msgid "Playback changed. Try again."
+msgstr ""

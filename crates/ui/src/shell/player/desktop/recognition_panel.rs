@@ -1,11 +1,11 @@
 //! One on-demand recognition controller for all three entry points. This stage
-//! reads active Windows media-session metadata; it does not record audio.
+//! reads the local transport and active Windows media-session metadata; it does not record audio.
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use adw::prelude::*;
-use desktop_integration::recognition::{ExternalTrack, RecognitionBatch, RecognitionError, identify_external_sessions};
+use desktop_integration::recognition::{ExternalTrack, RecognitionBatch, RecognitionError, identify_external_sessions, merge_own_session, supplied_track};
 use gtk::{gdk, gio, glib};
 use localization::tr;
 use library::{Catalog, RecognitionMatch, RecognitionQuery, TrackView};
@@ -60,24 +60,37 @@ fn recognition_query(track: &ExternalTrack) -> RecognitionQuery {
     RecognitionQuery { title: track.title.clone(), artist: track.artist.clone(), album: track.album.clone() }
 }
 
-/// Radio supplies announced metadata, not audio fingerprints. Never treat the
-/// station name or a missing announcement as a recognized song.
-fn radio_announcement(shell: &Shell) -> Option<(playback::CurrentMediaId, ExternalTrack)> {
-    let view = shell.player_ui.selected_playback()?;
-    let media = view.transport.current.as_ref()?;
-    let live = media.live.as_ref().filter(|live| live.announced)?;
-    let clean = |value: &str, limit: usize| {
-        value.chars().take(limit).map(|ch| if ch.is_control() { ' ' } else { ch })
-            .collect::<String>().trim().to_owned()
+type OwnSnapshot = (playback::CurrentMediaId, ExternalTrack);
+
+/// Use the actual local playback owner, not the selected controller's
+/// possibly remote view. Do not report stopped/paused/buffering media.
+fn own_metadata(transport: &playback::TransportView) -> Option<OwnSnapshot> {
+    if transport.effective_state() != playback::TransportStatus::Playing { return None; }
+    let media = transport.current.as_ref()?;
+    let metadata = &media.row.track.metadata;
+    let track = if let Some(live) = &media.live {
+        if !live.announced { return None; }
+        // The station is represented as the source, never as the song album.
+        let source = format!("{} · {}", tr("Radio"), live.station);
+        supplied_track(&source, &metadata.title, &metadata.artist, "")?
+    } else {
+        supplied_track("FREEQUENCY", &metadata.title, &metadata.artist, &metadata.album)?
     };
-    let title = clean(&media.row.track.metadata.title, 180);
-    if title.is_empty() { return None; }
-    Some((media.id.clone(), ExternalTrack {
-        source: clean(&live.station, 100),
-        title,
-        artist: clean(&media.row.track.metadata.artist, 120),
-        album: String::new(),
-    }))
+    Some((media.id.clone(), track))
+}
+
+fn own_session_snapshot(shell: &Shell) -> Option<OwnSnapshot> {
+    let view = shell.products.playback.updates.current()?;
+    own_metadata(&view.transport)
+}
+
+/// The focused radio entry point must never identify a station name or a
+/// queued track. Its current announcement must also be valid at completion.
+fn radio_announcement(shell: &Shell) -> Option<OwnSnapshot> {
+    let view = shell.products.playback.updates.current()?;
+    let media = view.transport.current.as_ref()?;
+    media.live.as_ref().filter(|live| live.announced)?;
+    own_metadata(&view.transport)
 }
 
 /// Only the resident library is consulted; no server/plugin query, audio
@@ -219,8 +232,13 @@ impl RecognitionState {
         }
         let radio = panel.radio_mode.get();
         let announced = if radio { radio_announcement(shell) } else { None };
+        let own = if radio { announced.clone() } else { own_session_snapshot(shell) };
         if radio && announced.is_none() {
-            panel.set_status(&tr("The station has not announced a song. Acoustic identification is not available."), false, true);
+            let playing = shell.products.playback.updates.current().is_some_and(|view|
+                view.transport.effective_state() == playback::TransportStatus::Playing);
+            panel.set_status(&tr(if playing {
+                "The station has not announced a song. Acoustic identification is not available."
+            } else { "Nothing plays now" }), false, true);
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
@@ -242,8 +260,11 @@ impl RecognitionState {
         let weak_shell = Rc::downgrade(shell);
         let weak_panel = Rc::downgrade(&panel);
         glib::spawn_future_local(async move {
-            let result = worker.await.unwrap_or(Err(RecognitionError::Unavailable));
-            let matches = if let Ok(batch) = &result {
+            let external = worker.await.unwrap_or(Err(RecognitionError::Unavailable));
+            let mut result = if radio { external } else {
+                merge_own_session(own.as_ref().map(|(_, track)| track.clone()), external)
+            };
+            let mut matches = if let Ok(batch) = &result {
                 if !cancel.load(Ordering::Relaxed) && !batch.tracks.is_empty() {
                     let external = batch.tracks.clone();
                     let local_cancel = cancel.clone();
@@ -278,6 +299,19 @@ impl RecognitionState {
             if radio && radio_announcement(&shell) != announced {
                 current.set_status(&tr("The radio song changed. Try again."), false, true);
                 return;
+            }
+            // A local song may change while the Windows/catalog workers run.
+            // Drop only that stale first row and its positional match, keeping
+            // independent external results intact. Never write stale history.
+            if !radio && own.is_some() && own_session_snapshot(&shell) != own {
+                if let Ok(batch) = &mut result {
+                    if !batch.tracks.is_empty() { batch.tracks.remove(0); }
+                    if !matches.is_empty() { matches.remove(0); }
+                    if batch.tracks.is_empty() {
+                        current.set_status(&tr("Playback changed. Try again."), false, true);
+                        return;
+                    }
+                }
             }
             match result {
                 Ok(batch) => current.show_results(&shell, batch, matches),
@@ -386,7 +420,7 @@ impl RecognitionPanel {
         preferences.append(&auto_close_label);
         preferences.append(&auto_close);
         root.append(&preferences);
-        let description = gtk::Label::new(Some(&tr("Reads music information shared by active Windows apps. No audio is recorded or uploaded.")));
+        let description = gtk::Label::new(Some(&tr("Reads music metadata from FREEQUENCY and active Windows apps. No audio is recorded or uploaded.")));
         description.set_wrap(true);
         description.set_xalign(0.0);
         description.add_css_class("dim-label");
@@ -637,9 +671,9 @@ impl RecognitionPanel {
                 tr("Song announced by the station (metadata)")
             } else { match (batch.tracks.is_empty(), batch.incomplete) {
                 (true, true) => tr("No identifiable title. Some media sessions could not be read."),
-                (true, false) => tr("No other active media session found"),
-                (false, true) => tr("Results from Windows media sessions (partial)"),
-                (false, false) => tr("Results from Windows media sessions"),
+                (true, false) => tr("No active music metadata found"),
+                (false, true) => tr("Music metadata results (partial)"),
+                (false, false) => tr("Music metadata results"),
             } },
             false,
             true,
@@ -701,7 +735,7 @@ impl RecognitionPanel {
         for entry in &entries {
             let track = ExternalTrack {
                 title: entry.title.clone(), artist: entry.artist.clone(), album: entry.album.clone(),
-                source: tr("Windows media sessions"),
+                source: String::new(),
             };
             // Past metadata is not a current library match; no direct playback action.
             self.results.append(&self.result_card(shell, track, LocalRecognitionResult::unavailable(), true));
@@ -901,7 +935,49 @@ impl Drop for RecognitionPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{dock_geometry, auto_close_allowed};
+    use super::{dock_geometry, auto_close_allowed, own_metadata};
+
+    #[test]
+    fn freequency_recognition_dock_own_metadata_requires_playing_and_announced_radio() {
+        use playback::{CurrentMedia, CurrentMediaId, TransportStatus, TransportView, LiveStream};
+        let media = CurrentMedia {
+            id: CurrentMediaId { run: None, media_uri: "file:///test".into() },
+            stream: None,
+            row: std::sync::Arc::new(library::QueueRow {
+                occurrence_id: None,
+                position: 0,
+                track: library::TrackView {
+                    track_key: library::TrackKey::from_raw(1),
+                    source_key: None, source_id: None, object_id: None,
+                    media_uri: "file:///test".into(),
+                    metadata: library::TrackMetadata {
+                        title: "Song".into(), artist: "Artist".into(), album: "Album".into(),
+                        ..Default::default()
+                    },
+                    state: Default::default(), access: Default::default(),
+                    links: Default::default(), artwork_binding: None,
+                },
+                provenance: library::QueueProvenance::Manual,
+            }),
+            live: None,
+        };
+        let mut view = TransportView { current: Some(media), state: TransportStatus::Playing,
+            desired_playing: true, ..Default::default() };
+        let (_, own) = own_metadata(&view).unwrap();
+        assert_eq!((own.source.as_str(), own.album.as_str()), ("FREEQUENCY", "Album"));
+        view.desired_playing = false;
+        assert!(own_metadata(&view).is_none());
+        view.desired_playing = true;
+        view.current.as_mut().unwrap().live = Some(LiveStream {
+            station: "Station".into(), announced: false, also_titled: Vec::new(),
+            also_credited: Vec::new(), codec: None, bitrate: None, timed: false,
+        });
+        assert!(own_metadata(&view).is_none());
+        view.current.as_mut().unwrap().live.as_mut().unwrap().announced = true;
+        let (_, radio) = own_metadata(&view).unwrap();
+        assert_eq!(radio.title, "Song");
+        assert!(radio.source.ends_with("Station") && radio.album.is_empty());
+    }
 
     #[test]
     fn freequency_recognition_dock_auto_close_requires_live_unpinned_success() {

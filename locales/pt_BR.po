@@ -9404,3 +9404,18 @@ msgstr "Cor de destaque da letra original"
 
 msgid "Translation highlight color"
 msgstr "Cor de destaque da tradução"
+
+msgid "Reads music metadata from FREEQUENCY and active Windows apps. No audio is recorded or uploaded."
+msgstr "Lê metadados musicais do FREEQUENCY e de aplicativos ativos do Windows. Nenhum áudio é gravado ou enviado."
+
+msgid "No active music metadata found"
+msgstr "Nenhum metadado de música ativa encontrado"
+
+msgid "Music metadata results (partial)"
+msgstr "Resultados de metadados musicais (parciais)"
+
+msgid "Music metadata results"
+msgstr "Resultados de metadados musicais"
+
+msgid "Playback changed. Try again."
+msgstr "A reprodução mudou. Tente novamente."

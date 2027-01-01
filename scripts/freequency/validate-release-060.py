@@ -3418,3 +3418,21 @@ assert "freequency_bilingual_color_css_respects_mode_and_custom_fallback" in lyr
 assert "freequency_bilingual_colors_round_trip_as_choices" in settings
 assert ".lyrics-controls .lyrics-offset-button.flat:hover" in lyrics_style
 print("PASS: CP06-B persisted desktop lyric color modes, legacy fallback, reset and localized controls (native validation pending).")
+
+# CP07-A: unify own transport with external metadata, bounded resident lookup,
+# and drop stale own rows without discarding independent external results.
+for token in ("pub fn supplied_track", "pub fn merge_own_session",
+              "batch.tracks.insert(0, own)", "batch.tracks.truncate(8)",
+              "Err(RecognitionError::Cancelled) => return Err(RecognitionError::Cancelled)",
+              "freequency_recognition_unifies_own_and_external_without_hiding_partial_failure"):
+    assert token in recognition, token
+for token in ("fn own_metadata", "transport.effective_state() != playback::TransportStatus::Playing",
+              "shell.products.playback.updates.current()", "if !live.announced { return None; }",
+              "supplied_track(&source, &metadata.title, &metadata.artist, \"\")",
+              "merge_own_session(own.as_ref()", "own_session_snapshot(&shell) != own",
+              "batch.tracks.remove(0)", "matches.remove(0)",
+              "freequency_recognition_dock_own_metadata_requires_playing_and_announced_radio"):
+    assert token in recognition_panel, token
+assert "source: String::new()," in recognition_panel
+assert "Music metadata results (partial)" in recognition_panel
+print("PASS: CP07-A unified own/external and radio metadata, bounded match and stale result protection (native validation pending).")
