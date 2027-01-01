@@ -87,6 +87,8 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("layout.narrow_threshold", "/layout/narrow_threshold"),
     ("layout.narrow_profile", "/layout/narrow_profile"),
     ("layout.connect_shortcuts", "/layout/connect_shortcuts"),
+    ("layout.sidebar_edge_hover", "/layout/sidebar_edge_hover"),
+    ("layout.sidebar_edge_tooltips", "/layout/sidebar_edge_tooltips"),
     (
         "fullscreen.dynamic_background",
         "/fullscreen_dynamic_background",
@@ -818,6 +820,50 @@ mod tests {
         ).unwrap()).unwrap();
         assert!(state["layout"].get("connect_shortcuts").is_none());
         assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
+    fn freequency_sidebar_edge_preferences_round_trip_as_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        let state_path = sibling(&path, STATE_FILE);
+        for hover in [false, true] {
+            for tooltips in [false, true] {
+                let document = serde_json::json!({
+                    "layout": {
+                        "sidebar_edge_hover": hover,
+                        "sidebar_edge_tooltips": tooltips,
+                        "preferred_left_sidebar_width": 245
+                    }
+                });
+                // A profile written before the classification fix stored the
+                // two settings in state.json. Read it before moving the choices.
+                fs::write(&state_path, serde_json::to_vec(&document).unwrap()).unwrap();
+                if path.exists() {
+                    fs::remove_file(&path).unwrap();
+                }
+                assert_eq!(read(&path).unwrap().unwrap(), document);
+
+                write(&path, &document).unwrap();
+                assert_eq!(read(&path).unwrap().unwrap(), document);
+                let choices = fs::read_to_string(&path).unwrap()
+                    .parse::<DocumentMut>().unwrap();
+                assert_eq!(
+                    choices["layout"]["sidebar_edge_hover"].as_bool(),
+                    Some(hover),
+                );
+                assert_eq!(
+                    choices["layout"]["sidebar_edge_tooltips"].as_bool(),
+                    Some(tooltips),
+                );
+                let state: Value = serde_json::from_str(&fs::read_to_string(
+                    &state_path,
+                ).unwrap()).unwrap();
+                assert!(state["layout"].get("sidebar_edge_hover").is_none());
+                assert!(state["layout"].get("sidebar_edge_tooltips").is_none());
+                assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+            }
+        }
     }
 
     #[test]

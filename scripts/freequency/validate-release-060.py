@@ -3222,6 +3222,14 @@ assert "popup.connect_unmap" in panel_controls
 assert "self.popup.unparent()" in panel_controls
 assert "sidebar_edge_hover: true" in layout_settings and "sidebar_edge_tooltips: true" in layout_settings
 assert "freequency_sidebar_edge_preferences_migrate_and_persist_independently" in layout_settings
+edge_persistence = read("crates/rufin-core/src/settings/file.rs")
+edge_choices, edge_state = edge_persistence.split("const STATE: ", 1)
+for edge_preference in ("sidebar_edge_hover", "sidebar_edge_tooltips"):
+    edge_mapping = f'("layout.{edge_preference}", "/layout/{edge_preference}")'
+    assert edge_choices.count(edge_mapping) == 1
+    assert f'"/layout/{edge_preference}"' not in edge_state.split("];", 1)[0]
+assert "freequency_sidebar_edge_preferences_round_trip_as_choices" in edge_persistence
+assert "run_filter rufin-core freequency_sidebar_" in test_runner
 customization_edge = read("crates/ui/src/preferences/preferences/customization.rs")
 assert "sidebar_width_row(shell, &window_layout_group, false, true)" in customization_edge
 assert "sidebar_width_row(shell, &narrow_layout_group, true, false)" in customization_edge
