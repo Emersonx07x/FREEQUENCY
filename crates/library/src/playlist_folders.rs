@@ -66,11 +66,14 @@ impl Catalog {
             retained.dedup();
             retained
         };
+        let keys_by_object = snapshot.playlist_folders.values()
+            .map(|folder| (folder.object.as_str(), PlaylistFolderKey::from_raw(folder.key)))
+            .collect::<std::collections::HashMap<_, _>>();
         let mut entries = snapshot.playlist_folders.values().map(|folder| SidebarPlaylistEntry {
             item: Item::PlaylistFolder(PlaylistFolderKey::from_raw(folder.key)),
             object_id: folder.object.clone(),
             name: folder.name.clone(),
-            folders: Vec::new(),
+            folders: keys_by_object.get(folder.parent_object.as_str()).copied().into_iter().collect(),
             writable: false,
         }).collect::<Vec<_>>();
         // Match the normal playlist page's source boundary and listing rules.
@@ -208,14 +211,90 @@ fn folder_name(name: &str) -> LibraryResult<&str> {
 }
 impl Catalog {
     pub async fn create_playlist_folder(&self, name: &str) -> LibraryResult<PlaylistFolderKey> {
+        self.create_playlist_subfolder(name, None).await
+    }
+
+    pub async fn create_playlist_subfolder(&self, name: &str, parent: Option<PlaylistFolderKey>) -> LibraryResult<PlaylistFolderKey> {
         let name = folder_name(name)?;
         let mut write = self.write().await?;
-        let row: FolderRow = sqlx::query_as(sqlx::AssertSqlSafe(format!("INSERT INTO playlist_folders(object_id,name) VALUES('rufin:playlist-folder:'||lower(hex(randomblob(16))),?1) RETURNING {FOLDER_COLUMNS}"))).bind(name).fetch_one(write.connection().await?).await?;
+        let parent_object = match parent {
+            Some(key) => sqlx::query_scalar::<_, String>("SELECT object_id FROM playlist_folders WHERE folder_key=?1")
+                .bind(key).fetch_one(write.connection().await?).await?,
+            None => String::new(),
+        };
+        let row: FolderRow = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO playlist_folders(object_id,name,parent_object) VALUES('rufin:playlist-folder:'||lower(hex(randomblob(16))),?1,?2) RETURNING {FOLDER_COLUMNS}"
+        ))).bind(name).bind(parent_object).fetch_one(write.connection().await?).await?;
         let key = PlaylistFolderKey::from_raw(row.0);
         write.put_folder(row);
         write.commit().await?;
         Ok(key)
     }
+    /// Move a folder by its stable object identity. The Store writer serializes validation
+    /// and update; moving an ancestor inside itself or a descendant is rejected.
+    pub async fn move_playlist_folder(
+        &self, key: PlaylistFolderKey, parent: Option<PlaylistFolderKey>,
+    ) -> LibraryResult<()> {
+        let mut write = self.write().await?;
+        let connection = write.connection().await?;
+        let child: String = sqlx::query_scalar("SELECT object_id FROM playlist_folders WHERE folder_key=?1")
+            .bind(key).fetch_one(&mut *connection).await?;
+        let parent = match parent {
+            Some(parent) => sqlx::query_scalar::<_, String>("SELECT object_id FROM playlist_folders WHERE folder_key=?1")
+                .bind(parent).fetch_one(&mut *connection).await?,
+            None => String::new(),
+        };
+        let cycle: bool = sqlx::query_scalar(
+            "WITH RECURSIVE ancestors(id) AS (SELECT ?2 UNION SELECT f.parent_object FROM playlist_folders f JOIN ancestors a ON f.object_id=a.id WHERE f.parent_object<>'') SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)")
+            .bind(&child).bind(&parent).fetch_one(&mut *connection).await?;
+        if cycle {
+            return Err(LibraryError::InvalidRequest("A folder cannot be moved into itself or its descendants".into()));
+        }
+        let row: Option<FolderRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "UPDATE playlist_folders SET parent_object=?2 WHERE folder_key=?1 AND parent_object<>?2 RETURNING {FOLDER_COLUMNS}"
+        ))).bind(key).bind(parent).fetch_optional(connection).await?;
+        if let Some(row) = row { write.put_folder(row); }
+        write.commit().await?;
+        Ok(())
+    }
+
+    /// Move the dragged occurrence, preserving a playlist's other existing memberships.
+    /// An explicit move to root removes all memberships. Never delete the playlist itself.
+    pub async fn move_playlist_members(
+        &self, members: &[PlaylistFolderMember], from: Option<PlaylistFolderKey>,
+        to: Option<PlaylistFolderKey>,
+    ) -> LibraryResult<()> {
+        if to.is_some() && from == to { return Ok(()); }
+        let mut write = self.write().await?;
+        if let Some(from) = from {
+            for member in members {
+                let (table, column, key) = member_relation(member);
+                let exists: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "SELECT EXISTS(SELECT 1 FROM {table} WHERE {column}=?1 AND folder_key=?2)"
+                ))).bind(key).bind(from).fetch_one(write.connection().await?).await?;
+                if !exists { return Err(LibraryError::InvalidRequest("Original playlist membership no longer exists".into())); }
+            }
+        }
+        if let Some(to) = to {
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM playlist_folders WHERE folder_key=?1)")
+                .bind(to).fetch_one(write.connection().await?).await?;
+            if !exists { return Err(LibraryError::InvalidRequest("Destination folder no longer exists".into())); }
+            add_to_folder_on(&mut write, members, to).await?;
+        }
+        for member in members {
+            let (table, column, key) = member_relation(member);
+            if to.is_none() || from.is_some() {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "DELETE FROM {table} WHERE {column}=?1 AND (?2 IS NULL OR folder_key=?2)"
+                ))).bind(key).bind(if to.is_none() { None } else { from })
+                    .execute(write.connection().await?).await?;
+            }
+            stage_member(&mut write, member).await?;
+        }
+        write.commit().await?;
+        Ok(())
+    }
+
     pub async fn rename_playlist_folder(
         &self,
         key: PlaylistFolderKey,
@@ -260,6 +339,10 @@ impl Catalog {
         .bind(&keys)
         .fetch_all(write.connection().await?)
         .await?;
+        let children: Vec<FolderRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "UPDATE playlist_folders SET parent_object='' WHERE parent_object IN (SELECT object_id FROM playlist_folders WHERE folder_key IN{folders}) RETURNING {FOLDER_COLUMNS}"
+        ))).bind(&keys).fetch_all(write.connection().await?).await?;
+        for child in children { write.put_folder(child); }
         let deleted: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "DELETE FROM playlist_folders WHERE folder_key IN{folders} RETURNING folder_key,object_id"
         )))
@@ -287,6 +370,34 @@ impl Catalog {
         write.commit().await?;
         Ok(deleted.into_iter().map(|(_, object)| object).collect())
     }
+    /// The selectable destination folder names, disambiguated by their path.
+    pub fn playlist_move_choices(&self, moving_folder: Option<PlaylistFolderKey>) -> Vec<(PlaylistFolderKey, String)> {
+        let snapshot = self.snapshot();
+        let by_id = snapshot.playlist_folders.values()
+            .map(|folder| (folder.object.as_str(), folder)).collect::<std::collections::HashMap<_, _>>();
+        let mut choices = Vec::new();
+        for folder in snapshot.playlist_folders.values() {
+            let mut names = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            let mut next = Some(folder);
+            let mut valid = true;
+            while let Some(at) = next {
+                if moving_folder.is_some_and(|key| key.raw() == at.key) || !seen.insert(at.key) {
+                    valid = false;
+                    break;
+                }
+                names.push(at.name.as_str());
+                next = by_id.get(at.parent_object.as_str()).copied();
+            }
+            if valid {
+                names.reverse();
+                choices.push((PlaylistFolderKey::from_raw(folder.key), names.join(" / ")));
+            }
+        }
+        choices.sort_by_cached_key(|(_, name)| name.to_lowercase());
+        choices
+    }
+
     /// The folders a playlist or smart playlist is in.
     pub fn playlist_member_folders(&self, member: &PlaylistFolderMember) -> Vec<PlaylistFolderKey> {
         let snapshot = self.snapshot();
@@ -375,6 +486,7 @@ impl Catalog {
 pub struct PlaylistFolderCopy {
     pub object_id: String,
     pub name: String,
+    pub parent_object: Option<String>,
 }
 
 impl Catalog {
@@ -387,6 +499,7 @@ impl Catalog {
             .map(|folder| PlaylistFolderCopy {
                 object_id: folder.object.clone(),
                 name: folder.name.clone(),
+                parent_object: Some(folder.parent_object.clone()),
             })
             .collect()
     }
@@ -395,16 +508,17 @@ impl Catalog {
     pub async fn put_playlist_folders(&self, folders: &[PlaylistFolderCopy]) -> LibraryResult<()> {
         let folders = folders
             .iter()
-            .map(|folder| Ok((&folder.object_id, folder_name(&folder.name)?)))
+            .map(|folder| Ok((&folder.object_id, folder_name(&folder.name)?, &folder.parent_object)))
             .collect::<LibraryResult<Vec<_>>>()?;
         if folders.is_empty() {
             return Ok(());
         }
         let mut write = self.write().await?;
         let rows: Vec<FolderRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO playlist_folders(object_id,name)
-             SELECT value->>0,value->>1 FROM json_each(?1) WHERE true
-             ON CONFLICT(object_id) DO UPDATE SET name=excluded.name WHERE name IS NOT excluded.name
+            "INSERT INTO playlist_folders(object_id,name,parent_object)
+             SELECT value->>0,value->>1,coalesce(value->>2,'') FROM json_each(?1) WHERE true
+             ON CONFLICT(object_id) DO UPDATE SET name=excluded.name,
+             parent_object=coalesce((SELECT value->>2 FROM json_each(?1) WHERE value->>0=excluded.object_id),playlist_folders.parent_object)
              RETURNING {FOLDER_COLUMNS}"
         )))
         .bind(serde_json::to_string(&folders)?)
@@ -413,9 +527,24 @@ impl Catalog {
         for row in rows {
             write.put_folder(row);
         }
+        for row in clear_folder_cycles(write.connection().await?).await? {
+            write.put_folder(row);
+        }
         write.commit().await?;
         Ok(())
     }
+}
+
+/// Remote/imported relationships can arrive together or out of order. Break only
+/// edges belonging to cycles, in the same transaction, so all folders remain reachable.
+async fn clear_folder_cycles(connection: &mut SqliteConnection) -> LibraryResult<Vec<FolderRow>> {
+    Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "WITH RECURSIVE ancestry(origin,ancestor) AS (
+           SELECT object_id,parent_object FROM playlist_folders WHERE parent_object<>''
+           UNION SELECT a.origin,f.parent_object FROM ancestry a JOIN playlist_folders f ON f.object_id=a.ancestor WHERE f.parent_object<>''
+         ) UPDATE playlist_folders SET parent_object='' WHERE object_id IN
+           (SELECT origin FROM ancestry WHERE origin=ancestor) RETURNING {FOLDER_COLUMNS}"
+    ))).fetch_all(connection).await?)
 }
 
 /// A line of a backup's folder file. `smart` and `cover` are written for older Rufin, which
@@ -425,6 +554,8 @@ enum FolderRecord {
     Folder {
         id: String,
         name: String,
+        #[serde(default)]
+        parent_object: String,
         #[serde(default)]
         smart: bool,
     },
@@ -452,16 +583,17 @@ pub(crate) async fn export_on(
     mut output: impl std::io::Write,
 ) -> LibraryResult<()> {
     use futures_util::TryStreamExt;
-    let mut folders = sqlx::query_as::<_, (String, String)>(
-        "SELECT object_id,name FROM playlist_folders ORDER BY folder_key",
+    let mut folders = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT object_id,name,parent_object FROM playlist_folders ORDER BY folder_key",
     )
     .fetch(&mut *connection);
-    while let Some((id, name)) = folders.try_next().await? {
+    while let Some((id, name, parent_object)) = folders.try_next().await? {
         write_record(
             &mut output,
             &FolderRecord::Folder {
                 id,
                 name,
+                parent_object,
                 smart: false,
             },
         )?;
@@ -499,10 +631,11 @@ pub(crate) async fn import_on(
 ) -> LibraryResult<()> {
     for line in input.lines() {
         match serde_json::from_str::<FolderRecord>(&line?)? {
-            FolderRecord::Folder { id, name, .. } => {
-                sqlx::query("INSERT INTO playlist_folders(object_id,name) VALUES(?1,?2)")
+            FolderRecord::Folder { id, name, parent_object, .. } => {
+                sqlx::query("INSERT INTO playlist_folders(object_id,name,parent_object) VALUES(?1,?2,?3)")
                     .bind(id)
                     .bind(name)
+                    .bind(parent_object)
                     .execute(&mut *connection)
                     .await?;
             }
@@ -516,12 +649,42 @@ pub(crate) async fn import_on(
             }
         }
     }
+    clear_folder_cycles(connection).await?;
     Ok(())
 }
 
 #[cfg(test)]
 mod sidebar_tree_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn freequency_sidebar_nested_folders_move_reject_cycle_and_preserve_members() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.sqlite3");
+        let catalog = Catalog::open(&path).await.unwrap();
+        let root = catalog.create_playlist_folder("Root").await.unwrap();
+        let child = catalog.create_playlist_subfolder("Child", Some(root)).await.unwrap();
+        let other = catalog.create_playlist_folder("Other").await.unwrap();
+        assert!(catalog.move_playlist_folder(root, Some(child)).await.is_err());
+        assert!(catalog.move_playlist_folder(root, Some(root)).await.is_err());
+        let (key, _) = catalog.create_playlist("Mix", &MemberSelection::Uris(Vec::new().into())).await.unwrap().unwrap();
+        let member = PlaylistFolderMember::Playlist { key };
+        catalog.add_to_playlist_folder(&[member.clone()], root).await.unwrap();
+        catalog.add_to_playlist_folder(&[member.clone()], other).await.unwrap();
+        catalog.move_playlist_members(&[member.clone()], Some(root), Some(child)).await.unwrap();
+        let held = catalog.playlist_member_folders(&member);
+        assert_eq!(held.len(), 2);
+        assert!(held.contains(&child) && held.contains(&other));
+        catalog.move_playlist_folder(child, Some(other)).await.unwrap();
+        let entries = catalog.sidebar_playlist_entries(None).await;
+        assert_eq!(entries.iter().find(|entry| entry.item == Item::PlaylistFolder(child)).unwrap().folders, vec![other]);
+        catalog.delete_playlist_folders(&[other]).await.unwrap();
+        assert!(catalog.sidebar_playlist_entries(None).await.iter()
+            .find(|entry| entry.item == Item::PlaylistFolder(child)).unwrap().folders.is_empty());
+        assert_eq!(catalog.playlist_member_folders(&member), vec![child]);
+        catalog.move_playlist_members(&[member.clone()], Some(child), None).await.unwrap();
+        assert!(catalog.playlist_member_folders(&member).is_empty());
+    }
 
     #[tokio::test]
     async fn freequency_sidebar_playlist_projection_preserves_memberships() {

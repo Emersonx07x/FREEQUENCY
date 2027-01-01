@@ -1329,10 +1329,10 @@ impl<'a> Write<'a> {
     }
 
     /// Stages a playlist folder a statement returned with FOLDER_COLUMNS.
-    pub(crate) fn put_folder(&mut self, (key, object, name): FolderRow) {
+    pub(crate) fn put_folder(&mut self, (key, object, name, parent_object): FolderRow) {
         self.edits
             .folders
-            .insert(key, Some(PlaylistFolder { key, object, name }));
+            .insert(key, Some(PlaylistFolder { key, object, name, parent_object }));
     }
 
     pub(crate) fn remove_folder(&mut self, key: i64) {
@@ -2311,9 +2311,9 @@ pub(crate) fn smart_playlist(
 }
 
 /// The playlist folder columns the Catalog holds. Statements that write one return them.
-pub(crate) const FOLDER_COLUMNS: &str = "folder_key,object_id,name";
+pub(crate) const FOLDER_COLUMNS: &str = "folder_key,object_id,name,parent_object";
 
-pub(crate) type FolderRow = (i64, String, String);
+pub(crate) type FolderRow = (i64, String, String, String);
 #[cfg(test)]
 mod tests {
     use super::*;

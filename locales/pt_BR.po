@@ -9359,3 +9359,9 @@ msgstr "Destacar controle lateral ao passar o mouse"
 
 msgid "Sidebar control tooltips"
 msgstr "Dicas dos controles laterais"
+
+msgid "Root"
+msgstr "Raiz"
+
+msgid "New subfolder"
+msgstr "Nova subpasta"

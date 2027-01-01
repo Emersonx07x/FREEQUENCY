@@ -670,6 +670,7 @@ impl MediaDragPreviewBinding {
 pub enum MediaDragSource {
     Target {
         target: PlayTarget,
+        playlist_origin: Option<Option<library::PlaylistFolderKey>>,
     },
     // Only menu actions on an already resolved folder route use this capture.
     ScopedFolder {
@@ -693,13 +694,17 @@ impl MediaDragSource {
         use rufin_core::route::Route;
         match self {
             Self::PlaylistEntries(selection) => selection.playlist == playlist,
-            Self::Target { target: PlayTarget::Route(Route::PlaylistDetail(key)) } => *key == playlist,
+            Self::Target { target: PlayTarget::Route(Route::PlaylistDetail(key)), .. } => *key == playlist,
             _ => false,
         }
     }
 
     pub fn capture_target(target: PlayTarget) -> Self {
-        Self::Target { target }
+        Self::Target { target, playlist_origin: None }
+    }
+
+    pub fn playlist_occurrence(target: PlayTarget, parent: Option<library::PlaylistFolderKey>) -> Self {
+        Self::Target { target, playlist_origin: Some(parent) }
     }
 
     pub fn selection(selection: TrackSelectionSnapshot) -> Self {
@@ -733,7 +738,7 @@ pub(crate) fn media_target_can_drag(target: &PlayTarget) -> bool {
 
 fn media_source_can_drag(source: &MediaDragSource) -> bool {
     match source {
-        MediaDragSource::Target { target } => media_target_can_drag(target),
+        MediaDragSource::Target { target, .. } => media_target_can_drag(target),
         MediaDragSource::Targets {
             targets: CollectionTargets::Ready(targets),
         } => targets.iter().all(media_target_can_drag),
@@ -819,7 +824,10 @@ fn capture_collection_selection(
     if !media_source_can_drag(&source) {
         return None;
     }
-    let MediaDragSource::Target { target } = &source else {
+    if matches!(&source, MediaDragSource::Target { playlist_origin: Some(_), .. }) {
+        return Some(source);
+    }
+    let MediaDragSource::Target { target, .. } = &source else {
         return Some(source);
     };
     let Some(widget) = widget.upgrade() else {
@@ -930,7 +938,7 @@ impl MediaDragSource {
             | Self::PlaylistEntries(PlaylistEntrySelectionSnapshot { input, .. }) => {
                 Ok(input.clone())
             }
-            Self::Target { target } => target_selection(source, target, scope)
+            Self::Target { target, .. } => target_selection(source, target, scope)
                 .await?
                 .ok_or_else(gone),
             Self::ScopedFolder { target, selected } => {
@@ -983,7 +991,7 @@ impl MediaDragSource {
     ) -> Result<PlayRequest, String> {
         let placement = rufin_core::playback::QueuePlacement::Now;
         Ok(match self {
-            Self::Target { target } => target_request(source, target, placement).await?,
+            Self::Target { target, .. } => target_request(source, target, placement).await?,
             Self::ScopedFolder { .. } | Self::Targets { .. } => PlayRequest::tracks(
                 self.track_selection(source, rufin_core::view::SelectionScope::Page)
                     .await?,

@@ -188,6 +188,8 @@ pub(super) struct Copy {
 #[derive(Serialize, Deserialize)]
 struct FolderValue {
     name: String,
+    #[serde(default)]
+    parent_object: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1177,7 +1179,7 @@ impl Records {
                 Item::new(
                     format!("folder:{}", folder.object_id),
                     None,
-                    &FolderValue { name: folder.name },
+                    &FolderValue { name: folder.name, parent_object: folder.parent_object },
                 )
             })
             .collect()
@@ -1659,6 +1661,7 @@ impl Records {
                         Ok(library::PlaylistFolderCopy {
                             object_id: object(row, "folder:")?,
                             name: value.name,
+                            parent_object: value.parent_object,
                         })
                     })
                     .collect::<Result<Vec<_>, String>>()?;

@@ -1687,6 +1687,33 @@ pub async fn create_playlist_folder(
         .map_err(|error| SourceError::Other(error.to_string()))?
 }
 
+pub async fn create_playlist_subfolder(
+    owner: &SourceOwner, name: String, parent: Option<library::PlaylistFolderKey>,
+) -> sources::SourceResult<library::PlaylistFolderKey> {
+    owner.reply(move |_, catalog| async move {
+        Ok::<_, SourceError>(catalog.create_playlist_subfolder(&name, parent).await?)
+    }).recv().await.map_err(|error| SourceError::Other(error.to_string()))?
+}
+
+pub async fn move_playlist_folder(
+    owner: &SourceOwner, key: library::PlaylistFolderKey, parent: Option<library::PlaylistFolderKey>,
+) -> sources::SourceResult<()> {
+    owner.reply(move |_, catalog| async move {
+        catalog.move_playlist_folder(key, parent).await?;
+        Ok::<_, SourceError>(())
+    }).recv().await.map_err(|error| SourceError::Other(error.to_string()))?
+}
+
+pub async fn move_playlist_members(
+    owner: &SourceOwner, members: Vec<library::PlaylistFolderMember>,
+    from: Option<library::PlaylistFolderKey>, to: Option<library::PlaylistFolderKey>,
+) -> sources::SourceResult<()> {
+    owner.reply(move |_, catalog| async move {
+        catalog.move_playlist_members(&members, from, to).await?;
+        Ok::<_, SourceError>(())
+    }).recv().await.map_err(|error| SourceError::Other(error.to_string()))?
+}
+
 #[cfg_attr(feature = "bindings", uniffi::export)]
 pub async fn rename_playlist_folder(
     owner: &SourceOwner,

@@ -391,8 +391,14 @@ impl CatalogUi {
         wrapper.set_hexpand(true);
         wrapper.set_vexpand(true);
         let toolbar = projection.toolbar(self);
-        wrapper.append(&library_route_inset(toolbar.widget()));
-        wrapper.append(&projection.scrolling_widget());
+        let toolbar_widget = library_route_inset(toolbar.widget());
+        if context == "smart-playlist-detail" {
+            wrapper.append(&projection.scrolling_widget());
+            wrapper.append(&toolbar_widget);
+        } else {
+            wrapper.append(&toolbar_widget);
+            wrapper.append(&projection.scrolling_widget());
+        }
         (wrapper.upcast(), projection, toolbar)
     }
 

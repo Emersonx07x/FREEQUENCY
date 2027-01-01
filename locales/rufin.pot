@@ -8874,3 +8874,11 @@ msgstr ""
 #: crates/ui/src/preferences/preferences/customization.rs
 msgid "Sidebar control tooltips"
 msgstr ""
+
+#: crates/ui/src/menus/playlist_folders.rs
+msgid "Root"
+msgstr ""
+
+#: crates/ui/src/menus/playlist_folders.rs
+msgid "New subfolder"
+msgstr ""

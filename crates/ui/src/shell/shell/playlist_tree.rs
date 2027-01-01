@@ -15,6 +15,7 @@ use super::{Shell, layout::{ActiveLayoutProfile, ResolvedLeftSidebarMode, ShellA
 struct TreeRow {
     entry: SidebarPlaylistEntry,
     parent: Option<PlaylistFolderKey>,
+    depth: usize,
     expanded: bool,
     filtering: bool,
 }
@@ -73,11 +74,26 @@ fn project_folded(
     }).collect::<HashSet<_>>();
     let mut roots = Vec::new();
     let mut members: HashMap<PlaylistFolderKey, Vec<&SidebarPlaylistEntry>> = HashMap::new();
-    for entry in entries {
-        if matches!(entry.item, Item::PlaylistFolder(_)) || entry.folders.is_empty() {
-            if matches!(entry.item, Item::PlaylistFolder(_)) || matches(entry) {
-                roots.push(entry);
+    // Determine matching ancestors once. Search includes the path to each matching leaf.
+    let parents = entries.iter().filter_map(|entry| match entry.item {
+        Item::PlaylistFolder(key) => Some((key, entry.folders.first().copied())),
+        _ => None,
+    }).collect::<HashMap<_, _>>();
+    let mut visible = HashSet::new();
+    if !query.is_empty() {
+        for entry in entries.iter().filter(|entry| matches(entry)) {
+            if let Item::PlaylistFolder(key) = entry.item { visible.insert(key); }
+            for mut parent in entry.folders.iter().copied() {
+                while visible.insert(parent) {
+                    let Some(next) = parents.get(&parent).copied().flatten() else { break };
+                    parent = next;
+                }
             }
+        }
+    }
+    for entry in entries {
+        if entry.folders.is_empty() {
+            roots.push(entry);
         } else {
             for key in &entry.folders {
                 if !query.is_empty() || expanded_keys.contains(key) {
@@ -105,22 +121,22 @@ fn project_folded(
     };
     order(&mut roots, None);
     let mut rows = Vec::new();
-    for entry in roots {
+    let mut pending = roots.into_iter().rev().map(|entry| (entry, None, 0_usize, false)).collect::<Vec<_>>();
+    let mut visited = HashSet::new();
+    while let Some((entry, parent, depth, ancestor_matches)) = pending.pop() {
         if let Item::PlaylistFolder(key) = entry.item {
-            let mut children = members.remove(&key).unwrap_or_default();
-            if !matches(entry) {
-                children.retain(|entry| matches(entry));
-                if children.is_empty() { continue; }
-            }
+            if !visited.insert(key) { continue; }
+            let own_matches = matches(entry) || ancestor_matches;
+            if !query.is_empty() && !own_matches && !visible.contains(&key) { continue; }
             let expanded = !query.is_empty() || expanded_keys.contains(&key);
-            rows.push(TreeRow { entry: entry.clone(), parent: None, expanded, filtering: !query.is_empty() });
+            rows.push(TreeRow { entry: entry.clone(), parent, depth, expanded, filtering: !query.is_empty() });
             if expanded {
+                let mut children = members.remove(&key).unwrap_or_default();
                 order(&mut children, Some(&entry.object_id));
-                rows.extend(children.into_iter()
-                    .map(|entry| TreeRow { entry: entry.clone(), parent: Some(key), expanded: false, filtering: false }));
+                pending.extend(children.into_iter().rev().map(|child| (child, Some(key), depth + 1, own_matches)));
             }
-        } else {
-            rows.push(TreeRow { entry: entry.clone(), parent: None, expanded: false, filtering: false });
+        } else if ancestor_matches || matches(entry) {
+            rows.push(TreeRow { entry: entry.clone(), parent, depth, expanded: false, filtering: false });
         }
     }
     rows
@@ -839,7 +855,7 @@ pub(super) fn toggle(shell: &Rc<Shell>) {
 
 fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Horizontal, 5);
-    root.set_margin_start(if row.parent.is_some() { 20 } else { 4 });
+    root.set_margin_start(4 + (row.depth.min(8) as i32) * 16);
     root.set_margin_end(4);
     let (icon, folder) = match row.entry.item {
         Item::PlaylistFolder(key) => ("rufin-folders-symbolic", Some(key)),
@@ -907,7 +923,7 @@ fn tree_row(shell: &Rc<Shell>, row: TreeRow) -> gtk::Box {
     if let Some(route) = row.route().filter(|_| folder.is_none()) {
         let title = row.entry.name.clone();
         crate::widgets::media_drag::install_media_drag_source(&root, move || Some((
-            MediaDragSource::capture_target(PlayTarget::Route(route.clone())), title.clone()
+            MediaDragSource::playlist_occurrence(PlayTarget::Route(route.clone()), parent), title.clone()
         )));
     }
     if folder.is_some() || row.entry.writable {
@@ -975,6 +991,21 @@ mod tests {
         assert_eq!(found.iter().filter(|row| row.entry.item == mix).count(), 2);
         assert!(!found.iter().any(|row| row.entry.item == smart));
         assert_eq!(project_default(&entries,&[], "missing").len(), 0);
+    }
+    #[test]
+    fn freequency_sidebar_nested_playlist_tree_projects_ancestors_and_depth() {
+        let a = PlaylistFolderKey::from_raw(1);
+        let b = PlaylistFolderKey::from_raw(2);
+        let leaf = Item::Playlist(library::PlaylistKey::from_raw(3));
+        let entries = vec![entry(Item::PlaylistFolder(a), "Parent", vec![]),
+            entry(Item::PlaylistFolder(b), "Child", vec![a]), entry(leaf, "Mix", vec![b])];
+        assert_eq!(project_default(&entries, &[], "").len(), 1);
+        let opened = project_default(&entries, &["Parent".into()], "");
+        assert_eq!(opened.len(), 2);
+        assert_eq!(opened[1].depth, 1);
+        let found = project_default(&entries, &[], "mix");
+        assert_eq!(found.iter().map(|row| row.depth).collect::<Vec<_>>(), vec![0,1,2]);
+        assert_eq!(found.last().unwrap().entry.item, leaf);
     }
     #[test]
     fn freequency_sidebar_playlist_tree_projects_500_without_rows_for_closed_folders() {

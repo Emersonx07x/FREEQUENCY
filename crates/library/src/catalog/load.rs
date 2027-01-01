@@ -394,7 +394,7 @@ fn user_data(handle: &Handle<'_>, snapshot: &mut Snapshot) -> LibraryResult<()> 
         ));
         snapshot.smart_playlists.insert(smart.key, smart);
     }
-    let mut rows = handle.prepare("SELECT folder_key,object_id,name FROM playlist_folders")?;
+    let mut rows = handle.prepare("SELECT folder_key,object_id,name,parent_object FROM playlist_folders")?;
     while rows.step()? {
         let key = rows.int(0);
         snapshot.playlist_folders.insert(
@@ -403,6 +403,7 @@ fn user_data(handle: &Handle<'_>, snapshot: &mut Snapshot) -> LibraryResult<()> 
                 key,
                 object: rows.text(1).to_owned(),
                 name: rows.text(2).to_owned(),
+                parent_object: rows.text(3).to_owned(),
             },
         );
     }

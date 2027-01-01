@@ -1906,39 +1906,40 @@ impl Context<'_> {
         let mut items = match read.playlist_scope {
             PlaylistScope::All => page(&|_| true),
             PlaylistScope::Root if !grouped => page(&|_| true),
-            PlaylistScope::Folder { key } => {
-                let held = |folders: &[i64]| folders.contains(&key.raw());
-                let mut items = self.regular_items(read, held);
-                items.extend(self.smart_items(inputs, folder, held));
-                items
-            }
-            PlaylistScope::Root | PlaylistScope::Folders => {
-                // Members of the other kind count only toward their folders.
-                let mut members = self.regular_items(read, |folders| !smart || !folders.is_empty());
-                members.extend(
-                    self.smart_items(inputs, folder, |folders| smart || !folders.is_empty()),
-                );
+            PlaylistScope::Root | PlaylistScope::Folders | PlaylistScope::Folder { .. } => {
+                let parent = match read.playlist_scope {
+                    PlaylistScope::Folder { key } => self.snapshot.playlist_folders.get(&key.raw())
+                        .map(|folder| folder.object.as_str()),
+                    _ => None,
+                };
+                if matches!(read.playlist_scope, PlaylistScope::Folder { .. }) && parent.is_none() {
+                    return Vec::new();
+                }
+                let known = self.snapshot.playlist_folders.values()
+                    .map(|folder| folder.object.as_str()).collect::<HashSet<_>>();
+                let mut members = self.regular_items(read, |_| true);
+                members.extend(self.smart_items(inputs, folder, |_| true));
                 let mut items = Vec::new();
                 for playlist_folder in self.snapshot.playlist_folders.values() {
+                    let direct = match parent {
+                        Some(parent) => playlist_folder.parent_object == parent,
+                        None => playlist_folder.parent_object.is_empty() || !known.contains(playlist_folder.parent_object.as_str()),
+                    };
+                    if !direct { continue; }
                     let mut totals = Totals::default();
                     let mut held = false;
-                    for member in members
-                        .iter()
-                        .filter(|member| member.folders.contains(&playlist_folder.key))
-                    {
+                    for member in members.iter().filter(|member| member.folders.contains(&playlist_folder.key)) {
                         held = true;
                         totals.tracks += member.totals.tracks;
                         totals.duration += member.totals.duration;
                         totals.downloaded += member.totals.downloaded;
                     }
-                    // With only what plays here, a folder shows while it holds such a playlist.
-                    if read.filters.here && !held {
-                        continue;
-                    }
+                    // Keep containers reachable even when only their descendants hold tracks.
+                    let contains_folders = self.snapshot.playlist_folders.values()
+                        .any(|child| child.parent_object == playlist_folder.object);
+                    if read.filters.here && !held && !contains_folders { continue; }
                     items.push(PlaylistItem {
-                        item: Item::PlaylistFolder(PlaylistFolderKey::from_raw(
-                            playlist_folder.key,
-                        )),
+                        item: Item::PlaylistFolder(PlaylistFolderKey::from_raw(playlist_folder.key)),
                         name: &playlist_folder.name,
                         sort: playlist_folder.name.to_lowercase(),
                         position: playlist_folder.key,
@@ -1946,10 +1947,12 @@ impl Context<'_> {
                         folders: &[],
                     });
                 }
-                if read.playlist_scope == PlaylistScope::Root {
-                    items.extend(members.into_iter().filter(|member| {
-                        member.folders.is_empty() && matches!(member.item, Item::Smart(_)) == smart
-                    }));
+                match read.playlist_scope {
+                    PlaylistScope::Root => items.extend(members.into_iter().filter(|member|
+                        member.folders.is_empty() && matches!(member.item, Item::Smart(_)) == smart)),
+                    PlaylistScope::Folder { key } => items.extend(members.into_iter().filter(|member|
+                        member.folders.contains(&key.raw()))),
+                    _ => {}
                 }
                 items
             }

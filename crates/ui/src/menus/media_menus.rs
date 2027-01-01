@@ -355,11 +355,11 @@ pub(crate) fn present_sidebar_playlist_tree_menu(
     let mut menu = row_menu(shell, &row);
     let can_manage_membership = menu.folder.is_some();
     if can_manage_membership {
-        menu.folder = Some(false);
+        menu.folder = None;
     }
     let playback = PlayTarget::of_row(&row);
     if let Some(surface) = row_surface(target, shell, &row, playback, &menu, None, position, Place::List) {
-        if can_manage_membership && let Some(parent) = parent {
+        if can_manage_membership {
             let member = match &row {
                 Row::Playlist(PlaylistListRow::Playlist(playlist)) =>
                     Some(library::PlaylistFolderMember::Playlist { key: playlist.playlist_key }),
@@ -368,9 +368,10 @@ pub(crate) fn present_sidebar_playlist_tree_menu(
                 _ => None,
             };
             if let Some(member) = member {
-                crate::menus::playlist_folders::append_remove_from_specific_folder(
-                    &surface, shell, member, parent,
-                );
+                crate::menus::playlist_folders::append_folder_actions(&surface, shell, vec![member.clone()], parent.is_some(), Some(parent));
+                if let Some(parent) = parent {
+                    crate::menus::playlist_folders::append_remove_from_specific_folder(&surface, shell, member, parent);
+                }
             }
         }
         append_order_actions(&surface);
@@ -1222,6 +1223,7 @@ fn append_playlist_actions(
             shell,
             vec![library::PlaylistFolderMember::Playlist { key: playlist_key }],
             in_folder,
+            None,
         );
     }
     if menu.remove_unavailable {
@@ -1324,6 +1326,7 @@ fn append_smart_playlist_actions(
             shell,
             vec![library::PlaylistFolderMember::SmartPlaylist { key }],
             in_folder,
+            None,
         );
     }
     if menu.delete {
@@ -1711,7 +1714,7 @@ fn present_playlist_selection_menu(
                     .collect::<Vec<_>>();
                 if !members.is_empty() {
                     crate::menus::playlist_folders::append_folder_actions(
-                        &surface, &shell, members, in_folder,
+                        &surface, &shell, members, in_folder, None,
                     );
                 }
                 let delete_shell = Rc::clone(&shell);

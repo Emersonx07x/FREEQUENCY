@@ -123,6 +123,7 @@ pub fn append_folder_actions(
     shell: &Rc<Shell>,
     members: Vec<library::PlaylistFolderMember>,
     in_folder: bool,
+    sidebar_origin: Option<Option<library::PlaylistFolderKey>>,
 ) {
     let picker_content = gtk::Box::new(gtk::Orientation::Vertical, 0);
     picker_content.add_css_class("context-playlist-submenu");
@@ -143,11 +144,14 @@ pub fn append_folder_actions(
         "rufin-folders-symbolic",
         move || present_folder_picker(&picker, picker_members.clone()),
     );
-    if in_folder {
-        let page = match shell.navigation.routes.borrow().current() {
+    let page = sidebar_origin.unwrap_or_else(|| if in_folder {
+        match shell.navigation.routes.borrow().current() {
             Route::PlaylistFolder { key, .. } => Some(*key),
             _ => None,
-        };
+        }
+    } else { None });
+    append_move_members(surface, shell, members.clone(), page);
+    if in_folder && sidebar_origin.is_none() {
         let shell = Rc::clone(shell);
         surface.append_fixed_action(
             msgid("Remove from folder"),
@@ -204,6 +208,87 @@ fn populate_folder_picker(
     update(shell.products.library.playlist_folder_choices("", &members));
 }
 
+#[derive(Clone)]
+enum Moving {
+    Folder(library::PlaylistFolderKey),
+    Members(Vec<library::PlaylistFolderMember>, Option<library::PlaylistFolderKey>),
+}
+
+fn move_to(shell: &Rc<Shell>, moving: Moving, to: Option<library::PlaylistFolderKey>) {
+    let source = shell.products.source.clone();
+    let weak = Rc::downgrade(shell);
+    gtk::glib::spawn_future_local(async move {
+        let result = match moving {
+            Moving::Folder(key) => rufin_core::playlists::move_playlist_folder(&source, key, to).await,
+            Moving::Members(members, from) => rufin_core::playlists::move_playlist_members(&source, members, from, to).await,
+        };
+        if let Err(error) = result && let Some(shell) = weak.upgrade() {
+            shell.control_feedback.show_feedback_toast(error.to_string());
+        }
+    });
+}
+
+fn present_move_picker(shell: &Rc<Shell>, moving: Moving) {
+    let (dialog, content) = crate::playlists::picker::folder_picker_dialog();
+    dialog.set_title(&localization::tr(msgid("Move to...")));
+    let choices = shell.products.library.playlist_move_choices(match &moving {
+        Moving::Folder(key) => Some(*key),
+        _ => None,
+    });
+    let weak = Rc::downgrade(shell);
+    let close = dialog.downgrade();
+    let root = gtk::Button::with_label(&localization::tr(msgid("Root")));
+    let root_move = moving.clone();
+    let root_shell = weak.clone();
+    let root_close = close.clone();
+    root.connect_clicked(move |_| {
+        if let Some(shell) = root_shell.upgrade() { move_to(&shell, root_move.clone(), None); }
+        if let Some(dialog) = root_close.upgrade() { dialog.close(); }
+    });
+    content.append(&root);
+    let create_shell = weak.clone();
+    let create_move = moving.clone();
+    let create_close = close.clone();
+    let update = crate::playlists::picker::populate_context_picker(
+        &content, true,
+        Rc::new(move |key, _, _| {
+            if let Some(shell) = weak.upgrade() { move_to(&shell, moving.clone(), Some(key)); }
+            if let Some(dialog) = close.upgrade() { dialog.close(); }
+        }),
+        Rc::new(move |_| {
+            let Some(shell) = create_shell.upgrade() else { return };
+            let source = shell.products.source.clone();
+            let weak = Rc::downgrade(&shell);
+            let moving = create_move.clone();
+            if let Some(dialog) = create_close.upgrade() { dialog.close(); }
+            let name = folder_name_dialog(None, move |name| {
+                let source = source.clone(); let weak = weak.clone(); let moving = moving.clone();
+                gtk::glib::spawn_future_local(async move {
+                    let result = rufin_core::playlists::create_playlist_folder(&source, name).await;
+                    if let Some(shell) = weak.upgrade() {
+                        match result {
+                            Ok(folder) => move_to(&shell, moving, Some(folder)),
+                            Err(error) => shell.control_feedback.show_feedback_toast(error.to_string()),
+                        }
+                    }
+                });
+            });
+            shell.present_selected_dialog(&name);
+        }),
+    );
+    update(choices);
+    shell.present_selected_dialog(&dialog);
+}
+
+pub(super) fn append_move_members(
+    surface: &ContextMenuSurface, shell: &Rc<Shell>,
+    members: Vec<library::PlaylistFolderMember>, from: Option<library::PlaylistFolderKey>,
+) {
+    let shell = Rc::clone(shell);
+    surface.append_fixed_action(msgid("Move to..."), "rufin-folders-symbolic",
+        move || present_move_picker(&shell, Moving::Members(members.clone(), from)));
+}
+
 /// A playlist folder's Rename folder and Delete folder, as `menu` offers them.
 pub fn append_folder_row_actions(
     surface: &ContextMenuSurface,
@@ -212,6 +297,25 @@ pub fn append_folder_row_actions(
     folder: &library::PlaylistFolderRow,
 ) {
     if menu.edit {
+        let key = folder.folder_key;
+        let move_shell = Rc::clone(shell);
+        surface.append_fixed_action(msgid("Move to..."), "rufin-folders-symbolic",
+            move || present_move_picker(&move_shell, Moving::Folder(key)));
+        let sub_shell = Rc::clone(shell);
+        surface.append_fixed_action(msgid("New subfolder"), "rufin-list-add-symbolic", move || {
+            let source = sub_shell.products.source.clone();
+            let weak = Rc::downgrade(&sub_shell);
+            let dialog = folder_name_dialog(None, move |name| {
+                let source = source.clone(); let weak = weak.clone();
+                gtk::glib::spawn_future_local(async move {
+                    if let Err(error) = rufin_core::playlists::create_playlist_subfolder(&source, name, Some(key)).await
+                        && let Some(shell) = weak.upgrade() {
+                        shell.control_feedback.show_feedback_toast(error.to_string());
+                    }
+                });
+            });
+            sub_shell.present_selected_dialog(&dialog);
+        });
         let rename_shell = Rc::clone(shell);
         let rename_folder = folder.clone();
         surface.append_fixed_action(
@@ -290,7 +394,7 @@ pub fn playlist_drag_matches(
         _ => false,
     };
     match source {
-        MediaDragSource::Target { target } => matches_target(target),
+        MediaDragSource::Target { target, .. } => matches_target(target),
         MediaDragSource::Targets {
             targets: CollectionTargets::Ready(targets),
         } => targets.iter().any(matches_target),
@@ -321,6 +425,18 @@ pub fn drop_playlists(
     if !folder_takes_drag(&source) {
         return false;
     }
+    let origin = match &source {
+        MediaDragSource::Target { playlist_origin, .. } => *playlist_origin,
+        MediaDragSource::Targets { targets: CollectionTargets::Parents(reads) } => {
+            let mut scopes = reads.iter().map(|(read, _)| match read.playlist_scope {
+                library::PlaylistScope::Folder { key } => Some(Some(key)),
+                library::PlaylistScope::Root => Some(None),
+                _ => None,
+            });
+            scopes.next().filter(|first| scopes.all(|scope| scope == *first)).flatten()
+        }
+        _ => None,
+    };
     let targets = match source {
         MediaDragSource::Target { target, .. } => CollectionTargets::Ready(vec![target]),
         MediaDragSource::Targets { targets, .. } => targets,
@@ -351,9 +467,11 @@ pub fn drop_playlists(
                 .collect();
             match onto {
                 Ok(folder) => {
-                    rufin_core::playlists::add_to_playlist_folder(&source, members, folder)
-                        .await
-                        .map_err(|error| error.to_string())
+                    if let Some(from) = origin {
+                        rufin_core::playlists::move_playlist_members(&source, members, from, Some(folder)).await
+                    } else {
+                        rufin_core::playlists::add_to_playlist_folder(&source, members, folder).await
+                    }.map_err(|error| error.to_string())
                 }
                 // A playlist dropped on itself makes no folder.
                 Err(with) if !members.contains(&with) => {

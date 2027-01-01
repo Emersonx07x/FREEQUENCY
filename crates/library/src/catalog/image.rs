@@ -17,7 +17,7 @@ use crate::{LibraryResult, SourceKey};
 
 const MAGIC: &[u8; 8] = b"RUFINCAT";
 /// Raised when the meaning of a record's fields or flags changes, or its fields are reordered.
-const REVISION: u8 = 10;
+const REVISION: u8 = 11;
 /// Records are written as they are in memory, so their sizes are part of the format.
 const FORMAT: [u8; 8] = [
     REVISION,
@@ -308,6 +308,7 @@ fn encode<W: std::io::Write>(snapshot: &Snapshot, stamp: &Stamp, out: W) -> std:
         out.i64(folder.key);
         out.text(&folder.object);
         out.text(&folder.name);
+        out.text(&folder.parent_object);
     }
     let sum = *out.sum.finalize().as_bytes();
     out.failed?;
@@ -443,6 +444,7 @@ fn decode(bytes: &[u8]) -> Option<Snapshot> {
                 key,
                 object: input.text()?,
                 name: input.text()?,
+                parent_object: input.text()?,
             },
         );
     }

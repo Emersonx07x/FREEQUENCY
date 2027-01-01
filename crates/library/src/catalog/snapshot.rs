@@ -367,6 +367,7 @@ pub(crate) struct PlaylistFolder {
     pub(crate) key: i64,
     pub(crate) object: String,
     pub(crate) name: String,
+    pub(crate) parent_object: String,
 }
 
 /// The fields every packed record shares.

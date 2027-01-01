@@ -56,7 +56,7 @@ schema = read("crates/library/src/schema.rs")
 assert 'STABLE_APP_ID: &str = "local.freequency.player"' in identity
 assert 'STABLE_PROJECT_NAME: &str = "FREEQUENCY"' in identity
 assert '"rufin-library.sqlite"' in paths and '"rufin.toml"' in paths
-assert "STORE_VERSION: i64 = 79" in schema and "PRAGMA user_version = 79;" in schema
+assert "STORE_VERSION: i64 = 80" in schema and "PRAGMA user_version = 80;" in schema
 assert "FREEQUENCY_UPDATES_ENABLED: bool = false" in read("crates/rufin-core/src/release_update.rs")
 assert 'pub const DEFAULT_CLIENT_ID: &str = "1584666998837608570";' in read("crates/rufin-core/src/presence/mod.rs")
 
@@ -1943,7 +1943,7 @@ assert "tree.reading.replace(true)" in tree and "tree.revision.get() == revision
 assert "ResolvedLeftSidebarMode::Full" in tree
 assert "install_media_drag_source(&root" in tree and "drop_playlists" in tree
 assert "present_sidebar_playlist_tree_menu" in tree
-assert "menu.folder = Some(false)" in read("crates/ui/src/menus/media_menus.rs")
+assert "menu.folder = None" in read("crates/ui/src/menus/media_menus.rs") and "Some(parent));" in read("crates/ui/src/menus/media_menus.rs")
 assert "Err(Some(parent))" in read("crates/ui/src/menus/playlist_folders.rs")
 assert "normal_nav_tail" in nav and "set_suffix(Some(&expand))" in nav
 assert "playlist_tree_expanded" in sidebar_settings and "expanded_playlist_folders" in sidebar_settings
@@ -2061,8 +2061,8 @@ assert "stamp.matches(generation, source.as_ref(), &query, &settings.sidebar)" i
 assert "if unchanged {\n                None" in tree
 assert "same_catalog_entries(&tree.entries.borrow(), &entries)" in tree
 assert "if !query.is_empty() || expanded_keys.contains(key)" in tree
-assert "if expanded {\n                order(&mut children" in tree
-assert "children.retain(|entry| matches(entry))" in tree
+assert "if expanded {\n                let mut children" in tree and "order(&mut children" in tree
+assert "visible.contains(&key)" in tree and "ancestor_matches || matches(entry)" in tree
 assert "next.is_none() && self.pending_scroll.get().is_none()" in tree
 assert "row_count == 0" in tree and "self.scroll_owner.set_visible(row_count != 0)" in tree
 tree_events = read("crates/ui/src/shell/shell/events.rs")
@@ -3325,3 +3325,17 @@ assert "widget.set_sensitive(taking.get" not in nav
 assert "source.is_same_playlist(playlist_key)" in read("crates/ui/src/menus/media_menus.rs")
 assert "clear_widget_drop_feedback" in read("crates/ui/src/shell/shell/playlist_tree.rs")
 print("PASS: CP04 playlists: rating membership cache invalidation, suggestion keyboard and stale count, drag destination guards/cleanup (native validation pending).")
+
+# CP04 REG-060-26: one durable hierarchy, no folder drag source and safe occurrence moves.
+folders = read("crates/library/src/playlist_folders.rs")
+assert "pub async fn move_playlist_folder" in folders and "WITH RECURSIVE ancestors(id)" in folders
+assert "pub async fn move_playlist_members" in folders and "Original playlist membership no longer exists" in folders
+assert "parent_object" in folders and "clear_folder_cycles(" in folders
+assert "to_80(" in read("crates/library/src/migration/steps.rs")
+assert "parent_object" in read("crates/library/src/catalog/image.rs") and "parent_object" in read("crates/rufin-core/src/connect/records.rs")
+assert "depth + 1" in tree and "playlist_occurrence(" in tree and "row.route().filter(|_| folder.is_none())" in tree
+assert "pub async fn create_playlist_subfolder" in folders and "New subfolder" in read("crates/ui/src/menus/playlist_folders.rs")
+entries = read("crates/ui/src/library/playlist_entries.rs")
+assert "wrapper.append(&stack);\n        wrapper.append(&toolbar_widget);" in entries
+assert "context == \"smart-playlist-detail\"" in read("crates/ui/src/library/routes.rs")
+print("PASS: REG-060-26 migration, hierarchy projection, explicit folder moves, occurrence-safe membership, bottom toolbar (native validation pending).")

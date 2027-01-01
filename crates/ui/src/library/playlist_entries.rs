@@ -201,8 +201,6 @@ impl CatalogUi {
         let toolbar =
             self.library_toolbar_projection(LibraryListKey::PlaylistTracks, search.clone());
         let toolbar_widget = library_route_inset(toolbar.widget());
-        wrapper.append(&toolbar_widget);
-
         let resource = "routes/playlist_edit.ui";
         let builder = crate::ui_resource::builder(resource);
         crate::objects!(builder, resource, { edit_controls: gtk::Box });
@@ -243,6 +241,7 @@ impl CatalogUi {
         );
         stack.add_named(&collection.scrolling_widget(), Some("content"));
         wrapper.append(&stack);
+        wrapper.append(&toolbar_widget);
 
         let view = PlaylistEntriesView {
             widget: wrapper.upcast(),

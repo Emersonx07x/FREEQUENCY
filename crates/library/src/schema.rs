@@ -13,7 +13,7 @@ pub(crate) async fn pragma(
             .await?,
     )
 }
-pub const STORE_VERSION: i64 = 79;
+pub const STORE_VERSION: i64 = 80;
 
 /// Bits of the `flags` column of tracks, albums, artists, tags and folders, copied from the
 /// artwork binding and the details row so the Catalog load reads neither.
@@ -35,7 +35,7 @@ pub(crate) const LINK_GENRE: i64 = 2;
 pub(crate) const LINK_MOOD: i64 = 3;
 pub(crate) const LINK_FOLDER: i64 = 4;
 
-pub(crate) const STORE_SCHEMA: &str = r#"PRAGMA user_version = 79;
+pub(crate) const STORE_SCHEMA: &str = r#"PRAGMA user_version = 80;
 
 CREATE TABLE sources (
     source_key INTEGER PRIMARY KEY,
@@ -361,7 +361,8 @@ CREATE TABLE play_counts (
 CREATE TABLE playlist_folders (
     folder_key INTEGER PRIMARY KEY,
     object_id TEXT NOT NULL UNIQUE,
-    name TEXT NOT NULL
+    name TEXT NOT NULL,
+    parent_object TEXT NOT NULL DEFAULT ''
 ) STRICT;
 
 CREATE TABLE playlists (

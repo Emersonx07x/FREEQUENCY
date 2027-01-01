@@ -2111,7 +2111,7 @@ fn show_sidebar_drop_feedback(shell: &Rc<Shell>, source: &MediaDragSource) {
     let items = sidebar_pin_items(shell);
     let route = match source {
         MediaDragSource::Target {
-            target: PlayTarget::Route(route),
+            target: PlayTarget::Route(route), ..
         } => Some(route),
         _ => None,
     };
