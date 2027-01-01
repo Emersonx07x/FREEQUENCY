@@ -24,6 +24,7 @@ pub(super) fn show_artwork_page(editor: &Editor) {
 
 pub(super) struct ArtworkEditor {
     controls: gtk::Box,
+    drop_zone: gtk::Box,
     preview: gtk::Picture,
     status: gtk::Label,
     use_current: gtk::Button,
@@ -76,6 +77,7 @@ impl ArtworkEditor {
         open_search.set_visible(external_lookup_allowed);
         Self {
             controls: artwork_controls,
+            drop_zone: artwork_content,
             preview,
             status: artwork_status,
             use_current,
@@ -239,6 +241,7 @@ pub(super) fn connect(editor: &Rc<Editor>) {
         });
     }
     connect_upload(editor);
+    connect_file_drop(editor);
     connect_results(editor);
     let weak = Rc::downgrade(editor);
     editor.artwork.open_search.connect_clicked(move |button| {
@@ -328,7 +331,9 @@ fn load_current(editor: &Rc<Editor>) {
             show_selected_image(&editor, &texture);
         }
         let Some(_) = editing.binding else {
-            editor.artwork.message("", false);
+            if editor.artwork.selection_sequence.get() == sequence && !editor.artwork.pending() {
+                editor.artwork.message("", false);
+            }
             refresh_save_state(&editor);
             return;
         };
@@ -393,14 +398,7 @@ fn connect_upload(editor: &Rc<Editor>) {
             let chosen = chosen.await;
             let result = match chosen {
                 Ok(file) => {
-                    let bytes = match file.load_contents_future().await {
-                        Ok((bytes, _)) => bytes.to_vec(),
-                        Err(error) => {
-                            finish_selection(&weak, sequence, Err(error.to_string()));
-                            return;
-                        }
-                    };
-                    image_response(model.prepare_artwork(bytes).await, unavailable).await
+                    prepare_file(&model, file, unavailable).await
                 }
                 Err(error)
                     if error.matches(gtk::DialogError::Dismissed)
@@ -424,6 +422,96 @@ fn connect_upload(editor: &Rc<Editor>) {
         });
         editor.artwork.selection_task.replace(Some(task));
         refresh_save_state(&editor);
+    });
+}
+
+/// Picker and Explorer imports use the same bounded, read-only preparation.
+async fn prepare_file(
+    model: &rufin_core::metadata::MetadataEditor,
+    file: gtk::gio::File,
+    unavailable: String,
+) -> Result<(Arc<ImageBytes>, gtk::gdk::Texture), String> {
+    use gtk::{gio, glib};
+    const LIMIT: usize = rufin_core::metadata::MAX_ARTWORK_BYTES;
+    let invalid = || localization::tr("Invalid image or image larger than 32 MB.");
+    let info = file
+        .query_info_future(
+            "standard::type,standard::size",
+            gio::FileQueryInfoFlags::NONE,
+            glib::Priority::DEFAULT,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    if info.file_type() != gio::FileType::Regular || info.size() > LIMIT as i64 {
+        return Err(invalid());
+    }
+    let stream = file
+        .read_future(glib::Priority::DEFAULT)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut bytes = Vec::new();
+    loop {
+        // Enforce the cap even if the file grew after query_info.
+        let chunk = stream
+            .read_bytes_future(
+                (LIMIT + 1 - bytes.len()).min(64 * 1024),
+                glib::Priority::DEFAULT,
+            )
+            .await
+            .map_err(|error| error.to_string())?;
+        if chunk.is_empty() {
+            break;
+        }
+        if !append_bounded(&mut bytes, chunk.as_ref(), LIMIT) {
+            return Err(invalid());
+        }
+    }
+    image_response(model.prepare_artwork(bytes).await, unavailable).await
+}
+
+fn append_bounded(bytes: &mut Vec<u8>, chunk: &[u8], limit: usize) -> bool {
+    if chunk.len() > limit.saturating_sub(bytes.len()) {
+        return false;
+    }
+    bytes.extend_from_slice(chunk);
+    true
+}
+
+/// Start a draft selection, never a tag write. The existing sequence and close
+/// guards prevent late results being applied after a rebind or cancellation.
+pub(super) fn import_file(editor: &Rc<Editor>, file: gtk::gio::File) {
+    if editor.busy.get() {
+        return;
+    }
+    let state = editor.model().snapshot();
+    if state.committed.is_some() || state.selected_count != 1 {
+        editor.artwork.message(&editor.artwork.unavailable, true);
+        return;
+    }
+    let sequence = editor.artwork.begin_selection();
+    editor.artwork.results.unselect_all();
+    let model = editor.model();
+    let unavailable = editor.artwork.unavailable.clone();
+    let weak = Rc::downgrade(editor);
+    let task = gtk::glib::spawn_future_local(async move {
+        let result = prepare_file(&model, file, unavailable).await;
+        finish_selection(&weak, sequence, result);
+    });
+    editor.artwork.selection_task.replace(Some(task));
+    refresh_save_state(editor);
+}
+
+fn connect_file_drop(editor: &Rc<Editor>) {
+    let weak = Rc::downgrade(editor);
+    super::install_artwork_file_drop(&editor.artwork.drop_zone, move |file| {
+        let Some(editor) = weak.upgrade() else { return false };
+        if let Some(file) = file {
+            import_file(&editor, file);
+        } else {
+            editor.artwork.message(&localization::tr("Choose a local image file."), true);
+        }
+        // An invalid image drop must not turn into a library import.
+        true
     });
 }
 
@@ -684,5 +772,19 @@ pub(super) fn refresh(editor: &Rc<Editor>) {
     seed_search(editor);
     if editor.model().snapshot().selected_count == 1 {
         load_current(editor);
+    }
+}
+
+#[cfg(test)]
+mod file_drop_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_artwork_drop_caps_read_even_when_file_grows() {
+        let mut bytes = vec![1, 2];
+        assert!(append_bounded(&mut bytes, &[3, 4], 4));
+        assert_eq!(bytes, vec![1, 2, 3, 4]);
+        assert!(!append_bounded(&mut bytes, &[5], 4));
+        assert_eq!(bytes, vec![1, 2, 3, 4]);
     }
 }

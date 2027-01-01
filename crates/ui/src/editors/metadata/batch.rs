@@ -39,6 +39,7 @@ struct BatchView {
     restoring_selection: Cell<bool>,
     /// Apply the entry page only once, never when switching targets.
     initial_page: Cell<InitialPage>,
+    initial_file: RefCell<Option<gtk::gio::File>>,
 }
 
 impl Drop for BatchView {
@@ -55,6 +56,7 @@ pub(super) fn build_batch_dialog(
     on_error: Rc<dyn Fn(SourceMetadataError, Rc<dyn Fn()>)>,
     initial_page: InitialPage,
     playback: Arc<rufin_core::playback::PlaybackOwner>,
+    initial_file: Option<gtk::gio::File>,
 ) -> adw::Dialog {
     let resource = "preferences/dialogs/metadata_batch.ui";
     let builder = crate::ui_resource::builder(resource);
@@ -141,6 +143,7 @@ pub(super) fn build_batch_dialog(
         switching: Cell::new(false),
         restoring_selection: Cell::new(false),
         initial_page: Cell::new(initial_page),
+        initial_file: RefCell::new(initial_file),
     });
     let weak = Rc::downgrade(&view);
     let all_button = select_all.downgrade();
@@ -245,6 +248,12 @@ impl BatchView {
             self.playback.clone(),
         );
         show_initial_page(&view.editor, self.initial_page.replace(InitialPage::General));
+        // Only the first album-scope editor may receive the originating drop.
+        if let Some(file) = self.initial_file.borrow_mut().take()
+            && view.editor.model().draft.kind == sources::SourceEntityKind::Album
+        {
+            super::artwork::import_file(&view.editor, file);
+        }
         view.editor
             .lookup
             .bind_property("sensitive", &self.lookup, "sensitive")

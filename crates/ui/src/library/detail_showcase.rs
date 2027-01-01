@@ -1231,6 +1231,9 @@ impl DetailShowcaseView {
         if shape != ShowcaseShape::Home && subject.row().is_some() {
             self.install_artwork_button(&overlay);
         }
+        if shape == ShowcaseShape::Album {
+            self.install_album_artwork_drop(&overlay);
+        }
         self.imp().cover_host.append(&slot);
         self.imp().album_transport.set(shape == ShowcaseShape::Album);
         self.bind_actions(shell, play, menu, download);
@@ -1584,6 +1587,34 @@ impl DetailShowcaseView {
         motion.connect_leave(move |_| show(false));
         overlay.add_controller(motion);
         self.imp().artwork_button.replace(Some(edit_artwork));
+    }
+
+    /// Album cover is an inbound file target only (never a media drag source).
+    fn install_album_artwork_drop(&self, overlay: &gtk::Overlay) {
+        let view = self.downgrade();
+        let anchor = overlay.downgrade();
+        crate::editors::metadata::install_artwork_file_drop(overlay, move |file| {
+            let Some(view) = view.upgrade().filter(|view| view.is_mapped()) else { return false };
+            let Some((shell, row)) = view.shown() else { return false };
+            if !view.imp().artwork_writable.get() || view.is_editing() {
+                shell.control_feedback.show_feedback_toast(tr("Artwork editing is no longer available"));
+                return true;
+            }
+            let Some(file) = file else {
+                shell.control_feedback.show_feedback_toast(tr("Choose a local image file."));
+                return true;
+            };
+            let Some(item @ rufin_core::metadata::MetadataItemId::Album(_)) =
+                crate::menus::media_menus::metadata_item(&row) else { return true };
+            let view = view.downgrade();
+            let anchor = anchor.clone();
+            crate::editors::metadata::present_dropped_album_artwork(shell.shell(), item, file, move || {
+                anchor.upgrade().is_some_and(|anchor| anchor.is_mapped())
+                    && view.upgrade().is_some_and(|view| view.row().is_some_and(|shown| shown == row)
+                        && view.imp().artwork_writable.get() && !view.is_editing())
+            });
+            true
+        });
     }
 
     /// Reads whether `row`'s cover can change its picture.

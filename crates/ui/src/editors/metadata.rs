@@ -102,9 +102,13 @@ fn build_dialog(
     runtime: tokio::runtime::Handle,
     initial_page: InitialPage,
     playback: Arc<rufin_core::playback::PlaybackOwner>,
+    initial_file: Option<gtk::gio::File>,
 ) -> adw::Dialog {
     let (dialog, view) = build_editor_view(model, None, None, None, runtime, playback);
     show_initial_page(&view.editor, initial_page);
+    if let Some(file) = initial_file {
+        artwork::import_file(&view.editor, file);
+    }
     dialog.set_child(Some(&view.content));
     let weak = Rc::downgrade(&view.editor);
     close::install(&dialog, move || {
@@ -916,14 +920,67 @@ impl Editor {
 /// Opens the editor of `item`, on its picture when `artwork_page`.
 pub(crate) fn present_metadata_dialog(shell: &Rc<Shell>, item: MetadataItemId, artwork_page: bool) {
     let page = if artwork_page { InitialPage::Artwork } else { InitialPage::General };
-    present_metadata_dialog_on(shell, item, page);
+    present_metadata_dialog_on(shell, item, page, None);
 }
 
 pub(crate) fn present_lyrics_metadata_dialog(shell: &Rc<Shell>, media_uri: String) {
-    present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics);
+    present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics, None);
 }
 
-fn present_metadata_dialog_on(shell: &Rc<Shell>, item: MetadataItemId, initial_page: InitialPage) {
+#[derive(Clone)]
+struct DroppedArtwork {
+    file: gtk::gio::File,
+    still_current: Rc<dyn Fn() -> bool>,
+}
+
+/// A cover target accepts exactly one local file, not a media drag payload.
+/// Format validation is performed by the existing decoder, not by extension.
+fn single_local_artwork(files: &[gtk::gio::File]) -> Option<gtk::gio::File> {
+    match files {
+        [file] if file.path().is_some() => Some(file.clone()),
+        _ => None,
+    }
+}
+
+pub(crate) fn install_artwork_file_drop(
+    zone: &impl IsA<gtk::Widget>,
+    receive: impl Fn(Option<gtk::gio::File>) -> bool + 'static,
+) {
+    let target = gtk::DropTarget::new(gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY);
+    target.set_propagation_phase(gtk::PropagationPhase::Capture);
+    target.connect_drop(move |_, value, _, _| {
+        let Ok(list) = value.get::<gtk::gdk::FileList>() else { return false };
+        receive(single_local_artwork(&list.files()))
+    });
+    zone.add_controller(target);
+}
+
+/// Open the album-scope draft with the dropped file. Recheck the originating
+/// cover after asynchronous editor loading; never apply it to another album.
+pub(crate) fn present_dropped_album_artwork(
+    shell: &Rc<Shell>,
+    item: MetadataItemId,
+    file: gtk::gio::File,
+    still_current: impl Fn() -> bool + 'static,
+) {
+    if !matches!(&item, MetadataItemId::Album(_)) {
+        return;
+    }
+    present_metadata_dialog_on(
+        shell, item, InitialPage::Artwork,
+        Some(DroppedArtwork { file, still_current: Rc::new(still_current) }),
+    );
+}
+
+fn present_metadata_dialog_on(
+    shell: &Rc<Shell>,
+    item: MetadataItemId,
+    initial_page: InitialPage,
+    dropped: Option<DroppedArtwork>,
+) {
+    if dropped.as_ref().is_some_and(|drop| !(drop.still_current)()) {
+        return;
+    }
     let source = shell.products.source.clone();
     let selected = item.clone();
     if let Some(load) = shell.selected_ui.metadata_load.borrow_mut().take() {
@@ -935,8 +992,12 @@ fn present_metadata_dialog_on(shell: &Rc<Shell>, item: MetadataItemId, initial_p
         let Some(shell) = weak_shell.upgrade() else {
             return;
         };
+        if dropped.as_ref().is_some_and(|drop| !(drop.still_current)()) {
+            return;
+        }
         match editor {
             Ok(editor) => {
+                let initial_file = dropped.as_ref().map(|drop| drop.file.clone());
                 let dialog = if let Some(batch) = editor.track_batch() {
                     let weak = Rc::downgrade(&shell);
                     let on_error = Rc::new(move |error, retry| {
@@ -950,9 +1011,10 @@ fn present_metadata_dialog_on(shell: &Rc<Shell>, item: MetadataItemId, initial_p
                         on_error,
                         initial_page,
                         shell.products.playback.clone(),
+                        initial_file,
                     )
                 } else {
-                    build_dialog(editor, shell.products.runtime.clone(), initial_page, shell.products.playback.clone())
+                    build_dialog(editor, shell.products.runtime.clone(), initial_page, shell.products.playback.clone(), initial_file)
                 };
                 shell.present_selected_dialog(&dialog);
             }
@@ -962,7 +1024,7 @@ fn present_metadata_dialog_on(shell: &Rc<Shell>, item: MetadataItemId, initial_p
                     &shell,
                     Rc::new(move || {
                         if let Some(shell) = retry_shell.upgrade() {
-                            present_metadata_dialog_on(&shell, item.clone(), initial_page);
+                            present_metadata_dialog_on(&shell, item.clone(), initial_page, dropped.clone());
                         }
                     }),
                     error,
@@ -1000,6 +1062,7 @@ pub(crate) fn present_track_metadata_dialog(
                     on_error,
                     InitialPage::General,
                     shell.products.playback.clone(),
+                    None,
                 ));
             }
             Err(error) => {
@@ -1115,5 +1178,20 @@ mod field_page_tests {
         for key in ["musicbrainz_recording_id", "theaudiodb_artist_id", "release_date", "grouping", "compilation", "artist_sort"] {
             assert_eq!(field_page(key), FieldPage::Catalog, "{key}");
         }
+    }
+}
+
+#[cfg(test)]
+mod artwork_drop_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_artwork_drop_requires_one_local_file() {
+        let local = gtk::gio::File::for_path("cover.jxl");
+        let remote = gtk::gio::File::for_uri("https://example.invalid/art.png");
+        assert!(single_local_artwork(&[]).is_none());
+        assert!(single_local_artwork(&[local.clone(), local.clone()]).is_none());
+        assert!(single_local_artwork(&[remote]).is_none());
+        assert_eq!(single_local_artwork(&[local.clone()]).unwrap().path(), local.path());
     }
 }

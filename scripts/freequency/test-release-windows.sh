@@ -93,6 +93,7 @@ run_filter ui freequency_radio_page_
 run_filter ui freequency_metadata_pages_
 run_filter ui freequency_metadata_close_
 run_filter ui freequency_metadata_identity_
+run_filter ui freequency_artwork_drop_
 run_filter ui freequency_lyrics_timing_
 run_filter rufin-core freequency_recognition_history_
 run_filter library freequency_recognition_local_

@@ -2593,7 +2593,7 @@ for guard in ("current.live.is_some()", "current.row.track.access.cue_path.is_so
     assert guard in lyrics_panel
 assert "edit_target: Rc<RefCell<Option<playback::CurrentMediaId>>>" in lyrics_view
 assert "self.edit_button.popdown()" in lyrics_view and "edit.popdown()" in lyrics_view
-assert "present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics)" in editor
+assert "present_metadata_dialog_on(shell, MetadataItemId::Track(media_uri), InitialPage::Lyrics, None)" in editor
 assert "show_initial_page(&view.editor, self.initial_page.replace(InitialPage::General))" in batch_editor
 control = playback_owner.split("pub fn metadata_lyrics_play_pause(", 1)[1].split("pub(crate) fn current_media(", 1)[0]
 assert "active.post(move |player, sample|" in control and "player.view()" in control
@@ -3283,3 +3283,27 @@ assert "freequency_cover_priority_promotes_live_subscription_without_new_job" in
 assert "freequency_cover_priority_prefetch_is_bounded_and_releases_slots" in artwork_viewport
 assert "freequency_cover_priority_prefetch_accepts_only_adjacent_geometry" in artwork_viewport
 print("PASS: CP04-B2 scroll-driven promotion, shared event watches and bounded mapped-neighbor prefetch (source checks only).")
+
+# CP04-C — inbound local cover drop only; existing draft/decoder/save pipeline.
+assert 'gtk::gdk::FileList::static_type(), gtk::gdk::DragAction::COPY' in editor
+assert '[file] if file.path().is_some() => Some(file.clone())' in editor
+assert 'target.set_propagation_phase(gtk::PropagationPhase::Bubble)' in drop_import
+assert 'connect_file_drop(editor);' in artwork_editor
+assert 'super::install_artwork_file_drop(&editor.artwork.drop_zone' in artwork_editor
+assert artwork_editor.count('prepare_file(&model, file, unavailable).await') == 2
+assert 'const LIMIT: usize = rufin_core::metadata::MAX_ARTWORK_BYTES' in artwork_editor
+assert 'info.file_type() != gio::FileType::Regular' in artwork_editor
+assert 'LIMIT + 1 - bytes.len()' in artwork_editor and 'append_bounded(&mut bytes, chunk.as_ref(), LIMIT)' in artwork_editor
+assert 'image_response(model.prepare_artwork(bytes).await, unavailable).await' in artwork_editor
+assert 'editor.model().select_artwork(image)' in artwork_editor
+assert 'editor.artwork.begin_selection()' in artwork_editor and 'finish_selection(&weak, sequence, result)' in artwork_editor
+assert 'state.selected_count != 1' in artwork_editor
+assert 'self.install_album_artwork_drop(&overlay)' in showcase
+assert 'present_dropped_album_artwork(shell.shell(), item, file' in showcase
+assert 'anchor.is_mapped()' in showcase and 'shown == row' in showcase
+assert editor.count('!(drop.still_current)()') == 2
+assert 'self.initial_file.borrow_mut().take()' in batch_editor
+assert 'view.editor.model().draft.kind == sources::SourceEntityKind::Album' in batch_editor
+assert 'run_filter ui freequency_artwork_drop_' in test_runner
+assert pt[(None, "Choose a local image file.")][1][0]
+print("PASS: CP04-C scoped inbound cover drops, bounded shared picker/draft path, album navigation and scope guards; native GTK/Windows validation pending.")
