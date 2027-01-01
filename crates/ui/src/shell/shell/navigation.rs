@@ -337,15 +337,19 @@ impl Shell {
     pub(crate) fn recognition_anchor_bounds(&self) -> Option<(i32, i32, i32, i32)> {
         let view = &self.navigation_view;
         if self.fullscreen_player_visible() || !view.split_view.shows_sidebar() { return None; }
-        let button = if view.compact_nav_slot.can_target() {
-            &view.recognition_rail_button
+        let (button, sidebar) = if view.compact_nav_slot.can_target() {
+            (&view.recognition_rail_button, &view.compact_nav_slot)
         } else {
-            &view.recognition_brand_button
+            (&view.recognition_brand_button, &view.normal_nav_panel)
         };
         if !button.is_mapped() { return None; }
         let bounds = button.compute_bounds(&self.chrome.topbar.window_content)?;
-        Some((bounds.x().round() as i32, bounds.y().round() as i32,
-            (bounds.width().round() as i32).max(1), (bounds.height().round() as i32).max(1)))
+        // Point at the active sidebar's right edge, with the scorpion's
+        // vertical center. Recompute with the existing allocation pass.
+        let right = sidebar.compute_bounds(&self.chrome.topbar.window_content)
+            .map_or(bounds.x() + bounds.width(), |panel| panel.x() + panel.width());
+        Some(((right.round() as i32 - 1).max(0), bounds.y().round() as i32,
+            1, (bounds.height().round() as i32).max(1)))
     }
 
     pub(crate) fn refresh_brand_glow(&self) {

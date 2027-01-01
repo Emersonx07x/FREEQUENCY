@@ -3436,3 +3436,16 @@ for token in ("fn own_metadata", "transport.effective_state() != playback::Trans
 assert "source: String::new()," in recognition_panel
 assert "Music metadata results (partial)" in recognition_panel
 print("PASS: CP07-A unified own/external and radio metadata, bounded match and stale result protection (native validation pending).")
+
+# CP07-B: distinguish persisted discovery history from file export.
+assert "pub fn recognition_text_equal" in recognition_search
+for token in ("same_metadata", "matches_search", "contains_discovery", "remove_discovery",
+              "freequency_recognition_history_normalizes_without_merging_distinct_editions"):
+    assert token in recognition_settings, token
+for token in ("history_search.connect_search_changed", "settings.freequency_recognition.remove_discovery(&entry)",
+              "contains_discovery(&discovery)", "settings.freequency_recognition.remember(vec![discovery.clone()])",
+              "Export discovery (TXT)", "right_room >= 300", "adw::WrapBox::new()"):
+    assert token in recognition_panel, token
+assert "supplied_track(friendly, title, artist, album)" in recognition
+assert "set_tooltip_text(on_air.title.as_deref())" in radio_ui
+print("PASS: CP07-B discovery persistence, individual deletion, history search, TXT export and adaptive recognition dock (native validation pending).")

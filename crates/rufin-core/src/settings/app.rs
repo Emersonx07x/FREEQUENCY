@@ -1008,12 +1008,25 @@ pub struct FreequencyDiscovery {
 impl FreequencyDiscovery {
     fn sanitize(&mut self) -> bool {
         for value in [&mut self.title, &mut self.artist, &mut self.album] {
-            let trimmed = value.trim();
-            let end = trimmed.char_indices().nth(512).map_or(trimmed.len(), |(index, _)| index);
-            let bounded = &trimmed[..end];
-            if bounded != value.as_str() { *value = bounded.to_owned(); }
+            let clean = value.trim().chars().take(2048).map(|ch| if ch.is_control() { ' ' } else { ch })
+                .collect::<String>();
+            let trimmed = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+            *value = trimmed.chars().take(512).collect();
         }
         !self.title.is_empty()
+    }
+
+    /// Use the catalog's conservative case/whitespace comparison, with all
+    /// three fields required to agree. Missing album is not a wildcard here.
+    pub fn same_metadata(&self, other: &Self) -> bool {
+        library::recognition_text_equal(&self.title, &other.title)
+            && library::recognition_text_equal(&self.artist, &other.artist)
+            && library::recognition_text_equal(&self.album, &other.album)
+    }
+
+    pub fn matches_search(&self, query: &str) -> bool {
+        let text = format!("{} {} {}", self.title, self.artist, self.album).to_lowercase();
+        query.split_whitespace().all(|term| text.contains(&term.to_lowercase()))
     }
 }
 
@@ -1040,7 +1053,7 @@ impl FreequencyRecognitionPreferences {
         }
         let mut unique = Vec::new();
         for mut entry in self.history.drain(..) {
-            if entry.sanitize() && !unique.contains(&entry) {
+            if entry.sanitize() && !unique.iter().any(|saved: &FreequencyDiscovery| saved.same_metadata(&entry)) {
                 unique.push(entry);
                 if unique.len() == FREEQUENCY_DISCOVERY_LIMIT { break; }
             }
@@ -1048,12 +1061,22 @@ impl FreequencyRecognitionPreferences {
         self.history = unique;
     }
 
+    pub fn contains_discovery(&self, discovery: &FreequencyDiscovery) -> bool {
+        self.history.iter().any(|entry| entry.same_metadata(discovery))
+    }
+
+    pub fn remove_discovery(&mut self, discovery: &FreequencyDiscovery) -> bool {
+        let before = self.history.len();
+        self.history.retain(|entry| !entry.same_metadata(discovery));
+        self.history.len() != before
+    }
+
     /// One operation per completed attempt, newest first, bounded and deduplicated.
     pub fn remember(&mut self, discoveries: Vec<FreequencyDiscovery>) -> bool {
         let previous = self.history.clone();
         for mut discovery in discoveries.into_iter().rev() {
             if !discovery.sanitize() { continue; }
-            self.history.retain(|entry| entry != &discovery);
+            self.history.retain(|entry| !entry.same_metadata(&discovery));
             self.history.insert(0, discovery);
         }
         self.history.truncate(FREEQUENCY_DISCOVERY_LIMIT);
@@ -2297,6 +2320,24 @@ mod freequency_recognition_history_tests {
         assert_eq!(&prefs.history[..2], &[discovery("49"), discovery("new")]);
         assert_eq!(prefs.history.iter().filter(|entry| entry.title == "49").count(), 1);
         assert!(!prefs.remember(vec![discovery("49"), discovery("new")]));
+    }
+
+    #[test]
+    fn freequency_recognition_history_normalizes_without_merging_distinct_editions() {
+        let mut prefs = FreequencyRecognitionPreferences::default();
+        let original = discovery("Été Live");
+        let variant = FreequencyDiscovery { title: "  ÉTÉ\tLIVE ".into(), artist: "ARTIST".into(),
+            album: "album".into() };
+        let other = discovery("Ete Live");
+        let missing_album = FreequencyDiscovery { album: String::new(), ..original.clone() };
+        assert!(prefs.remember(vec![original.clone(), variant, other.clone(), missing_album.clone()]));
+        assert_eq!(prefs.history.len(), 3);
+        assert!(prefs.contains_discovery(&original));
+        assert!(original.matches_search("artist été"));
+        assert!(!other.matches_search("été"));
+        assert!(prefs.remove_discovery(&original));
+        assert_eq!(prefs.history, vec![other, missing_album]);
+        assert!(!prefs.remove_discovery(&original));
     }
 
     #[test]

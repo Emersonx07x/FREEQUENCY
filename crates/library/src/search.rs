@@ -176,7 +176,7 @@ impl RecognitionQuery {
 
 /// Unlike catalog search, preserve punctuation and diacritics. Case and
 /// whitespace differences alone are acceptable; no fuzzy or substring match.
-fn recognition_text_equal(left: &str, right: &str) -> bool {
+pub fn recognition_text_equal(left: &str, right: &str) -> bool {
     if left == right { return true; }
     let mut left = left.split_whitespace();
     let mut right = right.split_whitespace();

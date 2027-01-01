@@ -482,14 +482,19 @@ impl OnAirHeader {
         }
         self.name.set_text(&station.name);
         self.strip.title.set_text(&station.name);
+        self.name.set_tooltip_text(Some(&station.name));
+        self.strip.title.set_tooltip_text(Some(&station.name));
         self.channel
             .set_text(on_air.channel.as_deref().unwrap_or_default());
         self.channel.set_visible(on_air.channel.is_some());
+        self.channel.set_tooltip_text(on_air.channel.as_deref());
         // Their lines stay while nothing is announced, so the header keeps its height on Play.
         self.song
             .set_text(on_air.title.as_deref().unwrap_or_default());
         self.artist
             .set_text(on_air.artist.as_deref().unwrap_or_default());
+        self.song.set_tooltip_text(on_air.title.as_deref());
+        self.artist.set_tooltip_text(on_air.artist.as_deref());
         let format = on_air.format.as_deref().unwrap_or_default();
         self.format.set_text(format);
         self.format_fact.set_visible(!format.is_empty());

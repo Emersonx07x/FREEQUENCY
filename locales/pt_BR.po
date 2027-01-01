@@ -9419,3 +9419,18 @@ msgstr "Resultados de metadados musicais"
 
 msgid "Playback changed. Try again."
 msgstr "A reprodução mudou. Tente novamente."
+
+msgid "Search discoveries"
+msgstr "Pesquisar descobertas"
+
+msgid "No matching discoveries"
+msgstr "Nenhuma descoberta correspondente"
+
+msgid "Export discovery (TXT)"
+msgstr "Exportar descoberta (TXT)"
+
+msgid "Discovery exported"
+msgstr "Descoberta exportada"
+
+msgid "Could not export discovery"
+msgstr "Não foi possível exportar a descoberta"

@@ -8936,3 +8936,18 @@ msgstr ""
 
 msgid "Playback changed. Try again."
 msgstr ""
+
+msgid "Search discoveries"
+msgstr ""
+
+msgid "No matching discoveries"
+msgstr ""
+
+msgid "Export discovery (TXT)"
+msgstr ""
+
+msgid "Discovery exported"
+msgstr ""
+
+msgid "Could not export discovery"
+msgstr ""

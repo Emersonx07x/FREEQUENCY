@@ -78,7 +78,16 @@ pub fn supplied_track(source: &str, title: &str, artist: &str, album: &str) -> O
 
 fn external_track(source: &str, title: &str, artist: &str, album: &str) -> Option<ExternalTrack> {
     if own_session(source) { return None; }
-    supplied_track(source, title, artist, album)
+    let leaf = source.trim().rsplit(['\\', '/']).next().unwrap_or(source);
+    let friendly = match leaf.to_ascii_lowercase().as_str() {
+        "spotify.exe" => "Spotify",
+        "chrome.exe" => "Google Chrome",
+        "msedge.exe" => "Microsoft Edge",
+        "firefox.exe" => "Firefox",
+        "vlc.exe" => "VLC",
+        _ => source,
+    };
+    supplied_track(friendly, title, artist, album)
 }
 
 /// Keep the source rows independently visible while respecting the resident
@@ -279,6 +288,8 @@ mod tests {
         assert!(!own_session("Other.Freequency.Radio"));
         assert!(!own_session("Browser.App"));
         assert!(external_track("Browser.App", "Title", "", "").is_some());
+        assert_eq!(external_track("C:/Apps/spotify.exe", "Title", "", "").unwrap().source, "Spotify");
+        assert_eq!(external_track("Other.Spotify", "Title", "", "").unwrap().source, "Other.Spotify");
     }
 
     #[test]
