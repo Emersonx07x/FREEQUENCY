@@ -2504,6 +2504,7 @@ pub fn present_output_popover(anchor: &gtk::Button, shell: &Rc<crate::player::Pl
     let selected = app.products.playback.playback_output();
     let popover = gtk::Popover::new();
     popover.add_css_class("playback-output-popover");
+    popover.add_css_class("freequency-connect-child");
     popover.connect_show(crate::widgets::interactions::align_topbar_popup);
     popover.set_autohide(true);
     popover.set_position(gtk::PositionType::Bottom);

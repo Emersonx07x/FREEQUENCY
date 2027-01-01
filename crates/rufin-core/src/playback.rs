@@ -536,18 +536,14 @@ impl PlaybackOwner {
                 match work {
                     ServerWork::Report(source_id, report) => {
                         let settings = owner.settings.load();
-                        if settings.ui.private() {
+                        if settings.ui.no_third_parties() {
                             continue;
                         }
                         let run = (report.media_uri.clone(), report.started_at_unix_seconds);
                         let started = report.phase == playback::SourceReportPhase::Started;
-                        // Offline, nothing is reported: a start counts as unreported, so the
-                        // play queues for its server once it qualifies.
-                        let sent = if settings.ui.application.offline {
-                            Err("offline".to_owned())
-                        } else {
-                            owner.report_playback(source_id, report).await
-                        };
+                        // Real failures in normal mode may retry. An intentional offline
+                        // or private listen never creates a new server delivery.
+                        let sent = owner.report_playback(source_id, report).await;
                         if let Err(error) = sent {
                             debug!(%error, "could not report playback to source");
                             if started {
@@ -569,6 +565,9 @@ impl PlaybackOwner {
                             .position(|run| run.0 == media_uri && run.1 == started_at)
                             .and_then(|index| unreported.remove(index))
                             .is_some();
+                        if owner.settings.load().ui.no_third_parties() {
+                            continue;
+                        }
                         let queued = owner
                             .source
                             .configuration(&source_id)
@@ -823,7 +822,7 @@ impl PlaybackOwner {
     }
 
     fn report_source(&self, report: playback::SourceReportFact) {
-        if external_source_reporting_enabled(self.settings.load().ui.private())
+        if external_source_reporting_enabled(self.settings.load().ui.no_third_parties())
             && let Some((source_id, kind, _)) = library::source_entity_parts(&report.media_uri)
             && kind == "track"
         {
@@ -920,7 +919,7 @@ impl PlaybackOwner {
         // A play of a server's track: the report task knows whether the server counted it,
         // once it sent the run's earlier reports.
         if !listen.skipped
-            && external_source_reporting_enabled(self.settings.load().ui.private())
+            && external_source_reporting_enabled(self.settings.load().ui.no_third_parties())
             && let Some((source_id, kind, _)) = library::source_entity_parts(&listen.media_uri)
             && kind == "track"
         {
@@ -2505,8 +2504,8 @@ enum ServerWork {
     },
 }
 
-fn external_source_reporting_enabled(private_mode: bool) -> bool {
-    !private_mode
+fn external_source_reporting_enabled(restricted: bool) -> bool {
+    !restricted
 }
 
 #[cfg(test)]

@@ -986,6 +986,25 @@ pub fn align_topbar_popup(popover: &impl IsA<gtk::Popover>) {
     let Some(parent) = popover.parent() else {
         return;
     };
+    // A nested connection panel belongs to the selected row, not the topbar
+    // edge. Native popover constraints flip it left if the right side is full.
+    let mut ancestor = Some(parent.clone());
+    while let Some(widget) = ancestor {
+        if widget.has_css_class("freequency-connect-popover") {
+            popover.add_css_class("freequency-connect-child");
+            popover.set_position(gtk::PositionType::Right);
+            popover.set_halign(gtk::Align::Center);
+            popover.set_pointing_to(None);
+            popover.set_offset(0, 0);
+            return;
+        }
+        ancestor = widget.parent();
+    }
+    if popover.has_css_class("freequency-connect-child") {
+        align_popup_in_window(popover);
+        return;
+    }
+
     let Some(root) = parent.root() else { return };
     let Some(bounds) = parent.compute_bounds(&root) else {
         return;

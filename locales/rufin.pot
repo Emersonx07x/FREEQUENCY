@@ -8954,3 +8954,39 @@ msgstr ""
 
 msgid "Unsynchronized radio lyrics"
 msgstr ""
+
+msgid "Private mode stops new listening history and external activity or metadata lookups."
+msgstr ""
+
+msgid "Offline keeps local history and suspends external activity; offline listens are not sent later."
+msgstr ""
+
+msgid "Connect — Private and offline"
+msgstr ""
+
+msgid "Connect — Private mode"
+msgstr ""
+
+msgid "Connect — Offline"
+msgstr ""
+
+msgid "External activity suspended"
+msgstr ""
+
+msgid "Connected — activity disabled"
+msgstr ""
+
+msgid "Presence disabled"
+msgstr ""
+
+msgid "Application ID not configured"
+msgstr ""
+
+msgid "Presence enabled (connection not verified)"
+msgstr ""
+
+msgid "Connect account in Settings"
+msgstr ""
+
+msgid "Reconnect account in Settings"
+msgstr ""

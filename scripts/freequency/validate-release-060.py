@@ -3468,3 +3468,19 @@ for token in ("render_lyrics_pane(&lyrics.right_pane, false)",
 assert ".lyrics-radio .radio-lyrics-plain .lyrics-line" in lyrics_style
 assert ".is_some_and(|live| !live.timed)" in read("crates/ui/src/player/lyrics/state.rs")
 print("PASS: CP07-C radio artwork ownership, theme contrast and non-timed projection across acquisition paths (native validation pending).")
+
+# CP08-A: grouped connectivity menus, policy switches and actual delivery gating.
+for token in ("integration_popup(&self.integration_menus[0])", "integration_popup(&self.integration_menus[1])",
+              "preferences.lastfm.now_playing_enabled", "shell.products.scrobbling.save(preferences)",
+              "shell.products.source.set_offline_shown(on)", "shell.set_private_mode(on)",
+              "Presence enabled (connection not verified)", "connect_policy.replace(policy)",
+              "list.append(&private_row)", "list.append(&offline_row)"):
+    assert token in topbar, token
+assert topbar.index('list.append(&private_row)') < topbar.index('list.append(&offline_row)')
+assert "freequency-connect-popover" in read("crates/ui/src/widgets/interactions.rs")
+assert "popover.set_position(gtk::PositionType::Right)" in read("crates/ui/src/widgets/interactions.rs")
+assert "(!stored.ui.no_third_parties()).then(|| self.current(&stored))" in scrobbling_retry
+assert "freequency_scrobbling_status_policy_never_owes_offline_or_private_listens" in scrobbling_retry
+assert "owner.scrobbler.suspend_now_playing()" in scrobbling_owner
+assert "external_source_reporting_enabled(self.settings.load().ui.no_third_parties())" in read("crates/rufin-core/src/playback.rs")
+print("PASS: CP08-A real connectivity submenus, adaptive anchors, independent policy switches and delivery suppression (native validation pending).")

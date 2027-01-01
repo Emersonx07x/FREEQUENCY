@@ -5565,10 +5565,13 @@ popover.freequency-recognition-dock > contents {
 }
 
 /* The Connect menu moves the same controls between its rows and the header. */
-.freequency-connect-popover contents {
+.freequency-connect-popover > contents,
+.freequency-connect-child > contents {
   padding: 6px;
+  border-radius: 12px;
 }
-.freequency-connect-popover row {
+.freequency-connect-popover row,
+.freequency-connect-child row {
   min-height: 38px;
 }
 menubutton.freequency-connect-menu.accent > button image {

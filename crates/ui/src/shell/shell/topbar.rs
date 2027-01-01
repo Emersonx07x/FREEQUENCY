@@ -42,6 +42,10 @@ pub(crate) struct Topbar {
     connect_hosts: [gtk::Box; 3],
     lastfm_row: adw::ActionRow,
     discord_row: adw::ActionRow,
+    integration_menus: [gtk::MenuButton; 2],
+    private_row: adw::SwitchRow,
+    offline_row: adw::SwitchRow,
+    connect_policy: std::cell::Cell<(bool, bool)>,
     effective_shortcuts: std::cell::Cell<Option<ConnectShortcuts>>,
     pub casting_host: gtk::Box,
     mini_title: adw::WindowTitle,
@@ -193,6 +197,7 @@ impl Topbar {
         let connect_popover = gtk::Popover::new();
         connect_popover.add_css_class("freequency-connect-popover");
         connect_popover.set_position(gtk::PositionType::Bottom);
+        connect_popover.connect_show(crate::widgets::interactions::align_popup_in_window);
         let list = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["boxed-list"])
@@ -204,6 +209,8 @@ impl Topbar {
             adw::ActionRow::builder().title(localization::tr("Shared rooms")).build(),
         ];
         let connect_hosts = std::array::from_fn(|index| {
+            connect_rows[index].add_prefix(&gtk::Image::from_icon_name(
+                ["rufin-phonelink-symbolic", "rufin-video-display-symbolic", "rufin-people-symbolic"][index]));
             let host = gtk::Box::new(gtk::Orientation::Horizontal, 0);
             host.set_valign(gtk::Align::Center);
             connect_rows[index].add_suffix(&host);
@@ -212,15 +219,30 @@ impl Topbar {
         });
         let integration_row = |title: &str, icon: &str| {
             let row = adw::ActionRow::builder().title(title).activatable(true).build();
-            row.add_suffix(&gtk::Image::from_icon_name("rufin-go-next-symbolic"));
-            if !icon.is_empty() {
-                row.add_prefix(&gtk::Image::from_icon_name(icon));
-            }
+            let menu = gtk::MenuButton::new();
+            menu.set_icon_name("rufin-go-next-symbolic");
+            menu.set_valign(gtk::Align::Center);
+            menu.add_css_class("flat");
+            menu.set_tooltip_text(Some(title));
+            row.add_suffix(&menu);
+            row.add_prefix(&gtk::Image::from_icon_name(icon));
             list.append(&row);
-            row
+            let weak = menu.downgrade();
+            row.connect_activated(move |_| {
+                if let Some(menu) = weak.upgrade() { menu.popup(); }
+            });
+            (row, menu)
         };
-        let lastfm_row = integration_row("Last.fm", "app.rufin.rufin.external.lastfm");
-        let discord_row = integration_row("Discord", "");
+        let (lastfm_row, lastfm_menu) = integration_row("Last.fm", "app.rufin.rufin.external.lastfm");
+        let (discord_row, discord_menu) = integration_row("Discord", "rufin-people-symbolic");
+        let private_row = adw::SwitchRow::builder().title(localization::tr("Private mode")).build();
+        private_row.add_prefix(&gtk::Image::from_icon_name("rufin-system-lock-screen-symbolic"));
+        private_row.set_tooltip_text(Some(&localization::tr("Private mode stops new listening history and external activity or metadata lookups.")));
+        let offline_row = adw::SwitchRow::builder().title(localization::tr("Offline")).build();
+        offline_row.add_prefix(&gtk::Image::from_icon_name("rufin-airplane-mode-symbolic"));
+        offline_row.set_tooltip_text(Some(&localization::tr("Offline keeps local history and suspends external activity; offline listens are not sent later.")));
+        list.append(&private_row);
+        list.append(&offline_row);
         connect_popover.set_child(Some(&list));
         connect_menu.set_popover(Some(&connect_popover));
         Self {
@@ -256,6 +278,10 @@ impl Topbar {
             connect_hosts,
             lastfm_row,
             discord_row,
+            integration_menus: [lastfm_menu, discord_menu],
+            private_row,
+            offline_row,
+            connect_policy: std::cell::Cell::new((false, false)),
             effective_shortcuts: std::cell::Cell::new(None),
             casting_host,
             mini_title,
@@ -307,7 +333,7 @@ impl Topbar {
     /// Popdowns precede reparenting. In particular the cast popup owns discovery
     /// work that its existing closed handler cancels.
     fn close_connection_popups(&self) {
-        for button in [&self.controller, &self.rooms] {
+        for button in [&self.controller, &self.rooms, &self.integration_menus[0], &self.integration_menus[1]] {
             if button.popover().is_some_and(|popover| popover.is_visible()) {
                 button.popdown();
             }
@@ -369,28 +395,48 @@ impl Topbar {
             .is_some_and(|icon| icon.has_css_class("active-output"));
         let active = (!pins.casting && casting)
             || (!pins.rooms && self.rooms.has_css_class("accent"));
-        let label = if active {
-            self.connect_menu.add_css_class("accent");
-            localization::tr("Connect (active session)")
-        } else {
-            self.connect_menu.remove_css_class("accent");
-            localization::tr("Connect")
+        if active { self.connect_menu.add_css_class("accent"); }
+        else { self.connect_menu.remove_css_class("accent"); }
+        let (private, offline) = self.connect_policy.get();
+        let (icon, label) = match (private, offline) {
+            (true, true) => ("rufin-airplane-mode-symbolic", localization::tr("Connect — Private and offline")),
+            (true, false) => ("rufin-system-lock-screen-symbolic", localization::tr("Connect — Private mode")),
+            (false, true) => ("rufin-airplane-mode-symbolic", localization::tr("Connect — Offline")),
+            (false, false) => ("rufin-network-hotspot-symbolic",
+                localization::tr(if active { "Connect (active session)" } else { "Connect" })),
         };
+        if private && offline {
+            let overlay = gtk::Overlay::new();
+            overlay.set_child(Some(&gtk::Image::from_icon_name(icon)));
+            let lock = gtk::Image::from_icon_name("rufin-system-lock-screen-symbolic");
+            lock.set_pixel_size(10);
+            lock.set_halign(gtk::Align::End);
+            lock.set_valign(gtk::Align::End);
+            overlay.add_overlay(&lock);
+            self.connect_menu.set_child(Some(&overlay));
+        } else {
+            self.connect_menu.set_icon_name(icon);
+        }
         self.connect_menu.set_tooltip_text(Some(&label));
         self.connect_menu.update_property(&[gtk::accessible::Property::Label(&label)]);
     }
 
     fn bind_connect_integrations(&self, shell: &Rc<Shell>) {
+        use localization::tr;
+        use std::cell::Cell;
         let refresh_lastfm = |shell: &Shell, row: &adw::ActionRow| {
             let account = shell.products.scrobbling.preferences().lastfm;
-            let (message, class) = if account.connected && account.enabled {
-                (format!("{} · Scrobbling ativado", account.username), "connected")
+            let suspended = shell.settings.persistence.changes().borrow().ui.no_third_parties();
+            let (message, class) = if suspended {
+                (tr("External activity suspended"), "disabled")
+            } else if account.connected && (account.enabled || account.now_playing_enabled) {
+                (format!("{} · {}", account.username, tr("Connected")), "connected")
             } else if account.connected {
-                (format!("{} · Scrobbling desativado", account.username), "disabled")
+                (format!("{} · {}", account.username, tr("Connected — activity disabled")), "disabled")
             } else if account.saved {
-                ("Reconecte sua conta Last.fm".to_string(), "needs-attention")
+                (tr("Reconnect"), "needs-attention")
             } else {
-                ("Conta não conectada".to_string(), "disconnected")
+                (tr("Not connected"), "disconnected")
             };
             row.set_subtitle(&gtk::glib::markup_escape_text(&message));
             for state in ["connected", "disabled", "needs-attention", "disconnected"] {
@@ -402,47 +448,155 @@ impl Topbar {
         let owner = shell.products.scrobbling.clone();
         let (weak, row) = (Rc::downgrade(shell), self.lastfm_row.downgrade());
         crate::widgets::settings::follow_while_mapped(
-            &self.lastfm_row,
-            move || owner.status_changes(),
-            move |_| {
+            &self.lastfm_row, move || owner.status_changes(), move |_| {
                 if let (Some(shell), Some(row)) = (weak.upgrade(), row.upgrade()) {
                     refresh_lastfm(&shell, &row);
                 }
             },
         );
-        // This is the saved Discord preference, not an IPC connection claim.
-        let persistence = shell.settings.persistence.clone();
-        let row = self.discord_row.downgrade();
-        crate::widgets::settings::follow_while_mapped(
-            &self.discord_row,
-            move || persistence.changes(),
-            move |settings| {
-                if let Some(row) = row.upgrade() {
-                    let presence = &settings.ui.rich_presence;
-                    row.set_subtitle(if !presence.enabled {
-                        "Presença desativada"
-                    } else if presence.client_id.is_empty() {
-                        "Application ID não configurado"
-                    } else {
-                        "Presença ativada"
-                    });
-                }
-            },
-        );
-        let weak = Rc::downgrade(shell);
-        let menu = self.connect_menu.downgrade();
-        self.lastfm_row.connect_activated(move |_| {
-            if let Some(menu) = menu.upgrade() { menu.popdown(); }
-            if let Some(shell) = weak.upgrade() {
-                crate::preferences::preferences::present_lastfm_preferences(&shell);
+        let (weak, row) = (Rc::downgrade(shell), self.lastfm_row.downgrade());
+        shell.settings.refresh_while_mapped(&self.lastfm_row, move |_| {
+            if let (Some(shell), Some(row)) = (weak.upgrade(), row.upgrade()) {
+                refresh_lastfm(&shell, &row);
             }
         });
-        let weak = Rc::downgrade(shell);
-        let menu = self.connect_menu.downgrade();
-        self.discord_row.connect_activated(move |_| {
-            if let Some(menu) = menu.upgrade() { menu.popdown(); }
+        let row = self.discord_row.downgrade();
+        shell.settings.refresh_while_mapped(&self.discord_row, move |settings| {
+            if let Some(row) = row.upgrade() {
+                let presence = &settings.rich_presence;
+                row.set_subtitle(&tr(if settings.no_third_parties() {
+                    "External activity suspended"
+                } else if !presence.enabled {
+                    "Presence disabled"
+                } else if presence.client_id.is_empty() {
+                    "Application ID not configured"
+                } else {
+                    "Presence enabled (connection not verified)"
+                }));
+            }
+        });
+
+        let (lastfm, lastfm_list) = integration_popup(&self.integration_menus[0]);
+        let account = adw::ActionRow::builder().title("Last.fm").build();
+        let scrobbling = adw::SwitchRow::builder().title(tr("Scrobbling")).build();
+        let now_playing = adw::SwitchRow::builder().title(tr("Now Playing")).build();
+        let connect = adw::ActionRow::builder().title(tr("Connect account in Settings")).activatable(true).build();
+        let settings_row = adw::ActionRow::builder().title(tr("Settings")).activatable(true).build();
+        for widget in [account.upcast_ref::<gtk::Widget>(), scrobbling.upcast_ref(), now_playing.upcast_ref(), connect.upcast_ref(), settings_row.upcast_ref()] {
+            lastfm_list.append(widget);
+        }
+        let updating = Rc::new(Cell::new(false));
+        let refresh: Rc<dyn Fn()> = {
+            let (weak, scrobbling, now_playing, account, connect) =
+                (Rc::downgrade(shell), scrobbling.downgrade(), now_playing.downgrade(), account.downgrade(), connect.downgrade());
+            let guard = updating.clone();
+            Rc::new(move || {
+                let (Some(shell), Some(scrobbling), Some(now_playing), Some(account), Some(connect)) =
+                    (weak.upgrade(), scrobbling.upgrade(), now_playing.upgrade(), account.upgrade(), connect.upgrade()) else { return; };
+                let state = shell.products.scrobbling.preferences().lastfm;
+                guard.set(true);
+                scrobbling.set_active(state.enabled);
+                now_playing.set_active(state.now_playing_enabled);
+                let suspended = shell.settings.persistence.changes().borrow().ui.no_third_parties();
+                account.set_subtitle(&tr(if suspended { "External activity suspended" }
+                    else if state.connected { "Connected" } else { "Not connected" }));
+                connect.set_sensitive(!suspended);
+                connect.set_title(&tr(if state.connected { "Reconnect account in Settings" } else { "Connect account in Settings" }));
+                guard.set(false);
+            })
+        };
+        for (switch, now) in [(scrobbling, false), (now_playing, true)] {
+            let (weak, guard, refresh) = (Rc::downgrade(shell), updating.clone(), refresh.clone());
+            switch.connect_active_notify(move |row| {
+                if guard.get() { return; }
+                let Some(shell) = weak.upgrade() else { return; };
+                let mut preferences = shell.products.scrobbling.preferences();
+                let field = if now { &mut preferences.lastfm.now_playing_enabled } else { &mut preferences.lastfm.enabled };
+                if *field != row.is_active() {
+                    *field = row.is_active();
+                    if let Err(error) = shell.products.scrobbling.save(preferences) {
+                        shell.control_feedback.show_feedback_toast(error.to_string());
+                    }
+                }
+                refresh();
+            });
+        }
+        let owner = shell.products.scrobbling.clone();
+        let update = refresh.clone();
+        crate::widgets::settings::follow_while_mapped(&lastfm, move || owner.status_changes(), move |_| update());
+        shell.settings.refresh_while_mapped(&lastfm, move |_| refresh());
+        for row in [connect, settings_row] {
+            let (weak, child, main) = (Rc::downgrade(shell), lastfm.downgrade(), self.connect_menu.downgrade());
+            row.connect_activated(move |_| {
+                if let Some(child) = child.upgrade() { child.popdown(); }
+                if let Some(main) = main.upgrade() { main.popdown(); }
+                if let Some(shell) = weak.upgrade() {
+                    crate::preferences::preferences::present_lastfm_preferences(&shell);
+                }
+            });
+        }
+
+        let (discord, discord_list) = integration_popup(&self.integration_menus[1]);
+        let presence = adw::SwitchRow::builder().title(tr("Discord Rich Presence")).build();
+        shell.settings.bind_switch(&presence, "Discord presence setting",
+            |settings| &mut settings.rich_presence.enabled, |_| {});
+        let state = adw::ActionRow::builder().title("Discord").build();
+        let row = state.downgrade();
+        shell.settings.refresh_while_mapped(&discord, move |settings| {
+            if let Some(row) = row.upgrade() {
+                row.set_subtitle(&tr(if settings.no_third_parties() { "External activity suspended" }
+                    else if !settings.rich_presence.enabled { "Presence disabled" }
+                    else if settings.rich_presence.client_id.is_empty() { "Application ID not configured" }
+                    else { "Presence enabled (connection not verified)" }));
+            }
+        });
+        discord_list.append(&state);
+        discord_list.append(&presence);
+        let settings_row = adw::ActionRow::builder().title(tr("Settings")).activatable(true).build();
+        discord_list.append(&settings_row);
+        let (weak, child, main) = (Rc::downgrade(shell), discord.downgrade(), self.connect_menu.downgrade());
+        settings_row.connect_activated(move |_| {
+            if let Some(child) = child.upgrade() { child.popdown(); }
+            if let Some(main) = main.upgrade() { main.popdown(); }
             if let Some(shell) = weak.upgrade() {
                 crate::preferences::preferences::present_discord_preferences(&shell);
+            }
+        });
+
+        for (row, offline) in [(&self.private_row, false), (&self.offline_row, true)] {
+            let guard = Rc::new(Cell::new(false));
+            let (shown, updating) = (row.downgrade(), guard.clone());
+            shell.settings.refresh_while_mapped(row, move |settings| {
+                if let Some(row) = shown.upgrade() {
+                    updating.set(true);
+                    row.set_active(if offline { settings.application.offline } else { settings.application.private_mode });
+                    updating.set(false);
+                }
+            });
+            let weak = Rc::downgrade(shell);
+            row.connect_active_notify(move |row| {
+                if guard.get() { return; }
+                let Some(shell) = weak.upgrade() else { return; };
+                let on = row.is_active();
+                if offline {
+                    if let Err(error) = shell.products.source.set_offline_shown(on) {
+                        shell.control_feedback.show_feedback_toast(error.to_string());
+                    }
+                } else {
+                    shell.set_private_mode(on);
+                }
+                let current = shell.settings.persistence.changes().borrow().ui.application.clone();
+                guard.set(true);
+                row.set_active(if offline { current.offline } else { current.private_mode });
+                guard.set(false);
+            });
+        }
+        let weak = Rc::downgrade(shell);
+        shell.settings.refresh_while_mapped(&self.connect_menu, move |settings| {
+            if let Some(shell) = weak.upgrade() {
+                let topbar = &shell.chrome.topbar;
+                let policy = (settings.application.private_mode, settings.application.offline);
+                if topbar.connect_policy.replace(policy) != policy { topbar.refresh_connect_indicator(); }
             }
         });
     }
@@ -655,4 +809,19 @@ impl Topbar {
             }
         });
     }
+}
+
+
+/// Reuse the native popover and theme of the other connection panels. Nested
+/// position is selected by the shared anchor helper and GTK flips at edges.
+fn integration_popup(button: &gtk::MenuButton) -> (gtk::Popover, gtk::ListBox) {
+    let popover = gtk::Popover::new();
+    popover.add_css_class("freequency-connect-child");
+    popover.connect_show(crate::widgets::interactions::align_topbar_popup);
+    popover.set_autohide(true);
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None)
+        .css_classes(["boxed-list"]).width_request(238).build();
+    popover.set_child(Some(&list));
+    button.set_popover(Some(&popover));
+    (popover, list)
 }

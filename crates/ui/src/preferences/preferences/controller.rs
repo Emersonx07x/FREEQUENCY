@@ -149,6 +149,7 @@ pub fn bind_popover(shell: &Rc<Shell>, button: &gtk::MenuButton) {
         let resource = "shell/controller.ui";
         let builder = crate::ui_resource::builder(resource);
         let popover: gtk::Popover = crate::ui_resource::object(&builder, resource, "popover");
+        popover.add_css_class("freequency-connect-child");
         popover.connect_show(crate::widgets::interactions::align_topbar_popup);
         let open_settings: gtk::Button =
             crate::ui_resource::object(&builder, resource, "open_settings");

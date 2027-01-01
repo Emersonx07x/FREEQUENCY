@@ -573,6 +573,7 @@ fn popover(shell: &Rc<Shell>, shared: &Rc<RefCell<String>>) -> (gtk::Popover, Sh
             run(&shell, Action::Start { on }, None);
         }
     });
+    popover.add_css_class("freequency-connect-child");
     popover.connect_show(crate::widgets::interactions::align_topbar_popup);
     // The picker beside the name shows the name as it is typed.
     let (weak, typed) = (Rc::downgrade(shell), name.downgrade());

@@ -9437,3 +9437,39 @@ msgstr "Não foi possível exportar a descoberta"
 
 msgid "Unsynchronized radio lyrics"
 msgstr "Letras de rádio não sincronizadas"
+
+msgid "Private mode stops new listening history and external activity or metadata lookups."
+msgstr "O modo privado suspende o registro de novas audições, a atividade externa e as buscas de metadados."
+
+msgid "Offline keeps local history and suspends external activity; offline listens are not sent later."
+msgstr "O modo offline mantém o histórico local e suspende a atividade externa; audições offline não são enviadas depois."
+
+msgid "Connect — Private and offline"
+msgstr "Conectar — Privado e offline"
+
+msgid "Connect — Private mode"
+msgstr "Conectar — Modo privado"
+
+msgid "Connect — Offline"
+msgstr "Conectar — Offline"
+
+msgid "External activity suspended"
+msgstr "Atividade externa suspensa"
+
+msgid "Connected — activity disabled"
+msgstr "Conectado — atividade desativada"
+
+msgid "Presence disabled"
+msgstr "Presença desativada"
+
+msgid "Application ID not configured"
+msgstr "Application ID não configurado"
+
+msgid "Presence enabled (connection not verified)"
+msgstr "Presença ativada (conexão não verificada)"
+
+msgid "Connect account in Settings"
+msgstr "Conectar conta em Configurações"
+
+msgid "Reconnect account in Settings"
+msgstr "Reconectar conta em Configurações"

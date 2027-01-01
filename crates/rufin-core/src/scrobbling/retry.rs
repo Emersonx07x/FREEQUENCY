@@ -320,10 +320,11 @@ impl DeliveryState {
         settings
     }
 
-    /// What a new listen is owed to, or None in private mode, where it is owed to nobody.
+    /// A deliberate offline or private listen owes no new external delivery.
+    /// Existing previously owed deliveries remain queued for normal mode.
     fn owing(&self) -> Option<Settings> {
         let stored = self.settings.load();
-        (!stored.ui.private()).then(|| self.current(&stored))
+        (!stored.ui.no_third_parties()).then(|| self.current(&stored))
     }
 
     /// What sends now, or None in private mode and while offline, where owed listens wait.
@@ -490,6 +491,13 @@ impl Scrobbler {
     pub fn wake(&self) {
         if let Some(worker) = &*self.worker.lock() {
             worker.wake();
+        }
+    }
+
+    /// Drop unsent transient activity on entering either restrictive mode.
+    pub(crate) fn suspend_now_playing(&self) {
+        if let Some(worker) = &*self.worker.lock() {
+            worker.now_playing(None);
         }
     }
 
@@ -1113,6 +1121,27 @@ mod tests {
         drop(changes.borrow_and_update());
         state.notify_status();
         assert!(changes.has_changed().unwrap());
+    }
+
+    #[test]
+    fn freequency_scrobbling_status_policy_never_owes_offline_or_private_listens() {
+        let state = DeliveryState {
+            settings: SettingsFile::memory(),
+            accounts: Mutex::new(Accounts { credentials: Settings::default(), read_from: None }),
+            held: Mutex::default(),
+            status_changes: tokio::sync::watch::channel(()).0,
+            added: Mutex::default(),
+        };
+        for (private, offline) in [(false, false), (false, true), (true, false), (true, true), (false, false)] {
+            state.settings.update(|stored| {
+                stored.ui.setup_pending = false;
+                stored.ui.application.private_mode = private;
+                stored.ui.application.offline = offline;
+                Ok(())
+            }).unwrap();
+            assert_eq!(state.owing().is_some(), !private && !offline);
+            assert_eq!(state.sending().is_some(), !private && !offline);
+        }
     }
 
     #[test]

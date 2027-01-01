@@ -90,6 +90,9 @@ impl ScrobblingOwner {
                 if owner.scrobbler.stale(current) {
                     owner.reload_credentials();
                 }
+                if !previous.ui.no_third_parties() && current.ui.no_third_parties() {
+                    owner.scrobbler.suspend_now_playing();
+                }
                 if previous.ui.no_third_parties() != current.ui.no_third_parties()
                     || previous.scrobbling != current.scrobbling
                 {
