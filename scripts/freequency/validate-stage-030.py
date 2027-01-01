@@ -340,7 +340,9 @@ assert "settings.appearance.freequency_artist_motion && !settings.application.de
 assert photo.index("appearance.freequency_artist_motion_images.get(identity)") < photo.index("appearance.freequency_artist_images.get(identity)")
 assert "preferred.extend(original_candidates)" in photo
 assert "file.take(IMAGE_LIMIT + 1)" in photo
-assert "tokio::task::spawn_blocking(move || prepare_motion(path))" in photo
+assert "tokio::task::spawn_blocking(move || prepare_gallery_drop(path, kind))" in photo
+assert "return prepare_motion(path).map(PreparedGalleryDrop::Motion)" in photo
+assert "rufin_core::artwork::decode_rgba(&bytes, 128)" in photo
 assert "if valid_motion(&path)" in photo
 assert "Animation::new(bytes.into(), 128)" in photo
 assert artist.count("super::artist_photo::motion_binding(") == 2

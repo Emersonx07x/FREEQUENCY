@@ -9365,3 +9365,21 @@ msgstr "Raiz"
 
 msgid "New subfolder"
 msgstr "Nova subpasta"
+
+msgid "Remove artist image"
+msgstr "Remover imagem do artista"
+
+msgid "Replace artist animation?"
+msgstr "Substituir animação do artista?"
+
+msgid "The previous animation remains available in the artist gallery."
+msgstr "A animação anterior permanece disponível na galeria do artista."
+
+msgid "Replace"
+msgstr "Substituir"
+
+msgid "Artist media files"
+msgstr "Arquivos de mídia do artista"
+
+msgid "Remove artist animation or video"
+msgstr "Remover animação ou vídeo do artista"

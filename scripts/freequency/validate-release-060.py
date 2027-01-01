@@ -3339,3 +3339,16 @@ entries = read("crates/ui/src/library/playlist_entries.rs")
 assert "wrapper.append(&stack);\n        wrapper.append(&toolbar_widget);" in entries
 assert "context == \"smart-playlist-detail\"" in read("crates/ui/src/library/routes.rs")
 print("PASS: REG-060-26 migration, hierarchy projection, explicit folder moves, occurrence-safe membership, bottom toolbar (native validation pending).")
+
+
+# CP05-A: imports and mutually exclusive right-panel artist presentations.
+assert "tokio::task::spawn_blocking(move || prepare_gallery_drop(path, kind))" in photo
+assert "classify_motion(&bytes)?" in photo
+assert "rufin_core::artwork::decode_rgba(&bytes, 128)" in photo
+assert "gtk::gdk::Texture::from_file" not in photo
+assert "confirm.choose_future(Some(&window)).await" in photo
+assert "toolbar.add_bottom_bar(&footer)" in photo
+assert "freequency_artist_media_import_real_lossless_webp_and_rejects_corrupt_data" in photo
+assert "freequency_artist_media_lyrics_modes_never_duplicate_the_portrait" in right_panel
+assert "!above && background" in right_panel
+print("PASS: CP05-A shared bounded media classifier, confirmation, fixed framing footer and separate/integrated artwork policy (native validation pending).")

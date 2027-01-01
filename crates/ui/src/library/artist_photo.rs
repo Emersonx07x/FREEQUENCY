@@ -247,63 +247,45 @@ fn local_candidate(path: &str, source: &str) -> Option<ArtworkCandidate> {
 }
 
 pub(crate) fn choose(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
-    let builder = crate::ui_resource::builder("preferences/dialogs/image_chooser.ui");
-    crate::objects!(builder, "preferences/dialogs/image_chooser.ui", { image_chooser: gtk::FileDialog });
-    image_chooser.set_title(&localization::tr("Select artist image"));
-    let weak = Rc::downgrade(shell);
-    let window = shell.chrome.window.clone();
-    let identity = key(uri, album_artist);
-    gtk::glib::spawn_future_local(async move {
-        let Ok(file) = image_chooser.open_future(Some(&window)).await else { return };
-        let Some(shell) = weak.upgrade() else { return };
-        let Some(path) = file.path() else {
-            shell.control_feedback.show_feedback_toast(
-                localization::tr("Choose a local image file."),
-            );
-            return;
-        };
-        if std::fs::metadata(&path).map_or(true, |m| !m.is_file() || m.len() > IMAGE_LIMIT)
-            || gtk::gdk::Texture::from_file(&file).is_err()
-        {
-            shell.control_feedback.show_feedback_toast(
-                localization::tr("Invalid image or image larger than 32 MB."),
-            );
-            return;
-        }
-        // Keep the existing reference-based preference format, including
-        // images chosen by earlier releases. A missing file uses automatic art.
-        let path = path.to_string_lossy().into_owned();
-        let _ = shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
-            let remembered = settings.appearance.remember_artist_gallery(&identity);
-            let selected = settings.appearance.freequency_artist_images
-                .insert(identity.clone(), path.clone()).as_ref() != Some(&path);
-            let stored = settings.appearance.remember_artist_gallery(&identity);
-            remembered || selected || stored
-        });
-        shell.player_ui.reload_freequency_artist();
-        shell.refresh_mounted_catalog();
-    });
+    choose_principal(shell, uri, album_artist, &localization::tr("Select artist image"));
+}
+
+/// Read at most the existing import limit, including when a file grows after stat.
+fn read_image_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).ok()?;
+    if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= IMAGE_LIMIT) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(IMAGE_LIMIT + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= IMAGE_LIMIT).then_some(bytes)
 }
 
 /// Validate actual GIF/WebP animation data rather than trusting the suffix.
-fn valid_motion(path: &std::path::Path) -> bool {
-    use std::io::Read;
-    let Ok(file) = std::fs::File::open(path) else { return false };
-    if !file.metadata().is_ok_and(|m| m.is_file() && m.len() <= IMAGE_LIMIT) {
-        return false;
-    }
-    let mut bytes = Vec::new();
-    if file.take(IMAGE_LIMIT + 1).read_to_end(&mut bytes).is_err()
-        || bytes.len() as u64 > IMAGE_LIMIT
-        || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
-            || (bytes.starts_with(b"RIFF") && bytes.get(8..12).is_some_and(|signature| signature == b"WEBP")))
+fn valid_motion(path: &Path) -> bool {
+    read_image_bytes(path).is_some_and(|bytes| valid_motion_bytes(&bytes))
+}
+
+fn valid_motion_bytes(bytes: &[u8]) -> bool {
+    classify_motion(bytes).is_ok_and(|animated| animated)
+}
+
+fn classify_motion(bytes: &[u8]) -> Result<bool, MotionImportError> {
+    if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
+        || (bytes.starts_with(b"RIFF") && bytes.get(8..12).is_some_and(|signature| signature == b"WEBP")))
     {
-        return false;
+        return Ok(false);
     }
-    let Ok(Some(mut animation)) = rufin_core::artwork::Animation::new(bytes.into(), 128)
-        else { return false };
-    matches!(animation.next_frame(), Ok(Some(_)))
+    let Some(mut animation) = rufin_core::artwork::Animation::new(bytes.into(), 128)
+        .map_err(|_| MotionImportError::InvalidImage)? else { return Ok(false); };
+    if matches!(animation.next_frame(), Ok(Some(_)))
         && matches!(animation.next_frame(), Ok(Some(_)))
+    {
+        Ok(true)
+    } else {
+        Err(MotionImportError::InvalidImage)
+    }
 }
 
 struct PendingMotion {
@@ -401,11 +383,15 @@ fn prepare_gallery_drop(path: PathBuf, kind: GalleryDropKind) -> Result<Prepared
     if kind == GalleryDropKind::Video {
         return prepare_motion(path).map(PreparedGalleryDrop::Motion);
     }
-    if !std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= IMAGE_LIMIT) {
-        return Err(MotionImportError::InvalidImage);
-    }
-    if kind == GalleryDropKind::MaybeAnimated && valid_motion(&path) {
+    let bytes = read_image_bytes(&path).ok_or(MotionImportError::InvalidImage)?;
+    if classify_motion(&bytes)? {
         return Ok(PreparedGalleryDrop::Motion(PreparedMotion::Original(path)));
+    }
+    // The artwork service, not the platform GTK texture loader, defines
+    // which still images the player can actually display (including WebP).
+    // Do not rewrite or recompress the original file.
+    if rufin_core::artwork::decode_rgba(&bytes, 128).is_err() {
+        return Err(MotionImportError::InvalidImage);
     }
     Ok(PreparedGalleryDrop::Still(path))
 }
@@ -454,10 +440,6 @@ fn install_gallery_drop(
             if !active || !dialog.upgrade().is_some_and(|dialog| dialog.is_mapped()) { return; }
             let (media, derived) = match result {
                 Ok(PreparedGalleryDrop::Still(path)) => {
-                    if gtk::gdk::Texture::from_file(&gtk::gio::File::for_path(&path)).is_err() {
-                        shell.control_feedback.show_feedback_toast(localization::tr("Invalid image or image larger than 32 MB."));
-                        return;
-                    }
                     (ArtistMediaOverride::Still(path.to_string_lossy().into_owned()), None)
                 }
                 Ok(PreparedGalleryDrop::Motion(PreparedMotion::Original(path))) =>
@@ -494,15 +476,22 @@ fn install_gallery_drop(
 }
 
 pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
+    choose_principal(shell, uri, album_artist, &localization::tr("Select artist animation or video"));
+}
+
+/// Both entry points use the same classifier and bounded worker. The chosen
+/// file determines the destination; stills never overwrite motion or vice versa.
+fn choose_principal(shell: &Rc<Shell>, uri: &str, album_artist: bool, title: &str) {
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("GIF / WebP / MP4 / WebM"));
-    for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP", "*.mp4", "*.MP4", "*.webm", "*.WEBM"] {
+    filter.set_name(Some(&localization::tr("Artist media files")));
+    filter.add_mime_type("image/*");
+    for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP", "*.jxl", "*.JXL", "*.mp4", "*.MP4", "*.webm", "*.WEBM"] {
         filter.add_pattern(pattern);
     }
     let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
     let dialog = gtk::FileDialog::builder()
-        .title(localization::tr("Select artist animation or video"))
+        .title(title)
         .build();
     dialog.set_filters(Some(&filters));
     dialog.set_default_filter(Some(&filter));
@@ -511,68 +500,102 @@ pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let identity = key(uri, album_artist);
     gtk::glib::spawn_future_local(async move {
         let Ok(file) = dialog.open_future(Some(&window)).await else { return };
-        let Some(path) = file.path() else { return };
         let Some(shell) = weak.upgrade() else { return };
+        let Some(path) = file.path() else {
+            shell.control_feedback.show_feedback_toast(localization::tr("Choose a local image file."));
+            return;
+        };
         let started = PENDING_MOTION.with(|pending| {
             let mut pending = pending.borrow_mut();
-            if pending.is_some() {
-                false
-            } else {
-                *pending = Some(PendingMotion { identity: identity.clone(), cancelled: false });
-                true
-            }
+            if pending.is_some() { return false; }
+            *pending = Some(PendingMotion { identity: identity.clone(), cancelled: false });
+            true
         });
         if !started {
             shell.control_feedback.show_feedback_toast(
-                localization::tr("Another artist animation is being prepared."),
-            );
+                localization::tr("Another artist animation is being prepared."));
             return;
         }
-        if is_video(&path) {
-            shell.control_feedback.show_feedback_toast(
-                localization::tr("Preparing artist video…"),
-            );
+        let kind = gallery_drop_kind(&path).unwrap_or(GalleryDropKind::Still);
+        if kind == GalleryDropKind::Video {
+            shell.control_feedback.show_feedback_toast(localization::tr("Preparing artist video…"));
         }
         let task = shell.products.runtime.spawn(async move {
-            tokio::task::spawn_blocking(move || prepare_motion(path)).await
+            tokio::task::spawn_blocking(move || prepare_gallery_drop(path, kind)).await
                 .unwrap_or(Err(MotionImportError::Save))
         });
         drop(shell);
         let result = task.await.unwrap_or(Err(MotionImportError::Save));
-        let valid_request = PENDING_MOTION.with(|pending| {
-            pending.borrow_mut().take().is_some_and(|request| !request.cancelled)
-        });
-        let Some(shell) = weak.upgrade() else { return };
-        if !valid_request {
+        let Some(shell) = weak.upgrade() else {
+            PENDING_MOTION.with(|pending| pending.borrow_mut().take());
             return;
-        }
-        let (path, imported) = match result {
-            Ok(PreparedMotion::Original(path)) => (path, false),
-            Ok(PreparedMotion::Imported(file)) => match file.keep() {
-                Ok((_, path)) => (path, true),
+        };
+        let valid_request = PENDING_MOTION.with(|pending| {
+            pending.borrow().as_ref().is_some_and(|request| !request.cancelled)
+        });
+        // Ask before replacing an existing principal animation. The derived
+        // tempfile is not retained until the user confirms.
+        let replace_motion = valid_request && match &result {
+            Ok(PreparedGalleryDrop::Motion(motion)) => {
+                let settings = shell.settings.current.borrow();
+                settings.appearance.freequency_artist_motion_images.get(&identity)
+                    .is_some_and(|previous| match motion {
+                        PreparedMotion::Original(path) => Path::new(previous) != path.as_path(),
+                        PreparedMotion::Imported(_) => true,
+                    })
+            }
+            _ => false,
+        };
+        let confirmed = if replace_motion {
+            let confirm = adw::AlertDialog::builder()
+                .heading(localization::tr("Replace artist animation?"))
+                .body(localization::tr("The previous animation remains available in the artist gallery."))
+                .build();
+            confirm.add_response("cancel", &localization::tr("Cancel"));
+            confirm.add_response("replace", &localization::tr("Replace"));
+            confirm.set_close_response("cancel");
+            confirm.choose_future(Some(&window)).await == "replace"
+        } else { true };
+        let active = PENDING_MOTION.with(|pending| pending.borrow_mut().take()
+            .is_some_and(|request| !request.cancelled));
+        if !active || !confirmed { return; }
+        let (path, motion, imported) = match result {
+            Ok(PreparedGalleryDrop::Still(path)) => (path, false, false),
+            Ok(PreparedGalleryDrop::Motion(PreparedMotion::Original(path))) => (path, true, false),
+            Ok(PreparedGalleryDrop::Motion(PreparedMotion::Imported(file))) => match file.keep() {
+                Ok((_, path)) => (path, true, true),
                 Err(_) => {
                     shell.control_feedback.show_feedback_toast(MotionImportError::Save.message());
                     return;
                 }
             },
+            Err(MotionImportError::InvalidImage) => {
+                shell.control_feedback.show_feedback_toast(localization::tr("Invalid image or image larger than 32 MB."));
+                return;
+            }
             Err(error) => {
                 shell.control_feedback.show_feedback_toast(error.message());
                 return;
             }
         };
         let path_text = path.to_string_lossy().into_owned();
-        let changed = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
+        let changed = shell.settings.update_app_settings("FREEQUENCY artist media", |settings| {
             let remembered = settings.appearance.remember_artist_gallery(&identity);
-            let selected = settings.appearance.freequency_artist_motion_images
-                .insert(identity.clone(), path_text.clone()).as_ref() != Some(&path_text);
+            let map = if motion { &mut settings.appearance.freequency_artist_motion_images }
+                else { &mut settings.appearance.freequency_artist_images };
+            let selected = map.insert(identity.clone(), path_text.clone()).as_ref() != Some(&path_text);
             let stored = settings.appearance.remember_artist_gallery(&identity);
             remembered || selected || stored
         });
-        if changed.is_none() && imported {
-            // A newly generated path cannot already be the selected path.
-            // If saving failed, remove only the unreferenced derived file.
-            let _ = std::fs::remove_file(&path);
-            shell.control_feedback.show_feedback_toast(MotionImportError::Save.message());
+        let selected = {
+            let settings = shell.settings.current.borrow();
+            let map = if motion { &settings.appearance.freequency_artist_motion_images }
+                else { &settings.appearance.freequency_artist_images };
+            map.get(&identity) == Some(&path_text)
+        };
+        if changed.is_none() && !selected {
+            if imported { let _ = std::fs::remove_file(&path); }
+            shell.control_feedback.show_feedback_toast(localization::tr("Could not save artist image"));
             return;
         }
         if imported {
@@ -585,13 +608,7 @@ pub(crate) fn choose_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
 
 pub(crate) fn reset_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let identity = key(uri, album_artist);
-    PENDING_MOTION.with(|pending| {
-        if let Some(request) = pending.borrow_mut().as_mut()
-            && request.identity == identity
-        {
-            request.cancelled = true;
-        }
-    });
+    cancel_pending_import(&identity);
     let _ = shell.settings.update_app_settings("FREEQUENCY artist motion", |settings| {
         let remembered = settings.appearance.remember_artist_gallery(&identity);
         let removed = settings.appearance.freequency_artist_motion_images.remove(&identity).is_some();
@@ -601,8 +618,19 @@ pub(crate) fn reset_motion(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     shell.refresh_mounted_catalog();
 }
 
+fn cancel_pending_import(identity: &str) {
+    PENDING_MOTION.with(|pending| {
+        if let Some(request) = pending.borrow_mut().as_mut()
+            && request.identity == identity
+        {
+            request.cancelled = true;
+        }
+    });
+}
+
 pub(crate) fn reset(shell: &Rc<Shell>, uri: &str, album_artist: bool) {
     let identity = key(uri, album_artist);
+    cancel_pending_import(&identity);
     let _ = shell.settings.update_app_settings("FREEQUENCY artist photo", |settings| {
         let remembered = settings.appearance.remember_artist_gallery(&identity);
         let removed = settings.appearance.freequency_artist_images.remove(&identity).is_some();
@@ -968,7 +996,13 @@ fn open_framing(shell: &Rc<Shell>, uri: &str, album_artist: bool, artist: &str) 
     let apply = gtk::Button::with_label(&tr("Apply"));
     apply.add_css_class("suggested-action");
     apply.set_halign(gtk::Align::End);
-    content.append(&apply);
+    let footer = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    footer.set_halign(gtk::Align::End);
+    footer.set_margin_top(8);
+    footer.set_margin_bottom(8);
+    footer.set_margin_end(12);
+    footer.append(&apply);
+    toolbar.add_bottom_bar(&footer);
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Never)
         .child(&content).build();
     toolbar.set_content(Some(&scroll));
@@ -1128,9 +1162,9 @@ pub(crate) fn media_dock_content(
         ("rufin-image-x-generic-symbolic", "Select artist image", true),
         ("rufin-video-x-generic-symbolic", "Select artist animation or video", true),
         ("rufin-search-symbolic", "Search images on the web", true),
-        ("rufin-view-refresh-symbolic", "Use automatic artist image", true),
+        ("rufin-view-refresh-symbolic", "Remove artist image", has_custom(shell, uri, album_artist)),
         ("rufin-preferences-system-symbolic", "Artist media manager", true),
-        ("rufin-edit-clear-symbolic", "Remove animated artist image", has_motion(shell, uri, album_artist)),
+        ("rufin-edit-clear-symbolic", "Remove artist animation or video", has_motion(shell, uri, album_artist)),
         ("rufin-zoom-fit-best-symbolic", "Artist framing", true),
     ];
     for (index, (icon, title, visible)) in actions.into_iter().enumerate() {
@@ -1150,13 +1184,7 @@ pub(crate) fn media_dock_content(
                 0 => choose(&shell, &uri, album_artist),
                 1 => choose_motion(&shell, &uri, album_artist),
                 2 => super::artist_web::open(&shell, &uri, album_artist, &artist),
-                3 => {
-                    reset(&shell, &uri, album_artist);
-                    // Reuse the configured artwork policy; no independent lookup.
-                    if let Err(error) = shell.products.artwork.retry_external() {
-                        shell.control_feedback.show_feedback_toast(error.to_string());
-                    }
-                }
+                3 => reset(&shell, &uri, album_artist),
                 4 => open_media_manager(&shell, &uri, album_artist, &artist),
                 5 => reset_motion(&shell, &uri, album_artist),
                 6 => open_framing(&shell, &uri, album_artist, &artist),
@@ -1177,6 +1205,27 @@ mod tests {
     }
 
     #[test]
+    fn freequency_artist_media_import_real_lossless_webp_and_rejects_corrupt_data() {
+        use super::*;
+        let directory = tempfile::tempdir().unwrap();
+        let still = directory.path().join("still.webp");
+        let renamed = directory.path().join("still.png");
+        let corrupt = directory.path().join("fake.webp");
+        // A 1024×1024 lossless WebP, including the original regression size.
+        let bytes = hex_bytes("5249464650000000574542505650384c430000002fffc3ff0007d08d4675acff018140b2bff90445f43fe33ffff9cf7ffef39ffffce73ffff9cf7ffef39ffffce73ffff9cf7ffef39ffffce73ffff9cf7ffef39ffffcdf00");
+        std::fs::write(&still, &bytes).unwrap();
+        std::fs::write(&renamed, &bytes).unwrap();
+        std::fs::write(&corrupt, b"RIFFinvalid WEBP").unwrap();
+        assert!(matches!(prepare_gallery_drop(still.clone(), GalleryDropKind::MaybeAnimated),
+            Ok(PreparedGalleryDrop::Still(path)) if path == still));
+        assert!(matches!(prepare_gallery_drop(renamed.clone(), GalleryDropKind::Still),
+            Ok(PreparedGalleryDrop::Still(path)) if path == renamed));
+        assert!(matches!(prepare_gallery_drop(corrupt, GalleryDropKind::MaybeAnimated),
+            Err(MotionImportError::InvalidImage)));
+        assert_eq!(std::fs::read(still).unwrap(), bytes);
+    }
+
+    #[test]
     fn recognizes_real_animated_gif_and_webp_and_rejects_invalid_input() {
         let directory = tempfile::tempdir().unwrap();
         let gif = directory.path().join("test.gif");
@@ -1187,6 +1236,8 @@ mod tests {
         std::fs::write(&fake, b"GIF89a invalid").unwrap();
         assert!(super::valid_motion(&gif));
         assert!(super::valid_motion(&webp));
+        assert!(matches!(super::prepare_gallery_drop(webp.clone(), super::GalleryDropKind::Still),
+            Ok(super::PreparedGalleryDrop::Motion(super::PreparedMotion::Original(path))) if path == webp));
         assert!(!super::valid_motion(&fake));
         assert!(!super::valid_motion(&directory.path().join("missing.gif")));
     }

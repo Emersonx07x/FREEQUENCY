@@ -8882,3 +8882,21 @@ msgstr ""
 #: crates/ui/src/menus/playlist_folders.rs
 msgid "New subfolder"
 msgstr ""
+
+msgid "Remove artist image"
+msgstr ""
+
+msgid "Replace artist animation?"
+msgstr ""
+
+msgid "The previous animation remains available in the artist gallery."
+msgstr ""
+
+msgid "Replace"
+msgstr ""
+
+msgid "Artist media files"
+msgstr ""
+
+msgid "Remove artist animation or video"
+msgstr ""

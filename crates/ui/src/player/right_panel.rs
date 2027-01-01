@@ -492,6 +492,16 @@ impl RightPanelWidgets {
     }
 }
 
+/// A separate portrait and the integrated background are mutually exclusive.
+fn artist_lyrics_visibility(
+    show_identity: bool, lyrics_visible: bool, has_image: bool, video: bool,
+    above: bool, background: bool,
+) -> (bool, bool) {
+    let separate = show_identity && lyrics_visible && has_image && !video && above;
+    let integrated = lyrics_visible && has_image && !video && !above && background;
+    (separate, integrated)
+}
+
 /// A photo behind the lyrics; its own size must never change the pane's allocation.
 pub(super) fn artist_lyrics_layer(content: &gtk::Box) -> (gtk::Overlay, gtk::Picture, crate::widgets::artwork::artist_frame::ArtistFrame) {
     let layer = gtk::Overlay::builder().hexpand(true).vexpand(true)
@@ -533,10 +543,13 @@ impl crate::player::PlayerUi {
         } else {
             "Visualizer"
         }));
-        let show_preview = show_identity && has_image && settings.appearance.freequency_artist_above;
+        let (show_preview, background_visible) = artist_lyrics_visibility(
+            show_identity, lyrics_visible, has_image, video,
+            settings.appearance.freequency_artist_above,
+            settings.appearance.freequency_artist_background,
+        );
         panel.artist_banner.set_visible(show_preview);
         panel.artist_preview.set_visible(show_preview);
-        let background_visible = has_image && !video && settings.appearance.freequency_artist_background;
         panel.artist_background.set_visible(background_visible);
         let background_alpha = if panel.artist_background_frame.active() {
             panel.artist_background_frame.opacity()
@@ -1260,6 +1273,18 @@ impl Shell {
 #[cfg(test)]
 mod header_tests {
     use super::*;
+
+    #[test]
+    fn freequency_artist_media_lyrics_modes_never_duplicate_the_portrait() {
+        use super::artist_lyrics_visibility as visible;
+        assert_eq!(visible(true, true, true, false, true, true), (true, false));
+        assert_eq!(visible(true, true, true, false, false, true), (false, true));
+        assert_eq!(visible(true, true, true, false, false, false), (false, false));
+        assert_eq!(visible(true, true, true, false, true, false), (true, false));
+        assert_eq!(visible(true, true, true, true, true, true), (false, false));
+        assert_eq!(visible(false, false, true, false, false, true), (false, false));
+        assert_eq!(visible(true, true, false, false, true, true), (false, false));
+    }
 
     #[test]
     fn freequency_panel_edge_floating_queue_does_not_change_pinning() {
