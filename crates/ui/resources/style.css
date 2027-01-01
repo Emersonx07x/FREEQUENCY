@@ -2994,6 +2994,28 @@ scale.volume-slider.vertical trough fill {
   background: transparent;
 }
 
+/* A live station image can be bright; give radio text a local theme-aware backing.
+   Untimed lines remain neutral and readable rather than pretending to be active. */
+.lyrics-radio .radio-lyrics-info,
+.lyrics-radio .radio-lyrics-notice,
+.lyrics-radio .lyrics-row {
+  background-color: color-mix(in srgb, var(--window-bg-color) 88%, transparent);
+  color: var(--window-fg-color);
+  border-radius: 8px;
+}
+.lyrics-radio .radio-lyrics-info,
+.lyrics-radio .radio-lyrics-notice {
+  padding: 8px;
+}
+.lyrics-radio .radio-lyrics-plain .lyrics-line {
+  color: var(--window-fg-color);
+  opacity: 1;
+  transform: none;
+}
+.lyrics-radio .radio-lyrics-plain .lyrics-line.lyrics-translation {
+  color: color-mix(in srgb, var(--window-fg-color) 88%, var(--window-bg-color));
+}
+
 /* Timed lyric rows are buttons. Do not inherit Adwaita's button hover
    transitions: pointing at a verse is independent from the sung-line fade. */
 button.lyrics-row,

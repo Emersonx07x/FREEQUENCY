@@ -561,6 +561,7 @@ pub(crate) fn format(live: &playback::LiveStream, content_type: Option<&str>) ->
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RadioNowPlaying {
     pub station: String,
+    pub timed: bool,
     pub channel: Option<String>,
     pub title: Option<String>,
     pub artist: Option<String>,
@@ -582,6 +583,7 @@ pub fn now_playing(media: &playback::CurrentMedia) -> Option<RadioNowPlaying> {
     });
     Some(RadioNowPlaying {
         station: live.station.clone(),
+        timed: live.timed,
         channel,
         title: announced.then(|| metadata.title.clone()),
         artist: (announced && !metadata.artist.trim().is_empty()).then(|| metadata.artist.clone()),

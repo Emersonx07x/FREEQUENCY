@@ -271,7 +271,7 @@ assert 'station.key.is_some()' in radio
 assert 'if !policy.allow_cached && !policy.allow_network' in read("crates/rufin-core/src/playback.rs")
 assert 'radio_changed' in read("crates/ui/src/shell/shell/events.rs")
 lyrics = read("crates/ui/src/player/lyrics/view.rs")
-assert 'LyricsPaneContent::Radio(radio)' in lyrics
+assert 'LyricsPaneContent::Radio { info: radio, inline_artwork: inline_radio_artwork }' in lyrics
 assert lyrics.index('let content = if let Some(CurrentLyricsContent::Document') < lyrics.index('} else if let Some(radio) = radio')
 assert 'stations::now_playing' in read("crates/ui/src/player/lyrics/panel.rs")
 for key in ("Favorite station", "Remove station from favorites", "Favorite stations only",

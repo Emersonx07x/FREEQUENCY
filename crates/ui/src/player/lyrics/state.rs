@@ -375,6 +375,10 @@ impl PlayerUi {
     }
 
     pub fn seek_to_lyrics_position(self: &Rc<Self>, position_millis: u64) {
+        if self.selected_playback().as_deref().and_then(|player| player.transport.current.as_ref())
+            .and_then(|current| current.live.as_ref()).is_some_and(|live| !live.timed) {
+            return;
+        }
         let Some(lyrics) = self.selected_lyrics() else {
             return;
         };

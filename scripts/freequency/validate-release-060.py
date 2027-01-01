@@ -250,7 +250,7 @@ hover_style = css.split("\nbutton.lyrics-row,\nbutton.lyrics-row:hover,", 1)[1].
 assert "transition: none;" in hover_style and "background-image: none;" in hover_style
 assert "button.lyrics-row:focus-visible" in hover_style
 assert "\n.lyrics-row:hover {" not in css
-timed_row = lyrics_view.split("let row: gtk::Widget = if let Some(start_millis) = line.start_millis {", 1)[1].split("} else {", 1)[0]
+timed_row = lyrics_view.split("let row: gtk::Widget = if let Some(start_millis) = line.start_millis.filter(|_| !radio_unsynchronized) {", 1)[1].split("} else {", 1)[0]
 assert 'row.set_cursor_from_name(Some("pointer"));' in timed_row
 assert "row.connect_clicked(move |_| seek(start_millis));" in timed_row
 print("PASS: timed lyric hover/press/focus state has no inherited transition; click-to-seek preserved. Windows response check pending.")
@@ -3449,3 +3449,22 @@ for token in ("history_search.connect_search_changed", "settings.freequency_reco
 assert "supplied_track(friendly, title, artist, album)" in recognition
 assert "set_tooltip_text(on_air.title.as_deref())" in radio_ui
 print("PASS: CP07-B discovery persistence, individual deletion, history search, TXT export and adaptive recognition dock (native validation pending).")
+
+# CP07-C: a live stream without song position never presents timed lyrics.
+for token in ("fn untimed_radio_projection", "prepared.timing = Default::default()",
+              "untimed_radio_projection(&mut plain, &mut prepared)",
+              "freequency_untimed_radio_projection_keeps_companions_without_a_clock",
+              "current.context.media.live.as_ref().is_some_and(|live| !live.timed)"):
+    assert token in lyrics_core, token
+assert "timed: live.timed" in read("crates/rufin-core/src/stations.rs")
+for token in ("info.title.is_some() && current_media == media_id",
+              "available && !radio_unsynchronized", "Unsynchronized radio lyrics",
+              "if *inline_artwork", "radio-lyrics-plain", "line.start_millis.filter(|_| !radio_unsynchronized)"):
+    assert token in lyrics_view, token
+for token in ("render_lyrics_pane(&lyrics.right_pane, false)",
+              "render_lyrics_pane(&lyrics.fullscreen_pane, false)",
+              "render_lyrics_pane(&pane, true)"):
+    assert token in lyrics_panel, token
+assert ".lyrics-radio .radio-lyrics-plain .lyrics-line" in lyrics_style
+assert ".is_some_and(|live| !live.timed)" in read("crates/ui/src/player/lyrics/state.rs")
+print("PASS: CP07-C radio artwork ownership, theme contrast and non-timed projection across acquisition paths (native validation pending).")

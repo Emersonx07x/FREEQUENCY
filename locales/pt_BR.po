@@ -9434,3 +9434,6 @@ msgstr "Descoberta exportada"
 
 msgid "Could not export discovery"
 msgstr "Não foi possível exportar a descoberta"
+
+msgid "Unsynchronized radio lyrics"
+msgstr "Letras de rádio não sincronizadas"

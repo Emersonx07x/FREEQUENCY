@@ -304,6 +304,7 @@ impl LyricsPane {
         metadata_edit: bool,
         offset: i64,
         radio: Option<rufin_core::stations::RadioNowPlaying>,
+        inline_radio_artwork: bool,
         artwork: &Rc<crate::widgets::artwork::ArtworkState>,
         seek: Rc<dyn Fn(u64)>,
     ) {
@@ -325,8 +326,13 @@ impl LyricsPane {
             CurrentLyrics::Cleared => (None, None, None, None, false),
         };
         // A new playback run of the same queue item keeps the same lyrics and scroll extent.
-        let matches_current =
-            current_media.map(|media| &media.media_uri) == media_id.map(|media| &media.media_uri);
+        let matches_current = if let Some(info) = radio.as_ref() {
+            info.title.is_some() && current_media == media_id
+        } else {
+            current_media.map(|media| &media.media_uri) == media_id.map(|media| &media.media_uri)
+        };
+        if radio.is_some() { self.root.add_css_class("lyrics-radio"); }
+        else { self.root.remove_css_class("lyrics-radio"); }
         let document = match content {
             Some(CurrentLyricsContent::Document { .. }) if matches_current => content,
             _ => None,
@@ -363,7 +369,12 @@ impl LyricsPane {
             }),
             !instrumental,
         );
-        self.set_offset_action(offset, available);
+        let radio_unsynchronized = radio.as_ref().is_some_and(|info| {
+            !info.timed || matches!(document,
+                Some(CurrentLyricsContent::Document { document, .. })
+                if should_highlight_all_lyrics_lines(&document.lines))
+        });
+        self.set_offset_action(offset, available && !radio_unsynchronized);
         if radio.is_none() && current_media.is_some() && media_id.is_some() && !matches_current {
             self.hide_content();
             return;
@@ -379,12 +390,13 @@ impl LyricsPane {
                 alignment: settings.lyrics.preferences.lyrics_alignment,
                 show_furigana: settings.lyrics.preferences.show_furigana,
                 show_romanization: settings.lyrics.preferences.show_romanization,
-                word_by_word_highlighting: settings.lyrics.preferences.karaoke_mode,
+                word_by_word_highlighting: settings.lyrics.preferences.karaoke_mode && !radio_unsynchronized,
+                radio_unsynchronized,
                 prepared: Arc::clone(prepared),
                 credit,
             }
         } else if let Some(radio) = radio {
-            LyricsPaneContent::Radio(radio)
+            LyricsPaneContent::Radio { info: radio, inline_artwork: inline_radio_artwork }
         } else if instrumental {
             LyricsPaneContent::Instrumental
         } else if loading && matches_current {
@@ -538,11 +550,12 @@ pub enum LyricsPaneContent {
         show_furigana: bool,
         show_romanization: bool,
         word_by_word_highlighting: bool,
+        radio_unsynchronized: bool,
         prepared: Arc<PreparedLyrics>,
         /// The line after the lyrics that names who gave them.
         credit: Option<String>,
     },
-    Radio(rufin_core::stations::RadioNowPlaying),
+    Radio { info: rufin_core::stations::RadioNowPlaying, inline_artwork: bool },
     Instrumental,
     Loading,
     Empty(String),
@@ -558,6 +571,7 @@ impl PartialEq for LyricsPaneContent {
                     show_furigana,
                     show_romanization,
                     word_by_word_highlighting,
+                    radio_unsynchronized,
                     prepared,
                     credit,
                 },
@@ -567,6 +581,7 @@ impl PartialEq for LyricsPaneContent {
                     show_furigana: next_furigana,
                     show_romanization: next_romanization,
                     word_by_word_highlighting: next_highlighting,
+                    radio_unsynchronized: next_unsynchronized,
                     prepared: next_prepared,
                     credit: next_credit,
                 },
@@ -576,10 +591,12 @@ impl PartialEq for LyricsPaneContent {
                     && show_furigana == next_furigana
                     && show_romanization == next_romanization
                     && word_by_word_highlighting == next_highlighting
+                    && radio_unsynchronized == next_unsynchronized
                     && Arc::ptr_eq(prepared, next_prepared)
                     && credit == next_credit
             }
-            (Self::Radio(previous), Self::Radio(next)) => previous == next,
+            (Self::Radio { info: previous, inline_artwork }, Self::Radio { info: next, inline_artwork: next_artwork }) =>
+                previous == next && inline_artwork == next_artwork,
             (Self::Instrumental, Self::Instrumental) | (Self::Loading, Self::Loading) => true,
             (Self::Empty(previous), Self::Empty(next)) => previous == next,
             _ => false,
@@ -1074,10 +1091,18 @@ impl LyricsPane {
             show_furigana,
             show_romanization,
             word_by_word_highlighting,
+            radio_unsynchronized,
             prepared,
             credit,
         } = &content
         {
+            if *radio_unsynchronized {
+                let notice = gtk::Label::new(Some(&tr("Unsynchronized radio lyrics")));
+                notice.set_wrap(true);
+                notice.add_css_class("caption");
+                notice.add_css_class("radio-lyrics-notice");
+                self.body.append(&notice);
+            }
             self.append_document_rows(
                 current_lyrics,
                 &prepared.lines,
@@ -1085,6 +1110,7 @@ impl LyricsPane {
                 *show_furigana,
                 *show_romanization,
                 *word_by_word_highlighting,
+                *radio_unsynchronized,
                 seek,
             );
             if let Some(credit) = credit {
@@ -1096,7 +1122,7 @@ impl LyricsPane {
                 label.add_css_class("lyrics-credit");
                 self.body.append(&label);
             }
-        } else if let LyricsPaneContent::Radio(info) = &content {
+        } else if let LyricsPaneContent::Radio { info, inline_artwork } = &content {
             let panel = gtk::Box::new(gtk::Orientation::Vertical, 9);
             panel.set_halign(gtk::Align::Fill);
             panel.set_valign(gtk::Align::Center);
@@ -1105,13 +1131,18 @@ impl LyricsPane {
             panel.set_margin_bottom(16);
             panel.set_margin_start(16);
             panel.set_margin_end(16);
-            let cover = crate::widgets::artwork::ArtworkTile::new(112);
-            cover.area.add_css_class("station-cover");
-            artwork.bind_artwork_tile(&cover,
-                crate::widgets::library_fields::opaque_artwork(info.artwork_binding.as_deref()), 112);
-            let cover_widget = cover.widget();
-            cover_widget.set_halign(gtk::Align::Center);
-            panel.append(&cover_widget);
+            panel.add_css_class("radio-lyrics-info");
+            // The right/fullscreen surfaces already own their artwork layers.
+            // Only an independent lyrics stage needs an inline station image.
+            if *inline_artwork {
+                let cover = crate::widgets::artwork::ArtworkTile::new(112);
+                cover.area.add_css_class("station-cover");
+                artwork.bind_artwork_tile(&cover,
+                    crate::widgets::library_fields::opaque_artwork(info.artwork_binding.as_deref()), 112);
+                let cover_widget = cover.widget();
+                cover_widget.set_halign(gtk::Align::Center);
+                panel.append(&cover_widget);
+            }
 
             let add_label = |text: &str, class: &str| {
                 let label = gtk::Label::new(Some(text));
@@ -1184,6 +1215,7 @@ impl LyricsPane {
         show_furigana: bool,
         show_romanization: bool,
         word_by_word_highlighting: bool,
+        radio_unsynchronized: bool,
         seek: Rc<dyn Fn(u64)>,
     ) {
         for (line_index, line) in document.lines.iter().enumerate() {
@@ -1320,7 +1352,7 @@ impl LyricsPane {
                 content.append(&label);
             }
 
-            let row: gtk::Widget = if let Some(start_millis) = line.start_millis {
+            let row: gtk::Widget = if let Some(start_millis) = line.start_millis.filter(|_| !radio_unsynchronized) {
                 let row = gtk::Button::new();
                 row.add_css_class("flat");
                 row.set_cursor_from_name(Some("pointer"));
@@ -1336,6 +1368,7 @@ impl LyricsPane {
                 row.upcast()
             };
             row.add_css_class("lyrics-row");
+            if radio_unsynchronized { row.add_css_class("radio-lyrics-plain"); }
             self.body.append(&row);
             self.rows.borrow_mut().push(LyricsRow {
                 line_index,

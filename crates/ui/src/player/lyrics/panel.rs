@@ -121,13 +121,13 @@ impl PlayerUi {
             &lyrics.right_pane_dirty,
             self.right_lyrics_surface_visible(),
         ) {
-            self.render_lyrics_pane(&lyrics.right_pane);
+            self.render_lyrics_pane(&lyrics.right_pane, false);
         }
         if take_dirty_lyrics_pane(
             &lyrics.fullscreen_pane_dirty,
             self.fullscreen_lyrics_surface_visible(),
         ) {
-            self.render_lyrics_pane(&lyrics.fullscreen_pane);
+            self.render_lyrics_pane(&lyrics.fullscreen_pane, false);
         }
         let playing = current_playback_media_id(self.selected_playback().as_deref()).is_some();
         for stage in &lyrics.stages {
@@ -136,12 +136,12 @@ impl PlayerUi {
                 stage.dirty.replace(false).then(|| stage.pane.clone())
             });
             if let Some(pane) = pane {
-                self.render_lyrics_pane(&pane);
+                self.render_lyrics_pane(&pane, true);
             }
         }
     }
 
-    fn render_lyrics_pane(self: &Rc<Self>, pane: &LyricsPane) {
+    fn render_lyrics_pane(self: &Rc<Self>, pane: &LyricsPane, inline_radio_artwork: bool) {
         let Some(shell) = self.shell() else {
             return;
         };
@@ -178,6 +178,7 @@ impl PlayerUi {
             metadata_edit,
             offset,
             radio,
+            inline_radio_artwork,
             &shell.artwork,
             Rc::new(move |position| {
                 if let Some(shell) = seek_shell.upgrade() {

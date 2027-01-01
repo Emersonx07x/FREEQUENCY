@@ -80,17 +80,18 @@ fn same_song(a: &CurrentMedia, b: &CurrentMedia) -> bool {
     song.title == other.title && song.artist == other.artist && timed(a) == timed(b)
 }
 
-/// Drops the timing of lyrics, which then show as plain lines.
-fn untimed(bundle: &mut LyricsBundle) {
-    if let ::lyrics::LyricsContent::Documents(documents) = &mut bundle.content {
-        for line in documents
-            .iter_mut()
-            .flat_map(|document| &mut document.lines)
-        {
-            line.start_millis = None;
-            line.end_millis = None;
-            line.cue_lines.clear();
-        }
+/// Drop timing from the presentation only, after companion lines were aligned.
+fn untimed_radio_projection(document: &mut LyricsDocument, prepared: &mut ::lyrics::PreparedLyrics) {
+    for line in &mut document.lines {
+        line.start_millis = None;
+        line.end_millis = None;
+        line.cue_lines.clear();
+    }
+    document.length_millis = None;
+    document.offset_millis = 0;
+    prepared.timing = Default::default();
+    for line in &mut prepared.lines {
+        line.cue_lines.clear();
     }
 }
 
@@ -866,20 +867,10 @@ impl LyricsService {
                 None
             }
         };
-        let Some(mut document) = document else {
+        let Some(document) = document else {
             return false;
         };
-        // Where nothing says where in the song a radio stream is, its lyrics show without
-        // timing.
-        if request
-            .context
-            .media
-            .live
-            .as_ref()
-            .is_some_and(|live| !live.timed)
-        {
-            untimed(&mut document);
-        }
+        // Every acquisition path is normalized at projection time, including manual picks.
         self.resolve_candidate(request, fallback, document).await
     }
 
@@ -1054,7 +1045,7 @@ impl LyricsService {
                             .is_some_and(|current| Arc::ptr_eq(current, &bundle)))
             };
             loop {
-                let (preferences, previous, duration_millis, subtitle, subtitle_language, edit) = {
+                let (preferences, previous, duration_millis, subtitle, subtitle_language, edit, untimed_radio) = {
                     let settings = service.settings();
                     let state = service.state.lock();
                     let Some(current) = state.current.as_ref().filter(|current| matches(current))
@@ -1091,11 +1082,12 @@ impl LyricsService {
                             .edit
                             .as_ref()
                             .map(|edit| (!edit.undo.is_empty(), !edit.redo.is_empty())),
+                        current.context.media.live.as_ref().is_some_and(|live| !live.timed),
                     )
                 };
                 // Lyrics timed to another speed of the song stretch onto this recording, and
                 // a video shows the subtitles picked or else those in the preferred language.
-                let fitted = bundle.fitted_to(duration_millis);
+                let fitted = (!untimed_radio).then(|| bundle.fitted_to(duration_millis)).flatten();
                 let fitted = fitted.as_ref().unwrap_or(&bundle);
                 let chosen = fitted.with_subtitle(subtitle.as_deref(), &subtitle_language);
                 let shown = chosen.as_ref().unwrap_or(fitted);
@@ -1110,8 +1102,9 @@ impl LyricsService {
                     document.label.is_none() && document.role == ::lyrics::LyricsRole::Original
                 });
                 let document = shown.selected_document(&preferences).map(|document| {
-                    previous
+                    previous.as_ref()
                         .filter(|previous| previous.as_ref() == document)
+                        .cloned()
                         .unwrap_or_else(|| Arc::new(document.clone()))
                 });
                 let readings = document
@@ -1126,7 +1119,7 @@ impl LyricsService {
                 let content = if bundle.is_instrumental() {
                     Some(CurrentLyricsContent::Instrumental)
                 } else if let Some(document) = document {
-                    let Some(prepared) = ::lyrics::PreparedLyrics::prepare(
+                    let Some(mut prepared) = ::lyrics::PreparedLyrics::prepare(
                         &document,
                         shown.pronunciation_for(&document),
                         shown.translation_for(&document, &preferences),
@@ -1143,6 +1136,14 @@ impl LyricsService {
                         },
                     ) else {
                         continue;
+                    };
+                    let document = if untimed_radio {
+                        let mut plain = document.as_ref().clone();
+                        untimed_radio_projection(&mut plain, &mut prepared);
+                        previous.filter(|previous| previous.as_ref() == &plain)
+                            .unwrap_or_else(|| Arc::new(plain))
+                    } else {
+                        document
                     };
                     let editing = edit.map(|(can_undo, can_redo)| LyricsEditing {
                         can_undo,
@@ -2849,6 +2850,25 @@ mod tests {
             .is_none()
         );
         assert_eq!(fallback.expect("fallback").origin, LyricsOrigin::Local);
+    }
+
+    #[test]
+    fn freequency_untimed_radio_projection_keeps_companions_without_a_clock() {
+        let source = bundle(LyricsOrigin::Local, true);
+        let original = &source.documents()[0];
+        let mut document = original.clone();
+        let mut prepared = ::lyrics::PreparedLyrics::prepare(
+            &document, None, None, &Default::default(), None, || true
+        ).expect("prepared");
+        prepared.lines[0].translation = Some("Companion".to_owned());
+        untimed_radio_projection(&mut document, &mut prepared);
+        assert_eq!(original.lines[0].start_millis, Some(1_000));
+        assert_eq!(document.lines[0].start_millis, None);
+        assert_eq!(document.lines[0].end_millis, None);
+        assert!(document.lines[0].cue_lines.is_empty());
+        assert!(prepared.lines[0].cue_lines.is_empty());
+        assert_eq!(prepared.lines[0].translation.as_deref(), Some("Companion"));
+        assert_eq!(prepared.timing.next_after(0, true), None);
     }
 
     fn bundle(origin: LyricsOrigin, word_timed: bool) -> LyricsBundle {
