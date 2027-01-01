@@ -11,18 +11,22 @@ export CMAKE_GENERATOR=Ninja
 export RUFIN_PACKAGE="Windows installer"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
 export RUFIN_COMMIT="${commit}-freequency-v0.6.1"
-# List tests once per package, then preserve each existing isolated Cargo test
+# List tests once per package/target/feature mode, then preserve each isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
-declare -a packages=()
+declare -a groups=()
 declare -A filters=()
 run_filter() {
-  local package="$1" filter="$2"
-  if [[ ! -v 'filters[$package]' ]]; then
-    packages+=("$package")
-    filters[$package]=""
+  local package="$1" filter="$2" target="${3:-lib}"
+  local group="$package/$target"
+  if [[ ! -v 'filters[$group]' ]]; then
+    groups+=("$group")
+    filters[$group]=""
   fi
-  filters[$package]+="$filter"$'\n'
+  filters[$group]+="$filter"$'\n'
 }
+# The rating regression is in the explicit integration harness, not --lib.
+# Check this newly corrected target first without changing any test selection.
+run_filter library freequency_smart_rating_membership_ integration
 run_filter rufin-core every_setting_is_a_choice_or_state
 run_filter rufin-core freequency_album_artwork_refresh_
 run_filter rufin-core freequency_connect_shortcuts_
@@ -62,6 +66,8 @@ run_filter rufin-core freequency_equalizer_history_
 run_filter rufin-core freequency_equalizer_peak_window_
 run_filter lyrics freequency_local_lyrics_
 run_filter sources freequency_local_lyrics_
+# Real temporary WAV album and PNG cover, no user library.
+run_filter sources freequency_album_artwork_save_publishes_without_a_rescan
 run_filter rufin-core freequency_local_lyrics_
 run_filter rufin-core freequency_appearance_state_preserves_existing_choices_and_artwork_paths
 run_filter rufin-core category_preferences_round_trip_and_reset_without_album_tags
@@ -126,7 +132,6 @@ run_filter desktop-integration freequency_clean_shutdown_
 run_filter ui native_drag_cover_is_bounded_for_all_aspect_ratios
 run_filter ui freequency_media_drag_
 run_filter ui freequency_suggestion_keyboard_
-run_filter library freequency_smart_rating_membership_
 run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets
 run_filter ui economical_budget_evicts_retained_textures_but_keeps_visible_ones
 run_filter rufin-core freequency_modules_
@@ -155,48 +160,48 @@ run_filter rufin-core freequency_untimed_radio_projection_keeps_companions_witho
 run_filter web restricted_controller_preserves_saved_lan_and_disabled_default
 run_filter rufin-core freequency_room_exit_
 
-for package in "${packages[@]}"; do
+# Independently verify the default, std-only handshake configuration. Keep
+# it separate from the candidate feature even though it is the same crate.
+run_filter windows-updater relaunch_protocol_accepts_only_owned_status_messages lib-default
+
+for group in "${groups[@]}"; do
   started="$SECONDS"
+  package="${group%%/*}"
+  target="${group#*/}"
   features=()
-  if [[ "$package" == windows-updater ]]; then
-    features=(--no-default-features --features windows-update-candidate)
-  fi
-  listing="$(cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list)"
+  target_args=(--lib)
+  case "$target" in
+    lib)
+      if [[ "$package" == windows-updater ]]; then
+        features=(--no-default-features --features windows-update-candidate)
+      fi
+      ;;
+    lib-default)
+      [[ "$package" == windows-updater ]] || exit 4
+      features=(--no-default-features)
+      ;;
+    *)
+      target_args=(--test "$target")
+      ;;
+  esac
+  listing="$(cargo test --locked --release -p "$package" "${target_args[@]}" "${features[@]}" -- --list)"
   printf '%s\n' "$listing"
-  # Reject any stale filter before executing a single test from this package.
+  if [[ "$target" == lib-default ]] && grep -E 'candidate::tests::|freequency_update_release_' <<< "$listing"; then
+    echo 'Unexpected candidate tests in the default handshake build.' >&2
+    exit 5
+  fi
+  # Reject every stale selector against the actual compiled native target.
   while IFS= read -r filter; do
     [[ -n "$filter" ]] || continue
     if ! grep -E ':[[:space:]]+test$' <<< "$listing" | grep -F -- "$filter" > /dev/null; then
-      echo "No test found: $package / $filter" >&2
+      echo "No test found: $group / $filter" >&2
       exit 4
     fi
-  done <<< "${filters[$package]}"
+  done <<< "${filters[$group]}"
   while IFS= read -r filter; do
     [[ -n "$filter" ]] || continue
-    cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"
-  done <<< "${filters[$package]}"
-  printf 'Regression package %s: %ss\n' "$package" "$((SECONDS - started))"
+    cargo test --locked --release -p "$package" "${target_args[@]}" "${features[@]}" "$filter"
+  done <<< "${filters[$group]}"
+  printf 'Regression target %s: %ss\n' "$group" "$((SECONDS - started))"
 done
-# File-edit regression: a real temporary WAV album and PNG cover, no user library.
-album_artwork="freequency_album_artwork_save_publishes_without_a_rescan"
-listing="$(cargo test --locked --release -p sources --lib -- --list)"
-if ! grep -F -- "$album_artwork: test" <<< "$listing" > /dev/null; then
-  echo 'No album artwork publication regression found.' >&2
-  exit 4
-fi
-cargo test --locked --release -p sources --lib "$album_artwork"
-# Independently verify the default, std-only handshake configuration. No
-# candidate feature may be present here, even if it was tested above.
-handshake="relaunch_protocol_accepts_only_owned_status_messages"
-listing="$(cargo test --locked --release -p windows-updater --lib --no-default-features -- --list)"
-printf '%s\n' "$listing"
-if ! grep -E ':[[:space:]]+test$' <<< "$listing" | grep -F -- "$handshake" >/dev/null; then
-  echo 'No default-build restart handshake test found.' >&2
-  exit 4
-fi
-if grep -E 'candidate::tests::|freequency_update_release_' <<< "$listing"; then
-  echo 'Unexpected candidate tests in the default handshake build.' >&2
-  exit 5
-fi
-cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"
 echo 'Focused Rust regression tests passed.'

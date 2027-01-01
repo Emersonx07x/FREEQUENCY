@@ -25,6 +25,10 @@ jobs:
       - name: Validate source files
         shell: pwsh
         run: |
+          python scripts/freequency/validate-regression-catalog.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/freequency/test-regression-catalog.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-source.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/freequency/validate-stage-030.py

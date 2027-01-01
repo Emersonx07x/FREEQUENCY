@@ -311,9 +311,9 @@ assert 'self.enabled.set_label(&tr(if view.enabled { "On" } else { "Off" }))' in
 print("PASS: artist-only camera and compact EQ activation wiring; manual Windows checks pending.")
 test_runner = read("scripts/freequency/test-release-windows.sh")
 assert "declare -A filters=()" in test_runner
-assert 'for package in "${packages[@]}"' in test_runner
-assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" -- --list' in test_runner
-assert 'cargo test --locked --release -p "$package" --lib "${features[@]}" "$filter"' in test_runner
+assert 'for group in "${groups[@]}"' in test_runner
+assert 'cargo test --locked --release -p "$package" "${target_args[@]}" "${features[@]}" -- --list' in test_runner
+assert 'cargo test --locked --release -p "$package" "${target_args[@]}" "${features[@]}" "$filter"' in test_runner
 assert "exit 4" in test_runner
 assert "run_filter rufin-core freequency_visual_resource_policy_preserves_profile_budgets" in test_runner
 print("PASS: grouped package discovery, zero-match gate and isolated test execution; centralized resource policy coverage.")
@@ -1015,7 +1015,9 @@ periodic = core_updates.split("pub fn check_periodically(", 1)[1].split("pub asy
 assert periodic.index("if !FREEQUENCY_UPDATES_ENABLED") < periodic.index("self.scheduler.add(")
 assert "return Arc::new(PeriodicReleaseChecks { running: None });" in periodic
 assert 'features=(--no-default-features --features windows-update-candidate)' in test_runner
-assert 'cargo test --locked --release -p windows-updater --lib --no-default-features "$handshake"' in test_runner
+assert "run_filter windows-updater relaunch_protocol_accepts_only_owned_status_messages lib-default" in test_runner
+assert 'features=(--no-default-features)' in test_runner
+assert "Unexpected candidate tests in the default handshake build." in test_runner
 assert "relaunch_protocol_accepts_only_owned_status_messages" in handshake
 assert "run_filter rufin-core freequency_update_backend_" in test_runner
 assert "run_filter rufin-core freequency_release_scheduler_" in test_runner
@@ -1845,8 +1847,8 @@ assert "shell.artwork.refresh_source_artwork();" in read("crates/ui/src/shell/sh
 assert "freequency_album_artwork_save_publishes_without_a_rescan" in read("crates/sources/tests/local_changes.rs")
 assert "freequency_album_artwork_refresh_keeps_queue_occurrences_and_selection" in read("crates/rufin-core/src/playback/queue.rs")
 assert "run_filter rufin-core freequency_album_artwork_refresh_" in test_runner
-assert 'cargo test --locked --release -p sources --lib "$album_artwork"' in test_runner
-assert 'cargo test --locked --release -p sources --lib -- --list' in test_runner
+assert "run_filter sources freequency_album_artwork_save_publishes_without_a_rescan" in test_runner
+assert "target_args=(--lib)" in test_runner
 assert '--test local_changes' not in test_runner
 assert 'mod local_change_integration_tests' in read("crates/sources/src/lib.rs")
 print("PASS: BUG-050-003 scoped artwork publication, post-write invalidation and live-tile refresh; native file/queue and Windows tests pending.")
@@ -3334,6 +3336,10 @@ catalog_views = read("crates/library/src/catalog/views.rs")
 assert "opened.state_stamp == state_stamp" in catalog_views
 assert "snapshot.stamps()[1]" in catalog_views
 assert "freequency_smart_rating_membership_updates_with_open_order" in read("crates/library/tests/products.rs")
+assert "run_filter library freequency_smart_rating_membership_ integration" in test_runner
+assert 'name = "integration"' in read("crates/library/Cargo.toml")
+assert 'target_args=(--test "$target")' in test_runner
+assert regressions.index("python scripts/freequency/validate-regression-catalog.py") < regressions.index("Set up MSYS2 UCRT64")
 nav = read("crates/ui/src/shell/shell/navigation.rs")
 assert "sidebar-drop-unavailable" in nav and "drag.connect_dnd_finished(move |_| finished())" in nav
 assert "widget.set_sensitive(taking.get" not in nav
