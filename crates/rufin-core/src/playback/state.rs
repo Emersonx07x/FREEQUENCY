@@ -1380,6 +1380,47 @@ impl Player {
         }
     }
 
+    /// Drop room synchronization without a transport command for a playable host. The
+    /// existing run, device, audio settings and queue occurrences stay in place.
+    pub(super) fn finish_room(
+        &mut self,
+        hosting: bool,
+        lacking: Vec<u64>,
+        repeat: QueueRepeatMode,
+        auto_dj: bool,
+        refill_threshold: usize,
+        sample: &ClockSample,
+    ) {
+        if self.following.is_none() {
+            return;
+        }
+        let current_lacks = self.sequence.selected_index()
+            .and_then(|index| self.sequence.id_at(index))
+            .is_some_and(|id| lacking.contains(&id.0));
+        if !hosting || current_lacks {
+            self.set_playing(false, sample);
+        }
+        // Removing the unplayable current entry can resolve the next one; carry the
+        // paused intent into that new run instead of letting removal start playback.
+        if current_lacks {
+            self.queue_transport = Some(TransportStatus::Paused);
+        }
+        // Stop treating a room refill as a local refill. The local preference is restored below.
+        self.auto_dj_enabled = false;
+        self.auto_dj_in_flight = None;
+        self.auto_dj_waiting_for_continuation = false;
+        self.auto_dj_held = None;
+        if !lacking.is_empty() {
+            self.remove_many(&QueueSelection::Occurrences(lacking), sample);
+        }
+        self.following = None;
+        self.sequence.persist_membership(None);
+        self.sequence.persist_state();
+        self.dirty = true;
+        self.set_repeat(repeat);
+        self.set_auto_dj(auto_dj, refill_threshold);
+    }
+
     /// Follows committed Changes, or everything after a lag. Identity moves move queue entries,
     /// whose saved rows their Write moved already. Changed tracks that the queue shows read the
     /// shown rows again; their committed favorites and ratings show in them as they are. After a

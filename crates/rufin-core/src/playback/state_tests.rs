@@ -213,6 +213,98 @@ async fn active_two_track_session() -> (
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_room_exit_preserves_host_transport_and_restores_local_controls() {
+    for playing in [true, false] {
+        let (_directory, _catalog, mut player, _owner, commands, _playback, _inbox) =
+            active_two_track_session().await;
+        let sample = first_sample();
+        let run = player.current_run().unwrap();
+        player.stream_resolved(
+            run,
+            audio_processing::ResolvedStream::new("https://example.test/track.flac"),
+            None,
+        );
+        player.handle_backend(BackendEvent::Started { run }, &sample);
+        if !playing {
+            player.set_playing(false, &sample);
+        }
+        player.handle_command(Command::SetVolume(0.37), &sample).unwrap();
+        player.handle_command(Command::Follow(Some(crate::room::Modes {
+            shuffle: true, ..Default::default()
+        })), &sample).unwrap();
+        player.sequence.set_progress_millis(42_000);
+        let current = player.selected_occurrence();
+        let queue = player.page_entries(0, usize::MAX);
+        let state = player.status();
+        let settings = player.settings().clone();
+        let output = player.playback_output().clone();
+        let volume = player.output_volume();
+        let muted = player.output_muted();
+        commands.lock().clear();
+
+        player.finish_room(true, Vec::new(), QueueRepeatMode::One, false, 3, &sample);
+
+        assert_eq!(player.current_run(), Some(run));
+        assert_eq!(player.status(), state);
+        assert_eq!(player.desired_playing(), playing);
+        assert_eq!(player.position_millis(), 42_000);
+        assert_eq!(player.selected_occurrence(), current);
+        assert_eq!(player.page_entries(0, usize::MAX), queue);
+        assert_eq!(player.settings(), &settings);
+        assert_eq!(player.playback_output(), &output);
+        assert_eq!(player.output_volume(), volume);
+        assert_eq!(player.output_muted(), muted);
+        assert!(player.following.is_none());
+        assert!(!player.view().controls.shuffle_enabled);
+        assert_eq!(player.view().controls.repeat_mode, QueueRepeatMode::One);
+        assert!(player.take_queue_persistence().unwrap().replace);
+        assert!(commands.lock().iter().all(|command|
+            matches!(command, BackendCommand::PrepareNext { .. })));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_room_exit_prunes_only_lacking_occurrences_and_keeps_guests_paused() {
+    for hosting in [true, false] {
+        let (_directory, _catalog, mut player, _owner, _commands, _playback, _inbox) =
+            active_two_track_session().await;
+        let sample = first_sample();
+        player.handle_command(Command::Follow(Some(crate::room::Modes::default())), &sample).unwrap();
+        player.sequence.set_progress_millis(21_000);
+        let current = player.selected_occurrence();
+        let run = player.current_run();
+        let missing = player.sequence.id_at(1).unwrap().0;
+        player.finish_room(hosting, vec![missing], QueueRepeatMode::Off, false, 3, &sample);
+        assert_eq!(player.sequence.total(), 1);
+        assert_eq!(player.selected_occurrence(), current);
+        assert_eq!(player.current_run(), run);
+        assert_eq!(player.desired_playing(), hosting);
+        assert_eq!(player.position_millis(), 21_000);
+        assert!(player.following.is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn freequency_room_exit_does_not_start_stopped_host_or_resume_missing_track() {
+    for stopped in [true, false] {
+        let (_directory, _catalog, mut player, _owner, _commands, _playback, _inbox) =
+            active_two_track_session().await;
+        let sample = first_sample();
+        player.handle_command(Command::Follow(Some(crate::room::Modes::default())), &sample).unwrap();
+        if stopped {
+            player.handle_command(Command::Stop, &sample).unwrap();
+        }
+        let lacking = if stopped { Vec::new() } else {
+            vec![player.sequence.id_at(0).unwrap().0]
+        };
+        player.finish_room(true, lacking, QueueRepeatMode::Off, false, 3, &sample);
+        assert!(!player.desired_playing());
+        assert_eq!(player.sequence.total(), if stopped { 2 } else { 1 });
+        assert!(player.following.is_none());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn loaded_advancement_reuses_positions_without_a_store_read() {
     let (_directory, _catalog, mut session, _owner, _commands, _playback, inbox) =
         active_two_track_session().await;

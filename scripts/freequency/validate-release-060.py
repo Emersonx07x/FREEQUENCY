@@ -3508,3 +3508,30 @@ assert 'add_css_class("freequency-preset-overflow")' in read("crates/ui/src/play
 assert "<title>FREEQUENCY</title>" in read("web/templates/index.html")
 assert "Rufin Connect" in read("web/templates/index.html")
 print("PASS: CP08-B controller policy, confirmed links, existing authentication and shared adaptive menu finish (native validation pending).")
+
+# CP08-C / REG-060-36: host's local transport remains untouched when room control ends.
+room_exit = read("crates/rufin-core/src/playback/room.rs")
+room_actor = read("crates/rufin-core/src/playback/state.rs")
+room_host = read("crates/rufin-core/src/playback.rs")
+room_docs = read("crates/web/src/help.json")
+leave = room_exit.split("pub(crate) async fn leave_room(&self)", 1)[1].split("/// Makes this player's queue", 1)[0]
+assert "let hosting = room.hosting()" in leave
+assert "active.request(move |player, sample|" in leave
+assert "owner.detach_room(&expected)" in leave
+assert 'uri.starts_with("rufin-room:")' in leave
+assert "unwrap_or_default()" not in leave and "Command::Pause" not in leave
+assert "self.room_songs.lock().take()" in leave and "self.room_mine.lock().clear()" in leave
+detach = room_actor.split("pub(super) fn finish_room(", 1)[1].split("/// Follows committed Changes", 1)[0]
+assert "if !hosting || current_lacks" in detach
+assert "self.queue_transport = Some(TransportStatus::Paused)" in detach
+assert "self.following = None" in detach and "self.sequence.persist_membership(None)" in detach
+assert "self.sequence.persist_state()" in detach and "self.dirty = true" in detach
+assert "self.set_repeat(repeat)" in detach and "self.set_auto_dj(auto_dj, refill_threshold)" in detach
+assert "self.auto_dj_in_flight = None" in detach
+assert "expected_room = room.clone()" in room_host
+for test in ("freequency_room_exit_preserves_host_transport_and_restores_local_controls",
+             "freequency_room_exit_prunes_only_lacking_occurrences_and_keeps_guests_paused",
+             "freequency_room_exit_does_not_start_stopped_host_or_resume_missing_track"):
+    assert test in read("crates/rufin-core/src/playback/state_tests.rs")
+assert "host keeps playable local playback" in room_docs
+print("PASS: CP08-C host continuity, guest pause, safe room queue cleanup and local controls (native validation pending).")

@@ -858,12 +858,19 @@ impl PlaybackOwner {
         let (room, this) = (self.room(), self.this.clone());
         self.runtime.spawn(async move {
             let mut candidates = candidates.await;
+            let expected_room = room.clone();
             // A room's host fills the room's queue, which its player follows: the songs go
             // to the room and reach this player from there.
             if let (Some(room), Ok(keys), Some(owner)) = (room, &mut candidates, this.upgrade()) {
+                if !owner.room().is_some_and(|current| Arc::ptr_eq(&current, &room)) {
+                    return;
+                }
                 keys.truncate(request.requested_count);
                 let songs = owner.room_gives(keys).await.unwrap_or_default();
                 keys.clear();
+                if !owner.room().is_some_and(|current| Arc::ptr_eq(&current, &room)) {
+                    return;
+                }
                 if !songs.is_empty() {
                     let (last, held) = room.read(|shared| {
                         let last = shared.entries.last().map(|entry| entry.id);
@@ -873,24 +880,34 @@ impl PlaybackOwner {
                     owner.queue_holds(|now| now > held).await;
                 }
             }
-            playback.post(move |player, sample| match candidates {
-                Ok(candidates) => {
-                    if let Err(error) = player.complete_auto_dj_candidates(
-                        request.seed_run,
-                        &request.seed_media_uri,
-                        candidates,
-                        request.requested_count,
-                        sample,
-                    ) {
-                        player.report_error(error.to_string());
-                    }
+            playback.post(move |player, sample| {
+                // An in-flight room refill must not complete a new local refill with the
+                // same seed when the host has returned to standalone playback.
+                if let Some(expected) = expected_room
+                    && !this.upgrade().and_then(|owner| owner.room())
+                        .is_some_and(|current| Arc::ptr_eq(&current, &expected))
+                {
+                    return;
                 }
-                Err(error) => {
-                    player.auto_dj_unavailable(
-                        request.seed_run,
-                        &request.seed_media_uri,
-                        Some(error),
-                    );
+                match candidates {
+                    Ok(candidates) => {
+                        if let Err(error) = player.complete_auto_dj_candidates(
+                            request.seed_run,
+                            &request.seed_media_uri,
+                            candidates,
+                            request.requested_count,
+                            sample,
+                        ) {
+                            player.report_error(error.to_string());
+                        }
+                    }
+                    Err(error) => {
+                        player.auto_dj_unavailable(
+                            request.seed_run,
+                            &request.seed_media_uri,
+                            Some(error),
+                        );
+                    }
                 }
             });
         });

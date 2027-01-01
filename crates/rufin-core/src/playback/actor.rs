@@ -169,7 +169,7 @@ impl Playback {
         Ok(initial)
     }
 
-    fn request<T: Send + 'static>(
+    pub(super) fn request<T: Send + 'static>(
         &self,
         apply: impl FnOnce(&mut Player, &ClockSample) -> PlaybackResult<T> + Send + 'static,
     ) -> PlaybackResult<T> {

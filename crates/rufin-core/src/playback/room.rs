@@ -272,48 +272,76 @@ impl PlaybackOwner {
         });
     }
 
-    /// The room is over for this device: the songs of its queue this library has stay as
-    /// this player's own queue, paused, and the queue saved before the room is a past one.
+    /// End room control without disturbing a host's playable local session. Guests retain
+    /// the previous pause-on-leave behavior. Only entries proven unavailable are removed.
     pub(crate) async fn leave_room(&self) {
-        if self.room.lock().take().is_none() {
+        let Some(room) = self.room() else {
             return;
+        };
+        let hosting = room.hosting();
+        let Some(active) = self.active() else {
+            self.detach_room(&room);
+            return;
+        };
+        let reading = active.clone();
+        let mut lacking = Vec::new();
+        match tokio::task::spawn_blocking(move || reading.page_entries(0, usize::MAX)).await {
+            Ok(Ok((held, _))) => {
+                let keys = held.iter().map(|(.., entry)| entry.track_key).collect::<Vec<_>>();
+                match self.catalog.track_media_uris(&keys).await {
+                    Ok(uris) => {
+                        let uris = uris.into_iter().collect::<std::collections::HashMap<_, _>>();
+                        lacking = held.iter().filter_map(|(_, id, entry)| {
+                            let missing = match uris.get(&entry.track_key) {
+                                Some(uri) => uri.starts_with("rufin-room:"),
+                                // A host's current local file can still be playing even if its
+                                // catalog record disappeared. Do not discard that queue on exit.
+                                None => !hosting,
+                            };
+                            missing.then_some(*id).flatten()
+                        }).collect();
+                    }
+                    Err(error) => tracing::warn!(%error, "could not check room queue on exit"),
+                }
+            }
+            _ => tracing::warn!("could not read room queue on exit"),
+        }
+
+        // Release routing and restore local controls together, on the playback worker, after
+        // all previously posted room commands. Do not publish a transient paused host.
+        let owner = self.this.clone();
+        let expected = room.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            active.request(move |player, sample| {
+                if let Some(owner) = owner.upgrade()
+                    && owner.detach_room(&expected)
+                {
+                    let stored = owner.settings.load();
+                    player.finish_room(
+                        hosting, lacking, stored.ui.repeat_mode, stored.ui.auto_dj_enabled,
+                        usize::from(stored.ui.application.auto_dj_refill_threshold), sample,
+                    );
+                }
+                Ok(())
+            })
+        }).await;
+        if !matches!(result, Ok(Ok(()))) {
+            self.detach_room(&room);
+            tracing::warn!("playback worker unavailable while leaving room");
+        }
+    }
+
+    fn detach_room(&self, expected: &Arc<Session>) -> bool {
+        {
+            let mut room = self.room.lock();
+            if !room.as_ref().is_some_and(|room| Arc::ptr_eq(room, expected)) {
+                return false;
+            }
+            room.take();
         }
         self.room_songs.lock().take();
         self.room_mine.lock().clear();
-        self.own(Command::Pause);
-        // What stood for a song this library lacks leaves with the room.
-        if let Some(active) = self.active() {
-            let held = tokio::task::spawn_blocking(move || active.page_entries(0, usize::MAX))
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .map_or_else(Vec::new, |(entries, _)| entries);
-            let keys = held
-                .iter()
-                .map(|(.., entry)| entry.track_key)
-                .collect::<Vec<_>>();
-            let own = (self.catalog.track_media_uris(&keys).await)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|(_, uri)| !uri.starts_with("rufin-room:"))
-                .map(|(key, _)| key)
-                .collect::<std::collections::HashSet<_>>();
-            let lacking = held
-                .iter()
-                .filter(|(.., entry)| !own.contains(&entry.track_key))
-                .map(|(position, ..)| *position)
-                .collect::<Vec<_>>();
-            if !lacking.is_empty() {
-                self.own(Command::RemoveMany(QueueSelection::Positions(lacking)));
-            }
-        }
-        self.own(Command::Follow(None));
-        let stored = self.settings.load();
-        self.own(Command::SetRepeat(stored.ui.repeat_mode));
-        self.own(Command::SetAutoDj {
-            enabled: stored.ui.auto_dj_enabled,
-            refill_threshold: usize::from(stored.ui.application.auto_dj_refill_threshold),
-        });
+        true
     }
 
     /// Makes this player's queue follow one change of the room's, given the room before it.
