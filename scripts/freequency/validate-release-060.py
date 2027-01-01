@@ -49,6 +49,16 @@ assert workflow.index("Upload installer") < workflow.index("Save Rust build cach
 assert f"FREEQUENCY-{VERSION}-dev-Windows-x64" in workflow
 assert "group: freequency-windows-" in workflow and "group: freequency-regressions-" in regressions
 assert f"export RUFIN_VERSION={VERSION}" in read("scripts/freequency/test-release-windows.sh")
+# CP10-A Fix 4: compile the stable production targets before native test
+# selection, without suppressing warnings or changing the regression matrix.
+production_runner = read("scripts/freequency/test-release-windows.sh")
+for package in ("rufin", "cli"):
+    command = f"cargo check --locked --release --package {package}\n"
+    assert production_runner.count(command) == 1
+    assert production_runner.index(command) < production_runner.index("run_filter library ")
+assert 'warnings = "deny"' in read(".cargo/config.toml")
+assert "#[cfg(test)]\n    fn with(self, equalizer: bool, enabled: bool) -> Self" in read("crates/ui/src/player/bottom.rs")
+
 
 identity = read("crates/app-identity/src/lib.rs")
 paths = read("crates/rufin-core/src/paths.rs")

@@ -165,6 +165,7 @@ impl DockPanels {
         (requested, expanded)
     }
 
+    #[cfg(test)]
     fn with(self, equalizer: bool, enabled: bool) -> Self {
         if equalizer {
             Self { equalizer: enabled, ..self }

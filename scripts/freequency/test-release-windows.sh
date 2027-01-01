@@ -11,6 +11,12 @@ export CMAKE_GENERATOR=Ninja
 export RUFIN_PACKAGE="Windows installer"
 commit="$(git rev-parse --short HEAD 2>/dev/null || printf source-archive)"
 export RUFIN_COMMIT="${commit}-freequency-v0.6.1"
+# Fail early on production-only diagnostics (including dead code hidden by
+# cfg(test)). Match the stable release-package Cargo invocations for the app
+# and Windows CLI; no test targets or extra features, and no codegen/linking.
+# Keep the invocations separate as in CMake to preserve feature resolution.
+cargo check --locked --release --package rufin
+cargo check --locked --release --package cli
 # List tests once per package/target/feature mode, then preserve each isolated Cargo test
 # invocation (including Cargo runtime environment and pass/fail semantics).
 declare -a groups=()
