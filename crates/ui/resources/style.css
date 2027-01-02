@@ -2973,8 +2973,7 @@ scale.volume-slider.vertical trough fill {
 }
 
 .lyrics-row-active .lyrics-line {
-  color: color-mix(in srgb,
-    var(--lyrics-highlight-color, var(--accent-color)) var(--freequency-lyrics-tint), var(--window-fg-color));
+  color: var(--lyrics-highlight-color, var(--accent-color));
 }
 
 /* Translation is a companion to the same clickable row, not a second cue. */
@@ -2992,6 +2991,16 @@ scale.volume-slider.vertical trough fill {
   padding-left: 8px;
   padding-right: 8px;
   background: transparent;
+}
+
+/* The artist backdrop must not compete with the active lyric colour. */
+.freequency-artist-behind .lyrics-row {
+  background-color: color-mix(in srgb, var(--window-bg-color) 80%, transparent);
+}
+.freequency-artist-behind .freequency-lyrics-header,
+.freequency-artist-behind .lyrics-controls {
+  background-color: color-mix(in srgb, var(--window-bg-color) 90%, transparent);
+  border-radius: 6px;
 }
 
 /* A live station image can be bright; give radio text a local theme-aware backing.

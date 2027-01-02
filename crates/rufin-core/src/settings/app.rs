@@ -767,7 +767,45 @@ preference_group!(#[derive(Eq)] AppearancePreferences, appearance, {
     language: String = default_language_preference() => set_language;
 });
 
+/// Exclusive presentation over the existing, rollback-compatible preference pair.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArtistLyricsMode {
+    Hidden,
+    Above,
+    Behind,
+}
+
+impl ArtistLyricsMode {
+    pub const ALL: [Self; 3] = [Self::Hidden, Self::Above, Self::Behind];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Hidden => "Hidden",
+            Self::Above => "Above lyrics",
+            Self::Behind => "Behind lyrics",
+        }
+    }
+}
+
 impl AppearancePreferences {
+    pub fn artist_lyrics_mode(&self) -> ArtistLyricsMode {
+        // Legacy profiles with both switches enabled already preferred Above.
+        if self.freequency_artist_above { ArtistLyricsMode::Above }
+        else if self.freequency_artist_background { ArtistLyricsMode::Behind }
+        else { ArtistLyricsMode::Hidden }
+    }
+
+    pub fn set_artist_lyrics_mode(&mut self, mode: ArtistLyricsMode) -> bool {
+        let above = mode == ArtistLyricsMode::Above;
+        let background = mode == ArtistLyricsMode::Behind;
+        let changed = self.freequency_artist_above != above
+            || self.freequency_artist_background != background;
+        self.freequency_artist_above = above;
+        self.freequency_artist_background = background;
+        changed
+    }
+
+
     pub fn set_artist_gallery_cycle(&mut self, identity: &str, enabled: bool) -> bool {
         if enabled { self.freequency_artist_gallery_cycle.insert(identity.to_owned()) }
         else { self.freequency_artist_gallery_cycle.remove(identity) }
@@ -2404,5 +2442,37 @@ mod freequency_folder_navigation_tests {
         let restored: Settings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
         assert_eq!(restored.folder_navigation, settings.folder_navigation);
         assert_eq!(restored.folder_navigation.paths.len(), 32);
+    }
+}
+
+
+#[cfg(test)]
+mod freequency_artist_lyrics_mode_tests {
+    use super::*;
+
+    #[test]
+    fn freequency_artist_media_exclusive_lyrics_mode_migrates_legacy_pairs() {
+        use ArtistLyricsMode::*;
+        for (above, behind, expected) in [
+            (false, false, Hidden),
+            (true, false, Above),
+            (false, true, Behind),
+            (true, true, Above),
+        ] {
+            let mut settings = Settings::default();
+            let appearance = &mut settings.appearance;
+            appearance.freequency_artist_above = above;
+            appearance.freequency_artist_background = behind;
+            assert_eq!(appearance.artist_lyrics_mode(), expected);
+            for mode in ArtistLyricsMode::ALL {
+                appearance.set_artist_lyrics_mode(mode);
+                assert_eq!(appearance.artist_lyrics_mode(), mode);
+                assert!(!(appearance.freequency_artist_above && appearance.freequency_artist_background));
+                assert!(!appearance.set_artist_lyrics_mode(mode));
+            }
+            let persisted: Settings = serde_json::from_value(
+                serde_json::to_value(&settings).unwrap()).unwrap();
+            assert_eq!(persisted.appearance.artist_lyrics_mode(), Behind);
+        }
     }
 }

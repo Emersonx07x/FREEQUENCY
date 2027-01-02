@@ -2,7 +2,7 @@ use crate::shell::shell::Shell;
 use crate::shell::shell::layout::{ActiveLayoutProfile, resolve_layout};
 use adw::prelude::*;
 use localization::tr;
-use rufin_core::settings::RightSidebarMode;
+use rufin_core::settings::{RightSidebarMode, app::ArtistLyricsMode};
 use rufin_core::settings::{
     Settings,
     right_panel::{RightPanelSettings, SidebarPanel},
@@ -74,7 +74,6 @@ pub struct RightPanelWidgets {
     artist_context_track: RefCell<Option<String>>,
     artist_gallery_cursor: RefCell<crate::library::artist_photo::GalleryCycleCursor>,
     artist_generation: Cell<u64>,
-    pub visualizer_settings: gtk::Button,
     pub visualizer_visible: Cell<bool>,
     /// A video's picture, which plays where the visualizer sits, under its subtitle and
     /// its fullscreen button.
@@ -120,7 +119,6 @@ pub(crate) fn build_right_panel(
         lyrics_host: gtk::Box,
         visualizer_module: gtk::Overlay,
         visualizer_controls: gtk::Box,
-        visualizer_settings: gtk::Button,
     });
     let picture = gtk::Picture::builder()
         .content_fit(gtk::ContentFit::Contain)
@@ -264,7 +262,6 @@ pub(crate) fn build_right_panel(
         artist_context_track: RefCell::new(None),
         artist_gallery_cursor: RefCell::new(Default::default()),
         artist_generation: Cell::new(0),
-        visualizer_settings,
         visualizer_visible: Cell::new(settings.visualizer_panel_visible),
         video,
         picture,
@@ -495,12 +492,12 @@ impl RightPanelWidgets {
 /// A separate portrait and the integrated background are mutually exclusive.
 fn artist_lyrics_visibility(
     lyrics_visible: bool, has_image: bool, video: bool,
-    above: bool, background: bool,
+    mode: ArtistLyricsMode,
 ) -> (bool, bool) {
     // A radio stream or an unlinked track may have fallback artwork without
     // a library artist identity. Presentation follows the image, not the name.
-    let separate = lyrics_visible && has_image && !video && above;
-    let integrated = lyrics_visible && has_image && !video && !above && background;
+    let separate = lyrics_visible && has_image && !video && mode == ArtistLyricsMode::Above;
+    let integrated = lyrics_visible && has_image && !video && mode == ArtistLyricsMode::Behind;
     (separate, integrated)
 }
 
@@ -534,9 +531,9 @@ impl crate::player::PlayerUi {
         panel.artist_background_frame.set_framing(framing);
         self.views.fullscreen_player.artist_lyrics_frame.set_framing(framing);
         let has_image = panel.artist_background.paintable().is_some();
-        let video = panel.video.is_visible();
+        // Sidebar video is in its own module, not over the lyric surface.
         let lyrics_visible = self.lyrics.panel_visible.get();
-        let show_identity = lyrics_visible && !panel.artist_name.text().is_empty() && !video;
+        let show_identity = lyrics_visible && !panel.artist_name.text().is_empty();
         panel.artist_name.set_visible(show_identity);
         panel.artist_photo_menu.set_visible(show_identity);
         panel.lyrics_header_fallback.set_visible(!show_identity);
@@ -546,13 +543,14 @@ impl crate::player::PlayerUi {
             "Visualizer"
         }));
         let (show_preview, background_visible) = artist_lyrics_visibility(
-            lyrics_visible, has_image, video,
-            settings.appearance.freequency_artist_above,
-            settings.appearance.freequency_artist_background,
+            lyrics_visible, has_image, false,
+            settings.appearance.artist_lyrics_mode(),
         );
         panel.artist_banner.set_visible(show_preview);
         panel.artist_preview.set_visible(show_preview);
         panel.artist_background.set_visible(background_visible);
+        if background_visible { panel.lyrics_layer.add_css_class("freequency-artist-behind"); }
+        else { panel.lyrics_layer.remove_css_class("freequency-artist-behind"); }
         let background_alpha = if panel.artist_background_frame.active() {
             panel.artist_background_frame.opacity()
         } else {
@@ -566,7 +564,7 @@ impl crate::player::PlayerUi {
             motion_material.then_some((background_alpha.clamp(0.0, 1.0) * 100.0).round() as u8),
         );
         self.views.fullscreen_player.artist_lyrics_background.set_visible(
-            has_image && settings.appearance.freequency_artist_background);
+            has_image && settings.appearance.artist_lyrics_mode() == ArtistLyricsMode::Behind);
     }
 
     fn apply_artist_photo(&self, photo: Option<&gtk::gdk::Paintable>) {
@@ -936,20 +934,6 @@ impl crate::player::PlayerUi {
         }
     }
 
-    pub fn set_right_panel_combined(self: &Rc<Self>, combined: bool) {
-        let Some(shell) = self.shell() else {
-            return;
-        };
-        self.save_sidebar_panel_sizes();
-        shell
-            .settings
-            .set_app_setting("combine sidebar panels", combined, |settings| {
-                &mut settings.right_panel.combined
-            });
-        self.arrange_sidebar_panels();
-        self.sync_visualizer_state();
-    }
-
     pub fn set_sidebar_queue_visible(self: &Rc<Self>, visible: bool) {
         let Some(shell) = self.shell() else { return };
         self.save_sidebar_panel_sizes();
@@ -1021,6 +1005,9 @@ impl crate::player::PlayerUi {
             let settings = shell.settings.current.borrow();
             (settings.right_panel.clone(), settings.queue_lyrics_height)
         };
+        // The legacy combined flag is retained for compatible rollback, but the
+        // desktop visualizer never renders over the lyrics in this version.
+        settings.combined = false;
         settings.queue_visible = sidebar_queue_visible(
             settings.queue_visible,
             self.right_panel.floating_queue.borrow().is_some(),
@@ -1180,7 +1167,7 @@ pub fn apply_sidebar_media_visibility(shell: Rc<crate::player::PlayerUi>) {
         .views
         .visualizer
         .sidebar_area
-        .set_visible(shell.right_panel.visualizer_visible.get());
+        .set_visible(shell.right_panel.visualizer_visible.get() && !shell.right_panel.video.is_visible());
     if shell.lyrics.panel_visible.get() {
         shell.sync_visible_lyrics_surfaces();
     } else {
@@ -1279,13 +1266,13 @@ mod header_tests {
     #[test]
     fn freequency_artist_media_lyrics_modes_never_duplicate_the_portrait() {
         use super::artist_lyrics_visibility as visible;
-        assert_eq!(visible(true, true, false, true, true), (true, false));
-        assert_eq!(visible(true, true, false, false, true), (false, true));
-        assert_eq!(visible(true, true, false, false, false), (false, false));
-        assert_eq!(visible(true, true, false, true, false), (true, false));
-        assert_eq!(visible(true, true, true, true, true), (false, false));
-        assert_eq!(visible(false, true, false, false, true), (false, false));
-        assert_eq!(visible(true, false, false, true, true), (false, false));
+        use ArtistLyricsMode::*;
+        for mode in ArtistLyricsMode::ALL {
+            assert_eq!(visible(true, true, false, mode), (mode == Above, mode == Behind));
+            assert_eq!(visible(true, true, true, mode), (false, false));
+            assert_eq!(visible(false, true, false, mode), (false, false));
+            assert_eq!(visible(true, false, false, mode), (false, false));
+        }
     }
 
     #[test]

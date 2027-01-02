@@ -638,7 +638,7 @@ impl LyricsPane {
         });
         let edit_menu = gtk::Popover::new();
         let edit_options = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        let metadata_edit_button = gtk::Button::with_label(&tr("Lyrics Editor 2.0"));
+        let metadata_edit_button = gtk::Button::with_label(&tr("Lyrics Editor"));
         metadata_edit_button.set_visible(false);
         let timing_edit_button = gtk::Button::with_label(&tr("Synchronization editor"));
         edit_options.append(&metadata_edit_button);
@@ -835,6 +835,8 @@ impl LyricsPane {
         self.top_controls.set_valign(gtk::Align::Center);
         self.top_controls.set_margin_start(0);
         self.top_controls.set_margin_end(0);
+        // The single right-sidebar gear provides the existing detailed settings.
+        self.settings_button.set_visible(false);
         self.settings_controls.prepend(more);
         header.insert_child_after(&self.top_controls, Some(after));
 

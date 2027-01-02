@@ -2,7 +2,7 @@ use crate::preferences::appearance::ApplicationAppearance;
 use crate::shell::shell::Shell;
 use adw::prelude::*;
 use gtk::glib;
-use rufin_core::settings::{AccentPreference, ThemePreference, app::{FreequencyArtistHeader, FreequencyIntensity}};
+use rufin_core::settings::{AccentPreference, ThemePreference, app::{ArtistLyricsMode, FreequencyArtistHeader, FreequencyIntensity}};
 use rufin_core::themes::{Accent, PreviewColor, Theme};
 use std::rc::Rc;
 
@@ -38,7 +38,7 @@ pub(super) fn page(shell: &Rc<Shell>, titled: bool) -> adw::PreferencesPage {
         });
         group.add(row);
     }
-    for row in artist_lyrics_rows(shell) { group.add(&row); }
+    group.add(&artist_lyrics_row(shell));
     let intensity = adw::ComboRow::builder()
         .title(localization::tr("Accent intensity"))
         .subtitle(localization::tr("Controls artwork colour, highlights and logo illumination."))
@@ -109,30 +109,36 @@ fn artist_header_row(shell: &Rc<Shell>) -> adw::ComboRow {
     row
 }
 
-/// Both the general preferences and the right-sidebar gear bind these same
-/// persisted fields. A separate portrait takes precedence over the backdrop.
-pub(crate) fn artist_lyrics_rows(shell: &Rc<Shell>) -> [adw::SwitchRow; 2] {
-    let background = adw::SwitchRow::builder()
-        .title(localization::tr("Artist image behind lyrics"))
-        .subtitle(localization::tr("Dim the image for readability when the separate portrait is off."))
+/// One selector shares the persisted presentation across both settings surfaces.
+pub(crate) fn artist_lyrics_row(shell: &Rc<Shell>) -> adw::ComboRow {
+    let row = adw::ComboRow::builder()
+        .title(localization::tr("Artist image position"))
         .build();
-    let above = adw::SwitchRow::builder()
-        .title(localization::tr("Artist image above lyrics"))
-        .build();
-    for (row, field) in [
-        (&background, (|s: &mut rufin_core::settings::Settings| &mut s.appearance.freequency_artist_background)
-            as fn(&mut rufin_core::settings::Settings) -> &mut bool),
-        (&above, |s| &mut s.appearance.freequency_artist_above),
-    ] {
-        let weak = Rc::downgrade(shell);
-        shell.settings.bind_switch(row, "FREEQUENCY artist lyrics presentation", field, move |_| {
-            if let Some(shell) = weak.upgrade() {
-                shell.player_ui.refresh_fullscreen_background();
-                shell.player_ui.refresh_freequency_artist_photo();
-            }
-        });
-    }
-    [background, above]
+    let labels = ArtistLyricsMode::ALL.map(|mode| localization::tr(mode.title()));
+    row.set_model(Some(&gtk::StringList::new(
+        &labels.iter().map(String::as_str).collect::<Vec<_>>())));
+    let selected = |settings: &rufin_core::settings::Settings| ArtistLyricsMode::ALL
+        .iter().position(|mode| *mode == settings.appearance.artist_lyrics_mode())
+        .unwrap_or_default() as u32;
+    row.set_selected(selected(&shell.settings.current.borrow()));
+    let weak_row = row.downgrade();
+    shell.settings.refresh_while_mapped(&row, move |settings| {
+        if let Some(row) = weak_row.upgrade() && row.selected() != selected(settings) {
+            row.set_selected(selected(settings));
+        }
+    });
+    let weak = Rc::downgrade(shell);
+    row.connect_selected_notify(move |row| {
+        let Some(shell) = weak.upgrade() else { return };
+        let Some(&mode) = ArtistLyricsMode::ALL.get(row.selected() as usize) else { return };
+        if shell.settings.update_app_settings("FREEQUENCY artist lyrics presentation", |settings| {
+            settings.appearance.set_artist_lyrics_mode(mode)
+        }).is_some() {
+            shell.player_ui.refresh_fullscreen_background();
+            shell.player_ui.refresh_freequency_artist_photo();
+        }
+    });
+    row
 }
 
 pub(crate) fn artist_motion_row(shell: &Rc<Shell>) -> adw::SwitchRow {

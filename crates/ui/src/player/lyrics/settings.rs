@@ -58,7 +58,7 @@ pub enum MediaSettingsPages {
     Combined,
 }
 
-fn present_lyrics_settings_dialog(owner: &Rc<Shell>, pages: MediaSettingsPages, fullscreen: bool) {
+pub(crate) fn present_lyrics_settings_dialog(owner: &Rc<Shell>, pages: MediaSettingsPages, fullscreen: bool) {
     let weak = Rc::downgrade(owner);
     let uses_local_storage: Rc<dyn Fn() -> bool> = Rc::new(move || {
         weak.upgrade()
@@ -733,16 +733,6 @@ fn rgba_hex(color: &gtk::gdk::RGBA) -> String {
 }
 
 pub(crate) fn connect_lyrics_settings_controls(shell: &Rc<Shell>) {
-    let settings_shell = Rc::downgrade(shell);
-    shell
-        .player_ui
-        .right_panel
-        .visualizer_settings
-        .connect_clicked(move |_| {
-            if let Some(shell) = settings_shell.upgrade() {
-                present_lyrics_settings_dialog(&shell, MediaSettingsPages::Visualizer, false);
-            }
-        });
     let Some(lyrics) = shell.player_ui.selected_lyrics() else {
         return;
     };
@@ -767,8 +757,7 @@ pub(crate) fn connect_lyrics_settings_controls(shell: &Rc<Shell>) {
                 } else {
                     (
                         player.lyrics.panel_visible.get(),
-                        player.right_panel.visualizer_visible.get()
-                            && shell.settings.current.borrow().right_panel.combined,
+                        player.right_panel.visualizer_visible.get(),
                     )
                 };
                 let pages = match (lyrics, visualizer) {

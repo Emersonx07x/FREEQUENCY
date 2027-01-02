@@ -2133,7 +2133,7 @@ assert "present_bit_perfect_settings(&shell)" in quad_outputs
 assert "player.volume_popover_box.upcast_ref()" in bottom
 assert "bottom_player_settings_in_volume(layout)" in bottom
 assert "freequency_dock_settings_fallback_is_limited_to_rows_without_actions" in bottom
-for row in ("queue", "lyrics", "visualizer", "combine", "video", "artist_motion"):
+for row in ("queue", "lyrics", "visualizer", "video", "artist_motion"):
     assert f"interface_group.add(&{row});" in quick
 assert "preferences::preferences::artist_motion_row(window)" in quick
 assert "cancel_rate_draft();" in general and "player.update_playback_settings(reset_quick_playback);" in general
@@ -3391,7 +3391,7 @@ assert "confirm.choose_future(Some(&window)).await" in photo
 assert "toolbar.add_bottom_bar(&footer)" in photo
 assert "freequency_artist_media_import_real_lossless_webp_and_rejects_corrupt_data" in photo
 assert "freequency_artist_media_lyrics_modes_never_duplicate_the_portrait" in right_panel
-assert "!above && background" in right_panel
+assert "mode == ArtistLyricsMode::Behind" in right_panel
 print("PASS: CP05-A shared bounded media classifier, confirmation, fixed framing footer and separate/integrated artwork policy (native validation pending).")
 
 # CP05-B: draft-only framing, selected transport gating and shared settings.
@@ -3413,9 +3413,9 @@ assert "set_artist_playing(state == TransportStatus::Playing)" in bottom
 assert "set_artist_playing(&self, playing: bool)" in artwork_ui
 assert "self.set_artist_motion(true)" in tile
 assert "self.tile.set_artist_motion(true)" in read("crates/ui/src/library/detail_showcase.rs")
-assert "artist_lyrics_rows(shell)" in themes
-assert "artist_lyrics_rows(window)" in quick
-assert "let separate = lyrics_visible && has_image && !video && above;" in right_panel
+assert "artist_lyrics_row(shell)" in themes
+assert "artist_lyrics_row(window)" in quick
+assert "let separate = lyrics_visible && has_image && !video && mode == ArtistLyricsMode::Above;" in right_panel
 print("PASS: CP05-B draft-only framing and native window, artist-scoped event-driven pause, shared sidebar settings and unlinked artwork fallback (native validation pending).")
 
 # CP06-A: stable lyric draft layout and companion tint, no extra clock.
@@ -3615,3 +3615,17 @@ for row in group_text.splitlines():
 assert sorted(group_ids) == [i for i in range(1, 37) if i != 20], group_ids
 assert "backup pré-migração" in protocol and "esquema 79 para 80" in protocol
 print("PASS: CP09-B retest groups retain all 35 original issues, with schema rollback and real evidence policy; Windows acceptance pending.")
+
+
+# CP10-C02: exclusive artist presentation, desktop separation and one settings entry.
+assert "freequency_artist_media_exclusive_lyrics_mode_migrates_legacy_pairs" in read("crates/rufin-core/src/settings/app.rs")
+assert "settings.combined = false" in right_panel
+assert 'id="visualizer_settings"' not in read("crates/ui/resources/player/right_panel.ui")
+assert "self.settings_button.set_visible(false)" in read("crates/ui/src/player/lyrics/view.rs")
+assert "gtk::PositionType::Left" in quick and "boundary.compute_bounds(&button)" in quick
+assert "Lyrics and visualizer settings" in quick
+assert "freequency-artist-behind .lyrics-row" in lyrics_style
+assert "color: var(--lyrics-highlight-color, var(--accent-color));" in lyrics_style
+assert "park_artist_decoder" in animation and "if !owner.park_artist_decoder()" in animation
+assert "Animations and videos" in photo and 'filter.add_mime_type("video/webm")' in photo
+print("PASS: CP10-C02 exclusive legacy mode, separate visualizer, shared settings anchor, contrast, supported media picker and parked decoder; native validation pending.")

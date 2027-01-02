@@ -386,14 +386,14 @@ fn appearance_override_css(settings: &Settings, themes: &[Theme]) -> String {
         LyricsColorMode::Adaptive => {}
         LyricsColorMode::Uniform => css.push_str(
             ".lyrics-line.lyrics-translation { color: var(--window-fg-color); }
-             .lyrics-row-active .lyrics-line.lyrics-translation { color: color-mix(in srgb, var(--accent-color) var(--freequency-lyrics-tint), var(--window-fg-color)); }
+             .lyrics-row-active .lyrics-line.lyrics-translation { color: var(--accent-color); }
 "
         ),
         LyricsColorMode::Custom => {
             if let Some(color) = lyrics.preferences.effective_translation_color() {
                 css.push_str(&format!(
                     ":root {{ --lyrics-translation-color: {color}; }}
-                     .lyrics-row-active .lyrics-line.lyrics-translation {{ color: color-mix(in srgb, var(--lyrics-translation-color) var(--freequency-lyrics-tint), var(--window-fg-color)); }}
+                     .lyrics-row-active .lyrics-line.lyrics-translation {{ color: var(--lyrics-translation-color); }}
 "
                 ));
             }

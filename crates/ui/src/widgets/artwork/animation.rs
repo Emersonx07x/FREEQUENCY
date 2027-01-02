@@ -213,6 +213,14 @@ impl Session {
         }
     }
 
+    // Temporary reparenting or sidebar hiding must not reset an artist decoder.
+    // A live lease owns one bounded lookahead; ordinary cover sessions still
+    // release their worker when unmapped, and explicitly disabled motion aborts.
+    fn park_artist_decoder(&self) -> bool {
+        self.enabled.get() && self.targets.borrow().iter().any(|target|
+            target.artist_motion.get() && target.generation.get() == target.expected_generation)
+    }
+
     fn has_active_target(&self) -> bool {
         self.targets.borrow().iter().any(|target| target.active(self.artist_playing.get()))
     }
@@ -245,14 +253,17 @@ impl Session {
         } else {
             0
         };
-        if self.render_size.replace(size) == size {
+        let previous_size = self.render_size.replace(size);
+        if size == 0 {
+            if !self.park_artist_decoder() {
+                if let Some(task) = self.task.borrow_mut().take() {
+                    task.abort();
+                }
+                self.wake.borrow_mut().take();
+            }
             return;
         }
-        if size == 0 {
-            if let Some(task) = self.task.borrow_mut().take() {
-                task.abort();
-            }
-            self.wake.borrow_mut().take();
+        if previous_size == size {
             return;
         }
         if self
@@ -409,8 +420,11 @@ async fn wait_for_animation_target(
         {
             let owner = session.upgrade()?;
             let size = owner.render_size.get();
-            if size == 0 { return None; }
-            if owner.has_active_target() { return Some((size, waited)); }
+            if size == 0 {
+                if !owner.park_artist_decoder() { return None; }
+            } else if owner.has_active_target() {
+                return Some((size, waited));
+            }
         }
         wake.recv().await.ok()?;
         waited = true;

@@ -50,6 +50,7 @@ pub(super) fn build_visualizer_settings(shell: &Rc<PlayerUi>) -> (gtk::Box, adw:
         spacing: gtk::Scale,
         opacity: gtk::Scale,
         sidebar_opacity: gtk::Scale,
+        sidebar_opacity_row: gtk::Box,
         fullscreen_opacity: gtk::Scale,
         rise: gtk::Scale,
         fall: gtk::Scale,
@@ -82,6 +83,8 @@ pub(super) fn build_visualizer_settings(shell: &Rc<PlayerUi>) -> (gtk::Box, adw:
         peak_fall_header: gtk::Box,
     });
 
+    // No desktop visualizer is drawn behind lyrics; retain the legacy value.
+    sidebar_opacity_row.set_visible(false);
     for scale in [
         &min_frequency,
         &max_frequency,

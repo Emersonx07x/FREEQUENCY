@@ -1140,14 +1140,7 @@ impl crate::player::PlayerUi {
             .visualizer
             .appearance
             .clone();
-        let sidebar_opacity = appearance.opacity
-            * if self.lyrics.panel_visible.get()
-                && shell.settings.current.borrow().right_panel.combined
-            {
-                appearance.sidebar_lyrics_opacity
-            } else {
-                1.0
-            };
+        let sidebar_opacity = appearance.opacity;
         // The visualizer is always behind the fullscreen player's content.
         let fullscreen_opacity = appearance.opacity * appearance.fullscreen_lyrics_opacity;
         *self.views.visualizer.appearance.borrow_mut() = appearance;

@@ -9023,3 +9023,24 @@ msgstr ""
 
 msgid "Unlock sidebar resizing"
 msgstr ""
+
+msgid "Artist image position"
+msgstr ""
+
+msgid "Above lyrics"
+msgstr ""
+
+msgid "Behind lyrics"
+msgstr ""
+
+msgid "Lyrics and visualizer settings"
+msgstr ""
+
+msgid "Lyrics Editor"
+msgstr ""
+
+msgid "Animations and videos"
+msgstr ""
+
+msgid "Images"
+msgstr ""

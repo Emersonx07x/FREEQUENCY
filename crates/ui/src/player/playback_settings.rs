@@ -264,7 +264,7 @@ fn playback_settings_popover(
 fn bind_interface_rows(
     window: &Rc<crate::shell::shell::Shell>,
     interface_group: &adw::PreferencesGroup,
-    [queue, lyrics, visualizer, combine, video]: [adw::SwitchRow; 5],
+    [queue, lyrics, visualizer, _combine, video]: [adw::SwitchRow; 5],
     include_artist_motion: bool,
 ) {
     let shell = &window.player_ui;
@@ -306,15 +306,6 @@ fn bind_interface_rows(
         }
     });
     interface_group.add(&visualizer);
-    combine.set_active(settings.right_panel.combined);
-    let weak = Rc::downgrade(shell);
-    let following = Rc::clone(&following_interface);
-    combine.connect_active_notify(move |row| {
-        if !following.get() && let Some(shell) = weak.upgrade() {
-            shell.set_right_panel_combined(row.is_active());
-        }
-    });
-    interface_group.add(&combine);
     // A video plays in the sidebar while videos are offered at all.
     video.set_visible(playback.show_video);
     video.set_active(playback.video_in_sidebar);
@@ -342,9 +333,7 @@ fn bind_interface_rows(
     if include_artist_motion {
         let artist_motion = crate::preferences::preferences::artist_motion_row(window);
         interface_group.add(&artist_motion);
-        for row in crate::preferences::preferences::artist_lyrics_rows(window) {
-            interface_group.add(&row);
-        }
+        interface_group.add(&crate::preferences::preferences::artist_lyrics_row(window));
         let reset = gtk::Button::with_label(&tr("Reset to defaults"));
         reset.set_halign(gtk::Align::End);
         reset.add_css_class("flat");
@@ -357,7 +346,7 @@ fn bind_interface_rows(
             }
         });
     }
-    let rows = [&queue, &lyrics, &visualizer, &combine, &video]
+    let rows = [&queue, &lyrics, &visualizer, &video]
         .map(|row| row.downgrade());
     let weak_window = Rc::downgrade(window);
     window.settings.refresh_while_mapped(interface_group, move |settings| {
@@ -368,7 +357,6 @@ fn bind_interface_rows(
             settings.right_panel.queue_visible,
             settings.lyrics_panel_visible,
             settings.visualizer_panel_visible,
-            settings.right_panel.combined,
             settings.playback.video_in_sidebar,
         ];
         following_interface.set(true);
@@ -377,7 +365,7 @@ fn bind_interface_rows(
                 row.set_active(value);
             }
         }
-        if let Some(video) = rows[4].upgrade() {
+        if let Some(video) = rows[3].upgrade() {
             video.set_visible(settings.playback.show_video);
         }
         following_interface.set(false);
@@ -412,19 +400,34 @@ pub(super) fn configure_right_sidebar_settings(
             .max_content_height((window.chrome.window.height() - 96).max(1))
             .child(&group)
             .build();
-        let popover = gtk::Popover::builder().position(gtk::PositionType::Bottom)
+        let popover = gtk::Popover::builder().position(gtk::PositionType::Left)
             .child(&scroller).build();
+        // Preserve detailed lyric/visualizer configuration without a second gear.
+        let media_settings = gtk::Button::with_label(&tr("Lyrics and visualizer settings"));
+        group.add(&media_settings);
+        let weak_popover = popover.downgrade();
+        let weak_shell = Rc::downgrade(&window);
+        media_settings.connect_clicked(move |_| {
+            if let Some(popover) = weak_popover.upgrade() { popover.popdown(); }
+            if let Some(shell) = weak_shell.upgrade() {
+                super::lyrics::settings::present_lyrics_settings_dialog(
+                    &shell, super::lyrics::settings::MediaSettingsPages::Combined, false);
+            }
+        });
         // The button follows the first visible module. Fit from its actual
         // anchor, not from the height of the module that formerly hosted it.
         let weak = button.downgrade();
+        let boundary = player.right_panel.right_panel_slot.downgrade();
         popover.connect_show(move |popover| {
-            let Some(button) = weak.upgrade() else { return };
+            let (Some(button), Some(boundary)) = (weak.upgrade(), boundary.upgrade()) else { return };
             let Some(root) = button.root() else { return };
-            let Some(bounds) = button.compute_bounds(&root) else { return };
-            let above = bounds.y() as i32;
-            let below = root.height() - (bounds.y() + bounds.height()) as i32;
-            popover.set_position(if below >= above { gtk::PositionType::Bottom } else { gtk::PositionType::Top });
-            scroller.set_max_content_height((above.max(below) - 24).max(1));
+            let Some(edge) = boundary.compute_bounds(&button) else { return };
+            // Point to the actual inner edge of the sidebar, not the gear at
+            // its far edge. GTK handles screen-edge fallback.
+            popover.set_pointing_to(Some(&gtk::gdk::Rectangle::new(
+                edge.x().round() as i32, button.height() / 2, 1, 1)));
+            popover.set_offset(-8, 0);
+            scroller.set_max_content_height((root.height() - 48).max(1));
         });
         button.set_popover(Some(&popover));
     });
@@ -455,9 +458,6 @@ fn reset_quick_interface(player: &Rc<PlayerUi>) {
     {
         player.show_media_panels(defaults.lyrics_panel_visible, defaults.visualizer_panel_visible);
     }
-    if current.right_panel.combined != defaults.right_panel.combined {
-        player.set_right_panel_combined(defaults.right_panel.combined);
-    }
     if current.playback.video_in_sidebar != defaults.playback.video_in_sidebar {
         player.update_playback_settings(|settings| {
             settings.video_in_sidebar = defaults.playback.video_in_sidebar;
@@ -465,11 +465,7 @@ fn reset_quick_interface(player: &Rc<PlayerUi>) {
         player.sync_picture();
     }
     if window.settings.update_app_settings("FREEQUENCY artist lyrics presentation", |settings| {
-        let changed = settings.appearance.freequency_artist_above != defaults.appearance.freequency_artist_above
-            || settings.appearance.freequency_artist_background != defaults.appearance.freequency_artist_background;
-        settings.appearance.freequency_artist_above = defaults.appearance.freequency_artist_above;
-        settings.appearance.freequency_artist_background = defaults.appearance.freequency_artist_background;
-        changed
+        settings.appearance.set_artist_lyrics_mode(defaults.appearance.artist_lyrics_mode())
     }).is_some() {
         player.refresh_fullscreen_background();
         player.refresh_freequency_artist_photo();

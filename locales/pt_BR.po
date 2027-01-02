@@ -9506,3 +9506,24 @@ msgstr "Travar ajuste de tamanho"
 
 msgid "Unlock sidebar resizing"
 msgstr "Destravar ajuste de tamanho"
+
+msgid "Artist image position"
+msgstr "Posição da imagem do artista"
+
+msgid "Above lyrics"
+msgstr "Acima das letras"
+
+msgid "Behind lyrics"
+msgstr "Atrás das letras"
+
+msgid "Lyrics and visualizer settings"
+msgstr "Configurações de letras e visualizador"
+
+msgid "Lyrics Editor"
+msgstr "Editor de Letras"
+
+msgid "Animations and videos"
+msgstr "Animações e vídeos"
+
+msgid "Images"
+msgstr "Imagens"

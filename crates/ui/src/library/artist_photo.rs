@@ -485,11 +485,26 @@ fn choose_principal(shell: &Rc<Shell>, uri: &str, album_artist: bool, title: &st
     let filter = gtk::FileFilter::new();
     filter.set_name(Some(&localization::tr("Artist media files")));
     filter.add_mime_type("image/*");
+    filter.add_mime_type("video/mp4");
+    filter.add_mime_type("video/webm");
     for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP", "*.jxl", "*.JXL", "*.mp4", "*.MP4", "*.webm", "*.WEBM"] {
         filter.add_pattern(pattern);
     }
     let filters = gtk::gio::ListStore::new::<gtk::FileFilter>();
     filters.append(&filter);
+    let images = gtk::FileFilter::new();
+    images.set_name(Some(&localization::tr("Images")));
+    images.add_mime_type("image/*");
+    filters.append(&images);
+    let motion = gtk::FileFilter::new();
+    motion.set_name(Some(&localization::tr("Animations and videos")));
+    for mime in ["image/gif", "image/webp", "video/mp4", "video/webm"] {
+        motion.add_mime_type(mime);
+    }
+    for pattern in ["*.gif", "*.GIF", "*.webp", "*.WEBP", "*.mp4", "*.MP4", "*.webm", "*.WEBM"] {
+        motion.add_pattern(pattern);
+    }
+    filters.append(&motion);
     let dialog = gtk::FileDialog::builder()
         .title(title)
         .build();

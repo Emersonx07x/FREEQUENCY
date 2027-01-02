@@ -5,14 +5,9 @@ use std::rc::Rc;
 use gtk::prelude::*;
 
 impl super::PlayerUi {
-    /// The sidebar shows the lyrics: its lyrics panel is on, and no picture plays in the
-    /// panel it shares with the visualizer, where the lyrics are the picture's subtitle.
+    /// The desktop lyrics and visualizer/video occupy separate regions.
     pub(super) fn right_lyrics_shown(&self) -> bool {
         self.lyrics.panel_visible.get()
-            && !(self.right_panel.video.is_visible()
-                && self
-                    .shell()
-                    .is_some_and(|shell| shell.settings.current.borrow().right_panel.combined))
     }
 
     /// The Video toggle: every track with a video plays it, until it is turned off again.

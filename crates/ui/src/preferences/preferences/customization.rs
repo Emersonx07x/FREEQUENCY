@@ -392,13 +392,8 @@ pub(super) fn page(shell: &Rc<Shell>) -> gtk::Widget {
     visualizer_panel_row.connect_active_notify(move |row| {
         visualizer_panel_shell.set_visualizer_panel_visible(row.is_active());
     });
-    combine_panels_row.set_active(settings.right_panel.combined);
-    let player = Rc::downgrade(&shell.player_ui);
-    combine_panels_row.connect_active_notify(move |row| {
-        if let Some(player) = player.upgrade() {
-            player.set_right_panel_combined(row.is_active());
-        }
-    });
+    // The desktop visualizer has its own region; keep the legacy widget hidden.
+    combine_panels_row.set_visible(false);
     let fullscreen_fields: [(adw::SwitchRow, fn(&mut Settings) -> &mut bool); 4] = [
         (fullscreen_lyrics, |settings| {
             &mut settings.player_display.fullscreen_lyrics_visible
