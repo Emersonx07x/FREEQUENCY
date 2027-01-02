@@ -9500,3 +9500,9 @@ msgstr "O FREEQUENCY consulta esses serviços sobre a música que você reproduz
 
 msgid "Local only while private or offline"
 msgstr "Somente local durante o modo privado ou offline"
+
+msgid "Lock sidebar resizing"
+msgstr "Travar ajuste de tamanho"
+
+msgid "Unlock sidebar resizing"
+msgstr "Destravar ajuste de tamanho"

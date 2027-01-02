@@ -74,23 +74,24 @@ impl PanelControls {
         // Keep resize in the adjacent inner margin, not on the click strip.
         right_slot.set_margin_start(super::layout::SIDEBAR_RESIZE_WIDTH);
         right_split.set_end_child(None::<&gtk::Widget>);
-        let right_frame = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let right_frame = gtk::Box::new(gtk::Orientation::Vertical, 0);
         right_frame.set_overflow(gtk::Overflow::Hidden);
         right_frame.append(right_slot);
         // Compact is a real, width-reserving rail, not the hidden recovery tab.
         // Its controls invoke existing actions; it owns no media, queue or DSP state.
-        let right_rail = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        let right_rail = gtk::Box::new(gtk::Orientation::Vertical, 0);
         right_rail.set_size_request(super::layout::COMPACT_RAIL_WIDTH, -1);
         right_rail.set_vexpand(true);
         right_rail.set_visible(false);
         right_rail.add_css_class("freequency-right-rail");
         for (icon, label, action) in [
-            ("rufin-rich-text-symbolic", tr("Lyrics"), "win.show-lyrics-panel"),
-            ("rufin-waves-and-screen-symbolic", tr("Visualizer"), "win.show-visualizer-panel"),
-            ("rufin-queue-symbolic", tr("Queue"), "win.toggle-queue"),
+            ("rufin-rich-text-symbolic", "Lyrics", "win.show-lyrics-panel"),
+            ("rufin-waves-and-screen-symbolic", "Visualizer", "win.show-visualizer-panel"),
+            ("rufin-queue-symbolic", "Queue", "win.toggle-queue"),
         ] {
-            let button = header_button(gtk::Align::Center, icon);
-            set_label(&button, &label);
+            let button = super::navigation::rail_item_button(label, icon);
+            button.add_css_class("freequency-panel-toggle");
+            set_label(&button, &tr(label));
             button.set_action_name(Some(action));
             right_rail.append(&button);
         }
@@ -255,7 +256,7 @@ impl PanelControls {
         ] {
             let edge = boundary.downgrade();
             let weak = Rc::downgrade(shell);
-            install_control_context_menu(button, Rc::new(move |target, _| {
+            let open: crate::widgets::interactions::ContextMenuOpen = Rc::new(move |target, _| {
                 let Some(shell) = weak.upgrade() else { return };
                 let current = shell.left_sidebar_mode();
                 let menu = ContextMenuSurface::new(target, "left-sidebar-mode", None);
@@ -277,14 +278,15 @@ impl PanelControls {
                         }
                     });
                 }
-                let weak = Rc::downgrade(&shell);
-                menu.append_fixed_action(&tr("Restore default sidebar width"), "rufin-edit-undo-symbolic", move || {
-                    if let Some(shell) = weak.upgrade() {
-                        shell.restore_sidebar_width(true);
-                    }
-                });
+                append_resize_lock(&menu, &shell, true);
                 menu.popup();
-            }));
+            });
+            install_control_context_menu(button, Rc::clone(&open));
+            if button == &self.left_header {
+                if let Some(background) = button.parent() {
+                    install_sidebar_background_menu(&background, button, open);
+                }
+            }
         }
         for (button, boundary) in [
             (&self.right_header, self.right_header.clone().upcast::<gtk::Widget>()),
@@ -292,7 +294,7 @@ impl PanelControls {
         ] {
             let edge = boundary.downgrade();
             let weak = Rc::downgrade(shell);
-            install_control_context_menu(button, Rc::new(move |target, _| {
+            let open: crate::widgets::interactions::ContextMenuOpen = Rc::new(move |target, _| {
                 let Some(shell) = weak.upgrade() else { return };
                 let current = shell.right_sidebar_mode();
                 let menu = ContextMenuSurface::new(target, "right-sidebar-mode", None);
@@ -315,14 +317,13 @@ impl PanelControls {
                         }
                     });
                 }
-                let weak = Rc::downgrade(&shell);
-                menu.append_fixed_action(&tr("Restore default sidebar width"), "rufin-edit-undo-symbolic", move || {
-                    if let Some(shell) = weak.upgrade() {
-                        shell.restore_sidebar_width(false);
-                    }
-                });
+                append_resize_lock(&menu, &shell, false);
                 menu.popup();
-            }));
+            });
+            install_control_context_menu(button, Rc::clone(&open));
+            if button == &self.right_header {
+                install_sidebar_background_menu(&self.right_frame, button, open);
+            }
         }
         let weak = Rc::downgrade(shell);
         shell.navigation_view.split_view.connect_notify_local(
@@ -601,19 +602,46 @@ fn right_sidebar_fits_when_shown(settings: &LayoutSettings, width: i32) -> bool 
     resolve_layout(&requested, width).right_sidebar.is_visible()
 }
 
-fn header_button(align: gtk::Align, icon: &str) -> gtk::Button {
-    gtk::Button::builder()
-        .icon_name(icon)
-        .halign(align)
-        .valign(gtk::Align::Center)
-        .width_request(32)
-        .height_request(32)
-        .css_classes(["freequency-panel-toggle"])
-        .build()
+fn append_resize_lock(menu: &ContextMenuSurface, shell: &Rc<Shell>, left: bool) {
+    let locked = shell.settings.current.borrow().layout.sidebar_resize_locked(left);
+    let label = if locked { tr("Unlock sidebar resizing") } else { tr("Lock sidebar resizing") };
+    let weak = Rc::downgrade(shell);
+    menu.append_fixed_action(&label, "rufin-system-lock-screen-symbolic", move || {
+        if let Some(shell) = weak.upgrade() { shell.toggle_sidebar_resize_lock(left); }
+    });
+}
+
+fn install_sidebar_background_menu(
+    background: &impl IsA<gtk::Widget>,
+    edge: &gtk::Button,
+    open: crate::widgets::interactions::ContextMenuOpen,
+) {
+    let background = background.as_ref();
+    let weak_background = background.downgrade();
+    let weak_edge = edge.downgrade();
+    let click = gtk::GestureClick::new();
+    click.set_button(3);
+    click.set_propagation_phase(gtk::PropagationPhase::Bubble);
+    click.connect_pressed(move |gesture, _, x, y| {
+        let (Some(background), Some(edge)) = (weak_background.upgrade(), weak_edge.upgrade()) else { return };
+        let Some(mut picked) = background.pick(x, y, gtk::PickFlags::DEFAULT) else { return };
+        while picked != background {
+            // Only blank layout surfaces qualify: never intercept a button, row,
+            // text, slider, image, playlist or other contextual item.
+            if !(picked.is::<gtk::Box>() || picked.is::<gtk::Overlay>()
+                || picked.is::<gtk::ScrolledWindow>() || picked.is::<gtk::Viewport>())
+            { return; }
+            let Some(parent) = picked.parent() else { return };
+            picked = parent;
+        }
+        gesture.set_state(gtk::EventSequenceState::Claimed);
+        open(edge.upcast_ref(), None);
+    });
+    background.add_controller(click);
 }
 
 fn edge_strip(align: gtk::Align, icon: &str) -> gtk::Button {
-    let image = gtk::Image::builder().icon_name(icon).pixel_size(8).build();
+    let image = gtk::Image::builder().icon_name(icon).pixel_size(14).build();
     gtk::Button::builder()
         .child(&image)
         .halign(align)

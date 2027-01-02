@@ -196,7 +196,7 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
             match mode {
                 Mode::Fullscreen => {
                     if !window.is_fullscreen() {
-                        let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+                        if let Some(action) = window.lookup_action("toggle-fullscreen") { action.activate(None); }
                     }
                 }
                 Mode::Normal | Mode::Maximized => {
@@ -219,10 +219,10 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
             use super::window_state::WindowDisplayMode as Mode;
             let current = Mode::current(window.is_fullscreen(), window.is_maximized());
             if current == Mode::Fullscreen {
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+                if let Some(action) = window.lookup_action("toggle-fullscreen") { action.activate(None); }
             } else {
                 let target = if current == Mode::Maximized { Mode::Normal } else { Mode::Maximized };
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.set-window-mode", Some(&target.id().to_variant()));
+                if let Some(action) = window.lookup_action("set-window-mode") { action.activate(Some(&target.id().to_variant())); }
             }
         });
 
@@ -235,7 +235,7 @@ pub(crate) fn install_window_actions(shell: &Rc<Shell>) {
                 && let Some(window) = window.upgrade()
                 && window.is_fullscreen()
             {
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.toggle-fullscreen", None);
+                if let Some(action) = window.lookup_action("toggle-fullscreen") { action.activate(None); }
                 return glib::Propagation::Stop;
             }
             glib::Propagation::Proceed

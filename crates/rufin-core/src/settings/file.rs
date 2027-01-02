@@ -89,6 +89,8 @@ pub(super) const CHOICES: &[(&str, &str)] = &[
     ("layout.connect_shortcuts", "/layout/connect_shortcuts"),
     ("layout.sidebar_edge_hover", "/layout/sidebar_edge_hover"),
     ("layout.sidebar_edge_tooltips", "/layout/sidebar_edge_tooltips"),
+    ("layout.left_sidebar_resize_locked", "/layout/left_sidebar_resize_locked"),
+    ("layout.right_sidebar_resize_locked", "/layout/right_sidebar_resize_locked"),
     (
         "fullscreen.dynamic_background",
         "/fullscreen_dynamic_background",
@@ -820,6 +822,30 @@ mod tests {
         ).unwrap()).unwrap();
         assert!(state["layout"].get("connect_shortcuts").is_none());
         assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+    }
+
+    #[test]
+    fn freequency_sidebar_resize_locks_round_trip_as_choices() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("rufin.toml");
+        for left in [false, true] {
+            for right in [false, true] {
+                let document = serde_json::json!({"layout": {
+                    "left_sidebar_resize_locked": left,
+                    "right_sidebar_resize_locked": right,
+                    "preferred_left_sidebar_width": 245
+                }});
+                write(&path, &document).unwrap();
+                assert_eq!(read(&path).unwrap().unwrap(), document);
+                let choices = fs::read_to_string(&path).unwrap().parse::<DocumentMut>().unwrap();
+                assert_eq!(choices["layout"]["left_sidebar_resize_locked"].as_bool(), Some(left));
+                assert_eq!(choices["layout"]["right_sidebar_resize_locked"].as_bool(), Some(right));
+                let state: Value = serde_json::from_str(&fs::read_to_string(sibling(&path, STATE_FILE)).unwrap()).unwrap();
+                assert!(state["layout"].get("left_sidebar_resize_locked").is_none());
+                assert!(state["layout"].get("right_sidebar_resize_locked").is_none());
+                assert_eq!(state["layout"]["preferred_left_sidebar_width"], 245);
+            }
+        }
     }
 
     #[test]

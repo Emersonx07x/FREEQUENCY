@@ -197,6 +197,9 @@ pub struct LayoutSettings {
     /// Shared visual preferences for the two continuous edge controls.
     pub sidebar_edge_hover: bool,
     pub sidebar_edge_tooltips: bool,
+    /// Manual resize locks are independent of responsive layout and width memory.
+    pub left_sidebar_resize_locked: bool,
+    pub right_sidebar_resize_locked: bool,
     pub preferred_left_sidebar_width: i32,
     pub preferred_right_sidebar_width: i32,
     /// Missing values inherit the existing widths until either profile is edited.
@@ -215,6 +218,8 @@ impl Default for LayoutSettings {
             dock_eq_shortcuts: None,
             sidebar_edge_hover: true,
             sidebar_edge_tooltips: true,
+            left_sidebar_resize_locked: false,
+            right_sidebar_resize_locked: false,
             preferred_left_sidebar_width: DEFAULT_LEFT_SIDEBAR_WIDTH,
             preferred_right_sidebar_width: DEFAULT_RIGHT_SIDEBAR_WIDTH,
             narrow_left_sidebar_width: None,
@@ -223,6 +228,15 @@ impl Default for LayoutSettings {
     }
 }
 impl LayoutSettings {
+    pub fn sidebar_resize_locked(&self, left: bool) -> bool {
+        if left { self.left_sidebar_resize_locked } else { self.right_sidebar_resize_locked }
+    }
+
+    pub fn toggle_sidebar_resize_lock(&mut self, left: bool) {
+        let locked = if left { &mut self.left_sidebar_resize_locked } else { &mut self.right_sidebar_resize_locked };
+        *locked = !*locked;
+    }
+
     /// Logical GTK widths, with legacy settings as the initial values of both profiles.
     pub fn sidebar_widths(&self, narrow: bool) -> (i32, i32) {
         let left = if narrow {
@@ -1790,6 +1804,23 @@ mod freequency_connect_tests {
         assert_eq!(settings.sidebar_widths(true), (220, 300));
         let restored: LayoutSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
         assert_eq!(restored, settings);
+    }
+
+    #[test]
+    fn freequency_sidebar_resize_locks_are_independent_and_migrate_unlocked() {
+        let mut settings: LayoutSettings = serde_json::from_value(serde_json::json!({})).unwrap();
+        let original = settings.clone();
+        assert!(!settings.sidebar_resize_locked(true));
+        assert!(!settings.sidebar_resize_locked(false));
+        settings.toggle_sidebar_resize_lock(true);
+        assert!(settings.sidebar_resize_locked(true));
+        assert!(!settings.sidebar_resize_locked(false));
+        settings.toggle_sidebar_resize_lock(false);
+        let mut restored: LayoutSettings = serde_json::from_value(serde_json::to_value(&settings).unwrap()).unwrap();
+        assert_eq!(restored, settings);
+        restored.toggle_sidebar_resize_lock(true);
+        restored.toggle_sidebar_resize_lock(false);
+        assert_eq!(restored, original);
     }
 
     #[test]

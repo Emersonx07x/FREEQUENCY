@@ -398,7 +398,7 @@ overlay-split-view > .sidebar-pane {
 
 .right-pane-split > separator,
 .right-pane-split > separator.wide {
-  min-width: 8px;
+  min-width: 20px;
   padding: 0;
   border: 0;
   background: transparent;
@@ -5603,8 +5603,8 @@ menubutton.freequency-connect-menu.accent > button image {
   padding: 0;
   border-radius: 7px;
 }
-/* Compact rail actions retain their 32px hit target. */
-button.freequency-panel-toggle {
+/* Non-rail panel actions retain their compact hit target. */
+button.freequency-panel-toggle:not(.rail-button) {
   min-width: 30px;
   min-height: 30px;
   padding: 0;
@@ -5615,17 +5615,17 @@ button.freequency-panel-toggle {
   box-shadow: none;
   transition: none;
 }
-button.freequency-panel-toggle:hover {
+button.freequency-panel-toggle:not(.rail-button):hover {
   color: var(--window-fg-color);
   background: color-mix(in srgb, var(--accent-bg-color) 16%, var(--shell-content-bg-color));
   border-color: var(--accent-color);
 }
 button.freequency-panel-edge-strip {
-  min-width: 8px;
+  min-width: 18px;
   min-height: 0;
   padding: 0;
-  border: 0;
-  border-radius: 0;
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 20%, transparent);
+  border-radius: 4px;
   box-shadow: none;
   color: var(--window-fg-color);
   transition: none;
@@ -5662,7 +5662,7 @@ button.freequency-panel-edge-strip:focus-visible {
   outline-offset: -2px;
 }
 @media (prefers-contrast: more) {
-  button.freequency-panel-toggle {
+  button.freequency-panel-toggle:not(.rail-button) {
     border-color: currentColor;
   }
   button.freequency-panel-edge-strip {
@@ -5682,6 +5682,7 @@ popover.freequency-edge-tooltip > contents {
 
 /* The right compact rail shares the sidebar theme and the same control geometry. */
 .freequency-right-rail {
+  padding: 8px 0;
   background: var(--shell-right-sidebar-bg-color);
 }
 

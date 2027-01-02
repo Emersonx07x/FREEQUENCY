@@ -99,7 +99,6 @@
       </object></child>
       <child><object class="GtkButton" id="fullscreen_toggle">
         <property name="icon-name">rufin-view-fullscreen-symbolic</property>
-        <property name="action-name">win.toggle-fullscreen</property>
         <style><class name="flat"/><class name="topbar-button"/></style>
       </object></child>
       <child><object class="GtkButton" id="close_window">

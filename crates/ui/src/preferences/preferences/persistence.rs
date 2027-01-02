@@ -167,14 +167,10 @@ impl Shell {
         self.update_layout();
     }
 
-    pub(crate) fn restore_sidebar_width(self: &Rc<Self>, left: bool) {
-        let profile = resolve_layout(&self.settings.current.borrow().layout, self.layout_width()).profile;
-        self.settings.update_app_settings("sidebar width reset", |settings| {
-            if left {
-                settings.layout.set_left_sidebar_width(profile.is_narrow(), rufin_core::settings::DEFAULT_LEFT_SIDEBAR_WIDTH)
-            } else {
-                settings.layout.set_right_sidebar_width(profile.is_narrow(), rufin_core::settings::DEFAULT_RIGHT_SIDEBAR_WIDTH)
-            }
+    pub(crate) fn toggle_sidebar_resize_lock(self: &Rc<Self>, left: bool) {
+        self.settings.update_app_settings("sidebar resize lock", |settings| {
+            settings.layout.toggle_sidebar_resize_lock(left);
+            true
         });
         self.update_layout();
         self.chrome.window.queue_resize();

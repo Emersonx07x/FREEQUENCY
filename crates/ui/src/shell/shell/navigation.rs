@@ -2445,7 +2445,7 @@ fn rail_button(shell: &Rc<Shell>, item: SidebarRouteItem) -> gtk::Button {
 
 /// One icon/label layout for navigation entries and stand-alone rail actions.
 /// The Now Playing action shares the persisted order but is not a selected library route.
-fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
+pub(super) fn rail_item_button(title: &str, icon_name: &str) -> gtk::Button {
     let button = gtk::Button::new();
     button.add_css_class("nav-button");
     button.add_css_class("flat");

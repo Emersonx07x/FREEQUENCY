@@ -1615,8 +1615,8 @@ for action in ("collapse", "expand"):
         assert svg.attrib["viewBox"] == "0 0 16 16"
         assert name in panel_controls
 assert 'right_header.add_css_class("freequency-strip-right")' in panel_controls
-assert panel_controls.count(".width_request(32)") == 1
-assert panel_controls.count(".height_request(32)") == 1
+assert "super::navigation::rail_item_button(label, icon)" in panel_controls
+assert "pub(super) fn rail_item_button(" in nav
 assert "button.freequency-strip-left" in css
 assert "button.freequency-strip-right" in css
 assert "button.freequency-panel-edge-strip:focus-visible" in css
@@ -2858,7 +2858,10 @@ groups = [
 assert window_buttons in groups
 topbar_code = read("crates/ui/src/shell/shell/topbar.rs")
 assert "header.set_show_title_buttons(false);" in topbar_code
-assert "fullscreen_toggle.set_action_name(None);" in topbar_code
+assert "fullscreen_toggle.set_sensitive(true);" in topbar_code
+assert 'window.lookup_action("window-primary-mode")' in topbar_code
+assert 'window.set_resizable(false)' in topbar_code and 'window.set_resizable(resizable)' in topbar_code
+assert 'win.toggle-fullscreen' not in ET.tostring(topbar_xml.find(".//object[@id='fullscreen_toggle']"), encoding="unicode")
 assert "window.close();" in topbar_code and "window.minimize();" in topbar_code
 assert "Mode::ALL" in topbar_code and "menu.append_fixed_choice" in topbar_code
 assert '("fullscreen", "borderless")' not in window_state
@@ -3207,8 +3210,15 @@ assert "freequency_panel_memory_sidebar_last_visible_shapes_survive_hide_and_rel
 assert "freequency_panel_memory_sidebar_width_reset_is_local" in layout_settings
 assert "left_sidebar_recovery_fits" in panel_controls
 assert "shell.restore_right_sidebar_mode();" in panel_controls
-assert "shell.restore_sidebar_width(true)" in panel_controls
-assert "shell.restore_sidebar_width(false)" in panel_controls
+assert "append_resize_lock(&menu, &shell, true)" in panel_controls
+assert "append_resize_lock(&menu, &shell, false)" in panel_controls
+assert "Restore default sidebar width" not in panel_controls
+assert "install_sidebar_background_menu" in panel_controls
+assert "left_sidebar_resize_locked" in layout_settings and "right_sidebar_resize_locked" in layout_settings
+assert "freequency_sidebar_resize_locks_are_independent_and_migrate_unlocked" in layout_settings
+assert "freequency_sidebar_resize_locks_round_trip_as_choices" in read("crates/rufin-core/src/settings/file.rs")
+for new_label in ("Lock sidebar resizing", "Unlock sidebar resizing"):
+    assert pt[(None, new_label)][1]
 assert pt[(None, "Restore default sidebar width")][1]
 print("PASS: CP03-E1 per-profile requested visible-shape memory, local width reset and responsive recovery fallback (source checks only).")
 
@@ -3243,7 +3253,7 @@ assert "sidebar_edge_hover: true" in layout_settings and "sidebar_edge_tooltips:
 assert "freequency_sidebar_edge_preferences_migrate_and_persist_independently" in layout_settings
 edge_persistence = read("crates/rufin-core/src/settings/file.rs")
 edge_choices, edge_state = edge_persistence.split("const STATE: ", 1)
-for edge_preference in ("sidebar_edge_hover", "sidebar_edge_tooltips"):
+for edge_preference in ("sidebar_edge_hover", "sidebar_edge_tooltips", "left_sidebar_resize_locked", "right_sidebar_resize_locked"):
     edge_mapping = f'("layout.{edge_preference}", "/layout/{edge_preference}")'
     assert edge_choices.count(edge_mapping) == 1
     assert f'"/layout/{edge_preference}"' not in edge_state.split("];", 1)[0]

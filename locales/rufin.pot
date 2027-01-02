@@ -9017,3 +9017,9 @@ msgstr ""
 
 msgid "Local only while private or offline"
 msgstr ""
+
+msgid "Lock sidebar resizing"
+msgstr ""
+
+msgid "Unlock sidebar resizing"
+msgstr ""

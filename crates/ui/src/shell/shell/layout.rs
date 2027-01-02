@@ -14,11 +14,11 @@ use tracing::debug;
 use super::Shell;
 
 pub(super) const COMPACT_RAIL_WIDTH: i32 = 72;
-pub(super) const LEFT_PANE_SEPARATOR_WIDTH: i32 = 8;
-pub(super) const RIGHT_PANE_SEPARATOR_WIDTH: i32 = 8;
+pub(super) const LEFT_PANE_SEPARATOR_WIDTH: i32 = 20;
+pub(super) const RIGHT_PANE_SEPARATOR_WIDTH: i32 = LEFT_PANE_SEPARATOR_WIDTH;
 pub(super) const SIDEBAR_RESIZE_WIDTH: i32 = 8;
 /// The margin between each window edge and the panes.
-pub(super) const SHELL_GUTTER_WIDTH: i32 = 8;
+pub(super) const SHELL_GUTTER_WIDTH: i32 = LEFT_PANE_SEPARATOR_WIDTH;
 pub(super) const NORMAL_SIDEBAR_WIDTH: i32 = rufin_core::settings::DEFAULT_LEFT_SIDEBAR_WIDTH;
 /// Pages keep at least this width; sidebars give way to it.
 pub(crate) const MIN_USEFUL_MAIN_WIDTH: i32 = 450;
@@ -886,7 +886,8 @@ impl Shell {
         }
         set_widget_visible(
             &self.navigation_view.left_resize_handle,
-            app_active && left_resize_allowed(self.left_sidebar_mode()),
+            app_active && left_resize_allowed(self.left_sidebar_mode())
+                && !self.settings.current.borrow().layout.sidebar_resize_locked(true),
         );
         let right_visibility_changed = previous_right_visible != right_visible;
         if previous_right_visible && !right_visible {
@@ -902,7 +903,7 @@ impl Shell {
         );
         set_widget_visible(
             &self.player_ui.right_panel.right_resize_handle,
-            right_visible,
+            right_visible && !self.settings.current.borrow().layout.sidebar_resize_locked(false),
         );
         if self.player_ui.right_panel.right_split.position() != main_width {
             self.player_ui
@@ -1182,6 +1183,7 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         let handle_end = handle_start + f64::from(handle.width().max(8));
         if !handle.is_mapped()
             || !left_resize_allowed(drag_shell.left_sidebar_mode())
+            || drag_shell.settings.current.borrow().layout.sidebar_resize_locked(true)
             || drag_shell.fullscreen_player_visible()
             || start_x < handle_start
             || start_x >= handle_end
@@ -1223,7 +1225,8 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         if !drag_active.get() {
             return;
         }
-        if drag_profile.get() != Some(drag_shell.active_layout_profile()) {
+        if drag_profile.get() != Some(drag_shell.active_layout_profile())
+            || drag_shell.settings.current.borrow().layout.sidebar_resize_locked(true) {
             drag_active.set(false);
             drag_profile.set(None);
             drag_shell.clear_left_sidebar_drag_preview();
@@ -1279,7 +1282,8 @@ fn connect_left_sidebar_resize(shell: &Rc<Shell>) {
         if !drag_active.replace(false) {
             return;
         }
-        if drag_profile.take() != Some(drag_shell.active_layout_profile()) {
+        if drag_profile.take() != Some(drag_shell.active_layout_profile())
+            || drag_shell.settings.current.borrow().layout.sidebar_resize_locked(true) {
             drag_shell.clear_left_sidebar_drag_preview();
             return;
         }
@@ -1363,6 +1367,7 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
         let hits_handle = right_sidebar_handle_hit(handle_start, handle.width().max(1), start_x);
         if !handle.is_mapped()
             || !drag_shell.right_sidebar_visible()
+            || drag_shell.settings.current.borrow().layout.sidebar_resize_locked(false)
             || drag_shell.fullscreen_player_visible()
             || !hits_handle
             || start_y < 0.0
@@ -1388,7 +1393,8 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
         let Some(_start_width) = drag_start.get() else {
             return;
         };
-        if drag_profile.get() != Some(drag_shell.active_layout_profile()) {
+        if drag_profile.get() != Some(drag_shell.active_layout_profile())
+            || drag_shell.settings.current.borrow().layout.sidebar_resize_locked(false) {
             drag_start.set(None);
             drag_profile.set(None);
             drag_exact.set(None);
@@ -1440,6 +1446,7 @@ fn connect_right_sidebar_resize(shell: &Rc<Shell>) {
             .take()
             .unwrap_or(start_width);
         if drag_profile.take() == Some(drag_end_shell.active_layout_profile())
+            && !drag_end_shell.settings.current.borrow().layout.sidebar_resize_locked(false)
             && end_width != start_width
         {
             drag_end_shell.save_preferred_right_sidebar_width(end_width);
@@ -1524,11 +1531,11 @@ mod tests {
             }
         }
         // An unchanged window can gain room by reducing either sidebar.
-        assert_eq!(library_player_insets(width, 240, 1160), (256, 504));
-        assert_eq!(library_player_insets(width, 72, 1328), (88, 504));
-        assert_eq!(library_player_insets(width, 72, 1528), (88, 304));
+        assert_eq!(library_player_insets(width, 240, 1160), (280, 480));
+        assert_eq!(library_player_insets(width, 72, 1328), (112, 480));
+        assert_eq!(library_player_insets(width, 72, 1528), (112, 280));
         // Hidden left sidebar must not reserve its overlay's preferred width.
-        assert_eq!(library_player_insets(width, 0, 1904), (8, 8));
+        assert_eq!(library_player_insets(width, 0, width - 2 * SHELL_GUTTER_WIDTH), (20, 20));
         assert_eq!(library_player_insets(1, 0, 450), (0, 0));
     }
 
@@ -1576,6 +1583,9 @@ mod tests {
         let both = resolve_layout(&settings, 1920);
         assert_eq!(both.left_sidebar_width, COMPACT_RAIL_WIDTH);
         assert_eq!(both.right_sidebar_width, COMPACT_RAIL_WIDTH);
+        let (left, right) = library_player_insets(1920, both.left_sidebar_width, both.main_width);
+        assert_eq!(left, right);
+        assert_eq!(left, SHELL_GUTTER_WIDTH + COMPACT_RAIL_WIDTH + LEFT_PANE_SEPARATOR_WIDTH);
         assert_eq!(resolve_layout(&settings, 450).right_sidebar, RightSidebarMode::Hidden);
         assert_eq!(settings.default_profile.right_sidebar, RightSidebarMode::Compact);
         assert_eq!(settings.sidebar_widths(false), widths);
@@ -1689,7 +1699,7 @@ mod tests {
     fn freequency_panel_edge_resize_targets_are_adjacent_not_overlapping() {
         let separator_position = 450;
         let handle_start = f64::from(right_resize_start(separator_position));
-        assert_eq!(handle_start, 458.0);
+        assert_eq!(handle_start, f64::from(separator_position + RIGHT_PANE_SEPARATOR_WIDTH));
         assert!(left_resize_allowed(ResolvedLeftSidebarMode::Full));
         assert!(!left_resize_allowed(ResolvedLeftSidebarMode::Compact));
         assert!(!left_resize_allowed(ResolvedLeftSidebarMode::Hidden));
@@ -1730,11 +1740,11 @@ mod tests {
         settings.default_profile.right_sidebar = RightSidebarMode::Visible;
 
         let expanded =
-            right_sidebar_width_after_drag_update(&settings, 984, None, 300.0, 0.0, -200.0);
+            right_sidebar_width_after_drag_update(&settings, 1_032, None, 300.0, 0.0, -200.0);
         assert_eq!(expanded, 430.0);
 
         let reversed =
-            right_sidebar_width_after_drag_update(&settings, 984, None, expanded, -200.0, -199.0);
+            right_sidebar_width_after_drag_update(&settings, 1_032, None, expanded, -200.0, -199.0);
         assert_eq!(reversed, 429.0);
     }
 
@@ -1752,7 +1762,7 @@ mod tests {
             let offset = f64::from(step) * 0.2;
             let width = right_sidebar_width_after_drag_update(
                 &settings,
-                964,
+                1_012,
                 None,
                 width,
                 previous_offset,
@@ -1793,7 +1803,7 @@ mod tests {
         settings.default_profile.right_sidebar = RightSidebarMode::Visible;
 
         assert_eq!(
-            right_sidebar_width_after_drag_update(&settings, 984, None, 500.0, 0.0, 1.0),
+            right_sidebar_width_after_drag_update(&settings, 1_032, None, 500.0, 0.0, 1.0),
             429.0
         );
     }
@@ -1807,24 +1817,24 @@ mod tests {
         };
         settings.default_profile.left_sidebar = LeftSidebarMode::Full;
         settings.default_profile.right_sidebar = RightSidebarMode::Visible;
-        let automatic = resolve_layout(&settings, 964);
+        let automatic = resolve_layout(&settings, 1_012);
         assert_eq!(automatic.left_sidebar, ResolvedLeftSidebarMode::Compact);
         assert_eq!(automatic.right_sidebar, RightSidebarMode::Visible);
 
         let compact = resolve_left_sidebar_drag_preview(
             &settings,
-            964,
+            1_012,
             LeftSidebarMode::Compact,
             COMPACT_RAIL_WIDTH,
             false,
         );
         let fitted =
-            resolve_left_sidebar_drag_preview(&settings, 964, LeftSidebarMode::Full, 232, false);
-        let (overshot_width, hide_right) = fitted_left_sidebar_drag_width(&settings, 964, 400)
+            resolve_left_sidebar_drag_preview(&settings, 1_012, LeftSidebarMode::Full, 232, false);
+        let (overshot_width, hide_right) = fitted_left_sidebar_drag_width(&settings, 1_012, 400)
             .expect("a full left sidebar fits beside both usable panes");
         let overshot = resolve_left_sidebar_drag_preview(
             &settings,
-            964,
+            1_012,
             LeftSidebarMode::Full,
             overshot_width,
             hide_right,
@@ -1843,11 +1853,11 @@ mod tests {
         assert_eq!(overshot.right_sidebar, RightSidebarMode::Visible);
         assert_eq!(overshot.right_sidebar_width, MIN_RIGHT_SIDEBAR_WIDTH);
 
-        let (width, hide_right) = fitted_left_sidebar_drag_width(&settings, 916, 400)
+        let (width, hide_right) = fitted_left_sidebar_drag_width(&settings, 952, 400)
             .expect("the left sidebar fits after closing the right sidebar");
         let left_priority = resolve_left_sidebar_drag_preview(
             &settings,
-            916,
+            952,
             LeftSidebarMode::Full,
             width,
             hide_right,
@@ -1888,23 +1898,23 @@ mod tests {
         settings.default_profile.left_sidebar = LeftSidebarMode::Hidden;
 
         settings.preferred_right_sidebar_width = 334;
-        let preferred = resolve_layout(&settings, 1_160);
+        let preferred = resolve_layout(&settings, 1_196);
         assert_eq!(preferred.main_width, 802);
         assert_eq!(preferred.right_sidebar_width, 334);
-        assert_eq!(right_sidebar_allocation_position(1_144, 334), Some(802));
+        assert_eq!(right_sidebar_allocation_position(1_156, 334), Some(802));
 
         settings.preferred_right_sidebar_width = 500;
-        let constrained = resolve_layout(&settings, 916);
+        let constrained = resolve_layout(&settings, 952);
         assert_eq!(constrained.main_width, MIN_USEFUL_MAIN_WIDTH);
         assert_eq!(constrained.right_sidebar_width, 442);
         assert_eq!(
-            right_sidebar_allocation_position(900, 500),
+            right_sidebar_allocation_position(912, 500),
             Some(MIN_USEFUL_MAIN_WIDTH)
         );
 
-        let hidden = resolve_layout(&settings, 716);
+        let hidden = resolve_layout(&settings, 752);
         assert_eq!(hidden.right_sidebar, RightSidebarMode::Hidden);
-        assert_eq!(right_sidebar_allocation_position(700, 500), None);
+        assert_eq!(right_sidebar_allocation_position(712, 500), None);
     }
 
     #[test]
@@ -1912,18 +1922,18 @@ mod tests {
         let desired_width = MAX_RIGHT_SIDEBAR_WIDTH;
 
         assert_eq!(
-            right_sidebar_allocation_position(1_144, desired_width),
+            right_sidebar_allocation_position(1_156, desired_width),
             Some(636)
         );
         assert_eq!(
-            right_sidebar_allocation_position(900, desired_width),
+            right_sidebar_allocation_position(912, desired_width),
             Some(MIN_USEFUL_MAIN_WIDTH)
         );
         assert_eq!(
-            right_sidebar_allocation_position(760, desired_width),
+            right_sidebar_allocation_position(772, desired_width),
             Some(MIN_USEFUL_MAIN_WIDTH)
         );
-        assert_eq!(right_sidebar_allocation_position(700, desired_width), None);
+        assert_eq!(right_sidebar_allocation_position(712, desired_width), None);
     }
 
     #[test]
@@ -1938,7 +1948,7 @@ mod tests {
 
         let resolved = resolve_layout_with_drag_previews(
             &settings,
-            1_040,
+            1_088,
             Some(LeftSidebarDragPreview {
                 mode: LeftSidebarMode::Compact,
                 width: COMPACT_RAIL_WIDTH,

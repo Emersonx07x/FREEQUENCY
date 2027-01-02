@@ -164,10 +164,13 @@ impl Topbar {
             header.set_show_title_buttons(false);
             minimize_window.set_visible(true);
             close_window.set_visible(true);
-            fullscreen_toggle.set_action_name(None);
+            fullscreen_toggle.set_sensitive(true);
         }
         #[cfg(not(target_os = "windows"))]
-        let _ = (minimize_window, close_window);
+        {
+            let _ = (minimize_window, close_window);
+            fullscreen_toggle.set_action_name(Some("win.toggle-fullscreen"));
+        }
         // The field asks for its usual width and gives way as the header narrows.
         search_host.set_child(None::<&gtk::Widget>);
         search_host.set_child(Some(&crate::widgets::layout::preferred_width_owner(
@@ -669,8 +672,8 @@ impl Topbar {
         let weak = window.downgrade();
         self.fullscreen_toggle.connect_clicked(move |_| {
             let Some(window) = weak.upgrade() else { return };
-            if window.lookup_action("window-primary-mode").is_some() {
-                let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.window-primary-mode", None);
+            if let Some(action) = window.lookup_action("window-primary-mode") {
+                action.activate(None);
             } else if window.is_maximized() {
                 window.unmaximize();
             } else {
@@ -692,6 +695,20 @@ impl Topbar {
             button.update_property(&[gtk::accessible::Property::Label(&label), gtk::accessible::Property::Description(&hint)]);
         };
         update(window, &self.fullscreen_toggle);
+        // Disable native resize hit targets only while GTK reports fullscreen.
+        // Restore the original flag before the deferred fullscreen geometry
+        // restoration runs. Normal/maximized window behavior is unchanged.
+        let resizable_before_fullscreen = Cell::new(None::<bool>);
+        window.connect_notify_local(Some("fullscreened"), move |window, _| {
+            if window.is_fullscreen() {
+                if resizable_before_fullscreen.get().is_none() {
+                    resizable_before_fullscreen.set(Some(window.is_resizable()));
+                    window.set_resizable(false);
+                }
+            } else if let Some(resizable) = resizable_before_fullscreen.take() {
+                window.set_resizable(resizable);
+            }
+        });
         for property in ["fullscreened", "maximized"] {
             let button = self.fullscreen_toggle.downgrade();
             window.connect_notify_local(Some(property), move |window, _| {
@@ -721,7 +738,9 @@ impl Topbar {
                 let window = window.downgrade();
                 menu.append_fixed_choice(&label, selected, move || {
                     if let Some(window) = window.upgrade() {
-                        let _ = gtk::prelude::WidgetExt::activate_action(&window, "win.set-window-mode", Some(&id.to_variant()));
+                        if let Some(action) = window.lookup_action("set-window-mode") {
+                            action.activate(Some(&id.to_variant()));
+                        }
                     }
                 });
             }
