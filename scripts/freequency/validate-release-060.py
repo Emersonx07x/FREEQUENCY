@@ -3669,3 +3669,23 @@ assert "image.bytes.clone(), None, false" in art_editor
 assert "Folder artwork is shared by tracks in this folder." in read("crates/ui/src/editors/metadata.rs")
 assert 'root.path().join("cover.png")' in read("crates/sources/tests/local_changes.rs")
 print("PASS: CP10-C04 smart playlist search migration and explicit limits, geometry-only cover wake, original-byte export and shared folder confirmation; native tests pending.")
+
+# CP10-C05: only real editor/settings windows change presentation on Windows.
+popup = read("crates/ui/src/widgets/popup.rs")
+native_editor = popup.split("pub fn present_independent_dialog", 1)[1].split("pub fn hide_popover_while_open", 1)[0]
+for token in ('cfg!(target_os = "windows")', 'dialog.present(None::<&gtk::Widget>)',
+              'window.set_transient_for(Some(&owner))', 'window.set_destroy_with_parent(true)',
+              'window.set_modal(true)', 'window.set_resizable(true)',
+              'window.insert_action_group("win", Some(application_window))',
+              'hide_popover_while_open(dialog, parent)'):
+    assert token in native_editor, token
+selected_present = read("crates/ui/src/shell/shell/selected_ui.rs")
+assert "self.register_selected_dialog(dialog);" in selected_present
+assert "session.dialogs.register(&dialog)" in selected_present
+assert "present_light_dismiss_dialog(dialog, &self.chrome.window)" in selected_present
+assert "present_independent_dialog(dialog, &self.chrome.window)" in selected_present
+assert "shell.present_selected_editor(&dialog)" in read("crates/ui/src/editors/metadata.rs")
+assert "present_independent_dialog(&dialog, &shell.chrome.window)" in read("crates/ui/src/preferences/preferences/mod.rs")
+assert "freequency_metadata_track_artist_edit_preserves_album_and_other_track" in read("crates/sources/tests/local_changes.rs")
+assert "run_filter sources freequency_metadata_track_artist_edit_preserves_album_and_other_track" in test_runner
+print("PASS: CP10-C05 separate Windows dialogs, original window actions and selected-source lifetime, artist edit isolation regression registered; native validation pending.")

@@ -145,7 +145,7 @@ pub(crate) fn present_lyrics_settings_dialog(owner: &Rc<Shell>, pages: MediaSett
         shell.views.visualizer.stage.take();
         shell.sync_visualizer_state();
     });
-    present_light_dismiss_dialog(&dialog, window);
+    present_independent_dialog(&dialog, window);
     shell.sync_visible_lyrics_surfaces();
     shell.sync_visualizer_state();
 }
@@ -155,7 +155,7 @@ use localization::{
     default_language_preference, language_option_index, language_options, msgid, tr,
 };
 
-use crate::widgets::popup::present_light_dismiss_dialog;
+use crate::widgets::popup::present_independent_dialog;
 use rufin_core::settings::SettingsSection;
 
 fn build_lyrics_settings(

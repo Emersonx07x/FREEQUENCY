@@ -112,7 +112,7 @@ impl Shell {
         dialog.connect_closed(move |_| {
             lifetime.borrow_mut().take();
         });
-        crate::widgets::popup::present_light_dismiss_dialog(&dialog, &self.chrome.window);
+        self.present_selected_editor(&dialog);
         name_entry.grab_focus();
     }
 }

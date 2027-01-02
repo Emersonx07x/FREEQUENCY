@@ -75,6 +75,7 @@ run_filter lyrics freequency_local_lyrics_
 run_filter sources freequency_local_lyrics_
 # Real temporary WAV album and PNG cover, no user library.
 run_filter sources freequency_album_artwork_save_publishes_without_a_rescan
+run_filter sources freequency_metadata_track_artist_edit_preserves_album_and_other_track
 run_filter rufin-core freequency_local_lyrics_
 run_filter rufin-core freequency_appearance_state_preserves_existing_choices_and_artwork_paths
 run_filter rufin-core category_preferences_round_trip_and_reset_without_album_tags

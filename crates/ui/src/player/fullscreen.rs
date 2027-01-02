@@ -1246,7 +1246,7 @@ pub(super) fn present_fullscreen_settings(shell: &Rc<crate::player::PlayerUi>) {
         shell.apply_fullscreen_display_settings();
         changed();
     });
-    crate::widgets::popup::present_light_dismiss_dialog(&dialog, &window);
+    crate::widgets::popup::present_independent_dialog(&dialog, &window);
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FullscreenPlaybackRefresh {

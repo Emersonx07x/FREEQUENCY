@@ -6,7 +6,7 @@ use crate::shell::shell::Shell;
 use crate::widgets::layout::{
     LARGE_POPUP_BASE_HEIGHT, large_popup_content_height, text_scaled_width,
 };
-use crate::widgets::popup::present_light_dismiss_dialog;
+use crate::widgets::popup::{present_independent_dialog, present_light_dismiss_dialog};
 use adw::prelude::*;
 use localization::{language_option_index, language_options, tr};
 use rufin_core::settings::{SettingsSection, SidebarRouteItem};
@@ -392,7 +392,7 @@ fn present_preferences_dialog_with_page(
         dialog
     });
 
-    present_light_dismiss_dialog(&dialog, &shell.chrome.window);
+    present_independent_dialog(&dialog, &shell.chrome.window);
     let _ = dialog.activate_action(
         "preferences.show",
         Some(&(initial_page.name(), open_add_server, focus_download_queue).to_variant()),

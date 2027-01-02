@@ -5,7 +5,7 @@ use std::rc::Rc;
 use adw::prelude::*;
 
 use crate::player::lyrics::search::connect_lyrics_search_controls;
-use crate::widgets::popup::present_light_dismiss_dialog;
+use crate::widgets::popup::{present_independent_dialog, present_light_dismiss_dialog};
 use rufin_core::runtime::SelectedLibrary;
 
 use super::Shell;
@@ -90,13 +90,28 @@ impl Shell {
     where
         D: IsA<adw::Dialog> + Clone + 'static,
     {
+        self.register_selected_dialog(dialog);
+        present_light_dismiss_dialog(dialog, &self.chrome.window);
+    }
+
+    pub(crate) fn present_selected_editor<D>(self: &Rc<Self>, dialog: &D)
+    where
+        D: IsA<adw::Dialog> + Clone + 'static,
+    {
+        self.register_selected_dialog(dialog);
+        present_independent_dialog(dialog, &self.chrome.window);
+    }
+
+    fn register_selected_dialog<D>(self: &Rc<Self>, dialog: &D)
+    where
+        D: IsA<adw::Dialog> + Clone + 'static,
+    {
         let dialog = dialog.clone().upcast::<adw::Dialog>();
         if let Some(session) = self.selected_ui.session() {
             session.dialogs.register(&dialog);
         }
 
         self.chrome.topbar.close_search_popup();
-        present_light_dismiss_dialog(&dialog, &self.chrome.window);
     }
 
     pub(crate) fn attach_selected_ui_roots(self: &Rc<Self>) {

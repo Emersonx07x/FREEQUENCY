@@ -1023,7 +1023,7 @@ fn present_metadata_dialog_on(
                 } else {
                     build_dialog(editor, shell.products.runtime.clone(), initial_page, shell.products.playback.clone(), initial_file)
                 };
-                shell.present_selected_dialog(&dialog);
+                shell.present_selected_editor(&dialog);
             }
             Err(error) => {
                 let retry_shell = Rc::downgrade(&shell);
@@ -1063,7 +1063,7 @@ pub(crate) fn present_track_metadata_dialog(
                         track_metadata_error(&shell, retry, error);
                     }
                 });
-                shell.present_selected_dialog(&build_batch_dialog(
+                shell.present_selected_editor(&build_batch_dialog(
                     batch,
                     shell.products.runtime.clone(),
                     on_error,
@@ -1167,7 +1167,7 @@ fn present_local_access_recovery(
         &recovery_content,
         retry,
     );
-    shell.present_selected_dialog(&recovery_dialog);
+    shell.present_selected_editor(&recovery_dialog);
 }
 
 #[cfg(test)]

@@ -414,7 +414,7 @@ impl PlayerUi {
                 close.close();
             }
         });
-        present_light_dismiss_dialog(&dialog, &shell.chrome.window);
+        shell.present_selected_editor(&dialog);
     }
     /// The edited lyrics as LRC text, with the offset that shows.
     fn edited_lyrics_text(&self) -> Option<String> {

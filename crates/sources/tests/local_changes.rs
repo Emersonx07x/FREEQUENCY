@@ -1878,6 +1878,55 @@ async fn freequency_album_artwork_save_publishes_without_a_rescan() {
 }
 
 #[tokio::test]
+async fn freequency_metadata_track_artist_edit_preserves_album_and_other_track() {
+    let root = tempfile::tempdir().unwrap();
+    let root_path = root.path().canonicalize().unwrap();
+    let first = root_path.join("first.wav");
+    let second = root_path.join("second.wav");
+    write_tagged_wav(&first, "First", "Artist", "Album", "Rock").unwrap();
+    write_tagged_wav(&second, "Second", "Artist", "Album", "Rock").unwrap();
+    let untouched = std::fs::read(&second).unwrap();
+    let store = tempfile::tempdir().unwrap();
+    let catalog = Catalog::open(store.path().join("library.sqlite")).await.unwrap();
+    let connected = Source::connect(
+        SourceId::new("local-track-artist"),
+        SourceSetup::Local { roots: vec![root_path] },
+        "",
+        None,
+    ).await.unwrap();
+    let (configuration, source, _) = connected.into_parts();
+    catalog.reconcile_source(&configuration.source_id, &configuration.kind, &configuration.name)
+        .await.unwrap();
+    source.acquire_catalog(&catalog, &|_| {},
+        Arc::new(std::sync::atomic::AtomicBool::new(false)), sources::Refresh::Changed)
+        .await.unwrap();
+    let first_uri = url::Url::from_file_path(&first).unwrap().to_string();
+    let second_uri = url::Url::from_file_path(&second).unwrap().to_string();
+    let before = catalog.tracks_by_uris(&[first_uri.clone()], &ReadCancellation::new())
+        .await.unwrap().pop().unwrap();
+    let (editor, _) = sources::FileEditSession::open(
+        Some(Arc::new(source)), &catalog, first_uri.clone(), sources::SourceEntityKind::Track,
+    ).await.unwrap();
+    editor.save(&catalog, sources::MetadataEdit {
+        kind: sources::SourceEntityKind::Track,
+        changes: [("artist".into(), "New Artist".into())].into(),
+        artwork: None,
+    }).await.unwrap();
+    let edited = catalog.tracks_by_uris(&[first_uri], &ReadCancellation::new())
+        .await.unwrap().pop().unwrap();
+    let unchanged = catalog.tracks_by_uris(&[second_uri], &ReadCancellation::new())
+        .await.unwrap().pop().unwrap();
+    assert_eq!(edited.track_key, before.track_key);
+    assert_eq!(edited.metadata.artist, "New Artist");
+    assert_eq!(edited.metadata.album, before.metadata.album);
+    assert_eq!(edited.links.album_key, before.links.album_key);
+    assert_eq!(edited.metadata.album_display_artist, before.metadata.album_display_artist);
+    assert_eq!(unchanged.metadata.artist, "Artist");
+    assert_eq!(unchanged.links.album_key, before.links.album_key);
+    assert_eq!(std::fs::read(&second).unwrap(), untouched);
+}
+
+#[tokio::test]
 async fn local_metadata_save_publishes_album_identity_changes() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap().join("café %.wav");

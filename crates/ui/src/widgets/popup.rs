@@ -11,6 +11,47 @@ where
     dialog.present(Some(parent));
 }
 
+/// Full editors/settings use a separate native window on Windows. Keep their
+/// modal lifetime (including close-attempt and selected-source cleanup) but let
+/// the OS move and resize the editor without moving the player. Lightweight
+/// popovers and confirmations still use the embedded dialog path.
+pub fn present_independent_dialog<D>(dialog: &D, parent: &impl IsA<gtk::Widget>)
+where
+    D: IsA<adw::Dialog> + Clone + 'static,
+{
+    if !cfg!(target_os = "windows") {
+        present_light_dismiss_dialog(dialog, parent);
+        return;
+    }
+    let Some(owner) = parent.root().and_downcast::<gtk::Window>() else {
+        present_light_dismiss_dialog(dialog, parent);
+        return;
+    };
+    // Reopening an active settings window must not replace its draft or attach
+    // another popover-restoration handler.
+    if let Some(window) = dialog.root().and_downcast::<gtk::Window>() {
+        window.present();
+        return;
+    }
+    hide_popover_while_open(dialog, parent);
+    // AdwDialog supports presenting without an embedding parent.
+    dialog.present(None::<&gtk::Widget>);
+    if let Some(window) = dialog.root().and_downcast::<gtk::Window>() {
+        window.set_transient_for(Some(&owner));
+        window.set_destroy_with_parent(true);
+        window.set_modal(true);
+        window.set_resizable(true);
+        // Source selectors and shortcuts still resolve the original window's
+        // actions, rather than silently losing them in the separate root.
+        if let Some(application_window) = owner.downcast_ref::<gtk::ApplicationWindow>() {
+            window.insert_action_group("win", Some(application_window));
+            if let Some(application) = application_window.application() {
+                window.insert_action_group("app", Some(&application));
+            }
+        }
+    }
+}
+
 /// Dialogs draw inside the window, under any open popover: the popover holding `parent` hides
 /// while `dialog` is open and comes back when it closes.
 pub fn hide_popover_while_open(dialog: &impl IsA<adw::Dialog>, parent: &impl IsA<gtk::Widget>) {
@@ -57,7 +98,7 @@ where
     let max_height = crate::widgets::layout::large_popup_content_height(window.height(), 640);
     dialog.set_content_width(width);
     dialog.set_content_height(natural_height.min(max_height));
-    present_light_dismiss_dialog(dialog, window);
+    present_independent_dialog(dialog, window);
 }
 
 pub fn install_light_dismiss<D>(dialog: &D)

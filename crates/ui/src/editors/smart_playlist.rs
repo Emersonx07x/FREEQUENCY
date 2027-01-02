@@ -1379,6 +1379,6 @@ impl Shell {
             None
         };
         let dialog = build_dialog(self, playlist, folder);
-        crate::widgets::popup::present_light_dismiss_dialog(&dialog, &self.chrome.window);
+        self.present_selected_editor(&dialog);
     }
 }
