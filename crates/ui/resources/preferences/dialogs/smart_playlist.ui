@@ -146,9 +146,15 @@
                                   <property name="title" translatable="yes">Limit</property>
                                   <property name="activatable">false</property>
                                   <child type="suffix">
+                                    <object class="GtkCheckButton" id="limit_unlimited">
+                                      <property name="label" translatable="yes">No limit</property>
+                                      <property name="valign">center</property>
+                                    </object>
+                                  </child>
+                                  <child type="suffix">
                                     <object class="GtkEntry" id="limit">
                                       <property name="valign">center</property>
-                                      <property name="placeholder-text" translatable="yes">No limit</property>
+                                      <property name="input-purpose">digits</property>
                                       <property name="width-chars">8</property>
                                       <property name="max-width-chars">8</property>
                                     </object>

@@ -106,6 +106,7 @@ struct ScrollMonitor {
     targets: RefCell<Vec<Weak<async_channel::Sender<()>>>>,
     scheduled: Cell<bool>,
     tick: RefCell<Option<gtk::TickCallbackId>>,
+    geometry_watch: RefCell<Option<glib::SourceId>>,
 }
 
 impl ScrollMonitor {
@@ -116,6 +117,7 @@ impl ScrollMonitor {
             targets: RefCell::new(Vec::new()),
             scheduled: Cell::new(false),
             tick: RefCell::new(None),
+            geometry_watch: RefCell::new(None),
         });
         for adjustment in [scroller.hadjustment(), scroller.vadjustment()] {
             let weak = Rc::downgrade(&monitor);
@@ -135,7 +137,24 @@ impl ScrollMonitor {
                 (adjustment, changed),
             ]);
         }
+        // Resize/reflow may change clipping without changing either adjustment.
+        // One low-frequency wake per active scroller, not per cover.
+        let weak = Rc::downgrade(&monitor);
+        let source = glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+            let Some(monitor) = weak.upgrade() else { return glib::ControlFlow::Break };
+            monitor.wake_waiters();
+            glib::ControlFlow::Continue
+        });
+        monitor.geometry_watch.replace(Some(source));
         monitor
+    }
+
+    fn wake_waiters(&self) {
+        self.targets.borrow_mut().retain(|target| {
+            let Some(target) = target.upgrade() else { return false };
+            let _ = target.try_send(());
+            true
+        });
     }
 
     fn schedule(self: &Rc<Self>) {
@@ -156,11 +175,7 @@ impl ScrollMonitor {
             glib::idle_add_local_once(move || {
                 if let Some(monitor) = weak.upgrade() {
                     monitor.scheduled.set(false);
-                    monitor.targets.borrow_mut().retain(|target| {
-                        let Some(target) = target.upgrade() else { return false };
-                        let _ = target.try_send(());
-                        true
-                    });
+                    monitor.wake_waiters();
                 }
             });
             glib::ControlFlow::Break
@@ -171,6 +186,9 @@ impl ScrollMonitor {
 
 impl Drop for ScrollMonitor {
     fn drop(&mut self) {
+        if let Some(id) = self.geometry_watch.get_mut().take() {
+            id.remove();
+        }
         if let Some(id) = self.tick.get_mut().take() {
             id.remove();
         }

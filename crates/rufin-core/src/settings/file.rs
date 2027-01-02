@@ -428,6 +428,7 @@ const STATE: &[&str] = &[
     "/equalizer",
     "/fullscreen_pane",
     "/home_blocks_known",
+    "/smart_playlist_search_known",
     "/input/portal_shortcuts_bound",
     "/jellyfin_device_id",
     "/kept_room",

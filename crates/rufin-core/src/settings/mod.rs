@@ -260,6 +260,9 @@ pub struct StoredSettings {
     /// The Home blocks this settings file has offered; one it has not is added on load.
     #[serde(default = "home_blocks_before_quick_mix")]
     home_blocks_known: Vec<library::HomeBlockKind>,
+    /// One-time migration for the newly enabled smart playlist search category.
+    #[serde(default)]
+    smart_playlist_search_known: bool,
     /// Rises when a restore replaces the credentials kept outside the settings, so the feed
     /// tells it.
     #[serde(skip)]
@@ -289,6 +292,7 @@ impl Default for StoredSettings {
             jellyfin_device_id: String::new(),
             visualizer_preset_bar_counts_updated: true,
             home_blocks_known: library::HomeBlockKind::all().to_vec(),
+            smart_playlist_search_known: true,
             secrets_revision: 0,
             web_controller_token_revision: 0,
         }
@@ -321,6 +325,7 @@ impl StoredSettings {
         self.ui.visualizer.migrate_named_presets();
         app::migrate_library_lists(&mut self.ui.library_lists);
         self.add_new_home_blocks();
+        self.add_smart_playlist_search();
         self.ui.sanitize();
         self.settle_server_recommendations();
     }
@@ -358,6 +363,20 @@ impl StoredSettings {
                 .rposition(|shown| all[..place].contains(shown))
                 .map_or(0, |index| index + 1);
             blocks.insert(at, *kind);
+        }
+    }
+
+    fn add_smart_playlist_search(&mut self) {
+        if self.smart_playlist_search_known {
+            return;
+        }
+        self.smart_playlist_search_known = true;
+        use library::SearchSection::{Playlists, SmartPlaylists};
+        let sections = &mut self.ui.application.search_sections;
+        if !sections.contains(&SmartPlaylists)
+            && let Some(index) = sections.iter().position(|section| *section == Playlists)
+        {
+            sections.insert(index + 1, SmartPlaylists);
         }
     }
 
@@ -2430,6 +2449,31 @@ mod tests {
                 .user_token,
             "new"
         );
+    }
+
+    #[test]
+    fn freequency_smart_playlist_search_migrates_once_and_respects_choices() {
+        use library::SearchSection::{Tracks, Artists, Playlists, SmartPlaylists};
+        assert!(app::default_search_sections().contains(&SmartPlaylists));
+        let mut stored = StoredSettings::default();
+        stored.smart_playlist_search_known = false;
+        stored.ui.application.search_sections = vec![Tracks, Playlists, Artists];
+        stored.migrate_defaults();
+        assert_eq!(stored.ui.application.search_sections, vec![Tracks, Playlists, SmartPlaylists, Artists]);
+        assert!(stored.smart_playlist_search_known);
+        stored.ui.application.search_sections.retain(|section| *section != SmartPlaylists);
+        stored.migrate_defaults();
+        assert_eq!(stored.ui.application.search_sections, vec![Tracks, Playlists, Artists]);
+        stored.smart_playlist_search_known = false;
+        stored.ui.application.search_sections = vec![Tracks, Artists];
+        stored.migrate_defaults();
+        assert_eq!(stored.ui.application.search_sections, vec![Tracks, Artists]);
+        let mut value = serde_json::to_value(&stored).unwrap();
+        value.as_object_mut().unwrap().remove("smart_playlist_search_known");
+        let (mut decoded, _) = decode_settings(&value).unwrap();
+        assert!(!decoded.smart_playlist_search_known);
+        decoded.migrate_defaults();
+        assert!(decoded.smart_playlist_search_known);
     }
 
     #[test]

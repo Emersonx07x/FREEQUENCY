@@ -9044,3 +9044,6 @@ msgstr ""
 
 msgid "Images"
 msgstr ""
+
+msgid "Folder artwork is shared by tracks in this folder. Saving or removing it may affect their covers. Embedded artwork is not changed."
+msgstr ""

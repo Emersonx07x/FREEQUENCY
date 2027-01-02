@@ -1833,6 +1833,48 @@ async fn freequency_album_artwork_save_publishes_without_a_rescan() {
         }
         previous = Some(binding);
     }
+    // A folder artwork is one shared file, not a new embedded image per track.
+    // Exporting/choosing it must not destroy the existing embedded cover.
+    let old_pictures: Vec<Vec<u8>> = paths.iter().map(|path| {
+        Probe::open(path).unwrap().read().unwrap().primary_tag().unwrap()
+            .pictures()[0].data().to_vec()
+    }).collect();
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(16, 16, image::Rgb([20, 180, 90])))
+        .write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let folder_image = Arc::new(sources::ImageBytes {
+        bytes: png.into_inner(), content_type: Some("image/png".into()),
+    });
+    let album = album_view(&catalog, album_key, "Before folder save").await;
+    let (editor, _) = sources::FileEditSession::open(
+        Some(source.clone()), &catalog, album.row.media_uri, sources::SourceEntityKind::Album,
+    ).await.unwrap();
+    editor.save_tracks(
+        &catalog,
+        Some(sources::MetadataEdit {
+            kind: sources::SourceEntityKind::Album,
+            changes: Default::default(),
+            artwork: Some(sources::ArtworkEdit {
+                change: sources::ArtworkChange::Replace(folder_image.clone()),
+                storage: sources::ArtworkStorage::Folder,
+            }),
+        }),
+        uris.clone(),
+        |_| async { Ok((sources::MetadataEdit {
+            kind: sources::SourceEntityKind::Track,
+            changes: Default::default(), artwork: None,
+        }, None, None)) },
+        |_, _, outcome| async { outcome },
+    ).await.unwrap();
+    assert_eq!(std::fs::read(root.path().join("cover.png")).unwrap(), folder_image.bytes);
+    for (path, old) in paths.iter().zip(old_pictures) {
+        let tagged = Probe::open(path).unwrap().read().unwrap();
+        assert_eq!(tagged.primary_tag().unwrap().pictures()[0].data(), old.as_slice());
+    }
+    let rows = catalog.tracks_by_uris(&uris, &ReadCancellation::new()).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|row| row.links.album_key == Some(album_key)));
+    assert!(album_view(&catalog, album_key, "Immediately after folder save").await.row.artwork_binding.is_some());
 }
 
 #[tokio::test]

@@ -132,6 +132,8 @@ struct Editor {
     direction: gtk::Button,
     descending: Cell<bool>,
     limit: gtk::Entry,
+    limit_unlimited: gtk::CheckButton,
+    last_valid_limit: Cell<usize>,
     period: gtk::DropDown,
     period_row: adw::ActionRow,
     source: gtk::DropDown,
@@ -151,7 +153,7 @@ impl Editor {
             .flatten()
     }
 
-    /// The playlist as edited so far; a limit that does not save counts as none.
+    /// Invalid numeric text preserves the last valid preview, but cannot save.
     fn definition(&self) -> SmartPlaylistDefinition {
         SmartPlaylistDefinition {
             source_id: self.source_id(),
@@ -169,14 +171,15 @@ impl Editor {
                 .get(self.period.selected() as usize)
                 .copied()
                 .unwrap_or_default(),
-            limit: playlist_limit(&self.limit.text()).flatten(),
+            limit: playlist_limit(self.limit_unlimited.is_active(), &self.limit.text())
+                .unwrap_or(Some(self.last_valid_limit.get())),
         }
     }
 
     /// The name and definition to save, when they can be.
     fn saved(&self) -> Option<(String, SmartPlaylistDefinition)> {
         let name = playlist_name(&self.name.text())?;
-        playlist_limit(&self.limit.text())?;
+        playlist_limit(self.limit_unlimited.is_active(), &self.limit.text())?;
         Some((name, self.definition()))
     }
 
@@ -322,12 +325,11 @@ impl Editor {
         self.set_descending(definition.descending);
         self.period
             .set_selected(period_index(definition.activity_period) as u32);
-        self.limit.set_text(
-            &definition
-                .limit
-                .map(|limit| limit.to_string())
-                .unwrap_or_default(),
-        );
+        if let Some(limit) = definition.limit.filter(|limit| *limit > 0) {
+            self.last_valid_limit.set(limit);
+            self.limit.set_text(&limit.to_string());
+        }
+        self.limit_unlimited.set_active(definition.limit.is_none_or(|limit| limit == 0));
         if playlist_name(&self.name.text()).is_none() {
             self.name.set_text(&tr(template.name));
         }
@@ -886,11 +888,25 @@ pub(super) fn playlist_name(value: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// The limit `value` sets, none when blank; a value that is not a positive number does not save.
-pub(super) fn playlist_limit(value: &str) -> Option<Option<usize>> {
-    let value = value.trim();
-    let limit = value.parse::<usize>().ok().filter(|limit| *limit > 0);
-    (value.is_empty() || limit.is_some()).then_some(limit)
+/// Unlimited is an explicit mode; invalid numeric input does not save.
+fn playlist_limit(unlimited: bool, value: &str) -> Option<Option<usize>> {
+    if unlimited {
+        Some(None)
+    } else {
+        value.trim().parse::<usize>().ok().filter(|limit| *limit > 0).map(Some)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn freequency_smart_playlist_limit_is_explicit_and_positive() {
+    for text in ["", "0", "-1", "abc", "42"] {
+        assert_eq!(playlist_limit(true, text), Some(None));
+    }
+    for text in ["", "0", "-1", "abc"] {
+        assert_eq!(playlist_limit(false, text), None);
+    }
+    assert_eq!(playlist_limit(false, " 42 "), Some(Some(42)));
 }
 
 fn build_dialog(
@@ -921,6 +937,7 @@ fn build_dialog(
         sort: gtk::DropDown,
         direction: gtk::Button,
         limit: gtk::Entry,
+        limit_unlimited: gtk::CheckButton,
         period_row: adw::ActionRow,
         activity_period: gtk::DropDown,
         source_row: adw::ActionRow,
@@ -976,9 +993,11 @@ fn build_dialog(
         &SmartPlaylistActivityPeriod::ALL.map(|period| tr(smart_period_title(period))),
         period_index(definition.activity_period),
     );
-    if let Some(value) = definition.limit {
-        limit.set_text(&value.to_string());
-    }
+    let initial_limit = definition.limit.filter(|limit| *limit > 0);
+    let last_valid_limit = initial_limit.unwrap_or(100);
+    limit.set_text(&last_valid_limit.to_string());
+    limit_unlimited.set_active(initial_limit.is_none());
+    limit.set_sensitive(initial_limit.is_some());
 
     conditions_host.remove(&conditions);
     let editor = Rc::new_cyclic(|me: &Weak<Editor>| Editor {
@@ -1005,6 +1024,8 @@ fn build_dialog(
         direction,
         descending: Cell::new(definition.descending),
         limit,
+        limit_unlimited,
+        last_valid_limit: Cell::new(last_valid_limit),
         period: activity_period,
         period_row,
         source,
@@ -1029,8 +1050,25 @@ fn build_dialog(
         dropdown.connect_selected_notify(move |_| changed());
     }
     {
-        let changed = changed(&editor);
-        editor.limit.connect_changed(move |_| changed());
+        let weak = Rc::downgrade(&editor);
+        editor.limit.connect_changed(move |entry| {
+            if let Some(editor) = weak.upgrade() {
+                if let Some(Some(limit)) = playlist_limit(false, &entry.text()) {
+                    editor.last_valid_limit.set(limit);
+                }
+                editor.changed();
+            }
+        });
+        let weak = Rc::downgrade(&editor);
+        editor.limit_unlimited.connect_toggled(move |toggle| {
+            if let Some(editor) = weak.upgrade() {
+                editor.limit.set_sensitive(!toggle.is_active());
+                if !toggle.is_active() && playlist_limit(false, &editor.limit.text()).is_none() {
+                    editor.limit.set_text(&editor.last_valid_limit.get().to_string());
+                }
+                editor.changed();
+            }
+        });
     }
     let weak = Rc::downgrade(&editor);
     editor.direction.connect_clicked(move |_| {
@@ -1269,21 +1307,24 @@ pub(super) fn place_artwork(
 }
 
 fn connect_editor_validation(button: &gtk::Button, editor: &Editor) {
-    let (button, name, limit) = (
+    let (button, name, limit, unlimited) = (
         button.downgrade(),
         editor.name.downgrade(),
         editor.limit.downgrade(),
+        editor.limit_unlimited.downgrade(),
     );
     let sync = Rc::new(move || {
-        if let (Some(button), Some(name), Some(limit)) =
-            (button.upgrade(), name.upgrade(), limit.upgrade())
+        if let (Some(button), Some(name), Some(limit), Some(unlimited)) =
+            (button.upgrade(), name.upgrade(), limit.upgrade(), unlimited.upgrade())
         {
             button.set_sensitive(
-                playlist_name(&name.text()).is_some() && playlist_limit(&limit.text()).is_some(),
+                playlist_name(&name.text()).is_some() && playlist_limit(unlimited.is_active(), &limit.text()).is_some(),
             );
         }
     });
     sync();
+    let for_toggle = Rc::clone(&sync);
+    editor.limit_unlimited.connect_toggled(move |_| for_toggle());
     for entry in [&editor.name, &editor.limit] {
         let sync = Rc::clone(&sync);
         entry.connect_changed(move |_| sync());

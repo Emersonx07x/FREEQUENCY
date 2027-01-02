@@ -9527,3 +9527,6 @@ msgstr "Animações e vídeos"
 
 msgid "Images"
 msgstr "Imagens"
+
+msgid "Folder artwork is shared by tracks in this folder. Saving or removing it may affect their covers. Embedded artwork is not changed."
+msgstr "A capa da pasta é compartilhada pelas faixas desta pasta. Salvá-la ou removê-la pode afetar suas capas. As capas incorporadas não são alteradas."

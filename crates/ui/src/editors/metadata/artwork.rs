@@ -30,6 +30,7 @@ pub(super) struct ArtworkEditor {
     use_current: gtk::Button,
     upload: gtk::Button,
     remove: gtk::Button,
+    export: gtk::Button,
     chooser: gtk::FileDialog,
     storage_options: gtk::Box,
     embed: gtk::ToggleButton,
@@ -62,7 +63,7 @@ impl ArtworkEditor {
         let builder = crate::ui_resource::builder(resource);
         crate::objects!(builder, resource, {
             artwork_content: gtk::Box, artwork_controls: gtk::Box, preview: gtk::Picture,
-            artwork_status: gtk::Label, use_current: gtk::Button, upload: gtk::Button,
+            artwork_status: gtk::Label, use_current: gtk::Button, upload: gtk::Button, export: gtk::Button,
             remove: gtk::Button,
             chooser: gtk::FileDialog, storage_options: gtk::Box, embed: gtk::ToggleButton,
             folder: gtk::ToggleButton, open_search: gtk::Button, search_dialog: adw::Dialog,
@@ -83,6 +84,7 @@ impl ArtworkEditor {
             use_current,
             upload,
             remove,
+            export,
             chooser,
             storage_options,
             embed,
@@ -116,6 +118,10 @@ impl ArtworkEditor {
 
     pub(super) fn set_busy(&self, busy: bool) {
         self.controls.set_sensitive(!busy && self.ready.get());
+    }
+
+    pub(super) fn sync_export(&self, available: bool) {
+        self.export.set_sensitive(available && !self.pending());
     }
 
     fn message(&self, text: &str, error: bool) {
@@ -203,6 +209,47 @@ pub(super) fn connect(editor: &Rc<Editor>) {
             show_selected_image(&editor, &texture);
             editor.artwork.results.unselect_all();
         }
+    });
+    let weak = Rc::downgrade(editor);
+    editor.artwork.export.connect_clicked(move |button| {
+        let Some(editor) = weak.upgrade() else { return };
+        let model = editor.model().clone();
+        let Some(image) = model.artwork() else { return };
+        let extension = match image.content_type.as_deref() {
+            Some("image/jpeg") => "jpg",
+            Some("image/png") => "png",
+            Some("image/webp") => "webp",
+            Some("image/gif") => "gif",
+            Some("image/bmp") => "bmp",
+            _ => "img",
+        };
+        let chooser = gtk::FileDialog::builder()
+            .title(localization::tr("Export"))
+            .initial_name(format!("cover.{extension}"))
+            .build();
+        let parent = button.root().and_downcast::<gtk::Window>();
+        let weak = Rc::downgrade(&editor);
+        gtk::glib::spawn_future_local(async move {
+            let Ok(file) = chooser.save_future(parent.as_ref()).await else { return };
+            let Some(editor) = weak.upgrade() else { return };
+            // Do not export a different cover after a target change or newer edit.
+            if !Arc::ptr_eq(&editor.model(), &model)
+                || editor.busy.get() || editor.artwork.pending()
+                || model.artwork().is_none_or(|current| !Arc::ptr_eq(&current, &image))
+            {
+                return;
+            }
+            drop(editor);
+            let result = file.replace_contents_future(
+                image.bytes.clone(), None, false, gtk::gio::FileCreateFlags::REPLACE_DESTINATION,
+            ).await;
+            if let Some(editor) = weak.upgrade().filter(|editor| Arc::ptr_eq(&editor.model(), &model)) {
+                match result {
+                    Ok(_) => editor.artwork.message(&localization::tr("Saved"), false),
+                    Err((_, error)) => editor.artwork.message(&error.to_string(), true),
+                }
+            }
+        });
     });
     let weak = Rc::downgrade(editor);
     editor.artwork.remove.connect_clicked(move |_| {

@@ -1677,6 +1677,7 @@ pub fn default_search_sections() -> Vec<library::SearchSection> {
         SearchSection::Artists,
         SearchSection::Genres,
         SearchSection::Playlists,
+        SearchSection::SmartPlaylists,
     ]
 }
 

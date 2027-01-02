@@ -3645,3 +3645,27 @@ assert "restore_for_startup()" in dock_build
 assert "fn freequency_dock_restart_preserves_closed_and_compact_modes()" in dock_memory
 assert "run_filter rufin-core freequency_dock_restart_" in test_runner
 print("PASS: CP10-C03 centered geometry, temporary projection fallback, auxiliary preservation and restart memory; native rendering pending.")
+
+# CP10-C04: search category migration respects saved preferences, numeric
+# limits are explicit, artwork viewport rechecks geometry without per-tile timers.
+smart_editor = read("crates/ui/src/editors/smart_playlist.rs")
+smart_settings = read("crates/rufin-core/src/settings/mod.rs")
+smart_xml = ET.fromstring(read("crates/ui/resources/preferences/dialogs/smart_playlist.ui"))
+assert smart_xml.find(".//object[@id='limit_unlimited']") is not None
+assert "smart_playlist_search_known" in smart_settings
+assert "sections.insert(index + 1, SmartPlaylists)" in smart_settings
+assert "fn freequency_smart_playlist_search_migrates_once_and_respects_choices()" in smart_settings
+assert "fn freequency_smart_playlist_limit_is_explicit_and_positive()" in smart_editor
+assert "self.last_valid_limit.get()" in smart_editor
+assert "run_filter rufin-core freequency_smart_playlist_search_" in test_runner
+assert "run_filter ui freequency_smart_playlist_limit_" in test_runner
+viewport = read("crates/ui/src/widgets/artwork/viewport.rs")
+assert "geometry_watch: RefCell<Option<glib::SourceId>>" in viewport
+assert "monitor.wake_waiters();" in viewport
+assert "self.geometry_watch.get_mut().take()" in viewport
+art_editor = read("crates/ui/src/editors/metadata/artwork.rs")
+assert "editor.artwork.export.connect_clicked" in art_editor
+assert "image.bytes.clone(), None, false" in art_editor
+assert "Folder artwork is shared by tracks in this folder." in read("crates/ui/src/editors/metadata.rs")
+assert 'root.path().join("cover.png")' in read("crates/sources/tests/local_changes.rs")
+print("PASS: CP10-C04 smart playlist search migration and explicit limits, geometry-only cover wake, original-byte export and shared folder confirmation; native tests pending.")

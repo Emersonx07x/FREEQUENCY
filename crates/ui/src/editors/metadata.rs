@@ -698,6 +698,7 @@ fn refresh_identified_field(editor: &Editor, field: &str, identified: bool) {
 fn refresh_save_state(editor: &Editor) {
     let state = editor.model().snapshot();
     let editable = !editor.busy.get() && state.committed.is_none();
+    editor.artwork.sync_export(editable && editor.model().artwork().is_some());
     let dirty = state.committed.is_none()
         && (state.has_changes
             || !editor.lyrics.valid()
@@ -737,6 +738,7 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
             let response: Result<bool, sources::SourceMetadataError> = async {
                 if model.draft.kind == sources::SourceEntityKind::Track
                     || model.track_batch().is_some()
+                    || model.artwork_changed()
                 {
                     let summary = model.prepare_save().await?;
                     let Some(current) = editor.upgrade() else {
@@ -753,6 +755,11 @@ fn connect_save(dialog: &adw::Dialog, editor: &Rc<Editor>) {
                         .object("save_confirmation")
                         .expect("metadata save confirmation");
                     confirm.set_heading(Some(&summary.message));
+                    if model.artwork_changed()
+                        && model.snapshot().artwork_storage == sources::ArtworkStorage::Folder
+                    {
+                        confirm.set_body(&tr("Folder artwork is shared by tracks in this folder. Saving or removing it may affect their covers. Embedded artwork is not changed."));
+                    }
                     let Some(parent) = dialog.upgrade() else {
                         return Ok(false);
                     };
