@@ -20,9 +20,8 @@ impl Column {
 }
 
 /// Keep the instrument closest to the dock, then the auxiliary above it.
-/// Reduce the instrument to its usable minimum before sacrificing the
-/// auxiliary. If both cannot be used, leave the instrument alone; callers
-/// opening a new auxiliary may instead explicitly close the instrument.
+/// Reduce the instrument to its usable minimum. If both cannot fit,
+/// suspend the instrument projection while keeping the auxiliary open.
 pub(super) fn column(room: i32, instrument: bool, auxiliary: bool, _right: bool) -> Column {
     allocate_column(room, instrument.then_some((284, 220)), auxiliary)
 }
@@ -54,8 +53,11 @@ fn allocate_column(room: i32, sizes: Option<(i32, i32)>, auxiliary: bool) -> Col
     let Some((preferred, minimum)) = sizes else {
         return Column { instrument: 0, auxiliary: if auxiliary { room.min(AUX_PREFERRED) } else { 0 } };
     };
-    if !auxiliary || room < minimum + GAP + AUX_MINIMUM {
+    if !auxiliary {
         return Column { instrument: room.min(preferred), auxiliary: 0 };
+    }
+    if room < minimum + GAP + AUX_MINIMUM {
+        return Column { instrument: 0, auxiliary: room.min(AUX_PREFERRED) };
     }
     let instrument = preferred.min(room - GAP - AUX_MINIMUM);
     Column {
@@ -78,7 +80,7 @@ mod tests {
                         assert!(p.instrument >= 0 && p.auxiliary >= 0);
                         assert!(p.instrument <= room && p.auxiliary <= room);
                         if !instrument { assert_eq!(p.instrument, 0); }
-                        if !auxiliary { assert_eq!(p.auxiliary, 0); }
+                        if !auxiliary { assert_eq!(p.auxiliary, 0); } else if room > 0 { assert!(p.auxiliary > 0); }
                         if p.instrument > 0 && p.auxiliary > 0 {
                             assert!(p.auxiliary >= AUX_MINIMUM);
                             assert_eq!(p.offset(), p.instrument + GAP);
@@ -102,7 +104,7 @@ mod tests {
                         if !floating && !detail_budget(room, false, requested, true) {
                             assert_eq!(p.instrument, 0);
                         }
-                        if floating && detail_budget(room, true, requested, true) {
+                        if floating && detail_budget(room, true, requested, true) && (!auxiliary || p.instrument > 0) {
                             assert!(p.instrument >= 324);
                         }
                     }
@@ -120,9 +122,9 @@ mod tests {
         let right = column(900, true, true, true);
         assert_eq!(left, Column { instrument: 284, auxiliary: 480 });
         assert_eq!(right, Column { instrument: 284, auxiliary: 480 });
-        assert_eq!(column(360, true, true, true).auxiliary, 0);
+        assert_eq!(column(360, true, true, true).auxiliary, 360);
         assert_eq!(column(360, false, true, true).auxiliary, 360);
-        assert_eq!(column(400, true, true, true), Column { instrument: 284, auxiliary: 0 });
+        assert_eq!(column(400, true, true, true), Column { instrument: 0, auxiliary: 400 });
         assert_eq!(column(0, true, true, true), Column::default());
     }
 }

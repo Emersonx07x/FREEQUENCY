@@ -1422,6 +1422,7 @@ impl GstEngine {
                 }
                 let (gain, muted) = self.output_gain_state();
                 self.apply_output_gain_to_pipelines(gain, muted);
+                debug!(volume, muted, "FREEQUENCY playback timing: backend gain applied");
                 push_event(&self.events, BackendEvent::AudioApplied { volume, muted });
                 self.end_passthrough_if_needed()
             }

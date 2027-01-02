@@ -1915,6 +1915,7 @@ impl PlaybackOwner {
 #[cfg_attr(feature = "bindings", uniffi::export)]
 impl PlaybackOwner {
     pub fn play_pause(&self) {
+        debug!("FREEQUENCY playback timing: play/pause requested");
         self.send(Command::PlayPause)
     }
     pub fn play(&self) {
@@ -1963,6 +1964,7 @@ impl PlaybackOwner {
         );
     }
     pub fn set_volume(&self, volume: f64) {
+        debug!(volume, "FREEQUENCY playback timing: volume requested");
         self.send(Command::SetVolume(volume))
     }
     pub fn persist_volume(&self, volume: f64) {

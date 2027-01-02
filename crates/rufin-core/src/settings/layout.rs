@@ -178,6 +178,18 @@ pub struct DockInstrumentMemory {
 }
 
 impl DockInstrumentMemory {
+    /// Expanded detail is session-local at restart; never modify DSP state.
+    pub fn restore_for_startup(&mut self) -> bool {
+        let before = *self;
+        for mode in [&mut self.monitor, &mut self.equalizer] {
+            if *mode == DockInstrumentMode::Expanded {
+                *mode = DockInstrumentMode::Compact;
+            }
+        }
+        *self != before
+    }
+
+
     pub fn mode_mut(&mut self, equalizer: bool) -> &mut DockInstrumentMode {
         if equalizer { &mut self.equalizer } else { &mut self.monitor }
     }
@@ -1744,6 +1756,20 @@ mod freequency_connect_tests {
         assert_eq!(settings.sidebar_widths(true), (290, DEFAULT_RIGHT_SIDEBAR_WIDTH));
         assert_eq!(settings.default_profile, default_profile);
         assert_eq!(settings.narrow_profile, narrow_profile);
+    }
+
+    #[test]
+    fn freequency_dock_restart_preserves_closed_and_compact_modes() {
+        use DockInstrumentMode::{Closed, Compact, Expanded};
+        for monitor in [Closed, Compact, Expanded] {
+            for equalizer in [Closed, Compact, Expanded] {
+                let mut memory = DockInstrumentMemory { monitor, equalizer };
+                assert_eq!(memory.restore_for_startup(), monitor == Expanded || equalizer == Expanded);
+                assert_eq!(memory.monitor, if monitor == Expanded { Compact } else { monitor });
+                assert_eq!(memory.equalizer, if equalizer == Expanded { Compact } else { equalizer });
+                assert!(!memory.restore_for_startup());
+            }
+        }
     }
 
     #[test]

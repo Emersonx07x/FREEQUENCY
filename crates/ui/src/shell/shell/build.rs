@@ -591,6 +591,9 @@ pub async fn build(
     shell.connect_route_keyboard();
     connect_transient_entry_focus_dismissal(&shell);
     connect_fullscreen_player_controls(&shell.player_ui);
+    shell.settings.update_app_settings("restore compact dock at startup", |settings| {
+        settings.layout.dock_instruments.restore_for_startup()
+    });
     connect_player_controls(&shell);
     shell.attach_selected_ui_roots();
     warm_audio_output_cache(&shell);

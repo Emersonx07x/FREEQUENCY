@@ -64,6 +64,7 @@ run_filter ui freequency_folder_tree_
 run_filter ui collection_grid_columns_follow_the_shared_card_width_band
 run_filter ui bottom_player_actions_
 run_filter ui freequency_dock_
+run_filter rufin-core freequency_dock_restart_
 run_filter ui freequency_playback_palette_
 run_filter ui freequency_reorder_cursor_
 run_filter ui adaptive_accent_tests

@@ -1065,12 +1065,12 @@ assert "FREEQUENCY_DOCK_MAX_WIDTH: i32 = 1200" in bottom
 assert "FREEQUENCY_DOCK_HEIGHT: i32 = 120" in bottom
 assert "let dock = floating && installer;" in dock
 assert 'package == "Windows installer"' in dock
-assert "freequency_dock_margin(available_width - compact_panels.width(), base_margin, installer)" in dock
+assert "freequency_centered_dock_geometry(available_width, base_margin, compact_panels)" in dock
 assert "let overlay = adaptive && dock;" in dock
-assert "player.root.set_margin_start(if overlay { start + margin } else { 0 });" in dock
-assert "player.root.set_margin_end(if overlay { end + margin } else { 0 });" in dock
-assert "player.edge.set_margin_start(if overlay { 0 } else { start + margin });" in dock
-assert "player.edge.set_margin_end(if overlay { 0 } else { end + margin });" in dock
+assert "player.root.set_margin_start(if overlay { start + left_margin } else { 0 });" in dock
+assert "player.root.set_margin_end(if overlay { end + right_margin } else { 0 });" in dock
+assert "player.edge.set_margin_start(if overlay { 0 } else { start + left_margin });" in dock
+assert "player.edge.set_margin_end(if overlay { 0 } else { end + right_margin });" in dock
 assert "shell.sync_library_dock_layer(overlay);" in dock
 dock_shell = read("crates/ui/src/shell/shell/layout.rs").split("pub(crate) fn sync_library_dock_layer", 1)[1].split("/// Narrow windows", 1)[0]
 assert "layer.add_overlay(root);" in dock_shell and "layer.set_measure_overlay(root, false);" in dock_shell
@@ -1117,8 +1117,8 @@ print("PASS: centered desktop dock, independent single seek row, real dock width
 # Expansion respects the core width and reuses the existing audio state.
 assert "FREEQUENCY_DOCK_MONITOR_WIDTH: i32 = 240" in bottom
 assert "FREEQUENCY_DOCK_EQ_WIDTH: i32 = FREEQUENCY_DOCK_MONITOR_WIDTH" in bottom
-assert "let width = available_width - 2 * margin - compact_panels.width();" in dock
-assert "requested, remembered, player.dock_prefer_eq.get()" in dock
+assert "let (left_margin, right_margin, width) = if dock {" in dock
+assert "requested, remembered" in dock
 assert "player.dock_visible.set(panels);" in dock
 assert dock.index("if panels.equalizer && player.dock_eq_refresh.borrow().is_none()") < dock.index("super::quick_equalizer::dock_editor(")
 assert "dock_monitor.set_hexpand(false);" in bottom and "dock_equalizer.set_hexpand(false);" in bottom
@@ -1131,7 +1131,7 @@ assert "header.append(&monitor_title);" in bottom_builder
 assert "set_active(&player.dock_monitor_button, panels.monitor);" in dock
 assert "set_active(&player.dock_eq_button, panels.equalizer);" in dock
 assert "let (requested, remembered) = DockPanels::from_memory(memory);" in dock
-assert "fn freequency_dock_panels_preserve_core_budget_and_last_request()" in bottom
+assert "fn freequency_dock_panels_preserve_center_and_core_budget()" in bottom
 assert meter.count("let meter = gtk::Box::new(") == 1
 assert meter.count("timeout_add_local(Duration::from_millis(150)") == 1
 assert "controls.dock_monitor_body.append(&meter);" in meter
@@ -1700,8 +1700,8 @@ assert "if width_changed || insets_changed {" in dock_shell
 assert "let adaptive = installer && !fullscreen && mini == super::MiniPlayer::Off;" in dock
 assert "let (start, end) = if adaptive { player.library_insets.get() } else { (0, 0) };" in dock
 assert "let available_width = (window_width - start - end).max(1);" in dock
-assert "available_width, dock, requested, remembered, player.dock_prefer_eq.get()," in dock
-assert "requested, remembered, player.dock_prefer_eq.get()" in dock
+assert "available_width, dock, requested, remembered," in dock
+assert "requested, remembered" in dock
 assert "let density = adaptive.then(|| DockDensity::for_core(width));" in dock
 assert "if player.dock_density.replace(density) != density" in dock
 assert "density.shows_album(live)" in bottom
@@ -1741,7 +1741,7 @@ for token in (
     "dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2]",
     "self.align_dock_popup_at(&aux, Some(right), offset)",
     "Self::set_dock_popup_height(&scroller, height)",
-    "self.close_dock_aux(right)",
+    "self.close_dock_aux_popovers();",
     "popover.set_autohide(false)",
     "popover.connect_unmap(forget)",
     "player.dock_reflow_queued.replace(true)",
@@ -3629,3 +3629,19 @@ assert "color: var(--lyrics-highlight-color, var(--accent-color));" in lyrics_st
 assert "park_artist_decoder" in animation and "if !owner.park_artist_decoder()" in animation
 assert "Animations and videos" in photo and 'filter.add_mime_type("video/webm")' in photo
 print("PASS: CP10-C02 exclusive legacy mode, separate visualizer, shared settings anchor, contrast, supported media picker and parked decoder; native validation pending.")
+
+# CP10-C03: a stable centered core, restart memory independent of DSP, and
+# no implicit auxiliary dismissal or preference mutation inside dock reflow.
+assert "available - core - panels.width() - start" in bottom
+assert "player.dock_core.compute_bounds(&parent)" in bottom
+assert "self.align_dock_popup_at(popover, None, 0)" in bottom
+assert "BOTTOM_PLAYER_VOLUME_SLOT_LAYOUT_WIDTH: i32 = BOTTOM_PLAYER_VOLUME_SLOT_WIDTH" in bottom
+reflow = bottom.split("fn reflow_dock_popovers", 1)[1].split("pub(crate) fn sync_dock_instrument_anchors", 1)[0]
+assert "self.close_dock_aux(" not in reflow
+assert "freequency-dock-space-suspended" in reflow
+register = bottom.split("pub(super) fn register_dock_aux", 1)[1].split("fn forget_dock_aux", 1)[0]
+assert "self.toggle_dock_panel(" not in register
+assert "restore_for_startup()" in dock_build
+assert "fn freequency_dock_restart_preserves_closed_and_compact_modes()" in dock_memory
+assert "run_filter rufin-core freequency_dock_restart_" in test_runner
+print("PASS: CP10-C03 centered geometry, temporary projection fallback, auxiliary preservation and restart memory; native rendering pending.")

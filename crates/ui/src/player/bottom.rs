@@ -72,7 +72,7 @@ pub const BOTTOM_PLAYER_PROGRESS_SPACING: i32 = 6;
 pub const BOTTOM_PLAYER_VOLUME_SPACING: i32 = BOTTOM_PLAYER_ACTION_SPACING;
 pub const BOTTOM_PLAYER_VOLUME_SLOT_WIDTH: i32 = 95;
 const FREEQUENCY_METER_SLOT_HEIGHT: i32 = 56;
-pub const BOTTOM_PLAYER_VOLUME_SLOT_LAYOUT_WIDTH: i32 = 90;
+pub const BOTTOM_PLAYER_VOLUME_SLOT_LAYOUT_WIDTH: i32 = BOTTOM_PLAYER_VOLUME_SLOT_WIDTH;
 pub const OUTPUT_DISCOVERY_REFRESH_INTERVAL: Duration = Duration::from_secs(5);
 pub const BOTTOM_PLAYER_IDENTITY_MIN_WIDTH: i32 = 120;
 pub const BOTTOM_PLAYER_IDENTITY_COMPACT_MIN_WIDTH: i32 = BOTTOM_PLAYER_EDGE_PADDING * 2
@@ -271,7 +271,6 @@ pub struct PlayerControls {
     dock_aux_popovers: [RefCell<Option<glib::WeakRef<gtk::Popover>>>; 2],
     dock_reflow_queued: Cell<bool>,
     dock_visible: Cell<DockPanels>,
-    dock_prefer_eq: Cell<bool>,
     dock_meter_sync: RefCell<Option<Rc<dyn Fn()>>>,
     dock_eq_refresh: RefCell<Option<Rc<dyn Fn()>>>,
     /// The bar's own controls, over the backdrop: what the fullscreen player's idle fade dims.
@@ -925,7 +924,6 @@ pub fn build_bottom_player(
         dock_aux_popovers: [RefCell::new(None), RefCell::new(None)],
         dock_reflow_queued: Cell::new(false),
         dock_visible: Cell::new(DockPanels::default()),
-        dock_prefer_eq: Cell::new(false),
         dock_meter_sync: RefCell::new(None),
         dock_eq_refresh: RefCell::new(None),
         bar: root.clone(),
@@ -1700,35 +1698,37 @@ fn freequency_dock_margin(window_width: i32, base_margin: i32, installer: bool) 
     }
 }
 
-/// Only grant panels after reserving the existing desktop core and both
-/// outer margins. Requests survive a resize; a conflict favors the last click.
-fn freequency_dock_panels(window_width: i32, dock: bool, requested: DockPanels, prefer_eq: bool) -> DockPanels {
-    if !dock {
-        return DockPanels::default();
-    }
+/// Keep the core centered and independent of which instruments are open.
+fn freequency_dock_panels(window_width: i32, dock: bool, requested: DockPanels) -> DockPanels {
     let spare = window_width - 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN - BOTTOM_PLAYER_NARROW_WIDTH;
-    if requested.width() <= spare {
-        return requested;
-    }
-    let monitor = requested.monitor && FREEQUENCY_DOCK_MONITOR_WIDTH <= spare;
-    let equalizer = requested.equalizer && FREEQUENCY_DOCK_EQ_WIDTH <= spare;
-    if monitor && equalizer {
-        DockPanels { monitor: !prefer_eq, equalizer: prefer_eq }
+    if dock && spare >= FREEQUENCY_DOCK_MONITOR_WIDTH + FREEQUENCY_DOCK_EQ_WIDTH {
+        requested
     } else {
-        DockPanels { monitor, equalizer }
+        DockPanels::default()
     }
+}
+
+/// Symmetric reserve grows continuously with available width. Only the actual
+/// instrument takes its reserved side; the other side remains outside the bar.
+fn freequency_centered_dock_geometry(available: i32, base_margin: i32, panels: DockPanels) -> (i32, i32, i32) {
+    let reserve = ((available - 2 * base_margin - BOTTOM_PLAYER_NARROW_WIDTH) / 2)
+        .clamp(0, FREEQUENCY_DOCK_MONITOR_WIDTH);
+    let core = (available - 2 * (base_margin + reserve)).min(FREEQUENCY_DOCK_MAX_WIDTH);
+    let left = (available - core) / 2;
+    let start = left - if panels.monitor { FREEQUENCY_DOCK_MONITOR_WIDTH } else { 0 };
+    (start, available - core - panels.width() - start, core)
 }
 
 /// Allocate compact projections first. An explicitly expanded instrument
 /// keeps that projection and adds its complementary floating detail. If the
 /// slot cannot fit, its compact projection joins the floating detail.
 fn freequency_dock_presentations(
-    width: i32, dock: bool, requested: DockPanels, remembered_expanded: DockPanels, prefer_eq: bool,
+    width: i32, dock: bool, requested: DockPanels, remembered_expanded: DockPanels,
 ) -> (DockPanels, DockPanels) {
     if !dock {
         return (DockPanels::default(), DockPanels::default());
     }
-    let compact = freequency_dock_panels(width, true, requested, prefer_eq);
+    let compact = freequency_dock_panels(width, true, requested);
     (compact, requested.without(compact).union(requested.intersection(remembered_expanded)))
 }
 
@@ -3134,10 +3134,15 @@ impl crate::player::PlayerUi {
         });
         let (requested, remembered) = DockPanels::from_memory(memory);
         let (compact_panels, expanded) = freequency_dock_presentations(
-            available_width, dock, requested, remembered, player.dock_prefer_eq.get(),
+            available_width, dock, requested, remembered,
         );
         let panels = if dock { requested } else { DockPanels::default() };
-        let margin = freequency_dock_margin(available_width - compact_panels.width(), base_margin, installer);
+        let (left_margin, right_margin, width) = if dock {
+            freequency_centered_dock_geometry(available_width, base_margin, compact_panels)
+        } else {
+            let margin = freequency_dock_margin(available_width, base_margin, installer);
+            (margin, margin, available_width - 2 * margin)
+        };
         player.dock_visible.set(panels);
         player.dock_expanded_visible.set(expanded);
         player.dock_detail_requested.set(panels.intersection(remembered));
@@ -3170,10 +3175,10 @@ impl crate::player::PlayerUi {
         // The overlay's allocation, rather than an invisible full-window
         // surface, limits hit testing to the floating controls.
         let overlay = adaptive && dock;
-        player.root.set_margin_start(if overlay { start + margin } else { 0 });
-        player.root.set_margin_end(if overlay { end + margin } else { 0 });
-        player.edge.set_margin_start(if overlay { 0 } else { start + margin });
-        player.edge.set_margin_end(if overlay { 0 } else { end + margin });
+        player.root.set_margin_start(if overlay { start + left_margin } else { 0 });
+        player.root.set_margin_end(if overlay { end + right_margin } else { 0 });
+        player.edge.set_margin_start(if overlay { 0 } else { start + left_margin });
+        player.edge.set_margin_end(if overlay { 0 } else { end + right_margin });
         player.edge.set_margin_bottom(if floating && !overlay {
             FREEQUENCY_FLOATING_PLAYER_BOTTOM_MARGIN
         } else {
@@ -3190,7 +3195,6 @@ impl crate::player::PlayerUi {
             player.bar.remove_css_class("freequency-desktop-dock");
         }
         self.sync_refined_progress_style();
-        let width = available_width - 2 * margin - compact_panels.width();
         player.dock_width.set(width);
         let density = adaptive.then(|| DockDensity::for_core(width));
         if player.dock_density.replace(density) != density {
@@ -3551,7 +3555,6 @@ impl crate::player::PlayerUi {
     /// project the remembered modes but never write them to preferences.
     fn update_dock_mode(&self, equalizer: bool, change: impl FnOnce(DockInstrumentMode) -> DockInstrumentMode) {
         let Some(shell) = self.shell() else { return };
-        self.views.player_controls.dock_prefer_eq.set(equalizer);
         shell.settings.update_app_settings("dock instrument mode", |settings| {
             let mode = settings.layout.dock_instruments.mode_mut(equalizer);
             let next = change(*mode);
@@ -3731,7 +3734,12 @@ impl crate::player::PlayerUi {
             popover.child().map_or(1, |child| widget_natural_width(&child) + 18),
         );
         let x = side.map_or_else(
-            || (bounds.x() + bounds.width() / 2.0).round() as i32,
+            || {
+                player.dock_core.compute_bounds(&parent).map_or_else(
+                    || (bounds.x() + bounds.width() / 2.0).round() as i32,
+                    |core| (core.x() + core.width() / 2.0).round() as i32,
+                )
+            },
             |right| freequency_dock_popup_center(
                 bounds.x().round() as i32, bounds.width().round() as i32, width, right,
             ),
@@ -3745,16 +3753,13 @@ impl crate::player::PlayerUi {
         self.views.player_controls.bar.has_css_class("freequency-desktop-dock")
     }
 
-    /// The timer is anchored over its own button, above the whole dock.
+    /// The timer follows the stable core center, not its trigger button.
     fn align_dock_timer(&self, popover: &gtk::Popover) {
         if !self.quad_dock_active() {
             popover.set_pointing_to(None);
             return;
         }
-        let Some(parent) = popover.parent() else { return };
-        let Some(bounds) = self.views.player_controls.root.compute_bounds(&parent) else { return };
-        set_dock_popup_point(popover, parent.width() / 2,
-            bounds.y().round() as i32 - super::dock_layout::GAP);
+        self.align_dock_popup_at(popover, None, 0);
     }
 
     fn visible_dock_timer(&self) -> Option<gtk::Popover> {
@@ -3785,19 +3790,10 @@ impl crate::player::PlayerUi {
         scroller
     }
 
-    /// A recently requested auxiliary wins if the window cannot display both
-    /// surfaces on its side. Closing the instrument preserves its chosen mode.
+    /// Register without overwriting the user's instrument presentation.
     pub(super) fn register_dock_aux(self: &Rc<Self>, popover: &gtk::Popover, right: bool) {
         let index = if right { 1 } else { 0 };
         let player = &self.views.player_controls;
-        if let Some(room) = self.quad_dock_room() {
-            let expanded = player.dock_expanded_visible.get().contains(right);
-            let inline = if right { &player.dock_equalizer } else { &player.dock_monitor };
-            let detail = player.dock_detail_requested.get().contains(right);
-            if expanded && super::dock_layout::projection_column(room, !inline.is_visible(), detail, true, right).auxiliary == 0 {
-                self.toggle_dock_panel(right);
-            }
-        }
         popover.set_autohide(false);
         popover.set_has_arrow(false);
         popover.add_css_class("freequency-dock-instrument-popover");
@@ -3904,27 +3900,26 @@ impl crate::player::PlayerUi {
                 child.measure(gtk::Orientation::Vertical, width).0);
             let required = super::dock_layout::FRAME + detail_min + compact_min
                 + if float_compact { super::dock_layout::GAP } else { 0 };
-            let detail_budget = super::dock_layout::detail_budget(room, float_compact, requested, right)
+            let mut detail_budget = super::dock_layout::detail_budget(room, float_compact, requested, right)
                 && room >= required;
-            let show_instrument = instrument.is_some() && (float_compact || detail_budget);
             let mut plan = super::dock_layout::projection_column(
                 room, instrument.is_some() && float_compact,
                 instrument.is_some() && detail_budget, aux.is_some(), right,
             );
-            if show_instrument && detail_budget && plan.instrument < required {
-                // At large DPI or in localized themes natural minimum may be
-                // higher than the normal budget. Reclaim the auxiliary room
-                // rather than clipping the requested detail.
-                plan.instrument = required.min(room);
-                plan.auxiliary = 0;
+            if detail_budget && plan.instrument < required {
+                detail_budget = false;
+                plan = super::dock_layout::projection_column(
+                    room, instrument.is_some() && float_compact, false, aux.is_some(), right,
+                );
             }
-            if show_instrument && float_compact && !detail_budget {
-                let minimum = compact_min + super::dock_layout::FRAME;
-                if plan.instrument < minimum {
-                    plan.instrument = minimum.min(room);
-                    plan.auxiliary = 0;
-                }
+            if instrument.is_some() && float_compact && !detail_budget
+                && plan.instrument < compact_min + super::dock_layout::FRAME
+                && aux.is_some()
+            {
+                plan = super::dock_layout::projection_column(room, false, false, true, right);
             }
+            let show_instrument = instrument.is_some() && plan.instrument > 0
+                && (float_compact || detail_budget);
             let mut offset = plan.offset();
             let arrow = if right { &player.dock_eq_expand } else { &player.dock_monitor_expand };
             sync_dock_expand_button(arrow, right, requested);
@@ -3967,18 +3962,28 @@ impl crate::player::PlayerUi {
                 }
             }
             if let Some(aux) = aux {
-                let height = plan.auxiliary.min((room - offset).max(0));
-                if (plan.auxiliary == 0 || (show_instrument && height < super::dock_layout::AUX_MINIMUM))
-                    && aux.is_mapped()
-                {
-                    // A resize may make a previously usable pair too short.
-                    // Preserve the instrument and leave the popup toggle usable.
-                    self.close_dock_aux(right);
-                    continue;
+                // The actual native minimum can exceed the estimated budget.
+                // Suspend only the instrument projection, not the auxiliary or memory.
+                if show_instrument && room - offset < super::dock_layout::AUX_MINIMUM {
+                    if let Some(instrument) = instrument.as_ref() {
+                        instrument.add_css_class("freequency-dock-space-suspended");
+                        if instrument.is_mapped() { instrument.popdown(); }
+                    }
+                    offset = 0;
+                    plan = super::dock_layout::projection_column(room, false, false, true, right);
                 }
+                let height = plan.auxiliary.min((room - offset).max(1)).max(1);
                 if aux.has_css_class("freequency-local-output-popover") {
                     super::outputs::fit_local_output_popover(&aux, height);
                 } else if let Some(scroller) = aux.child().and_downcast::<gtk::ScrolledWindow>() {
+                    let width = super::dock_layout::AUX_WIDTH.min(
+                        (player.bar.width() / 2 - super::dock_layout::GAP - super::dock_layout::FRAME).max(1),
+                    );
+                    if scroller.min_content_width() != width || scroller.max_content_width() != width {
+                        scroller.set_min_content_width(-1);
+                        scroller.set_max_content_width(width);
+                        scroller.set_min_content_width(width);
+                    }
                     Self::set_dock_popup_height(&scroller, height);
                 }
                 self.align_dock_popup_at(&aux, Some(right), offset);
@@ -4579,7 +4584,7 @@ mod tests {
         assert_eq!(DockPanels::from_memory(memory), (requested, none));
         memory.monitor = memory.monitor.toggled_expansion();
         // Topology fallback projects, rather than overwrites, the persisted choice.
-        let hidden = super::freequency_dock_presentations(0, false, requested, expanded, false);
+        let hidden = super::freequency_dock_presentations(0, false, requested, expanded);
         assert_eq!(hidden, (none, none));
         assert_eq!(DockPanels::from_memory(memory), (requested, expanded));
     }
@@ -4595,21 +4600,18 @@ mod tests {
         let base = BOTTOM_PLAYER_NARROW_WIDTH + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN;
         let full = base + FREEQUENCY_DOCK_MONITOR_WIDTH + FREEQUENCY_DOCK_EQ_WIDTH;
         let layout = super::freequency_dock_presentations;
-        assert_eq!(layout(base, true, both, none, true), (none, both));
-        assert_eq!(layout(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, none, true), (eq, monitor));
-        assert_eq!(layout(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, monitor, false), (monitor, both));
-        assert_eq!(layout(full, true, both, none, true), (both, none));
-        assert_eq!(layout(full, true, both, monitor, true), (both, monitor));
-        assert_eq!(layout(full, false, both, monitor, true), (none, none));
+        assert_eq!(layout(base, true, both, none), (none, both));
+        assert_eq!(layout(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, none), (none, both));
+        assert_eq!(layout(full, true, both, none), (both, none));
+        assert_eq!(layout(full, true, both, monitor), (both, monitor));
+        assert_eq!(layout(full, false, both, monitor), (none, none));
         for width in base..=full {
             for requested in [none, monitor, eq, both] {
                 for mode in [none, monitor, eq, both] {
-                    for prefer_eq in [false, true] {
-                        let (compact, floating) = layout(width, true, requested, mode, prefer_eq);
-                        assert_eq!(compact.intersection(floating), compact.intersection(mode));
-                        assert_eq!(requested.without(compact).union(requested.intersection(mode)), floating);
-                        assert!(compact.width() <= width - base);
-                    }
+                    let (compact, floating) = layout(width, true, requested, mode);
+                    assert_eq!(compact.intersection(floating), compact.intersection(mode));
+                    assert_eq!(requested.without(compact).union(requested.intersection(mode)), floating);
+                    assert!(compact.width() <= width - base);
                 }
             }
         }
@@ -4632,29 +4634,28 @@ mod tests {
     }
 
     #[test]
-    fn freequency_dock_panels_preserve_core_budget_and_last_request() {
+    fn freequency_dock_panels_preserve_center_and_core_budget() {
         use super::{DockPanels, FREEQUENCY_DOCK_MONITOR_WIDTH, FREEQUENCY_DOCK_EQ_WIDTH,
             FREEQUENCY_FLOATING_PLAYER_MARGIN, BOTTOM_PLAYER_NARROW_WIDTH};
+        let none = DockPanels::default();
         let both = DockPanels { monitor: true, equalizer: true };
         let base = BOTTOM_PLAYER_NARROW_WIDTH + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN;
-        let monitor_only = DockPanels { monitor: true, equalizer: false };
-        let eq_only = DockPanels { monitor: false, equalizer: true };
-        assert_eq!(super::freequency_dock_panels(base, true, both, true), DockPanels::default());
-        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_MONITOR_WIDTH, true, both, true), eq_only);
-        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, true), eq_only);
-        assert_eq!(super::freequency_dock_panels(base + FREEQUENCY_DOCK_EQ_WIDTH, true, both, false), monitor_only);
-        assert_eq!(super::freequency_dock_panels(base + both.width(), true, both, false), both);
-        assert_eq!(super::freequency_dock_panels(7680, false, both, true), DockPanels::default());
+        assert_eq!(super::freequency_dock_panels(base, true, both), none);
+        assert_eq!(super::freequency_dock_panels(base + both.width(), true, both), both);
+        assert_eq!(super::freequency_dock_panels(7680, false, both), none);
         for width in base..=7680 {
-            for requested in [DockPanels::default(), monitor_only, eq_only, both] {
-                for prefer_eq in [false, true] {
-                    let actual = super::freequency_dock_panels(width, true, requested, prefer_eq);
-                    assert!(!actual.monitor || requested.monitor);
-                    assert!(!actual.equalizer || requested.equalizer);
-                    let margin = super::freequency_dock_margin(width - actual.width(), FREEQUENCY_FLOATING_PLAYER_MARGIN, true);
-                    let core = width - 2 * margin - actual.width();
-                    assert!(core >= BOTTOM_PLAYER_NARROW_WIDTH && core <= super::FREEQUENCY_DOCK_MAX_WIDTH);
-                }
+            let (_, _, baseline) = super::freequency_centered_dock_geometry(width, FREEQUENCY_FLOATING_PLAYER_MARGIN, none);
+            for requested in [none, none.with(false, true), none.with(true, true), both] {
+                let actual = super::freequency_dock_panels(width, true, requested);
+                assert_eq!(actual.intersection(requested), actual);
+                let (left, right, core) = super::freequency_centered_dock_geometry(width, FREEQUENCY_FLOATING_PLAYER_MARGIN, actual);
+                assert_eq!(core, baseline);
+                assert!(left >= FREEQUENCY_FLOATING_PLAYER_MARGIN && right >= FREEQUENCY_FLOATING_PLAYER_MARGIN);
+                assert_eq!(left + core + actual.width() + right, width);
+                let l = left + if actual.monitor { FREEQUENCY_DOCK_MONITOR_WIDTH } else { 0 };
+                let r = right + if actual.equalizer { FREEQUENCY_DOCK_EQ_WIDTH } else { 0 };
+                assert!((l - r).abs() <= 1);
+                assert!(core >= BOTTOM_PLAYER_NARROW_WIDTH && core <= super::FREEQUENCY_DOCK_MAX_WIDTH);
             }
         }
     }
@@ -4667,9 +4668,10 @@ mod tests {
         let requested = DockPanels { monitor: true, equalizer: true };
         let geometry = |available: i32| {
             let margin = super::floating_player_margin(available, false, MiniPlayer::Off);
-            let panels = super::freequency_dock_panels(available, margin != 0, requested, true);
-            let margin = super::freequency_dock_margin(available - panels.width(), margin, true);
-            let core = available - 2 * margin - panels.width();
+            let panels = super::freequency_dock_panels(available, margin != 0, requested);
+            let core = if margin != 0 {
+                super::freequency_centered_dock_geometry(available, margin, panels).2
+            } else { available };
             assert!(core <= available && core > 0);
             (DockDensity::for_core(core), panels)
         };
@@ -4681,7 +4683,7 @@ mod tests {
         let (density, panels) = geometry(BOTTOM_PLAYER_NARROW_WIDTH
             + 2 * FREEQUENCY_FLOATING_PLAYER_MARGIN + FREEQUENCY_DOCK_EQ_WIDTH);
         assert_eq!(density, DockDensity::Balanced);
-        assert_eq!(panels, DockPanels { monitor: false, equalizer: true });
+        assert_eq!(panels, DockPanels::default());
         assert_eq!(geometry(700), (DockDensity::Compact, DockPanels::default()));
         assert_eq!(geometry(450), (DockDensity::Essential, DockPanels::default()));
         assert_eq!(geometry(full), (DockDensity::Complete, requested));
@@ -5654,6 +5656,12 @@ pub(crate) fn connect_player_controls(shell: &Rc<Shell>) {
         // Popovers have their own native surfaces: interacting with any of
         // them is not an outside click on the main window.
         if surface != window.surface() {
+            return;
+        }
+        // The native window border is a resize target, not an outside click.
+        if x < 8.0 || y < 8.0 || x >= f64::from(window.width()) - 8.0
+            || y >= f64::from(window.height()) - 8.0
+        {
             return;
         }
         let root = &player.views.player_controls.root;
